@@ -1,0 +1,116 @@
+import { useMemo, useRef, useState } from 'react';
+import { PERSONALITY_ITEMS, scorePersonality, rng, type PersonalityResult } from '@cc/core';
+import { uid, useTests } from '../lib/store.ts';
+
+const SCALE = ['전혀 아니다', '아니다', '보통', '그렇다', '매우 그렇다'];
+
+export function PersonalityPage() {
+  const [, setTests] = useTests();
+  // 짝 문항이 붙어 나오지 않도록 섞는다
+  const items = useMemo(() => {
+    const r = rng(Date.now() % 100000);
+    return [...PERSONALITY_ITEMS].sort(() => r() - 0.5);
+  }, []);
+  const [answers, setAnswers] = useState<Record<string, number>>({});
+  const [i, setI] = useState(-1);
+  const [result, setResult] = useState<PersonalityResult | null>(null);
+  const startedAt = useRef(0);
+
+  const pick = (v: number) => {
+    const next = { ...answers, [items[i].id]: v };
+    setAnswers(next);
+    if (i < items.length - 1) setI(i + 1);
+    else {
+      const r = scorePersonality(next, Date.now() - startedAt.current);
+      setResult(r);
+      setTests((list) => [{ id: uid(), kind: 'personality' as const, createdAt: new Date().toISOString(), score: r.consistency, detail: r }, ...list].slice(0, 50));
+    }
+  };
+
+  if (result)
+    return (
+      <div className="page">
+        <div className="eyebrow">인성검사 결과</div>
+        <h1>응답 신뢰도 {result.consistency}점</h1>
+        <p className="lead">실제 인성검사는 "좋은 성향"보다 일관되고 솔직한 응답인지를 먼저 봅니다.</p>
+        {result.warnings.length > 0 && (
+          <div className="card warn-block">
+            {result.warnings.map((w) => (
+              <p key={w}>⚠ {w}</p>
+            ))}
+          </div>
+        )}
+        <div className="card">
+          <h2>성향 프로필</h2>
+          {result.scores.map((s) => (
+            <div key={s.dimension} className="bar-row">
+              <span>{s.label}</span>
+              <div className="bar">
+                <div className="bar-fill" style={{ width: `${s.score}%` }} />
+              </div>
+              <span className="num">{s.score}</span>
+            </div>
+          ))}
+          <p className="muted small">
+            과장 응답 지표 {result.lieScore} · 문항당 평균 {result.avgSecPerItem}초
+          </p>
+        </div>
+        {result.inconsistentPairs.length > 0 && (
+          <div className="card">
+            <h2>다르게 답한 비슷한 문항</h2>
+            {result.inconsistentPairs.map(([a, b]) => (
+              <div key={a} className="diff">
+                <div>· {a}</div>
+                <div>· {b}</div>
+              </div>
+            ))}
+          </div>
+        )}
+        <a className="btn" href="#/tests">
+          인적성 홈으로
+        </a>
+      </div>
+    );
+
+  if (i < 0)
+    return (
+      <div className="page center narrow">
+        <h1>인성검사 연습</h1>
+        <p className="lead">{items.length}문항 · 깊게 고민하지 말고 3~5초 안에 직관적으로 답하세요. 비슷한 문항이 섞여 있어 일관성을 확인합니다.</p>
+        <button
+          className="btn btn--primary btn--lg"
+          onClick={() => {
+            startedAt.current = Date.now();
+            setI(0);
+          }}
+        >
+          시작
+        </button>
+      </div>
+    );
+
+  return (
+    <div className="page center narrow">
+      <div className="meter">
+        <div className="meter-fill" style={{ width: `${(i / items.length) * 100}%` }} />
+      </div>
+      <div className="muted small">
+        {i + 1} / {items.length}
+      </div>
+      <h2 className="pq">{items[i].text}</h2>
+      <div className="likert">
+        {SCALE.map((label, k) => (
+          <button key={label} className={answers[items[i].id] === k + 1 ? 'selected' : ''} onClick={() => pick(k + 1)}>
+            <span className="num">{k + 1}</span>
+            {label}
+          </button>
+        ))}
+      </div>
+      {i > 0 && (
+        <button className="btn btn--ghost btn--sm" onClick={() => setI(i - 1)}>
+          이전 문항
+        </button>
+      )}
+    </div>
+  );
+}

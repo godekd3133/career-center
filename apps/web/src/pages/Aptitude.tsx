@@ -1,0 +1,158 @@
+import { useEffect, useRef, useState } from 'react';
+import { generateAptitudeSet, scoreAptitude, type AptitudeQuestion, type AptitudeResult } from '@cc/core';
+import { uid, useTests } from '../lib/store.ts';
+
+const TOTAL_SEC = 12 * 60;
+
+export function AptitudePage() {
+  const [, setTests] = useTests();
+  const [questions, setQuestions] = useState<AptitudeQuestion[] | null>(null);
+  const [i, setI] = useState(0);
+  const [picks, setPicks] = useState<Record<string, { choice: number; ms: number }>>({});
+  const [left, setLeft] = useState(TOTAL_SEC);
+  const [result, setResult] = useState<AptitudeResult | null>(null);
+  const shownAt = useRef(0);
+
+  const finish = (p = picks) => {
+    if (!questions) return;
+    const r = scoreAptitude(questions, p);
+    setResult(r);
+    setTests((list) => [{ id: uid(), kind: 'aptitude' as const, createdAt: new Date().toISOString(), score: Math.round((r.correct / r.total) * 100), detail: r }, ...list].slice(0, 50));
+  };
+
+  useEffect(() => {
+    if (!questions || result) return;
+    const t = window.setInterval(() => setLeft((s) => s - 1), 1000);
+    return () => window.clearInterval(t);
+  }, [questions, result]);
+  useEffect(() => {
+    if (left <= 0 && questions && !result) finish();
+  }, [left]);
+  useEffect(() => {
+    shownAt.current = Date.now();
+  }, [i, questions]);
+
+  const start = () => {
+    setQuestions(generateAptitudeSet(Date.now() % 1_000_000, 3));
+    setI(0);
+    setPicks({});
+    setLeft(TOTAL_SEC);
+    setResult(null);
+  };
+
+  if (!questions)
+    return (
+      <div className="page center narrow">
+        <h1>적성검사 연습</h1>
+        <p className="lead">수열 추리 · 응용 수리 · 자료 해석 · 언어 추리 각 3문항, 제한시간 12분. 문제는 매번 새로 만들어집니다.</p>
+        <button className="btn btn--primary btn--lg" onClick={start}>
+          시작
+        </button>
+      </div>
+    );
+
+  if (result)
+    return (
+      <div className="page">
+        <div className="eyebrow">적성검사 결과</div>
+        <h1>
+          {result.correct} / {result.total} 정답
+        </h1>
+        <div className="card">
+          {result.byKind.map((k) => (
+            <div key={k.kind} className="bar-row">
+              <span>{k.label}</span>
+              <div className="bar">
+                <div className="bar-fill" style={{ width: `${(k.correct / k.total) * 100}%` }} />
+              </div>
+              <span className="num">
+                {k.correct}/{k.total} · {k.avgSec}초
+              </span>
+            </div>
+          ))}
+        </div>
+        <h2>해설</h2>
+        {questions.map((q, n) => {
+          const p = picks[q.id];
+          const ok = p?.choice === q.answerIndex;
+          return (
+            <div key={q.id} className={`card apt ${ok ? 'ok' : 'ng'}`}>
+              <div className="muted small">
+                {n + 1}. {ok ? '정답' : p ? '오답' : '미응답'}
+              </div>
+              <p className="pre">{q.prompt}</p>
+              <p>
+                정답: <strong>{q.choices[q.answerIndex]}</strong>
+                {p && !ok && <span className="muted"> · 내 답: {q.choices[p.choice]}</span>}
+              </p>
+              <p className="muted small">{q.explanation}</p>
+            </div>
+          );
+        })}
+        <div className="row">
+          <button className="btn btn--primary" onClick={start}>
+            새 문제로 다시
+          </button>
+          <a className="btn btn--ghost" href="#/tests">
+            인적성 홈
+          </a>
+        </div>
+      </div>
+    );
+
+  const q = questions[i];
+  const choose = (k: number) => {
+    const prevMs = picks[q.id]?.ms ?? 0;
+    const next = { ...picks, [q.id]: { choice: k, ms: prevMs + (Date.now() - shownAt.current) } };
+    setPicks(next);
+    if (i < questions.length - 1) setI(i + 1);
+  };
+
+  return (
+    <div className="page narrow">
+      <div className="row spread">
+        <span className="muted small">
+          {i + 1} / {questions.length}
+        </span>
+        <span className={`timer small ${left < 60 ? 'over' : ''}`}>
+          {Math.floor(left / 60)}:{String(left % 60).padStart(2, '0')}
+        </span>
+      </div>
+      <div className="card">
+        <p className="pre q-apt">{q.prompt}</p>
+        {q.table && (
+          <table className="data">
+            <tbody>
+              {q.table.map((row, r) => (
+                <tr key={r}>
+                  {row.map((c, k) => (r === 0 ? <th key={k}>{c}</th> : <td key={k}>{c}</td>))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        <div className="choices">
+          {q.choices.map((c, k) => (
+            <button key={k} className={`choice ${picks[q.id]?.choice === k ? 'selected' : ''}`} onClick={() => choose(k)}>
+              <span className="num">{'①②③④⑤'[k]}</span> {c}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="row spread">
+        <button className="btn btn--ghost btn--sm" disabled={i === 0} onClick={() => setI(i - 1)}>
+          이전
+        </button>
+        {i < questions.length - 1 ? (
+          <button className="btn btn--ghost btn--sm" onClick={() => setI(i + 1)}>
+            건너뛰기
+          </button>
+        ) : (
+          <button className="btn btn--primary btn--sm" onClick={() => finish()}>
+            제출
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}

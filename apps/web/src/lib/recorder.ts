@@ -1,0 +1,234 @@
+import { detectPauses, type PauseSpan, type TimedSegment } from '@cc/core';
+
+/**
+ * 음성 답변 녹음기.
+ * - 음성 인식: 브라우저 Web Speech API(ko-KR). 최종 결과와 중간 결과를 모두 보관한다.
+ *   (최종 결과에서 "음", "어" 같은 필러가 지워지는 경우가 많아 중간 결과의 가장 긴 버전을 rawTranscript로 쓴다)
+ * - 침묵 감지: Web Audio로 100ms마다 음량(RMS)을 기록, 초반 배경소음 기준으로 침묵 구간을 계산한다.
+ * - 오디오 자체는 저장하지 않는다.
+ */
+
+interface SRAlternative { transcript: string }
+interface SRResult { isFinal: boolean; 0: SRAlternative; length: number }
+interface SREvent { resultIndex: number; results: { length: number; [i: number]: SRResult } }
+interface SpeechRecognitionLike {
+  lang: string;
+  continuous: boolean;
+  interimResults: boolean;
+  onresult: ((e: SREvent) => void) | null;
+  onerror: ((e: { error: string }) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+  abort(): void;
+}
+
+function getRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
+  const w = window as unknown as Record<string, unknown>;
+  return (w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null) as (new () => SpeechRecognitionLike) | null;
+}
+
+export const speechRecognitionSupported = () => !!getRecognitionCtor();
+
+export interface RecorderUpdate {
+  transcript: string;
+  interim: string;
+  elapsedMs: number;
+  level: number;
+  silentMs: number;
+}
+
+export interface RecorderResult {
+  transcript: string;
+  rawTranscript: string;
+  segments: TimedSegment[];
+  pauses: PauseSpan[];
+  durationMs: number;
+  levels: number[];
+}
+
+const SAMPLE_MS = 100;
+
+export class AnswerRecorder {
+  private recognition: SpeechRecognitionLike | null = null;
+  private stream: MediaStream | null = null;
+  private audioCtx: AudioContext | null = null;
+  private timer: number | null = null;
+  private startedAt = 0;
+  private levels: number[] = [];
+  private finals: { text: string; raw: string; startMs: number; endMs: number }[] = [];
+  private currentInterim = '';
+  private longestInterim = '';
+  private interimStartMs = -1;
+  private stopped = false;
+  private lastSoundAt = 0;
+  private noiseFloor = 0.01;
+
+  constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void) {}
+
+  async start(): Promise<void> {
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    this.audioCtx = new AudioContext();
+    const src = this.audioCtx.createMediaStreamSource(this.stream);
+    const analyser = this.audioCtx.createAnalyser();
+    analyser.fftSize = 1024;
+    src.connect(analyser);
+    const buf = new Float32Array(analyser.fftSize);
+    this.startedAt = performance.now();
+    this.lastSoundAt = this.startedAt;
+
+    this.timer = window.setInterval(() => {
+      analyser.getFloatTimeDomainData(buf);
+      let sum = 0;
+      for (const v of buf) sum += v * v;
+      const rms = Math.sqrt(sum / buf.length);
+      this.levels.push(rms);
+      // 처음 0.6초로 배경소음 추정
+      if (this.levels.length === 6) this.noiseFloor = Math.max(0.006, (this.levels.reduce((a, b) => a + b, 0) / 6) * 1.8);
+      const now = performance.now();
+      if (rms > this.threshold()) this.lastSoundAt = now;
+      this.emit(rms);
+    }, SAMPLE_MS);
+
+    const Ctor = getRecognitionCtor();
+    if (Ctor) {
+      const rec = new Ctor();
+      rec.lang = 'ko-KR';
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.onresult = (e) => this.handleResult(e);
+      rec.onerror = (e) => {
+        if (e.error === 'no-speech' || e.error === 'aborted') return;
+        this.onError(e.error === 'not-allowed' ? '마이크 권한이 필요합니다.' : `음성 인식 오류: ${e.error}`);
+      };
+      // 브라우저가 일정 시간 뒤 인식을 끊으면 다시 시작
+      rec.onend = () => {
+        if (!this.stopped) {
+          try {
+            rec.start();
+          } catch {
+            /* 이미 시작됨 */
+          }
+        }
+      };
+      rec.start();
+      this.recognition = rec;
+    }
+  }
+
+  private threshold() {
+    return this.noiseFloor;
+  }
+
+  private elapsed() {
+    return performance.now() - this.startedAt;
+  }
+
+  private handleResult(e: SREvent) {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      const text = r[0].transcript.trim();
+      if (r.isFinal) {
+        const endMs = this.elapsed();
+        const startMs = this.interimStartMs >= 0 ? this.interimStartMs : Math.max(0, endMs - 1500);
+        const raw = this.longestInterim.length > text.length ? this.longestInterim : text;
+        if (text) this.finals.push({ text, raw, startMs, endMs });
+        this.longestInterim = '';
+        this.interimStartMs = -1;
+      } else {
+        interim += `${text} `;
+      }
+    }
+    interim = interim.trim();
+    if (interim) {
+      if (this.interimStartMs < 0) this.interimStartMs = this.elapsed();
+      if (interim.length > this.longestInterim.length) this.longestInterim = interim;
+    }
+    this.currentInterim = interim;
+    this.emit(this.levels[this.levels.length - 1] ?? 0);
+  }
+
+  private emit(level: number) {
+    this.onUpdate({
+      transcript: this.finals.map((f) => f.text).join(' '),
+      interim: this.currentInterim,
+      elapsedMs: this.elapsed(),
+      level,
+      silentMs: performance.now() - this.lastSoundAt,
+    });
+  }
+
+  async stop(): Promise<RecorderResult> {
+    this.stopped = true;
+    const durationMs = this.elapsed();
+    if (this.timer) window.clearInterval(this.timer);
+    if (this.recognition) {
+      // 마지막 결과가 확정될 시간을 잠깐 준다
+      await new Promise<void>((resolve) => {
+        const rec = this.recognition!;
+        const done = () => resolve();
+        rec.onend = done;
+        try {
+          rec.stop();
+        } catch {
+          done();
+        }
+        window.setTimeout(done, 1200);
+      });
+    }
+    this.stream?.getTracks().forEach((t) => t.stop());
+    await this.audioCtx?.close().catch(() => undefined);
+
+    // 확정되지 못한 중간 결과도 답변에 포함
+    if (this.currentInterim) {
+      this.finals.push({ text: this.currentInterim, raw: this.longestInterim || this.currentInterim, startMs: Math.max(0, this.interimStartMs), endMs: durationMs });
+    }
+    const pauses = detectPauses(this.levels, SAMPLE_MS, this.threshold());
+    // 녹음 시작 직후부터 말하기 전까지의 침묵은 startMs=0 구간으로 표시
+    const firstSound = this.levels.findIndex((l) => l > this.threshold());
+    if (firstSound > 0 && (pauses[0]?.startMs ?? 1) !== 0) pauses.unshift({ startMs: 0, durationMs: firstSound * SAMPLE_MS });
+
+    return {
+      transcript: this.finals.map((f) => f.text).join(' '),
+      rawTranscript: this.finals.map((f) => f.raw).join(' '),
+      segments: this.finals.map((f) => ({ text: f.text, startMs: Math.round(f.startMs), endMs: Math.round(f.endMs) })),
+      pauses,
+      durationMs: Math.round(durationMs),
+      levels: this.levels,
+    };
+  }
+
+  cancel() {
+    this.stopped = true;
+    if (this.timer) window.clearInterval(this.timer);
+    try {
+      this.recognition?.abort();
+    } catch {
+      /* noop */
+    }
+    this.stream?.getTracks().forEach((t) => t.stop());
+    this.audioCtx?.close().catch(() => undefined);
+  }
+}
+
+export function speak(text: string): Promise<void> {
+  return new Promise((resolve) => {
+    if (!('speechSynthesis' in window)) return resolve();
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'ko-KR';
+    u.rate = 1.02;
+    const ko = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith('ko'));
+    if (ko) u.voice = ko;
+    u.onend = () => resolve();
+    u.onerror = () => resolve();
+    window.speechSynthesis.speak(u);
+    // 일부 브라우저에서 onend가 오지 않는 경우 대비
+    window.setTimeout(resolve, Math.max(4000, text.length * 220));
+  });
+}
+
+export function stopSpeaking() {
+  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
+}
