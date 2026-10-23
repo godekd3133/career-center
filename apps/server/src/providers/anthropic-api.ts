@@ -1,0 +1,93 @@
+import Anthropic from '@anthropic-ai/sdk';
+import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
+import type { z } from 'zod';
+import type { ProviderStatus } from '@cc/core';
+import { ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+
+const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
+const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
+
+/**
+ * 인앱 구독(서버 보유 API 키) 경로. 모바일·웹 배포에서 기본이 되는 제공자.
+ * 회사 조사는 1단계(web_search로 자료 수집) → 2단계(구조화 출력) 로 나눠
+ * 검색 인용 블록과 JSON 출력 제약이 섞이지 않게 한다.
+ */
+export class AnthropicApiProvider implements AIProvider {
+  readonly id = 'anthropic-api' as const;
+  private client: Anthropic | null = null;
+
+  private get api(): Anthropic {
+    if (!process.env.ANTHROPIC_API_KEY) throw new ProviderError('ANTHROPIC_API_KEY가 설정되지 않았습니다.', 400);
+    this.client ??= new Anthropic();
+    return this.client;
+  }
+
+  async status(): Promise<ProviderStatus> {
+    const ok = !!process.env.ANTHROPIC_API_KEY;
+    return {
+      id: this.id,
+      label: '인앱 구독 (Claude API)',
+      available: ok,
+      detail: ok ? `서버 API 키 사용 · ${MODEL}` : '서버에 ANTHROPIC_API_KEY가 없습니다.',
+      webResearch: ok,
+    };
+  }
+
+  async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
+    let prompt = task.prompt;
+    if (task.web) {
+      const notes = await this.research(task.system, task.prompt);
+      prompt = `${task.prompt}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
+    }
+    try {
+      const res = await this.api.beta.messages.parse({
+        model: MODEL,
+        max_tokens: 16000,
+        system: task.system,
+        messages: [{ role: 'user', content: prompt }],
+        output_config: { effort: 'medium', format: betaZodOutputFormat(task.schema) },
+        betas: [FALLBACK_BETA],
+        fallbacks: 'default',
+      });
+      if (res.stop_reason === 'refusal') throw new ProviderError('AI가 이 요청에 응답하지 않았습니다.');
+      if (!res.parsed_output) throw new ProviderError('AI 응답을 해석하지 못했습니다.');
+      return res.parsed_output as z.infer<S>;
+    } catch (err) {
+      throw toProviderError(err);
+    }
+  }
+
+  private async research(system: string, prompt: string): Promise<string> {
+    try {
+      const stream = this.api.beta.messages.stream({
+        model: MODEL,
+        max_tokens: 32000,
+        system,
+        messages: [{ role: 'user', content: `${prompt}\n\n찾은 사실을 항목별로 정리하고 각 항목 끝에 출처 URL을 붙이세요.` }],
+        tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 6 }],
+        output_config: { effort: 'medium' },
+        betas: [FALLBACK_BETA],
+        fallbacks: 'default',
+      });
+      const msg = await stream.finalMessage();
+      const parts: string[] = [];
+      for (const block of msg.content) {
+        if (block.type === 'text') {
+          parts.push(block.text);
+          for (const c of block.citations ?? []) if ('url' in c && c.url) parts.push(`(출처: ${c.title ?? ''} ${c.url})`);
+        }
+      }
+      return parts.join('\n').slice(0, 20000);
+    } catch (err) {
+      throw toProviderError(err);
+    }
+  }
+}
+
+function toProviderError(err: unknown): ProviderError {
+  if (err instanceof ProviderError) return err;
+  if (err instanceof Anthropic.AuthenticationError) return new ProviderError('Claude API 키가 올바르지 않습니다.', 401);
+  if (err instanceof Anthropic.RateLimitError) return new ProviderError('요청이 많아 잠시 후 다시 시도해 주세요.', 429);
+  if (err instanceof Anthropic.APIError) return new ProviderError(`Claude API 오류: ${err.message}`);
+  return new ProviderError(err instanceof Error ? err.message : String(err));
+}

@@ -1,0 +1,159 @@
+import { execFile, spawn } from 'node:child_process';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { homedir, tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { z } from 'zod';
+import { jsonSchemaOf, type ProviderStatus } from '@cc/core';
+import { extractJson, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+
+/**
+ * "내 구독으로 쓰기" 경로.
+ * 이 PC에 로그인된 Claude Code(claude.ai 구독) 또는 Codex CLI(ChatGPT 구독)를 비대화식으로 호출한다.
+ * 앱은 비밀번호·토큰을 받지 않는다. 로그인은 각 CLI의 공식 로그인 화면에서 사용자가 직접 한다.
+ * 로컬 서버(데스크톱 앱/개인 PC)에서만 동작하며, 모바일·웹 배포에서는 인앱 구독(API)을 쓴다.
+ */
+
+const TIMEOUT_MS = 6 * 60_000;
+
+function findBinary(name: string, envKey: string, extra: string[]): string | null {
+  const fromEnv = process.env[envKey];
+  if (fromEnv && existsSync(fromEnv)) return fromEnv;
+  const candidates = [...extra, `/opt/homebrew/bin/${name}`, `/usr/local/bin/${name}`, join(homedir(), '.local/bin', name)];
+  for (const dir of (process.env.PATH ?? '').split(':')) candidates.push(join(dir, name));
+  return candidates.find((c) => existsSync(c)) ?? null;
+}
+
+function run(bin: string, args: string[], opts: { stdin?: string; cwd: string }): Promise<{ stdout: string; stderr: string; code: number }> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(bin, args, { cwd: opts.cwd, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    let stdout = '';
+    let stderr = '';
+    const timer = setTimeout(() => {
+      child.kill('SIGTERM');
+      reject(new ProviderError('AI 응답 시간이 초과되었습니다.', 504));
+    }, TIMEOUT_MS);
+    child.stdout.on('data', (d) => (stdout += d));
+    child.stderr.on('data', (d) => (stderr += d));
+    child.on('error', (e) => {
+      clearTimeout(timer);
+      reject(new ProviderError(`${bin} 실행 실패: ${e.message}`));
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      resolve({ stdout, stderr, code: code ?? 1 });
+    });
+    child.stdin.end(opts.stdin ?? '');
+  });
+}
+
+function execText(bin: string, args: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    execFile(bin, args, { timeout: 8000 }, (err, stdout, stderr) => resolve(err ? '' : `${stdout}${stderr}`));
+  });
+}
+
+async function withTempDir<T>(fn: (dir: string) => Promise<T>): Promise<T> {
+  // 프로젝트 폴더의 설정/지침 파일을 읽지 않도록 빈 임시 폴더에서 실행
+  const dir = await mkdtemp(join(tmpdir(), 'career-center-'));
+  try {
+    return await fn(dir);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
+
+export class ClaudeSubscriptionProvider implements AIProvider {
+  readonly id = 'claude-subscription' as const;
+  private bin = findBinary('claude', 'CLAUDE_CLI_PATH', []);
+
+  async status(): Promise<ProviderStatus> {
+    const base = { id: this.id, label: '내 Claude 구독', webResearch: true };
+    if (!this.bin) return { ...base, available: false, detail: 'Claude Code가 설치되어 있지 않습니다. 설치 후 터미널에서 `claude`로 로그인하세요.' };
+    const out = await execText(this.bin, ['auth', 'status']);
+    try {
+      const s = JSON.parse(out) as { loggedIn?: boolean; authMethod?: string };
+      if (s.loggedIn) return { ...base, available: true, detail: `로그인됨 (${s.authMethod ?? 'claude'})` };
+    } catch {
+      /* 구버전 CLI는 JSON이 아님 */
+    }
+    return { ...base, available: false, detail: '로그인되어 있지 않습니다. 터미널에서 `claude` 실행 후 로그인하세요.' };
+  }
+
+  async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
+    if (!this.bin) throw new ProviderError('Claude Code가 설치되어 있지 않습니다.', 400);
+    const schema = JSON.stringify(jsonSchemaOf(task.schema));
+    const args = [
+      '-p',
+      '--output-format', 'json',
+      '--json-schema', schema,
+      '--no-session-persistence',
+      '--append-system-prompt', task.system,
+      '--tools', task.web ? 'WebSearch,WebFetch' : '',
+    ];
+    if (task.web) args.push('--allowedTools', 'WebSearch', 'WebFetch');
+    if (process.env.CLAUDE_SUBSCRIPTION_MODEL) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_MODEL);
+    const res = await withTempDir((cwd) => run(this.bin!, args, { stdin: task.prompt, cwd }));
+    let parsed: { structured_output?: unknown; result?: string; is_error?: boolean };
+    try {
+      parsed = JSON.parse(res.stdout);
+    } catch {
+      throw new ProviderError(`Claude 실행 오류: ${(res.stderr || res.stdout).slice(0, 300)}`);
+    }
+    if (parsed.is_error) throw new ProviderError(`Claude 오류: ${String(parsed.result ?? '').slice(0, 300)}`);
+    const data = parsed.structured_output ?? extractJson(parsed.result ?? '');
+    return validate(task.schema, data);
+  }
+}
+
+export class ChatGPTSubscriptionProvider implements AIProvider {
+  readonly id = 'chatgpt-subscription' as const;
+  private bin = findBinary('codex', 'CODEX_CLI_PATH', []);
+
+  async status(): Promise<ProviderStatus> {
+    const base = { id: this.id, label: '내 ChatGPT 구독', webResearch: true };
+    if (!this.bin) return { ...base, available: false, detail: 'Codex CLI가 설치되어 있지 않습니다. 설치 후 `codex login`으로 ChatGPT 로그인하세요.' };
+    const out = await execText(this.bin, ['login', 'status']);
+    if (/logged in/i.test(out)) return { ...base, available: true, detail: out.trim().split('\n').pop() ?? '로그인됨' };
+    return { ...base, available: false, detail: '로그인되어 있지 않습니다. 터미널에서 `codex login`을 실행하세요.' };
+  }
+
+  async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
+    if (!this.bin) throw new ProviderError('Codex CLI가 설치되어 있지 않습니다.', 400);
+    return withTempDir(async (cwd) => {
+      const schemaPath = join(cwd, 'schema.json');
+      const outPath = join(cwd, 'out.json');
+      await writeFile(schemaPath, JSON.stringify(strictify(jsonSchemaOf(task.schema))));
+      const args = [
+        ...(task.web ? ['--search'] : []),
+        'exec', '--ephemeral', '--skip-git-repo-check', '-s', 'read-only',
+        '--output-schema', schemaPath, '-o', outPath,
+      ];
+      if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL);
+      args.push('-');
+      const res = await run(this.bin!, args, { stdin: `${task.system}\n\n${task.prompt}`, cwd });
+      const out = await readFile(outPath, 'utf8').catch(() => '');
+      if (!out) throw new ProviderError(`ChatGPT 실행 오류: ${res.stderr.slice(-300)}`);
+      return validate(task.schema, extractJson(out));
+    });
+  }
+}
+
+/** OpenAI 구조화 출력은 모든 object에 additionalProperties:false 와 전체 required 가 필요 */
+function strictify(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(strictify);
+  if (!node || typeof node !== 'object') return node;
+  const obj: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(node)) if (k !== '$schema') obj[k] = strictify(v);
+  if (obj.type === 'object' && obj.properties) {
+    obj.additionalProperties = false;
+    obj.required = Object.keys(obj.properties as object);
+  }
+  return obj;
+}
+
+function validate<S extends z.ZodType>(schema: S, data: unknown): z.infer<S> {
+  const r = schema.safeParse(data);
+  if (!r.success) throw new ProviderError(`AI 응답 형식이 맞지 않습니다: ${r.error.issues.slice(0, 2).map((i) => i.path.join('.') + ' ' + i.message).join('; ')}`);
+  return r.data;
+}
