@@ -166,15 +166,15 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   if (startLatencyMs > 5000) score -= 5;
 
   const notes: string[] = [];
-  if (fillerPerMin >= 3) notes.push(`필러워드가 분당 ${fillerPerMin}회로 많습니다 (${fillers.slice(0, 3).map((f) => `"${f.word}" ${f.count}회`).join(', ')}).`);
-  if (repetitions.length) notes.push(`같은 말을 반복하거나 고쳐 말한 곳이 ${repetitions.length}번 있습니다.`);
-  if (innerPauses.length) notes.push(`2.5초 이상 말이 끊긴 구간이 ${innerPauses.length}번 있습니다 (최장 ${longestPauseSec.toFixed(1)}초).`);
-  if (hedgeCount >= 2) notes.push(`"~것 같습니다" 같은 불확실한 표현이 ${hedgeCount}번 나와 자신감이 약해 보일 수 있습니다.`);
-  if (timeStatus === 'over') notes.push(`권장 ${limit}초보다 ${overBySec}초 길었습니다. 결론을 먼저 말하고 근거는 1~2개로 줄여보세요.`);
-  if (timeStatus === 'too-short') notes.push(`권장 시간의 35%도 쓰지 않았습니다. 구체적인 사례나 결과를 더해보세요.`);
-  if (paceStatus === 'fast') notes.push(`말이 빠릅니다 (분당 약 ${syllablesPerMin}음절). 핵심 문장 뒤에 짧게 쉬어주세요.`);
-  if (paceStatus === 'slow') notes.push(`말이 느린 편입니다 (분당 약 ${syllablesPerMin}음절).`);
-  if (startLatencyMs > 5000) notes.push(`답변을 시작하기까지 ${(startLatencyMs / 1000).toFixed(1)}초가 걸렸습니다.`);
+  if (fillerPerMin >= 3) notes.push(`${fillers.slice(0, 3).map((f) => `"${f.word}"`).join(', ')} 같은 말버릇이 1분에 ${fillerPerMin}번 나왔어요. 생각할 땐 말 대신 잠깐 쉬어 보세요.`);
+  if (repetitions.length) notes.push(`같은 말을 되풀이하거나 고쳐 말한 곳이 ${repetitions.length}번 있었어요.`);
+  if (innerPauses.length) notes.push(`말이 2초 넘게 멈춘 곳이 ${innerPauses.length}번 있었어요. 가장 길게는 ${longestPauseSec.toFixed(1)}초였어요.`);
+  if (hedgeCount >= 2) notes.push(`"~것 같습니다"로 끝낸 말이 ${hedgeCount}번이에요. "~했습니다"로 끝내면 더 자신 있게 들려요.`);
+  if (timeStatus === 'over') notes.push(`${limit}초 안에 말하면 좋은데 ${overBySec}초 더 걸렸어요. 결론부터 말하고 이유는 한두 개만 남겨 보세요.`);
+  if (timeStatus === 'too-short') notes.push('답이 많이 짧았어요. 어떤 장면이었는지, 결과가 어땠는지 더 말해 보세요.');
+  if (paceStatus === 'fast') notes.push('말이 빨라요. 중요한 문장 뒤에서 한 박자 쉬어 주세요.');
+  if (paceStatus === 'slow') notes.push('말이 조금 느려요. 문장을 짧게 끊어 보세요.');
+  if (startLatencyMs > 5000) notes.push(`첫마디까지 ${(startLatencyMs / 1000).toFixed(1)}초가 걸렸어요. 첫 문장을 미리 정해 두면 편해요.`);
 
   return {
     durationSec: Math.round(durationSec),

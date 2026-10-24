@@ -7,12 +7,12 @@
 export type PersonalityDimension = 'conscientiousness' | 'openness' | 'extraversion' | 'agreeableness' | 'stability' | 'challenge';
 
 export const DIMENSION_LABEL: Record<PersonalityDimension, string> = {
-  conscientiousness: '성실성·책임감',
-  openness: '개방성·학습',
-  extraversion: '외향성·소통',
-  agreeableness: '협조성·배려',
+  conscientiousness: '성실성',
+  openness: '개방성',
+  extraversion: '외향성',
+  agreeableness: '협조성',
   stability: '정서 안정성',
-  challenge: '도전·주도성',
+  challenge: '도전 정신',
 };
 
 export interface PersonalityItem {
@@ -125,11 +125,11 @@ export function scorePersonality(answers: Record<string, number>, totalMs: numbe
   const avgSecPerItem = Math.round((totalMs / answeredCount / 1000) * 10) / 10;
 
   const warnings: string[] = [];
-  if (consistency < 75) warnings.push('비슷한 의미의 문항에 다르게 답한 경우가 많습니다. 실제 검사에서는 "신뢰도 낮음"으로 판정될 수 있어요.');
-  if (lieScore >= 60) warnings.push('"한 번도 ~한 적 없다" 문항에 강하게 동의했습니다. 지나치게 좋게 보이려는 응답으로 해석될 수 있어요.');
-  if (avgSecPerItem > 8) warnings.push(`문항당 평균 ${avgSecPerItem}초가 걸렸습니다. 실제 검사는 직관적으로 3~5초 안에 답하는 속도를 요구하는 경우가 많아요.`);
+  if (consistency < 75) warnings.push('비슷한 문항에 다르게 답한 곳이 많아요. 실제 검사에서는 "믿기 어려운 응답"으로 볼 수 있어요.');
+  if (lieScore >= 60) warnings.push('"한 번도 ~한 적 없다"에 강하게 "그렇다"고 답했어요. 너무 좋게만 보이려는 걸로 읽힐 수 있어요.');
+  if (avgSecPerItem > 8) warnings.push(`한 문항에 평균 ${avgSecPerItem}초 걸렸어요. 실제 검사는 3~5초 안에 바로 답해야 하는 경우가 많아요.`);
   const extremes = Object.values(answers).filter((v) => v === 1 || v === 5).length;
-  if (extremes / answeredCount > 0.7) warnings.push('대부분 극단값(1 또는 5)으로 답했습니다. 일부 검사에서는 응답 왜곡으로 볼 수 있어요.');
+  if (extremes / answeredCount > 0.7) warnings.push('대부분 1이나 5로만 답했어요. 검사에 따라 솔직하지 않은 응답으로 볼 수 있어요.');
 
   return { scores, consistency, inconsistentPairs, lieScore, avgSecPerItem, warnings };
 }
@@ -197,12 +197,12 @@ function genSequence(r: () => number, id: string): AptitudeQuestion {
     const a = int(r, 2, 20);
     const d = int(r, 3, 12);
     seq = Array.from({ length: 6 }, (_, i) => a + d * i);
-    explanation = `공차가 ${d}인 등차수열입니다.`;
+    explanation = `${d}씩 커지는 수열이에요.`;
   } else if (type === 1) {
     const a = int(r, 1, 5);
     const k = int(r, 2, 3);
     seq = Array.from({ length: 6 }, (_, i) => a * k ** i);
-    explanation = `공비가 ${k}인 등비수열입니다.`;
+    explanation = `${k}배씩 커지는 수열이에요.`;
   } else if (type === 2) {
     const a = int(r, 1, 10);
     const d0 = int(r, 1, 4);
@@ -215,7 +215,7 @@ function genSequence(r: () => number, id: string): AptitudeQuestion {
     const b = int(r, 1, 6);
     seq = [a, b];
     for (let i = 2; i < 6; i++) seq.push(seq[i - 1] + seq[i - 2]);
-    explanation = '앞의 두 수를 더하면 다음 수가 됩니다.';
+    explanation = '앞의 두 수를 더하면 다음 수가 돼요.';
   }
   const answer = seq[5];
   const { choices, answerIndex } = shuffleChoices(r, answer, [answer + 1, answer - 2, answer + int(r, 3, 9), answer - int(r, 3, 9), seq[4] * 2]);
@@ -329,7 +329,7 @@ const LOGIC_TEMPLATES: { premises: string[]; correct: string; wrong: string[]; e
 function genLogic(r: () => number, id: string): AptitudeQuestion {
   const t = LOGIC_TEMPLATES[int(r, 0, LOGIC_TEMPLATES.length - 1)];
   const { choices, answerIndex } = shuffleChoices(r, t.correct, t.wrong);
-  return { id, kind: 'logic', prompt: `다음 전제가 모두 참일 때 반드시 참인 것은?\n${t.premises.map((p) => `· ${p}`).join('\n')}`, choices, answerIndex, explanation: t.explanation };
+  return { id, kind: 'logic', prompt: `다음 전제가 모두 참일 때 반드시 참인 것은?\n${t.premises.map((p) => `- ${p}`).join('\n')}`, choices, answerIndex, explanation: t.explanation };
 }
 
 export function generateAptitudeSet(seed: number, perKind = 3, kinds: AptitudeKind[] = ['sequence', 'arithmetic', 'data', 'logic']): AptitudeQuestion[] {
