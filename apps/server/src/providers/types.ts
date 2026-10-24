@@ -3,7 +3,7 @@ import type { ProviderId, ProviderStatus } from '@cc/core';
 
 export interface StructuredTask<S extends z.ZodType> {
   /** 데모 제공자가 어떤 고정 응답을 줄지 고르는 키 */
-  kind: 'research' | 'questions' | 'evaluate' | 'summary';
+  kind: 'research' | 'questions' | 'evaluate' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps';
   system: string;
   prompt: string;
   schema: S;
@@ -49,6 +49,6 @@ export function extractJson(text: string): unknown {
       else if (ch === '{') depth++;
       else if (ch === '}' && --depth === 0) return JSON.parse(trimmed.slice(start, i + 1));
     }
-    throw new ProviderError('AI 응답에서 JSON을 찾지 못했습니다.');
+    throw new ProviderError('AI 답을 읽지 못했어요. 다시 해 주세요.');
   }
 }

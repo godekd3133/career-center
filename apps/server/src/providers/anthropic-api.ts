@@ -17,7 +17,7 @@ export class AnthropicApiProvider implements AIProvider {
   private client: Anthropic | null = null;
 
   private get api(): Anthropic {
-    if (!process.env.ANTHROPIC_API_KEY) throw new ProviderError('ANTHROPIC_API_KEY가 설정되지 않았습니다.', 400);
+    if (!process.env.ANTHROPIC_API_KEY) throw new ProviderError('서버에 Claude API 키가 없어요.', 400);
     this.client ??= new Anthropic();
     return this.client;
   }
@@ -28,7 +28,7 @@ export class AnthropicApiProvider implements AIProvider {
       id: this.id,
       label: '인앱 구독 (Claude API)',
       available: ok,
-      detail: ok ? `서버 API 키 사용 · ${MODEL}` : '서버에 ANTHROPIC_API_KEY가 없습니다.',
+      detail: ok ? `서버에 연결돼 있어요 (${MODEL})` : '서버에 API 키를 넣으면 쓸 수 있어요',
       webResearch: ok,
     };
   }
@@ -49,8 +49,8 @@ export class AnthropicApiProvider implements AIProvider {
         betas: [FALLBACK_BETA],
         fallbacks: 'default',
       });
-      if (res.stop_reason === 'refusal') throw new ProviderError('AI가 이 요청에 응답하지 않았습니다.');
-      if (!res.parsed_output) throw new ProviderError('AI 응답을 해석하지 못했습니다.');
+      if (res.stop_reason === 'refusal') throw new ProviderError('AI가 이 내용에는 답하지 않았어요. 내용을 조금 바꿔 다시 해 주세요.');
+      if (!res.parsed_output) throw new ProviderError('AI 답을 읽지 못했어요. 다시 해 주세요.');
       return res.parsed_output as z.infer<S>;
     } catch (err) {
       throw toProviderError(err);
@@ -86,8 +86,8 @@ export class AnthropicApiProvider implements AIProvider {
 
 function toProviderError(err: unknown): ProviderError {
   if (err instanceof ProviderError) return err;
-  if (err instanceof Anthropic.AuthenticationError) return new ProviderError('Claude API 키가 올바르지 않습니다.', 401);
-  if (err instanceof Anthropic.RateLimitError) return new ProviderError('요청이 많아 잠시 후 다시 시도해 주세요.', 429);
+  if (err instanceof Anthropic.AuthenticationError) return new ProviderError('Claude API 키를 다시 확인해 주세요.', 401);
+  if (err instanceof Anthropic.RateLimitError) return new ProviderError('지금 요청이 많아요. 잠시 후 다시 해 주세요.', 429);
   if (err instanceof Anthropic.APIError) return new ProviderError(`Claude API 오류: ${err.message}`);
   return new ProviderError(err instanceof Error ? err.message : String(err));
 }

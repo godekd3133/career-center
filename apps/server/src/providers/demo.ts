@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import type { AnswerFeedback, AnswerRecord, CompanyInsight, InterviewQuestion, InterviewTarget, ProviderStatus, SessionSummary, SpeechMetrics } from '@cc/core';
+import type { CardDraft, DiscoveryTurn, RoadmapPlan, AnswerFeedback, AnswerRecord, CompanyInsight, InterviewQuestion, InterviewTarget, ProviderStatus, SessionSummary, SpeechMetrics } from '@cc/core';
 import type { AIProvider, StructuredTask } from './types.ts';
 
 /**
@@ -10,7 +10,7 @@ export class DemoProvider implements AIProvider {
   readonly id = 'demo' as const;
 
   async status(): Promise<ProviderStatus> {
-    return { id: this.id, label: '체험 모드 (AI 없음)', available: true, detail: '예시 질문과 규칙 기반 피드백. 발화 분석은 실제로 측정합니다.', webResearch: false };
+    return { id: this.id, label: '체험 모드', available: true, detail: 'AI 없이 흐름을 둘러봐요. 말하기는 실제로 재요.', webResearch: false };
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
@@ -24,6 +24,41 @@ export class DemoProvider implements AIProvider {
         return demoFeedback(input.question as InterviewQuestion, input.transcript as string, input.metrics as SpeechMetrics) as z.infer<S>;
       case 'summary':
         return demoSummary(input.answers as AnswerRecord[], input.insight as CompanyInsight) as z.infer<S>;
+      case 'discovery':
+        return demoDiscovery(input.messages as { role: 'coach' | 'user'; text: string }[]) as z.infer<S>;
+      case 'roadmap':
+        return demoRoadmap(input as unknown as DemoRoadmapInput) as z.infer<S>;
+      case 'reverse':
+        return {
+          items: [
+            { question: '이 팀에 합류하면 첫 3개월 동안 어떤 일을 해내길 기대하시나요?', why: '빨리 기여하고 싶다는 마음이 드러나요.' },
+            { question: '팀에서 일을 잘한다고 평가받는 분들은 어떤 공통점이 있나요?', why: '회사가 중요하게 여기는 기준에 관심을 보여 줘요.' },
+            { question: '새로 온 분이 팀에 적응하도록 어떻게 도와주시나요?', why: '오래 함께하려는 태도로 보여요.' },
+            { question: '요즘 팀이 가장 공들이고 있는 과제는 무엇인가요?', why: '지금 회사 상황을 궁금해하는 적극성이 보여요.' },
+            { question: '오늘 제 답변 중에 더 듣고 싶으셨던 부분이 있을까요?', why: '피드백을 받아들이는 태도가 드러나요.' },
+          ],
+        } as z.infer<S>;
+      case 'answerVersion': {
+        const i = input as { company: string; kind: string; seconds: number };
+        return {
+          text: `안녕하세요. 저는 맡은 일을 끝까지 해내는 지원자입니다. 체험 모드라 예시로만 보여 드려요. AI를 연결하면 제 경험 카드와 말투로 ${i.company}에 맞춘 ${i.kind}을 만들어 드려요.`,
+          keywords: ['끝까지 해내는 사람', '대표 경험 하나', '회사에서 하고 싶은 일'],
+          usedCards: [],
+        } as z.infer<S>;
+      }
+      case 'docFollowUps': {
+        const text = String((input as { docText: string }).docText);
+        const sentences = text.split(/(?<=[.!?다요])\s+/).map((x) => x.trim()).filter((x) => x.length > 15).slice(0, 5);
+        return {
+          items: sentences.map((sentence) => ({
+            sentence,
+            question: /\d/.test(sentence) ? '이 숫자는 어떻게 쟀나요? 그 전과 비교하면 얼마나 달라졌나요?' : '여기서 본인이 직접 한 일은 무엇이었나요?',
+            prepare: /\d/.test(sentence) ? '측정 기준과 기간을 한 문장으로 말할 수 있게 준비해 두세요.' : '팀이 아니라 내가 한 행동을 하나 골라 두세요.',
+          })),
+        } as z.infer<S>;
+      }
+      case 'questCard':
+        return demoQuestCard(input as { questTitle: string; target: string; result: string }) as z.infer<S>;
     }
   }
 }
@@ -36,29 +71,29 @@ function demoInsight(target: InterviewTarget): CompanyInsight {
     .slice(0, 5)
     .map((question) => ({ question, source: '사용자 입력' }));
   return {
-    companySummary: `${target.company}의 ${target.role} 직무 (체험 모드 — 실제 조사를 하지 않았습니다).`,
+    companySummary: `${target.company} ${target.role} 직무 면접을 준비합니다.`,
     talentTraits: [
-      { trait: '주도성', description: '시키지 않은 일도 문제를 정의하고 먼저 움직이는 태도', evidence: '일반적 직무 요구 기반 추정', verified: false },
-      { trait: '협업·소통', description: '이해관계자와 목표를 맞추고 갈등을 조율하는 능력', evidence: '일반적 직무 요구 기반 추정', verified: false },
-      { trait: '성장 지향', description: '실패에서 배우고 빠르게 학습하는 자세', evidence: '일반적 직무 요구 기반 추정', verified: false },
+      { trait: '주도성', description: '시키지 않은 일도 문제를 정의하고 먼저 움직이는 태도', evidence: '', verified: false },
+      { trait: '협업과 소통', description: '이해관계자와 목표를 맞추고 갈등을 조율하는 능력', evidence: '', verified: false },
+      { trait: '성장 지향', description: '실패에서 배우고 빠르게 학습하는 자세', evidence: '', verified: false },
     ],
     roleExpectations: [`${target.role} 실무 기본기`, '문제 해결 과정 설명 능력', '성과를 수치/변화로 설명하는 능력'],
     pastQuestions: fromNotes,
     sources: [],
-    caveats: '체험 모드에서는 웹 조사를 하지 않습니다. 실제 인재상은 AI 연결 후 다시 조사하세요.',
+    caveats: '체험 모드: 웹 조사 없이 직무 공통 기준 사용',
   };
 }
 
 function demoQuestions(target: InterviewTarget, insight: CompanyInsight): InterviewQuestion[] {
   const base: Omit<InterviewQuestion, 'id'>[] = [
-    { text: '1분 동안 간단히 자기소개 부탁드립니다.', category: 'intro', intent: '핵심 역량을 짧게 구조화해 전달하는지', traitsProbed: ['소통'], timeLimitSec: 60, fromPastQuestion: false },
-    { text: `${target.company}의 ${target.role} 직무에 지원하신 이유는 무엇인가요?`, category: 'motivation', intent: '회사·직무 이해도와 동기의 진정성', traitsProbed: ['성장 지향'], timeLimitSec: 90, fromPastQuestion: false },
-    { text: '시키지 않았지만 스스로 문제를 찾아 해결했던 경험을 말씀해 주세요.', category: 'experience', intent: '주도성과 실행 과정', traitsProbed: ['주도성'], timeLimitSec: 120, fromPastQuestion: false },
-    { text: '팀원과 의견이 크게 달랐던 경험과 어떻게 조율했는지 말씀해 주세요.', category: 'culture', intent: '갈등 상황에서의 소통 방식', traitsProbed: ['협업·소통'], timeLimitSec: 120, fromPastQuestion: false },
-    { text: '가장 크게 실패했던 경험과 그 뒤에 무엇을 바꾸었는지 말씀해 주세요.', category: 'experience', intent: '실패를 학습으로 연결하는지', traitsProbed: ['성장 지향'], timeLimitSec: 120, fromPastQuestion: false },
-    { text: '마지막으로 하고 싶은 말씀이 있으면 해주세요.', category: 'motivation', intent: '마무리 인상', traitsProbed: [], timeLimitSec: 45, fromPastQuestion: false },
+    { text: '1분 동안 간단히 자기소개 부탁드립니다.', category: 'intro', intent: '핵심 역량을 짧게 구조화해 전달하는지', traitsProbed: ['소통'], timeLimitSec: 60, fromPastQuestion: false, basis: null, askedBy: null },
+    { text: `${target.company}의 ${target.role} 직무에 지원하신 이유는 무엇인가요?`, category: 'motivation', intent: '회사와 직무를 이해하고 있는지', traitsProbed: ['성장 지향'], timeLimitSec: 90, fromPastQuestion: false, basis: null, askedBy: null },
+    { text: '시키지 않았지만 스스로 문제를 찾아 해결했던 경험을 말씀해 주세요.', category: 'experience', intent: '주도성과 실행 과정', traitsProbed: ['주도성'], timeLimitSec: 120, fromPastQuestion: false, basis: null, askedBy: null },
+    { text: '팀원과 의견이 크게 달랐던 경험과 어떻게 조율했는지 말씀해 주세요.', category: 'culture', intent: '갈등 상황에서의 소통 방식', traitsProbed: ['협업과 소통'], timeLimitSec: 120, fromPastQuestion: false, basis: null, askedBy: null },
+    { text: '가장 크게 실패했던 경험과 그 뒤에 무엇을 바꾸었는지 말씀해 주세요.', category: 'experience', intent: '실패를 학습으로 연결하는지', traitsProbed: ['성장 지향'], timeLimitSec: 120, fromPastQuestion: false, basis: null, askedBy: null },
+    { text: '마지막으로 하고 싶은 말씀이 있으면 해주세요.', category: 'motivation', intent: '마무리 인상', traitsProbed: [], timeLimitSec: 45, fromPastQuestion: false, basis: null, askedBy: null },
   ];
-  const past = insight.pastQuestions.slice(0, 2).map((p) => ({ text: p.question, category: 'past' as const, intent: '기출 질문', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: true }));
+  const past = insight.pastQuestions.slice(0, 2).map((p) => ({ text: p.question, category: 'past' as const, intent: '기출 질문', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: true, basis: '직접 메모해 두신 기출에서 나온 질문이에요', askedBy: null }));
   const list = [base[0], ...past, ...base.slice(1)].slice(0, Math.max(3, target.questionCount));
   if (list[list.length - 1] !== base[base.length - 1]) list[list.length - 1] = base[base.length - 1];
   return list.map((q, i) => ({ ...q, id: `q${i + 1}` }));
@@ -72,23 +107,28 @@ function demoFeedback(q: InterviewQuestion, transcript: string, m: SpeechMetrics
   const length = transcript.length;
   const content = Math.min(95, 35 + (hasSituation ? 15 : 0) + (hasAction ? 20 : 0) + (hasResult ? 15 : 0) + (hasNumber ? 10 : 0) + Math.min(10, length / 40));
   const improvements: string[] = [];
-  if (!hasResult) improvements.push('결과를 말하지 않았습니다. "그 결과 ~가 ~만큼 바뀌었다"로 마무리하세요.');
-  if (!hasNumber) improvements.push('수치나 기간 같은 구체적 근거가 없어 설득력이 약합니다.');
-  if (!hasAction) improvements.push('"제가 직접 한 일"이 드러나지 않습니다. 팀 이야기보다 내 행동을 중심으로 말하세요.');
+  if (!hasResult) improvements.push('결과를 말하지 않았어요. "그래서 이렇게 바뀌었어요"로 끝내 보세요.');
+  if (!hasNumber) improvements.push('숫자나 기간이 없어서 얼마나 달라졌는지 와닿지 않아요.');
+  if (!hasAction) improvements.push('내가 직접 한 일이 잘 안 보여요. 팀 이야기보다 내가 한 행동을 중심으로 말해 보세요.');
   improvements.push(...m.notes.slice(0, 2));
   return {
     contentScore: Math.round(content),
     deliveryScore: m.deliveryScore,
     fitScore: Math.round((content + m.deliveryScore) / 2),
-    summary: '체험 모드의 규칙 기반 평가입니다. 실제 내용 평가는 AI를 연결하면 제공됩니다.',
-    structure: { hasSituation, hasAction, hasResult, comment: hasSituation && hasAction && hasResult ? '상황-행동-결과 흐름이 갖춰졌습니다.' : '상황-행동-결과 중 빠진 요소가 있습니다.' },
-    traitFit: q.traitsProbed.map((trait) => ({ trait, level: hasAction ? 'partial' : 'missing', comment: '체험 모드에서는 키워드 기반으로만 판단합니다.' })),
+    summary: '체험 모드라 간단히만 봤어요. AI를 연결하면 내용까지 꼼꼼히 봐 드려요.',
+    structure: { hasSituation, hasAction, hasResult, comment: hasSituation && hasAction && hasResult ? '상황, 행동, 결과가 다 들어 있어요.' : '상황, 행동, 결과 중 빠진 게 있어요.' },
+    traitFit: q.traitsProbed.map((trait) => ({ trait, level: hasAction ? 'partial' : 'missing', comment: '체험 모드라 간단히만 봤어요.' })),
     awkwardExpressions: [],
     consistencyIssues: [],
-    spokenStyle: { soundsMemorized: false, comment: '체험 모드에서는 판단하지 않습니다.' },
-    strengths: [length > 150 ? '충분한 분량으로 답했습니다.' : '간결하게 답했습니다.'],
+    spokenStyle: { soundsMemorized: false, comment: '체험 모드에서는 보지 않아요.' },
+    strengths: [length > 150 ? '충분히 자세하게 답했어요.' : '짧고 간결하게 답했어요.'],
     improvements,
-    improvedAnswer: '체험 모드에서는 개선 답변을 만들지 않습니다.',
+    improvedAnswer: 'AI를 연결하면 내 말투는 그대로 두고 순서만 다듬은 답변을 보여 드려요.',
+    interviewerNote: {
+      impression: hasAction ? '본인이 한 일은 들렸지만 결과가 더 궁금하다' : '무엇을 했는지 구체적으로 더 듣고 싶다',
+      liked: length > 150 ? '충분히 자세하게 설명했다' : '핵심만 짧게 말했다',
+      concern: hasNumber ? '' : '성과를 숫자나 변화로 확인하고 싶다',
+    },
     followUpQuestion: hasAction && !hasNumber ? '그 결과를 수치로 말씀해 주실 수 있을까요?' : null,
   };
 }
@@ -101,14 +141,74 @@ function demoSummary(answers: AnswerRecord[], insight: CompanyInsight): SessionS
   const over = answers.filter((a) => a.metrics.timeStatus === 'over').length;
   return {
     overallScore: Math.round((delivery + content) / 2),
-    headline: '체험 모드 요약입니다. 발화 지표는 실제 측정값입니다.',
+    headline: '체험 모드로 정리했어요. 말하기 기록은 실제로 잰 값이에요.',
     topPriorities: [
-      fillers > 5 ? `필러워드를 줄이세요 (이번 세션 ${fillers}회). 생각할 땐 "음" 대신 1초 침묵이 낫습니다.` : '필러워드는 양호합니다. 지금 수준을 유지하세요.',
-      over ? `${over}개 답변이 권장 시간을 넘겼습니다. 결론을 첫 문장에 말하세요.` : '시간 관리는 양호합니다.',
-      '모든 경험 답변을 상황-행동-결과 순서로, 결과는 수치로 마무리하세요.',
+      fillers > 5 ? `"음", "어"가 ${fillers}번 나왔어요. 생각할 땐 말 대신 1초 쉬어 보세요.` : '말버릇은 거의 없었어요. 지금처럼만 하면 돼요.',
+      over ? `${over}개 답변이 시간을 넘겼어요. 결론을 첫 문장에 말해 보세요.` : '시간은 잘 맞췄어요.',
+      '경험을 말할 땐 상황, 한 일, 결과 순서로 말해 보세요.',
     ],
-    traitCoverage: insight.talentTraits.map((t) => ({ trait: t.trait, level: 'partial', comment: '체험 모드에서는 상세 판단을 하지 않습니다.' })),
-    deliveryComment: `평균 전달력 ${delivery}점, 필러워드 총 ${fillers}회, 시간 초과 ${over}회.`,
-    nextPracticePlan: ['같은 질문으로 다시 답해 전후 비교하기', '대표 경험 2개를 STAR로 정리해 두기'],
+    traitCoverage: insight.talentTraits.map((t) => ({ trait: t.trait, level: 'partial', comment: 'AI를 연결하면 자세히 볼 수 있어요.' })),
+    deliveryComment: `전달력은 평균 ${delivery}점이에요. 말버릇은 ${fillers}번, 시간을 넘긴 답은 ${over}개였어요.`,
+    nextPracticePlan: ['같은 질문에 다시 답하고 달라진 점 보기', '자주 꺼낼 경험 2개를 경험 카드로 정리하기'],
   };
+}
+
+// ───────── 1단계 체험용 ─────────
+
+const DISCOVERY_SCRIPT = [
+  { reply: '반가워요! 거창한 경력이 아니어도 괜찮아요. 최근 1년 동안 가장 시간을 많이 쓴 활동이 뭐였나요?', suggestions: ['아르바이트', '조별과제나 동아리', '개인 프로젝트', '딱히 없는 것 같아요'] },
+  { reply: '좋아요. 그 활동에서 "이건 좀 불편하다" 싶었던 장면이 있었나요? 어떤 상황이었는지 들려주세요.', suggestions: ['일이 자꾸 밀렸어요', '사람들 사이에 오해가 있었어요', '방법이 비효율적이었어요'] },
+  { reply: '그때 직접 해본 게 있다면 무엇이었나요? 작은 것도 좋아요.', suggestions: ['정리 방식을 바꿨어요', '먼저 이야기를 꺼냈어요', '도구를 만들어 봤어요'] },
+  { reply: '해보고 나서 뭐가 달라졌나요? 숫자가 아니어도 주변 반응이나 변화를 말해 주세요.', suggestions: ['시간이 줄었어요', '칭찬을 들었어요', '실수가 줄었어요'] },
+];
+
+function demoDiscovery(messages: { role: 'coach' | 'user'; text: string }[]): DiscoveryTurn {
+  const userTurns = messages.filter((m) => m.role === 'user').map((m) => m.text);
+  const step = userTurns.length % DISCOVERY_SCRIPT.length;
+  const cards: CardDraft[] = [];
+  if (userTurns.length > 0 && userTurns.length % 4 === 0) {
+    const [activity, situation, action, result] = userTurns.slice(-4);
+    cards.push({ title: `${activity.slice(0, 20)}에서 ${action.slice(0, 16)}`, org: activity.slice(0, 30), period: '', situation, action, result, skills: [], traits: ['문제 해결'] });
+  }
+  const turn = DISCOVERY_SCRIPT[step];
+  return {
+    reply: cards.length ? `방금 이야기를 경험 카드로 정리했어요. 다른 장면도 하나 더 떠올려 볼까요? ${DISCOVERY_SCRIPT[0].reply.replace('반가워요! ', '')}` : turn.reply,
+    cards,
+    suggestions: turn.suggestions,
+  };
+}
+
+interface DemoRoadmapInput {
+  goal: { company: string; role: string; postingText: string };
+  cards: { title: string }[];
+  weaknesses: string[];
+}
+
+function demoRoadmap({ goal, cards, weaknesses }: DemoRoadmapInput): RoadmapPlan {
+  const lines = goal.postingText
+    .split('\n')
+    .map((l) => l.replace(/^[\s\-•*·]+/, '').trim())
+    .filter((l) => l.length >= 8 && l.length <= 80)
+    .slice(0, 4);
+  const requirements: RoadmapPlan['requirements'] = [
+    ...lines.map((l) => ({ text: l, kind: 'requirement' as const, sourceQuote: l, meaning: '이 일을 실제로 해 본 경험이 있는지 보고 싶어 해요' })),
+    { text: '주도성', kind: 'trait' as const, sourceQuote: null, meaning: '시키지 않아도 먼저 문제를 찾아 움직이는 사람을 원해요' },
+    { text: '협업과 소통', kind: 'trait' as const, sourceQuote: null, meaning: '다른 사람과 의견을 맞춰 가며 일할 수 있는지 봐요' },
+  ];
+  const first = cards[0]?.title;
+  return {
+    requirements,
+    gaps: requirements.map((r, i) => ({ target: r.text, coverage: first && i === requirements.length - 1 ? 'weak' : 'none', cardTitles: first && i === requirements.length - 1 ? [first] : [], comment: '' })),
+    quests: [
+      ...lines.slice(0, 1).map((l) => ({ title: '이 요건을 보여 줄 미니 프로젝트를 만들어 GitHub에 올리기', doneWhen: '저장소 링크와 한 줄 설명', why: '공고에 적힌 요건이라 면접에서 꼭 확인하는 부분이에요.', category: 'portfolio' as const, target: l, sourceQuote: l, links: [], effort: '2주', round: '서류' as const })),
+      ...lines.slice(1, 2).map((l) => ({ title: 'SQLD 자격증 따기', doneWhen: '자격증 이름과 합격일', why: '데이터베이스를 다룰 줄 안다는 걸 가장 빨리 보여 줄 수 있어요.', category: 'cert' as const, target: l, sourceQuote: null, links: [{ title: '데이터자격검정', url: 'https://www.dataq.or.kr' }], effort: '1달', round: '서류' as const })),
+      { title: '동아리나 팀에서 먼저 제안해서 바꿔 본 일 하나 해 보기', doneWhen: '어떤 일을 했는지 적은 글', why: '주도성을 보여 줄 장면이 있으면 인성 질문에서 훨씬 편해져요.', category: 'experience' as const, target: '주도성', sourceQuote: null, links: [], effort: '1주', round: '면접' as const },
+      { title: '게임 서버 동시접속 처리 방식 공부하고 정리하기', doneWhen: '배운 것 세 줄', why: '면접에서 자주 묻는 주제라 미리 말로 설명할 수 있으면 좋아요.', category: 'study' as const, target: lines[2] ?? '직무 지식', sourceQuote: null, links: [], effort: '3일', round: '면접' as const },
+      ...(weaknesses.length ? [{ title: '"음" 없이 1분 자기소개 3번 해 보기', doneWhen: '이 과제를 담은 뒤 모의면접 한 번 하기', why: '지난 연습에서 반복된 말버릇을 줄여요.', category: 'practice' as const, target: weaknesses[0], sourceQuote: null, links: [], effort: '10분', round: '면접' as const }] : []),
+    ],
+  };
+}
+
+function demoQuestCard({ questTitle, target, result }: { questTitle: string; target: string; result: string }): CardDraft {
+  return { title: questTitle.replace(/ 만들기$/, ''), org: '', period: '', situation: `"${target}" 요건을 채우려고 시작했어요`, action: result, result: '', skills: [], traits: [target] };
 }
