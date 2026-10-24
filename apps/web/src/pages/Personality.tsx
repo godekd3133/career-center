@@ -1,3 +1,4 @@
+import { AlertCircle } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { PERSONALITY_ITEMS, scorePersonality, rng, type PersonalityResult } from '@cc/core';
 import { uid, useTests } from '../lib/store.ts';
@@ -32,16 +33,16 @@ export function PersonalityPage() {
       <div className="page">
         <div className="eyebrow">인성검사 결과</div>
         <h1>응답 신뢰도 {result.consistency}점</h1>
-        <p className="lead">실제 인성검사는 "좋은 성향"보다 일관되고 솔직한 응답인지를 먼저 봅니다.</p>
+        <p className="lead">실제 인성검사는 좋은 성향보다 솔직하고 한결같이 답했는지를 먼저 봐요.</p>
         {result.warnings.length > 0 && (
           <div className="card warn-block">
             {result.warnings.map((w) => (
-              <p key={w}>⚠ {w}</p>
+              <p key={w} className="warn-line"><AlertCircle size={18} /> {w}</p>
             ))}
           </div>
         )}
         <div className="card">
-          <h2>성향 프로필</h2>
+          <h2>나의 성향</h2>
           {result.scores.map((s) => (
             <div key={s.dimension} className="bar-row">
               <span>{s.label}</span>
@@ -52,22 +53,22 @@ export function PersonalityPage() {
             </div>
           ))}
           <p className="muted small">
-            과장 응답 지표 {result.lieScore} · 문항당 평균 {result.avgSecPerItem}초
+            너무 좋게 답한 정도 {result.lieScore}점, 한 문항에 평균 {result.avgSecPerItem}초
           </p>
         </div>
         {result.inconsistentPairs.length > 0 && (
           <div className="card">
-            <h2>다르게 답한 비슷한 문항</h2>
+            <h2>비슷한데 다르게 답한 문항</h2>
             {result.inconsistentPairs.map(([a, b]) => (
               <div key={a} className="diff">
-                <div>· {a}</div>
-                <div>· {b}</div>
+                <div>{a}</div>
+                <div>{b}</div>
               </div>
             ))}
           </div>
         )}
-        <a className="btn" href="#/tests">
-          인적성 홈으로
+        <a className="btn" href="#/practice">
+          연습으로
         </a>
       </div>
     );
@@ -76,7 +77,7 @@ export function PersonalityPage() {
     return (
       <div className="page center narrow">
         <h1>인성검사 연습</h1>
-        <p className="lead">{items.length}문항 · 깊게 고민하지 말고 3~5초 안에 직관적으로 답하세요. 비슷한 문항이 섞여 있어 일관성을 확인합니다.</p>
+        <p className="lead">{items.length}문항이에요. 깊게 고민하지 말고 3~5초 안에 떠오르는 대로 답해 주세요. 비슷한 문항이 섞여 있어요.</p>
         <button
           className="btn btn--primary btn--lg"
           onClick={() => {

@@ -44,7 +44,7 @@ export function AptitudePage() {
     return (
       <div className="page center narrow">
         <h1>적성검사 연습</h1>
-        <p className="lead">수열 추리 · 응용 수리 · 자료 해석 · 언어 추리 각 3문항, 제한시간 12분. 문제는 매번 새로 만들어집니다.</p>
+        <p className="lead">수열 추리, 응용 수리, 자료 해석, 언어 추리를 3문제씩 12분 동안 풀어요. 문제는 매번 새로 나와요.</p>
         <button className="btn btn--primary btn--lg" onClick={start}>
           시작
         </button>
@@ -66,24 +66,24 @@ export function AptitudePage() {
                 <div className="bar-fill" style={{ width: `${(k.correct / k.total) * 100}%` }} />
               </div>
               <span className="num">
-                {k.correct}/{k.total} · {k.avgSec}초
+                {k.correct}/{k.total}, 문제당 {k.avgSec}초
               </span>
             </div>
           ))}
         </div>
-        <h2>해설</h2>
+        <h2>풀이</h2>
         {questions.map((q, n) => {
           const p = picks[q.id];
           const ok = p?.choice === q.answerIndex;
           return (
             <div key={q.id} className={`card apt ${ok ? 'ok' : 'ng'}`}>
               <div className="muted small">
-                {n + 1}. {ok ? '정답' : p ? '오답' : '미응답'}
+                {n + 1}. {ok ? '맞았어요' : p ? '틀렸어요' : '안 풀었어요'}
               </div>
               <p className="pre">{q.prompt}</p>
               <p>
                 정답: <strong>{q.choices[q.answerIndex]}</strong>
-                {p && !ok && <span className="muted"> · 내 답: {q.choices[p.choice]}</span>}
+                {p && !ok && <span className="muted"> (내 답 {q.choices[p.choice]})</span>}
               </p>
               <p className="muted small">{q.explanation}</p>
             </div>
@@ -93,8 +93,8 @@ export function AptitudePage() {
           <button className="btn btn--primary" onClick={start}>
             새 문제로 다시
           </button>
-          <a className="btn btn--ghost" href="#/tests">
-            인적성 홈
+          <a className="btn btn--ghost" href="#/practice">
+            연습으로
           </a>
         </div>
       </div>
@@ -134,7 +134,7 @@ export function AptitudePage() {
         <div className="choices">
           {q.choices.map((c, k) => (
             <button key={k} className={`choice ${picks[q.id]?.choice === k ? 'selected' : ''}`} onClick={() => choose(k)}>
-              <span className="num">{'①②③④⑤'[k]}</span> {c}
+              <span className="num choice-num">{k + 1}</span> {c}
             </button>
           ))}
         </div>

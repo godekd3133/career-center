@@ -1,0 +1,381 @@
+import { Check, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { buildEveCard, debriefPracticeQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
+import { api } from '../lib/api.ts';
+import { saveSession, uid, useSettings } from '../lib/store.ts';
+import { useJourney } from '../lib/journey.ts';
+import { go } from '../lib/router.ts';
+import { Coach } from './Character.tsx';
+
+const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
+
+/** 목표 ⑤ 면접 보기: 날짜, 전날 핵심 카드, 역질문, 실제 면접 복기와 결과 */
+export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const dday = goal.interviewDate ? Math.ceil((Date.parse(goal.interviewDate) - Date.now()) / 86400000) : null;
+  const after = dday !== null && dday < 0;
+  const debriefs = goal.debriefs ?? [];
+
+  const sections = [
+    <section key="eve" className="day-sec">
+      <EveCardView goal={goal} />
+    </section>,
+    <section key="reverse" className="day-sec">
+      <ReverseQuestionsView goal={goal} update={update} />
+    </section>,
+    <section key="debrief" className="day-sec">
+      <DebriefView goal={goal} update={update} />
+    </section>,
+  ];
+  // 면접이 지났거나 복기가 있으면 복기를 먼저
+  if (after || debriefs.length) sections.unshift(sections.pop()!);
+
+  return (
+    <>
+      <label className="small day-date">
+        면접 날짜
+        <input type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
+      </label>
+      {sections}
+    </>
+  );
+}
+
+function EveCardView({ goal }: { goal: Goal }) {
+  const j = useJourney();
+  const [open, setOpen] = useState(false);
+  const eve = buildEveCard(goal, j.cards, j.sessions, j.weakness);
+  if (!open)
+    return (
+      <div className="row spread">
+        <div>
+          <h3>면접 전날 핵심 카드</h3>
+          <p className="muted small">외울 문장 대신 꼭 떠올릴 키워드만 한 장에 모았어요.</p>
+        </div>
+        <button className="btn btn--sm" onClick={() => setOpen(true)}>
+          카드 보기
+        </button>
+      </div>
+    );
+  return (
+    <div className="eve">
+      <div className="row spread">
+        <h3>{goal.company} 면접 핵심 카드</h3>
+        <button className="btn btn--ghost btn--sm" onClick={() => window.print()}>
+          PDF로 저장하기
+        </button>
+      </div>
+      {eve.traits.length > 0 && (
+        <div className="eve-block">
+          <h4>이 회사가 찾는 모습</h4>
+          <div className="chips">
+            {eve.traits.map((t) => (
+              <span key={t} className="chip static">
+                {t}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+      <div className="eve-block">
+        <h4>꺼낼 이야기 세 개</h4>
+        {eve.stories.length ? (
+          <ol>
+            {eve.stories.map((s) => (
+              <li key={s.title}>
+                <strong>{s.title}</strong>
+                {s.keywords.length > 0 && <span className="muted small"> {s.keywords.join(', ')}</span>}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="muted small">
+            경험 카드가 아직 없어요. <a href="#/me/discover">대화로 경험 찾기</a>를 해 보세요.
+          </p>
+        )}
+      </div>
+      {eve.expected.length > 0 && (
+        <div className="eve-block">
+          <h4>나올 것 같은 질문</h4>
+          <ul>
+            {eve.expected.map((q) => (
+              <li key={q}>{q}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {eve.watchOuts.length > 0 && (
+        <div className="eve-block">
+          <h4>내일 조심할 것</h4>
+          <ul>
+            {eve.watchOuts.map((w) => (
+              <li key={w}>{w}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {eve.reverse.length > 0 && (
+        <div className="eve-block">
+          <h4>마지막에 할 질문</h4>
+          <ul>
+            {eve.reverse.map((q) => (
+              <li key={q}>{q}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ReverseQuestionsView({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const [settings] = useSettings();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const list = goal.reverseQuestions ?? [];
+  const make = async () => {
+    if (!goal.research) return;
+    setBusy(true);
+    setError('');
+    try {
+      const r = await api.reverseQuestions({ provider: settings.provider, company: goal.company, role: goal.role, insight: goal.research, postingText: goal.postingText });
+      update({ reverseQuestions: r.items.map((i, k) => ({ ...i, picked: k < 2 })) });
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const toggle = (k: number) => update({ reverseQuestions: list.map((r, i) => (i === k ? { ...r, picked: !r.picked } : r)) });
+  return (
+    <>
+      <h3>"궁금한 점 있으세요?"에 답할 질문</h3>
+      {error && <div className="alert">{error}</div>}
+      {list.length === 0 ? (
+        <>
+          <p className="muted small">면접 마지막 질문도 준비해 두면 좋은 인상을 남길 수 있어요.</p>
+          <button className="btn btn--sm" disabled={busy || !goal.research} onClick={make}>
+            {busy ? '고르고 있어요…' : '역질문 추천받기'}
+          </button>
+          {!goal.research && <p className="muted small">회사부터 알아보면 추천해 드릴 수 있어요.</p>}
+        </>
+      ) : (
+        <>
+          <p className="muted small">마음에 드는 질문을 고르면 핵심 카드에 들어가요.</p>
+          <ul className="reverse">
+            {list.map((r, k) => (
+              <li key={r.question}>
+                <button className={`pick ${r.picked ? 'on' : ''}`} onClick={() => toggle(k)} aria-pressed={r.picked}>
+                  {r.picked ? <Check size={16} strokeWidth={3} /> : <Plus size={16} strokeWidth={3} />}
+                </button>
+                <div>
+                  <div>{r.question}</div>
+                  <div className="muted small">{r.why}</div>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <button className="btn btn--ghost btn--sm" disabled={busy} onClick={make}>
+            {busy ? '고르고 있어요…' : '다른 질문 추천받기'}
+          </button>
+        </>
+      )}
+    </>
+  );
+}
+
+const emptyDebrief = (): Debrief => ({ id: uid(), date: new Date().toISOString().slice(0, 10), round: '1차 면접', questions: [], outcome: 'waiting', note: '' });
+
+function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const [settings] = useSettings();
+  const [draft, setDraft] = useState<Debrief | null>(null);
+  const [lines, setLines] = useState('');
+  const debriefs = goal.debriefs ?? [];
+  const retry = debriefPracticeQuestions(goal);
+
+  const save = () => {
+    if (!draft) return;
+    update({ debriefs: [draft, ...debriefs.filter((d) => d.id !== draft.id)] });
+    setDraft(null);
+    setLines('');
+  };
+  const setOutcome = (id: string, outcome: Debrief['outcome']) => update({ debriefs: debriefs.map((d) => (d.id === id ? { ...d, outcome } : d)) });
+
+  const practiceRetry = () => {
+    if (!goal.research) return;
+    const id = uid();
+    saveSession({
+      id,
+      createdAt: new Date().toISOString(),
+      provider: settings.provider,
+      target: { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes: goal.extraNotes, interviewType: 'mixed', questionCount: retry.length },
+      insight: goal.research,
+      questions: retry,
+      answers: [],
+      status: 'in-progress',
+      goalId: goal.id,
+    });
+    go(`interview/${id}`);
+  };
+
+  if (draft)
+    return (
+      <div className="debrief-form">
+        <h3>면접 복기하기</h3>
+        <p className="muted small">기억이 생생할 때 받은 질문을 적어 두면, 다음 면접에서 똑같이 아쉬워하지 않아요.</p>
+        <div className="grid2">
+          <label className="small">
+            어떤 전형이었나요?
+            <select value={draft.round} onChange={(e) => setDraft({ ...draft, round: e.target.value as InterviewRound })}>
+              {ROUNDS.map((r) => (
+                <option key={r}>{r}</option>
+              ))}
+            </select>
+          </label>
+          <label className="small">
+            날짜
+            <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
+          </label>
+        </div>
+        <label className="small">
+          받은 질문을 한 줄에 하나씩 적어 주세요
+          <textarea
+            rows={4}
+            value={lines}
+            placeholder={'자기소개 해 주세요\n왜 우리 회사인가요?'}
+            onChange={(e) => {
+              setLines(e.target.value);
+              const texts = e.target.value.split('\n').map((t) => t.trim()).filter(Boolean);
+              setDraft({ ...draft, questions: texts.map((text) => draft.questions.find((q) => q.text === text) ?? { text, felt: 'good' }) });
+            }}
+          />
+        </label>
+        {draft.questions.length > 0 && (
+          <>
+            <p className="small">아쉬웠던 질문을 눌러 주세요. 다시 연습할 수 있게 모아 둘게요.</p>
+            <div className="chips">
+              {draft.questions.map((q, i) => (
+                <button
+                  key={q.text}
+                  className={`chip ${q.felt === 'meh' ? 'selected' : ''}`}
+                  onClick={() => setDraft({ ...draft, questions: draft.questions.map((x, k) => (k === i ? { ...x, felt: x.felt === 'meh' ? 'good' : 'meh' } : x)) })}
+                >
+                  {q.felt === 'meh' ? '아쉬워요 ' : ''}
+                  {q.text}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+        <label className="small">
+          기억해 둘 것 (안 써도 돼요)
+          <textarea rows={2} value={draft.note} placeholder="면접관 분위기, 다음에 바꾸고 싶은 점" onChange={(e) => setDraft({ ...draft, note: e.target.value })} />
+        </label>
+        <div className="row">
+          <button className="btn btn--primary btn--sm" disabled={!draft.questions.length} onClick={save}>
+            복기 저장하기
+          </button>
+          <button className="btn btn--ghost btn--sm" onClick={() => setDraft(null)}>
+            나중에 하기
+          </button>
+        </div>
+      </div>
+    );
+
+  return (
+    <>
+      <div className="row spread">
+        <div>
+          <h3>면접 보고 왔어요</h3>
+          <p className="muted small">받은 질문을 적어 두면 내 기출이 되고, 아쉬운 질문은 바로 다시 연습할 수 있어요.</p>
+        </div>
+        <button className="btn btn--primary btn--sm" onClick={() => setDraft(emptyDebrief())}>
+          복기하기
+        </button>
+      </div>
+      {debriefs.map((d) => (
+        <div key={d.id} className="debrief">
+          <div className="row spread">
+            <strong>
+              {d.round} <span className="muted small">{d.date}</span>
+            </strong>
+            <div className="seg" role="radiogroup" aria-label="결과">
+              {(
+                [
+                  ['waiting', '기다리는 중'],
+                  ['pass', '붙었어요'],
+                  ['fail', '떨어졌어요'],
+                ] as const
+              ).map(([k, label]) => (
+                <button key={k} role="radio" aria-checked={d.outcome === k} className={d.outcome === k ? 'on' : ''} onClick={() => setOutcome(d.id, k)}>
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="small muted">
+            질문 {d.questions.length}개, 아쉬웠던 질문 {d.questions.filter((q) => q.felt === 'meh').length}개
+          </div>
+          {d.outcome === 'pass' && (
+            <div className="cheer">
+              <Coach pose="cheer" size={64} />
+              <p>
+                축하해요! 다음 전형도 같은 방법으로 준비해 봐요. 다음 면접을 보고 오면 여기서 다시 복기할 수 있어요.
+              </p>
+            </div>
+          )}
+          {d.outcome === 'fail' && <Recovery goal={goal} hasRetry={retry.length > 0} onRetry={practiceRetry} />}
+        </div>
+      ))}
+      {retry.length > 0 && (
+        <button className="btn btn--sm" disabled={!goal.research} onClick={practiceRetry}>
+          아쉬웠던 질문 {retry.length}개 다시 연습하기
+        </button>
+      )}
+    </>
+  );
+}
+
+const REFLECT = [
+  { key: 'story', label: '꺼낼 이야기가 부족했어요', action: '경험 카드 더 찾기', href: '#/me/discover' },
+  { key: 'speak', label: '말이 잘 안 나왔어요', action: '말하기 연습하기', href: '' },
+  { key: 'fit', label: '회사가 원하는 걸 잘 몰랐어요', action: '다음 목표 정하기', href: '#/goal/new' },
+] as const;
+
+/** 불합격 후: 탓하지 않고, 다음에 할 한 가지로 이어 준다. 상담처럼 보이지 않게 짧게 */
+function Recovery({ goal, hasRetry, onRetry }: { goal: Goal; hasRetry: boolean; onRetry: () => void }) {
+  const [pick, setPick] = useState<string | null>(null);
+  const chosen = REFLECT.find((r) => r.key === pick);
+  return (
+    <div className="recovery">
+      <div className="row">
+        <Coach pose="note" size={56} />
+        <p>
+          수고 많았어요. {goal.company} 면접을 준비하면서 쌓은 경험 카드와 연습 기록은 그대로 남아 있어요. 다음엔 어떤 걸 더 챙겨 볼까요?
+        </p>
+      </div>
+      <div className="chips">
+        {REFLECT.map((r) => (
+          <button key={r.key} className={`chip ${pick === r.key ? 'selected' : ''}`} onClick={() => setPick(r.key)}>
+            {r.label}
+          </button>
+        ))}
+      </div>
+      {chosen &&
+        (chosen.key === 'speak' ? (
+          hasRetry ? (
+            <button className="btn btn--primary btn--sm" onClick={onRetry}>
+              아쉬웠던 질문으로 연습하기
+            </button>
+          ) : (
+            <a className="btn btn--primary btn--sm" href="#/me/weakness">
+              약점 지도 보기
+            </a>
+          )
+        ) : (
+          <a className="btn btn--primary btn--sm" href={chosen.href}>
+            {chosen.action}
+          </a>
+        ))}
+    </div>
+  );
+}

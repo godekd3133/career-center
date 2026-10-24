@@ -45,6 +45,7 @@ export interface RecorderResult {
   pauses: PauseSpan[];
   durationMs: number;
   levels: number[];
+  audio: Blob | null;
 }
 
 const SAMPLE_MS = 100;
@@ -52,6 +53,8 @@ const SAMPLE_MS = 100;
 export class AnswerRecorder {
   private recognition: SpeechRecognitionLike | null = null;
   private stream: MediaStream | null = null;
+  private media: MediaRecorder | null = null;
+  private chunks: Blob[] = [];
   private audioCtx: AudioContext | null = null;
   private timer: number | null = null;
   private startedAt = 0;
@@ -68,6 +71,13 @@ export class AnswerRecorder {
 
   async start(): Promise<void> {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    // 받아쓰기 모델로 보낼 녹음 (분석 후 바로 버린다)
+    if (typeof MediaRecorder !== 'undefined') {
+      const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
+      this.media = new MediaRecorder(this.stream, mime ? { mimeType: mime } : undefined);
+      this.media.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
+      this.media.start(1000);
+    }
     this.audioCtx = new AudioContext();
     const src = this.audioCtx.createMediaStreamSource(this.stream);
     const analyser = this.audioCtx.createAnalyser();
@@ -177,6 +187,12 @@ export class AnswerRecorder {
         window.setTimeout(done, 1200);
       });
     }
+    const audio = await new Promise<Blob | null>((resolve) => {
+      const m = this.media;
+      if (!m || m.state === 'inactive') return resolve(this.chunks.length ? new Blob(this.chunks, { type: this.chunks[0].type }) : null);
+      m.onstop = () => resolve(this.chunks.length ? new Blob(this.chunks, { type: m.mimeType }) : null);
+      m.stop();
+    });
     this.stream?.getTracks().forEach((t) => t.stop());
     await this.audioCtx?.close().catch(() => undefined);
 
@@ -196,12 +212,18 @@ export class AnswerRecorder {
       pauses,
       durationMs: Math.round(durationMs),
       levels: this.levels,
+      audio,
     };
   }
 
   cancel() {
     this.stopped = true;
     if (this.timer) window.clearInterval(this.timer);
+    try {
+      if (this.media && this.media.state !== 'inactive') this.media.stop();
+    } catch {
+      /* noop */
+    }
     try {
       this.recognition?.abort();
     } catch {
@@ -212,23 +234,4 @@ export class AnswerRecorder {
   }
 }
 
-export function speak(text: string): Promise<void> {
-  return new Promise((resolve) => {
-    if (!('speechSynthesis' in window)) return resolve();
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ko-KR';
-    u.rate = 1.02;
-    const ko = window.speechSynthesis.getVoices().find((v) => v.lang.startsWith('ko'));
-    if (ko) u.voice = ko;
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
-    window.speechSynthesis.speak(u);
-    // 일부 브라우저에서 onend가 오지 않는 경우 대비
-    window.setTimeout(resolve, Math.max(4000, text.length * 220));
-  });
-}
-
-export function stopSpeaking() {
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
-}
+export { speak, stopSpeaking } from './voice.ts';
