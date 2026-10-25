@@ -232,3 +232,36 @@ export const DocFollowUps = z.object({
   ).describe('5~8개, 면접관이 가장 물을 만한 순서'),
 });
 export type DocFollowUps = z.infer<typeof DocFollowUps>;
+
+// ───────── 2단계: 토론 면접 ─────────
+
+export const DebateSetup = z.object({
+  topic: z.string().describe('토론 주제 한 문장 (찬반이 갈리거나 해결책을 고르는 주제)'),
+  background: z.string().describe('사회자가 읽어 줄 배경 설명 2~3문장'),
+  participants: z
+    .array(
+      z.object({
+        name: z.string().describe('참가자 이름 (예: 지원자 A)'),
+        stance: z.string().describe('이 참가자의 입장 한 문장'),
+        personality: z.string().describe('말하는 성격 (예: 근거를 중시함, 남의 말을 자주 끊음, 조용히 동의함)'),
+      }),
+    )
+    .describe('AI가 맡을 다른 지원자 3명. 입장과 성격이 서로 다르게'),
+});
+export type DebateSetup = z.infer<typeof DebateSetup>;
+
+export const DebateTurn = z.object({
+  utterance: z.string().describe('이 참가자가 지금 할 말. 말로 하듯 2~4문장'),
+});
+
+export const DebateFeedback = z.object({
+  score: z.number().describe('0~100'),
+  summary: z.string(),
+  listening: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('다른 사람 말을 받아서 이어 갔는지'),
+  logic: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('주장과 근거가 분명했는지'),
+  collaboration: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('갈등을 키우지 않고 합의로 이끌었는지'),
+  leadership: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('흐름을 정리하거나 방향을 제시했는지'),
+  bestLine: z.string().describe('지원자 발언 중 가장 좋았던 문장 그대로 인용. 없으면 빈 문자열'),
+  improvements: z.array(z.string()).describe('다음 토론에서 바꿀 점 2~3개'),
+});
+export type DebateFeedback = z.infer<typeof DebateFeedback>;

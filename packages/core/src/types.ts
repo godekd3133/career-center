@@ -29,6 +29,14 @@ export interface Experience {
   createdAt?: string;
 }
 
+export interface ResumeItem {
+  id: string;
+  kind: 'cert' | 'experience';
+  /** 자격증 이름이나 경험 카드 id */
+  sourceId: string;
+  addedAt: string;
+}
+
 export interface Profile {
   name: string;
   careerStage: 'student' | 'new-grad' | 'junior' | 'mid' | 'senior' | '';
@@ -42,6 +50,8 @@ export interface Profile {
   portfolioText: string;
   /** 퀘스트로 제출하거나 직접 적은 자격증. 앱이 진위를 확인하지 않는다 */
   certifications?: { name: string; date: string; questId?: string }[];
+  /** 사용자가 "이력서에 넣기"로 고른 항목만 모은 이력서 초안 */
+  resumeDraft?: ResumeItem[];
   updatedAt: string;
 }
 
@@ -80,6 +90,8 @@ export interface AnswerRecord {
   pauses: PauseSpan[];
   durationMs: number;
   metrics: SpeechMetrics;
+  /** 말 대신 글로 답했는지. 글로 답하면 말버릇, 시간, 끊김은 재지 않는다 */
+  typed?: boolean;
   feedback?: AnswerFeedback;
   feedbackError?: string;
 }
@@ -137,4 +149,37 @@ export function emptyProfile(): Profile {
     portfolioText: '',
     updatedAt: new Date(0).toISOString(),
   };
+}
+
+/** 이력서 초안 문장. 사용자가 쓴 사실만 짧게 옮긴다 */
+export function resumeLines(p: Profile): { certs: string[]; experiences: { title: string; meta: string; bullets: string[]; link?: string }[] } {
+  const items = p.resumeDraft ?? [];
+  const certs = items
+    .filter((i) => i.kind === 'cert')
+    .map((i) => p.certifications?.find((c) => c.name === i.sourceId))
+    .filter((c): c is NonNullable<typeof c> => !!c)
+    .map((c) => `${c.name}${c.date ? ` (${c.date})` : ''}`);
+  const experiences = items
+    .filter((i) => i.kind === 'experience')
+    .map((i) => p.experiences.find((e) => e.id === i.sourceId))
+    .filter((e): e is Experience => !!e)
+    .map((e) => ({
+      title: e.title,
+      meta: [e.org, e.period].filter(Boolean).join(', '),
+      bullets: [e.action, e.result].filter(Boolean),
+      link: e.evidenceUrl,
+    }));
+  return { certs, experiences };
+}
+
+export function inResume(p: Profile, kind: ResumeItem['kind'], sourceId: string): boolean {
+  return !!p.resumeDraft?.some((i) => i.kind === kind && i.sourceId === sourceId);
+}
+
+export function toggleResume(p: Profile, kind: ResumeItem['kind'], sourceId: string): Profile {
+  const has = inResume(p, kind, sourceId);
+  const resumeDraft = has
+    ? (p.resumeDraft ?? []).filter((i) => !(i.kind === kind && i.sourceId === sourceId))
+    : [...(p.resumeDraft ?? []), { id: `${kind}-${sourceId}`, kind, sourceId, addedAt: new Date().toISOString() }];
+  return { ...p, resumeDraft, updatedAt: new Date().toISOString() };
 }
