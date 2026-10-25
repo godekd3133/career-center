@@ -60,7 +60,7 @@ test('인성검사: 일관성·과장응답 경고', () => {
   for (const i of PERSONALITY_ITEMS) answers[i.id] = 5;
   const r = scorePersonality(answers, PERSONALITY_ITEMS.length * 3000);
   assert.ok(r.lieScore === 100);
-  assert.ok(r.warnings.some((w) => w.includes('좋게 보이려는')));
+  assert.ok(r.warnings.some((w) => w.includes('좋게만 보이려는')));
 });
 
 test('구조화 출력 JSON Schema 생성', () => {
