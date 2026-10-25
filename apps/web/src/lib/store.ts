@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { emptyProfile, type InterviewSession, type Profile, type ProviderId } from '@cc/core';
+import { emptyProfile, type Goal, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
 
 /**
  * 기본 저장소는 이 기기의 브라우저(localStorage). 음성 녹음은 저장하지 않는다.
@@ -11,12 +11,23 @@ const KEYS = {
   sessions: 'cc.sessions.v1',
   settings: 'cc.settings.v1',
   tests: 'cc.tests.v1',
+  goals: 'cc.goals.v1',
+  quests: 'cc.quests.v1',
+  weakness: 'cc.weakness.v1',
+  avatar: 'cc.avatar.v1',
 };
+
+export interface Avatar {
+  /** 캐릭터 모습 a~f */
+  look: string;
+}
 
 export interface Settings {
   provider: ProviderId;
   speakQuestions: boolean;
   handsFree: boolean;
+  /** 코치 말투: 응원형, 담백형, 직설형 */
+  coachTone?: 'cheer' | 'plain' | 'direct';
 }
 
 export interface TestRecord {
@@ -66,6 +77,18 @@ export const useProfile = () => useStored<Profile>(KEYS.profile, emptyProfile);
 export const useSessions = () => useStored<InterviewSession[]>(KEYS.sessions, () => []);
 export const useSettings = () => useStored<Settings>(KEYS.settings, () => ({ provider: 'demo', speakQuestions: true, handsFree: false }));
 export const useTests = () => useStored<TestRecord[]>(KEYS.tests, () => []);
+
+export const useGoals = () => useStored<Goal[]>(KEYS.goals, () => []);
+export const useQuests = () => useStored<Quest[]>(KEYS.quests, () => []);
+export const useWeakness = () => useStored<WeaknessMap>(KEYS.weakness, () => ({}));
+export const useAvatar = () => useStored<Avatar | null>(KEYS.avatar, () => null);
+
+export function readWeakness(): WeaknessMap {
+  return read<WeaknessMap>(KEYS.weakness, {});
+}
+export function writeWeakness(map: WeaknessMap) {
+  write(KEYS.weakness, map);
+}
 
 export function saveSession(session: InterviewSession) {
   const list = read<InterviewSession[]>(KEYS.sessions, []);

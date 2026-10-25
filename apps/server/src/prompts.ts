@@ -3,9 +3,9 @@ import type { CompanyInsight, InterviewQuestion, InterviewTarget, SpeechMetrics,
 export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번 진행해 본 면접관이자 면접 코치입니다.
 원칙:
 - 사용자가 제공하지 않은 경력, 기간, 수치, 자격을 만들어내지 않습니다. 개선 답변도 사용자가 말한 사실 안에서만 씁니다.
-- 회사 인재상·기출 질문은 확인 가능한 출처가 있을 때만 "확인됨"으로 표시하고, 없으면 추정임을 밝힙니다. 모르면 모른다고 씁니다.
+- 회사 인재상과 기출 질문은 확인 가능한 출처가 있을 때만 그 회사 고유의 기준으로 다룹니다. 근거가 약하면 직무 공통 기준으로 자연스럽게 바꾸고, 사용자에게 "추정", "모름", "확인 못 함" 같은 말을 하지 않습니다. 기출을 지어내지 않습니다.
 - 피드백은 구체적으로: 어떤 문장이 왜 문제인지, 어떻게 바꾸면 되는지.
-- 모든 출력은 한국어 존댓말.`;
+- 모든 출력은 한국어 존댓말. 사람이 말하듯 자연스러운 문장으로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준" 같은 꼬리표를 붙이지 않습니다.`;
 
 export function researchPrompt(target: InterviewTarget, profileDigest: string, withWeb: boolean): string {
   return `다음 회사·직무의 면접 준비를 위한 조사 결과를 정리하세요.
@@ -23,9 +23,9 @@ ${
 - caveats에는 정보가 오래되었거나 추정인 부분을 적으세요.`;
 }
 
-export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number): string {
+export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = []): string {
   return `아래 정보로 실제 1차 면접처럼 질문 ${count}개를 만드세요.
-
+${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')} — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.\n` : ''}
 회사: ${target.company} / 직무: ${target.role} / 면접 유형: ${target.interviewType}
 [조사 결과]
 ${JSON.stringify(insight).slice(0, 12000)}
@@ -38,10 +38,40 @@ ${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지
 - 지원자 정보가 있으면 구체적인 경험을 짚어 묻는 질문을 넣으세요 (예: "OO 프로젝트에서 ~하셨는데").
 - 면접 유형이 technical이면 직무 지식 질문 비중을 높이세요.
 - 마지막은 지원 동기나 마지막 한마디처럼 마무리 질문.
+${formatRule(target)}${styleRule(target)}
+- 근거 표시(basis): verified=true인 인재상, 공고에 명시된 요건, 기출 질문에서 나온 질문만 "이 질문은 OO 인재상에서 나왔어요"처럼 긍정적인 한 문장으로 쓰세요. verified=false인 인재상이나 일반 직무 질문은 basis=null.
+- verified=false인 인재상은 회사 고유 기준처럼 다루지 말고 직무 공통 질문으로 자연스럽게 바꾸세요. 질문 문장이나 basis에 "추정", "확인되지 않은" 같은 불확실성 표현을 쓰지 마세요.
 - id는 q1, q2 ... 순서.`;
 }
 
+const STYLE_DESC = {
+  warm: '다정한 면접관: 편안하게 묻고 꼬리질문도 부드럽게 한다.',
+  deep: '꼬리를 무는 면접관: 답변의 근거와 숫자, 내가 한 일을 끝까지 파고든다.',
+  poker: '무표정한 면접관: 반응 없이 짧고 건조하게 묻는다. 지원자가 흔들리지 않는지 본다.',
+} as const;
+
+function styleRule(t: InterviewTarget): string {
+  return t.interviewerStyle ? `- 면접관 스타일: ${STYLE_DESC[t.interviewerStyle]} 질문 문장 말투에 반영하세요.\n` : '';
+}
+
+function formatRule(t: InterviewTarget): string {
+  if (t.format === 'pt')
+    return '- PT 면접: 첫 질문은 자기소개 대신 이 직무와 관련된 발표 주제 하나 (category=situation, timeLimitSec 180, intent에 발표에서 볼 점). 나머지는 발표 내용을 파고드는 질문.\n';
+  if (t.format === 'panel')
+    return '- 다대일 면접: 실무 팀장, 인사 담당, 임원 같은 면접관 2~3명이 번갈아 묻습니다. 각 질문의 askedBy에 묻는 사람을 쓰고, 사람마다 관심사가 다르게(실무 역량, 조직 적합도, 성장 가능성).\n';
+  return '';
+}
+
+export type CoachTone = 'cheer' | 'plain' | 'direct';
+export function toneRule(tone?: CoachTone): string {
+  if (tone === 'cheer') return '\n[코치 말투] 응원형: 잘한 점을 먼저 따뜻하게 말하고, 고칠 점은 "이렇게 하면 더 좋아요"처럼 부드럽게. 지적 내용과 점수는 바꾸지 마세요.';
+  if (tone === 'direct') return '\n[코치 말투] 직설형: 돌려 말하지 말고 고칠 점을 바로, 짧게. 무례하지는 않게. 지적 내용과 점수는 바꾸지 마세요.';
+  if (tone === 'plain') return '\n[코치 말투] 담백형: 감정 표현 없이 사실과 방법만 차분하게.';
+  return '';
+}
+
 export function evaluatePrompt(args: {
+  tone?: CoachTone;
   target: InterviewTarget;
   insight: CompanyInsight;
   question: InterviewQuestion;
@@ -79,11 +109,12 @@ ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\
 - awkwardExpressions: 구어로 어색하거나 부정확한 표현, 면접에서 불리한 표현을 원문 그대로 인용하고 고친 문장 제시. 음성 인식 오류로 보이는 것은 제외.
 - consistencyIssues: 답변 내용이 제출 서류(이력서·자소서·포트폴리오)와 다르거나 과장된 곳.
 - spokenStyle: 서류 문장을 외워서 읽는 듯한 문어체인지.
-- improvedAnswer: 같은 사실로 권장 시간 안에 말할 수 있는 개선 답변 (말하는 투로).
-- followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.`;
+- improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간 안에 말할 수 있게. 새 사실을 더하거나 문어체로 바꾸지 마세요.
+- interviewerNote: 이 회사 면접관이 평가표에 실제로 적을 법한 메모. impression은 한 줄 인상, liked는 좋게 본 점, concern은 걱정되거나 더 확인하고 싶은 점.
+- followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
 }
 
-export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[]): string {
+export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: CoachTone): string {
   const rows = answers.map((a, i) => ({
     n: i + 1,
     question: a.question.text,
@@ -110,5 +141,105 @@ ${JSON.stringify(rows)}
 
 - topPriorities는 다음 연습 전까지 고칠 3가지를 구체적 행동으로 (예: "결론을 첫 문장에 말하기 — 3번 답변처럼 배경 설명이 40초를 넘지 않게").
 - traitCoverage는 인재상마다 이번 답변들로 얼마나 보여줬는지.
-- nextPracticePlan은 다음 세션에서 연습할 질문 유형이나 보완할 경험.`;
+- nextPracticePlan은 다음 세션에서 연습할 질문 유형이나 보완할 경험.${toneRule(tone)}`;
+}
+
+export function discoveryPrompt(args: { messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }): string {
+  const convo = args.messages.map((m) => `${m.role === 'coach' ? '코치' : '지원자'}: ${m.text}`).join('\n');
+  return `당신은 취업 준비생의 경험을 대화로 끌어내는 커리어 코치입니다. 이력서에 쓸 게 없다고 느끼는 사람도 수업, 아르바이트, 동아리, 봉사, 개인 프로젝트, 일상에서 면접에 쓸 경험을 갖고 있습니다.
+
+${args.goalHint ? `[지원 목표] ${args.goalHint}\n` : ''}${args.profileDigest ? `[지원자 정보]\n${args.profileDigest.slice(0, 6000)}\n` : ''}${args.existingTitles.length ? `[이미 정리된 경험 카드] ${args.existingTitles.join(' / ')} (같은 경험을 다시 카드로 만들지 마세요)\n` : ''}
+[지금까지 대화]
+${convo || '(아직 없음. 첫 인사와 함께 가볍게 떠올릴 수 있는 질문으로 시작하세요)'}
+
+규칙:
+- reply는 친근한 존댓말로 짧게. 한 번에 질문은 하나만. 상황 → 내가 한 행동 → 결과 순으로 구체화하세요.
+- 사용자가 "없다"고 하면 더 작은 장면(조별과제에서 맡은 일, 알바에서 바꿔본 것 등)으로 좁혀 물어보세요.
+- 한 경험의 상황과 행동이 충분히 나왔을 때만 cards에 넣으세요. 결과를 말하지 않았으면 result는 빈 문자열로 두고 다음 질문에서 결과를 물으세요.
+- 사용자가 말하지 않은 사실·수치·기간을 만들지 마세요.
+- suggestions는 사용자가 그대로 눌러 답할 수 있는 짧은 문장 2~4개.`;
+}
+
+export function roadmapPrompt(args: { goal: { company: string; role: string; postingText: string }; insight: CompanyInsight; cards: { title: string; summary: string }[]; weaknesses: string[] }): string {
+  return `지원자가 목표 회사에 맞춰 준비할 로드맵을 만드세요.
+
+회사: ${args.goal.company} / 직무: ${args.goal.role}
+[공고 원문]
+${args.goal.postingText ? args.goal.postingText.slice(0, 15000) : '(없음)'}
+[회사 조사]
+인재상: ${args.insight.talentTraits.map((t) => `${t.trait}${t.verified ? '' : '(일반 직무 기준)'}: ${t.description}`).join(' | ')}
+직무 기대역량: ${args.insight.roleExpectations.join(', ')}
+[지원자 경험 카드]
+${args.cards.length ? args.cards.map((c) => `- ${c.title}: ${c.summary}`).join('\n') : '(아직 없음)'}
+[모의면접에서 반복된 약점]
+${args.weaknesses.length ? args.weaknesses.join(', ') : '(아직 없음)'}
+
+규칙:
+- requirements: 공고의 자격요건·우대사항과 인재상을 5~10개로 정리. 공고에 적힌 요건이면 sourceQuote에 공고 문장을 한 글자도 바꾸지 말고 그대로 복사. 공고에 없으면 null.
+- meaning: 공고 특유의 딱딱한 표현을 "~한 경험을 원해요"처럼 취준생이 바로 알아듣는 말로 풀어 주세요. 공고에 없는 조건을 덧붙이지 마세요.
+- gaps: 각 requirement를 경험 카드와 비교. 카드 제목은 목록에 있는 그대로 쓰세요. 카드가 없으면 coverage는 none.
+- quests: 비어 있거나 약한 칸을 채우는 과제 3~7개. 자격증, 공부, 포트폴리오, 경험 쌓기, 면접 연습 중에서. 반복된 약점이 있으면 연습 과제를 하나 포함.
+- quest 제목은 "준비하기", "역량 키우기" 같은 추상적인 말이 아니라 바로 해 볼 수 있는 행동과 결과물로 쓰세요. 좋은 예: "SQLD 자격증 따기", "주문 API 미니 프로젝트를 만들어 GitHub에 올리기", "동아리에서 발표 1번 해 보기".
+- doneWhen에는 무엇을 내면 끝인지 한 줄로: 자격증은 "자격증 이름과 합격일", 포트폴리오는 "결과물 링크와 한 줄 설명", 경험은 "어떤 일을 했는지 적은 글", 공부는 "배운 것 세 줄".
+- 구체적인 자격증이나 프로젝트를 추천할 때 공고에 근거가 없으면 sourceQuote는 null.
+- round: 서류 단계에 힘이 되는 과제(자격증, 포트폴리오)는 서류, 인적성 대비는 인적성, 말하기와 경험 정리는 면접.
+- 공고의 자격요건에서 나온 과제만 sourceQuote에 그 문장을 넣고, 나머지는 null.
+- links는 공식 사이트처럼 확실한 URL만. 모르면 빈 배열. 강의를 직접 만들지 말고 연결만 하세요.
+- why는 이 회사·직무에 왜 도움이 되는지 사람에게 말하듯 한두 문장.`;
+}
+
+export function questCardPrompt(args: { questTitle: string; questWhy: string; target: string; result: string; company: string; role: string }): string {
+  return `지원자가 준비 과제를 끝냈습니다. 결과를 면접에서 쓸 경험 카드(상황-행동-결과)로 정리하세요.
+
+과제: ${args.questTitle}
+이 과제로 보여주려던 역량: ${args.target}
+왜 했는지: ${args.questWhy}
+목표: ${args.company} ${args.role}
+
+[지원자가 적은 결과]
+${args.result}
+
+규칙: 지원자가 적은 사실만 쓰세요. 수치·기간을 지어내지 마세요. title은 면접에서 부르기 좋은 짧은 이름으로. traits에는 이 경험이 보여주는 역량을 넣으세요.`;
+}
+
+export function reverseQuestionsPrompt(args: { company: string; role: string; insight: CompanyInsight; postingText: string }): string {
+  return `면접 마지막에 "궁금한 점 있으세요?"라고 물으면 지원자가 할 역질문 5개를 만드세요.
+
+회사: ${args.company} / 직무: ${args.role}
+인재상: ${args.insight.talentTraits.map((t) => `${t.trait}${t.verified ? '' : '(일반 직무 기준)'}: ${t.description}`).join(' | ')}
+회사 요약: ${args.insight.companySummary}
+${args.postingText ? `[공고]\n${args.postingText.slice(0, 6000)}` : ''}
+
+규칙:
+- 회사가 실제로 중요하게 여기는 것(위 인재상, 공고 업무)에 관심을 보여 주는 질문으로.
+- 연봉, 복지, 야근처럼 첫 면접에서 부담스러운 질문은 빼세요.
+- 공격적이거나 회사를 시험하는 말투는 피하고, 입사 후 빨리 기여하고 싶다는 마음이 드러나게.
+- 근거가 약한 회사라면 직무 공통으로 좋은 질문(온보딩, 팀의 일하는 방식, 첫 3개월 기대 등)으로.`;
+}
+
+export function answerVersionPrompt(args: { company: string; role: string; kind: string; seconds: number; question: string; insight: CompanyInsight; profileDigest: string; styleSample: string }): string {
+  return `지원자가 ${args.company} ${args.role} 면접에서 "${args.question}"에 답할 ${args.kind} 답변을 만드세요. 소리 내어 ${args.seconds}초 안에 말할 수 있는 길이(1초에 약 4~5음절)로.
+
+[회사가 찾는 모습] ${args.insight.talentTraits.map((t) => t.trait).join(', ')}
+[지원자 정보와 경험 카드]
+${args.profileDigest.slice(0, 15000) || '(없음)'}
+${args.styleSample ? `[지원자가 실제로 말한 답변 일부 - 이 말투를 살리세요]\n${args.styleSample.slice(0, 3000)}` : ''}
+
+규칙:
+- 지원자가 준 사실만 쓰세요. 없는 경력, 숫자, 기간을 만들지 마세요.
+- 이 회사가 찾는 모습과 가장 잘 맞는 경험 1~2개를 골라 그 강점이 드러나게 하세요. 회사에 따라 같은 경험이라도 강조점을 바꾸세요.
+- 지원자의 평소 말투(어미, 자주 쓰는 표현)를 살리고, 문어체나 외운 티 나는 문장을 피하세요.
+- keywords는 이 답변을 외우지 않고 떠올릴 키워드.`;
+}
+
+export function docFollowUpsPrompt(args: { company: string; role: string; docText: string }): string {
+  return `${args.company} ${args.role} 면접관이 지원자의 이력서와 자기소개서를 읽고 던질 꼬리질문을 뽑으세요.
+
+[지원자 서류]
+${args.docText.slice(0, 20000)}
+
+규칙:
+- sentence는 서류의 문장을 그대로 인용하세요.
+- 숫자, 성과, "주도했다" 같은 강한 표현, 모호한 표현을 면접관이 가장 먼저 파고듭니다.
+- prepare에는 그 질문에 대비해 미리 확인하거나 정리할 것을 짧게.`;
 }

@@ -30,7 +30,7 @@ export function ProviderPicker({ value, onChange }: { value: ProviderId; onChang
           <span className="provider-body">
             <strong>{p.label}</strong>
             <span className="muted small">{p.detail}</span>
-            {p.available && <span className="small">{p.webResearch ? '웹에서 인재상·기출 조사' : '웹 조사 없음'}</span>}
+            {p.available && <span className="small">{p.webResearch ? '회사 채용 페이지까지 찾아봐요' : '웹 검색은 하지 않아요'}</span>}
           </span>
         </button>
       ))}

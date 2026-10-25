@@ -21,6 +21,12 @@ export interface Experience {
   action: string;
   result: string;
   skills: string[];
+  /** 어디서 만들어졌는지: 온보딩/경험 발굴 인터뷰/퀘스트 완료/직접 입력 */
+  origin?: 'discovery' | 'quest' | 'manual' | 'resume';
+  traits?: string[];
+  questId?: string;
+  evidenceUrl?: string;
+  createdAt?: string;
 }
 
 export interface Profile {
@@ -34,6 +40,8 @@ export interface Profile {
   skills: string[];
   resumeText: string;
   portfolioText: string;
+  /** 퀘스트로 제출하거나 직접 적은 자격증. 앱이 진위를 확인하지 않는다 */
+  certifications?: { name: string; date: string; questId?: string }[];
   updatedAt: string;
 }
 
@@ -45,6 +53,10 @@ export interface InterviewTarget {
   extraNotes: string;
   interviewType: 'personality' | 'technical' | 'mixed';
   questionCount: number;
+  /** 면접관 스타일: 다정함, 꼬리를 무는, 무표정 */
+  interviewerStyle?: 'warm' | 'deep' | 'poker';
+  /** 면접 형식: 1:1, PT 발표, 다대일 */
+  format?: 'one' | 'pt' | 'panel';
 }
 
 export interface TimedSegment {
@@ -82,6 +94,7 @@ export interface InterviewSession {
   answers: AnswerRecord[];
   summary?: SessionSummary;
   status: 'in-progress' | 'completed';
+  goalId?: string;
 }
 
 export interface ProfileDigest {
@@ -98,10 +111,11 @@ export function digestProfile(p: Profile | null | undefined): string {
   if (p.strengths.length) lines.push(`스스로 꼽은 강점: ${p.strengths.join(', ')}`);
   if (p.workStyle.length) lines.push(`일하는 방식: ${p.workStyle.join(', ')}`);
   if (p.skills.length) lines.push(`기술/도구: ${p.skills.join(', ')}`);
+  if (p.certifications?.length) lines.push(`자격증: ${p.certifications.map((c) => `${c.name}${c.date ? ` (${c.date})` : ''}`).join(', ')}`);
   if (p.motivation) lines.push(`지원 동기/커리어 목표: ${p.motivation}`);
   for (const e of p.experiences) {
     lines.push(
-      `경험 - ${e.title} (${e.org}${e.period ? `, ${e.period}` : ''}): 상황 ${e.situation || '-'} / 행동 ${e.action || '-'} / 결과 ${e.result || '-'}`,
+      `경험 - ${e.title} (${e.org}${e.period ? `, ${e.period}` : ''}): 상황 ${e.situation || '-'} / 행동 ${e.action || '-'} / 결과 ${e.result || '-'}${e.evidenceUrl ? ` / 링크 ${e.evidenceUrl}` : ''}`,
     );
   }
   if (p.resumeText) lines.push(`이력서 원문:\n${p.resumeText.slice(0, 12000)}`);

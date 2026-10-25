@@ -49,6 +49,11 @@ export const InterviewQuestion = z.object({
   traitsProbed: z.array(z.string()).describe('확인하려는 인재상/역량 키워드'),
   timeLimitSec: z.number().describe('권장 답변 시간(초). 자기소개 60~90, 일반 60~120'),
   fromPastQuestion: z.boolean().describe('기출/후기 질문을 바탕으로 했으면 true'),
+  basis: z
+    .string()
+    .nullable()
+    .describe('근거가 확실할 때만 "이 질문은 OO 인재상에서 나왔어요" 같은 한 문장. 근거가 약하면 null'),
+  askedBy: z.string().nullable().describe('다대일 면접이면 묻는 면접관 (예: "실무 팀장", "인사 담당"). 아니면 null'),
 });
 export type InterviewQuestion = z.infer<typeof InterviewQuestion>;
 
@@ -97,7 +102,14 @@ export const AnswerFeedback = z.object({
   }),
   strengths: z.array(z.string()),
   improvements: z.array(z.string()).describe('우선순위 순 보강점'),
-  improvedAnswer: z.string().describe('사용자가 말한 사실만 사용한 개선 답변 예시. 없는 경력/수치를 만들지 말 것'),
+  improvedAnswer: z
+    .string()
+    .describe('지원자가 실제로 쓴 단어와 말투(어미, 자주 쓰는 표현)를 최대한 살리고 순서와 구조만 다듬은 답변. 사용자가 말한 사실만 쓰고, 문어체로 바꾸지 말 것'),
+  interviewerNote: z.object({
+    impression: z.string().describe('면접관이 이 답변을 듣고 평가표에 적을 한 줄 인상'),
+    liked: z.string().describe('면접관이 좋게 본 점 한 가지'),
+    concern: z.string().describe('면접관이 걱정하거나 더 확인하고 싶은 점 한 가지. 없으면 빈 문자열'),
+  }),
   followUpQuestion: z.string().nullable().describe('실제 면접관이 이어서 물을 꼬리질문. 필요 없으면 null'),
 });
 export type AnswerFeedback = z.infer<typeof AnswerFeedback>;
@@ -128,3 +140,95 @@ export type DocumentDraft = z.infer<typeof DocumentDraft>;
 export function jsonSchemaOf(schema: z.ZodType): Record<string, unknown> {
   return z.toJSONSchema(schema, { target: 'draft-7' }) as Record<string, unknown>;
 }
+
+// ───────── 1단계: 경험 발굴 · 갭 진단 · 로드맵 ─────────
+
+export const CardDraft = z.object({
+  title: z.string().describe('경험 이름 (예: 카페 아르바이트 재고 관리 개선)'),
+  org: z.string().describe('소속/장소. 모르면 빈 문자열'),
+  period: z.string().describe('기간. 사용자가 말하지 않았으면 빈 문자열'),
+  situation: z.string(),
+  action: z.string(),
+  result: z.string().describe('사용자가 말한 결과만. 수치를 지어내지 말 것. 없으면 빈 문자열'),
+  skills: z.array(z.string()),
+  traits: z.array(z.string()).describe('이 경험이 보여주는 역량/인재상 키워드 1~3개'),
+});
+export type CardDraft = z.infer<typeof CardDraft>;
+
+export const DiscoveryTurn = z.object({
+  reply: z.string().describe('사용자에게 할 다음 말. 짧은 공감 + 구체적인 질문 하나'),
+  cards: z.array(CardDraft).describe('이번 턴에서 충분히 구체화된 경험이 있으면 카드로. 없으면 빈 배열'),
+  suggestions: z.array(z.string()).describe('사용자가 눌러서 답할 수 있는 짧은 보기 2~4개'),
+});
+export type DiscoveryTurn = z.infer<typeof DiscoveryTurn>;
+
+export const RoadmapPlan = z.object({
+  requirements: z
+    .array(
+      z.object({
+        text: z.string().describe('요건/인재상 한 줄'),
+        kind: z.enum(['requirement', 'trait']),
+        sourceQuote: z.string().nullable().describe('공고 원문에 적힌 문장을 그대로 복사. 공고에 없으면 null'),
+        meaning: z.string().describe('이 요건이 실제로 원하는 것을 취준생이 알아듣게 풀어 쓴 한 문장 (예: "혼자서도 서버 하나를 끝까지 만들어 본 경험을 원해요")'),
+      }),
+    )
+    .describe('공고 요건과 회사 인재상 5~10개'),
+  gaps: z.array(
+    z.object({
+      target: z.string().describe('requirements[].text 중 하나'),
+      coverage: z.enum(['covered', 'weak', 'none']),
+      cardTitles: z.array(z.string()).describe('이 요건을 보여주는 경험 카드 제목(제공된 목록에서 그대로)'),
+      comment: z.string(),
+    }),
+  ),
+  quests: z
+    .array(
+      z.object({
+        title: z.string().describe('행동과 결과물이 드러나는 구체적인 할 일 (예: "SQLD 자격증 따기", "주문 API 미니 프로젝트를 만들어 GitHub에 올리기", "동아리에서 발표 1번 해 보기")'),
+        doneWhen: z.string().describe('무엇을 내면 끝인지 (예: "합격한 자격증 이름과 날짜", "저장소 링크와 README", "발표 후기 글")'),
+        why: z.string().describe('왜 이 과제가 이 회사·직무에 도움이 되는지 한두 문장'),
+        category: z.enum(['cert', 'study', 'portfolio', 'practice', 'experience']),
+        target: z.string().describe('이 과제가 채우는 requirements[].text'),
+        sourceQuote: z.string().nullable().describe('필수 요건에서 나온 과제면 공고 원문 문장 그대로, 아니면 null'),
+        links: z.array(z.object({ title: z.string(), url: z.string() })).describe('공식 사이트 등 외부 링크 0~2개. 확실한 URL만'),
+        effort: z.string().describe('예상 소요 (예: 2주, 하루)'),
+        round: z.enum(['서류', '인적성', '면접']).describe('이 과제가 가장 도움이 되는 전형 단계'),
+      }),
+    )
+    .describe('3~7개, 중요한 순서'),
+});
+export type RoadmapPlan = z.infer<typeof RoadmapPlan>;
+
+// ───────── 2단계: 역질문 ─────────
+
+export const ReverseQuestions = z.object({
+  items: z
+    .array(
+      z.object({
+        question: z.string().describe('면접 끝에 지원자가 할 질문. 공손하고 구체적으로'),
+        why: z.string().describe('이 질문이 좋은 인상을 주는 이유 한 문장'),
+      }),
+    )
+    .describe('5개'),
+});
+export type ReverseQuestions = z.infer<typeof ReverseQuestions>;
+
+// ───────── 2단계: 내 답변 버전 · 자소서 예상 질문 ─────────
+
+export const AnswerVersion = z.object({
+  text: z.string().describe('지원자가 그대로 소리 내어 말할 수 있는 답변. 지원자의 평소 말투를 살리고 사실만 사용'),
+  keywords: z.array(z.string()).describe('외우지 않고 떠올릴 키워드 3~5개'),
+  usedCards: z.array(z.string()).describe('사용한 경험 카드 제목'),
+});
+export type AnswerVersion = z.infer<typeof AnswerVersion>;
+
+export const DocFollowUps = z.object({
+  items: z.array(
+    z.object({
+      sentence: z.string().describe('자소서·이력서에서 그대로 인용한 문장'),
+      question: z.string().describe('면접관이 이 문장을 보고 물을 꼬리질문'),
+      prepare: z.string().describe('대비할 점 한두 문장 (사실 확인, 숫자 준비 등)'),
+    }),
+  ).describe('5~8개, 면접관이 가장 물을 만한 순서'),
+});
+export type DocFollowUps = z.infer<typeof DocFollowUps>;

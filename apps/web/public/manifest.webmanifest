@@ -3,8 +3,8 @@
   "short_name": "커리어센터",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#f4efe6",
-  "theme_color": "#1f3a5f",
+  "background_color": "#fff8ef",
+  "theme_color": "#7c5cff",
   "lang": "ko",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }

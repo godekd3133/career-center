@@ -31,7 +31,7 @@ function run(bin: string, args: string[], opts: { stdin?: string; cwd: string })
     let stderr = '';
     const timer = setTimeout(() => {
       child.kill('SIGTERM');
-      reject(new ProviderError('AI 응답 시간이 초과되었습니다.', 504));
+      reject(new ProviderError('AI가 너무 오래 걸려요. 다시 해 주세요.', 504));
     }, TIMEOUT_MS);
     child.stdout.on('data', (d) => (stdout += d));
     child.stderr.on('data', (d) => (stderr += d));
@@ -69,19 +69,19 @@ export class ClaudeSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 Claude 구독', webResearch: true };
-    if (!this.bin) return { ...base, available: false, detail: 'Claude Code가 설치되어 있지 않습니다. 설치 후 터미널에서 `claude`로 로그인하세요.' };
+    if (!this.bin) return { ...base, available: false, detail: 'Claude Code를 설치하고 터미널에서 `claude`로 로그인해 주세요' };
     const out = await execText(this.bin, ['auth', 'status']);
     try {
       const s = JSON.parse(out) as { loggedIn?: boolean; authMethod?: string };
-      if (s.loggedIn) return { ...base, available: true, detail: `로그인됨 (${s.authMethod ?? 'claude'})` };
+      if (s.loggedIn) return { ...base, available: true, detail: '로그인돼 있어요' };
     } catch {
       /* 구버전 CLI는 JSON이 아님 */
     }
-    return { ...base, available: false, detail: '로그인되어 있지 않습니다. 터미널에서 `claude` 실행 후 로그인하세요.' };
+    return { ...base, available: false, detail: '터미널에서 `claude`를 실행해 로그인해 주세요' };
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    if (!this.bin) throw new ProviderError('Claude Code가 설치되어 있지 않습니다.', 400);
+    if (!this.bin) throw new ProviderError('Claude Code를 먼저 설치해 주세요.', 400);
     const schema = JSON.stringify(jsonSchemaOf(task.schema));
     const args = [
       '-p',
@@ -112,14 +112,14 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 ChatGPT 구독', webResearch: true };
-    if (!this.bin) return { ...base, available: false, detail: 'Codex CLI가 설치되어 있지 않습니다. 설치 후 `codex login`으로 ChatGPT 로그인하세요.' };
+    if (!this.bin) return { ...base, available: false, detail: 'Codex를 설치하고 `codex login`으로 ChatGPT에 로그인해 주세요' };
     const out = await execText(this.bin, ['login', 'status']);
-    if (/logged in/i.test(out)) return { ...base, available: true, detail: out.trim().split('\n').pop() ?? '로그인됨' };
-    return { ...base, available: false, detail: '로그인되어 있지 않습니다. 터미널에서 `codex login`을 실행하세요.' };
+    if (/logged in/i.test(out)) return { ...base, available: true, detail: '로그인돼 있어요' };
+    return { ...base, available: false, detail: '터미널에서 `codex login`으로 로그인해 주세요' };
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    if (!this.bin) throw new ProviderError('Codex CLI가 설치되어 있지 않습니다.', 400);
+    if (!this.bin) throw new ProviderError('Codex를 먼저 설치해 주세요.', 400);
     return withTempDir(async (cwd) => {
       const schemaPath = join(cwd, 'schema.json');
       const outPath = join(cwd, 'out.json');
@@ -154,6 +154,6 @@ function strictify(node: unknown): unknown {
 
 function validate<S extends z.ZodType>(schema: S, data: unknown): z.infer<S> {
   const r = schema.safeParse(data);
-  if (!r.success) throw new ProviderError(`AI 응답 형식이 맞지 않습니다: ${r.error.issues.slice(0, 2).map((i) => i.path.join('.') + ' ' + i.message).join('; ')}`);
+  if (!r.success) throw new ProviderError(`AI 답이 예상과 달라요. 다시 해 주세요. (${r.error.issues.slice(0, 2).map((i) => i.path.join('.') + ' ' + i.message).join('; ')})`);
   return r.data;
 }

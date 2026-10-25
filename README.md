@@ -2,7 +2,7 @@
 
 AI 모의면접(음성) · 인적성 연습 · 지원 서류 정리 앱. 웹(PWA) 기준으로 시작해 PC·모바일로 확장합니다.
 
-- 회사·직무 인재상과 기출을 **출처와 함께** 조사하고("공식 확인"/"추정" 구분), 그에 맞춘 질문으로 음성 모의면접
+- 회사·직무 인재상과 기출을 **출처와 함께** 조사해 "근거 있는 맞춤" 질문으로 음성 모의면접
 - 필러워드·반복·끊김·말속도·시간 초과를 자동 측정하고, AI가 내용·인재상 적합도·서류-답변 일관성·어색한 표현을 짚은 보고서
 - 꼬리질문, 같은 질문 다시 답하기(전후 비교), 세션별 추세, 핸즈프리 모드
 - 인성검사(일관성·과장응답) / 적성검사(수열·응용수리·자료해석·언어추리 생성형)
@@ -13,4 +13,4 @@ npm install
 npm run dev   # http://127.0.0.1:4410
 ```
 
-설계·로드맵: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 경쟁 분석: [docs/competitive-analysis.md](docs/competitive-analysis.md)
+설계: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 로드맵: [docs/ROADMAP.md](docs/ROADMAP.md) · 경쟁 분석: [docs/competitive-analysis.md](docs/competitive-analysis.md)

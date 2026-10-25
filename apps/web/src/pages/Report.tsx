@@ -1,17 +1,20 @@
+import { ArrowLeft, Mic, RotateCcw, Square } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { analyzeSpeech, digestProfile, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { analyzeSpeech, digestProfile, updateWeaknessMap, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, saveSession, useProfile } from '../lib/store.ts';
+import { getSession, readWeakness, saveSession, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, type RecorderUpdate } from '../lib/recorder.ts';
+import { transcribeAnswer } from '../lib/voice.ts';
 import { InsightView } from '../components/InsightView.tsx';
 
-const LEVEL_LABEL = { strong: '잘 드러남', partial: '일부', missing: '드러나지 않음', conflict: '충돌' } as const;
+const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
 
 export function ReportPage({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
   const [summarizing, setSummarizing] = useState(false);
-  if (!session) return <div className="page"><p>보고서를 찾을 수 없습니다.</p></div>;
+  const [settings] = useSettings();
+  if (!session) return <div className="page"><p>결과를 찾을 수 없어요.</p></div>;
 
   const update = (s: InterviewSession) => {
     saveSession(s);
@@ -29,7 +32,7 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const resummarize = async () => {
     setSummarizing(true);
     try {
-      update({ ...session, summary: await api.summary(session.provider, session.target, session.insight, session.answers) });
+      update({ ...session, summary: await api.summary(session.provider, session.target, session.insight, session.answers, settings.coachTone) });
     } finally {
       setSummarizing(false);
     }
@@ -37,26 +40,31 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
 
   return (
     <div className="page report">
-      <div className="eyebrow">모의면접 보고서 · {new Date(session.createdAt).toLocaleString('ko-KR')}</div>
+      {session.goalId && (
+        <a href={`#/goal/${session.goalId}`} className="back small">
+          <ArrowLeft size={16} /> {session.target.company}
+        </a>
+      )}
+      <div className="eyebrow">{new Date(session.createdAt).toLocaleDateString('ko-KR')} 모의면접</div>
       <h1>
-        {session.target.company} · {session.target.role}
+        {session.target.company} {session.target.role}
       </h1>
-      {session.provider === 'demo' && <div className="note">체험 모드 결과입니다. 발화 지표는 실제 측정값이고, 내용 평가는 규칙 기반 예시입니다.</div>}
+      {session.provider === 'demo' && <div className="note">체험 모드로 본 결과예요. 말하기 기록은 실제로 잰 값이고, 내용 평가는 AI를 연결하면 더 정확해져요.</div>}
 
       <section className="score-row">
         <div className="score-card big">
           <span>종합</span>
-          <strong>{s?.overallScore ?? '—'}</strong>
+          <strong>{s?.overallScore ?? '-'}</strong>
         </div>
         <div className="score-card">
           <span>전달력</span>
           <strong>{avg((m) => m.deliveryScore)}</strong>
         </div>
         <div className="score-card">
-          <span>필러워드</span>
+          <span>말버릇</span>
           <strong>
             {avg((m) => m.fillerPerMin)}
-            <small>/분</small>
+            <small>번/분</small>
           </strong>
         </div>
         <div className="score-card">
@@ -67,75 +75,96 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
           </strong>
         </div>
         <div className="score-card">
-          <span>2.5초+ 끊김</span>
+          <span>말 끊김</span>
           <strong>{first.reduce((x, a) => x + a.metrics.longPauses, 0)}</strong>
         </div>
       </section>
 
       {s ? (
-        <section className="card">
-          <h2>{s.headline}</h2>
-          <h3>다음 연습까지 고칠 3가지</h3>
-          <ol className="priorities">
-            {s.topPriorities.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ol>
-          <h3>인재상별로 보여준 정도</h3>
-          <ul className="traits">
-            {s.traitCoverage.map((t) => (
-              <li key={t.trait}>
-                <span className={`badge lv-${t.level}`}>{LEVEL_LABEL[t.level]}</span>
-                <div>
-                  <strong>{t.trait}</strong> — {t.comment}
-                </div>
-              </li>
-            ))}
-          </ul>
-          <h3>말하기 습관</h3>
-          <p>{s.deliveryComment}</p>
-          {fillerTop.size > 0 && (
-            <div className="chips">
-              {[...fillerTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, c]) => (
-                <span key={w} className="chip static">
-                  “{w}” {c}회
-                </span>
+        <>
+          <section className="card one-thing">
+            <div className="eyebrow">다음 연습에서 이것 하나만</div>
+            <h2>{s.topPriorities[0] ?? s.headline}</h2>
+            <p className="muted">{s.headline}</p>
+          </section>
+          <details className="card">
+            <summary>더 자세히 보기</summary>
+            {s.topPriorities.length > 1 && (
+              <>
+                <h3>그다음에 고칠 것</h3>
+                <ol className="priorities">
+                  {s.topPriorities.slice(1).map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ol>
+              </>
+            )}
+            <h3>회사가 찾는 모습을 얼마나 보여줬나요</h3>
+            <ul className="traits">
+              {s.traitCoverage.map((t) => (
+                <li key={t.trait}>
+                  <span className={`badge lv-${t.level}`}>{LEVEL_LABEL[t.level]}</span>
+                  <div>
+                    <strong>{t.trait}</strong>: {t.comment}
+                  </div>
+                </li>
               ))}
-            </div>
-          )}
-          <h3>다음 연습 계획</h3>
-          <ul>
-            {s.nextPracticePlan.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
-        </section>
+            </ul>
+            <h3>말하기 습관</h3>
+            <p>{s.deliveryComment}</p>
+            {fillerTop.size > 0 && (
+              <div className="chips">
+                {[...fillerTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, c]) => (
+                  <span key={w} className="chip static">
+                    “{w}” {c}번
+                  </span>
+                ))}
+              </div>
+            )}
+            <h3>다음에 연습할 것</h3>
+            <ul>
+              {s.nextPracticePlan.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          </details>
+        </>
       ) : (
         <div className="card">
-          <p>종합 요약이 아직 없습니다.</p>
+          <p>아직 전체 정리를 하지 않았어요.</p>
           <button className="btn" disabled={summarizing} onClick={resummarize}>
-            {summarizing ? '요약 중…' : '종합 요약 만들기'}
+            {summarizing ? '정리하는 중…' : '전체 정리하기'}
           </button>
         </div>
       )}
 
-      <h2>문항별 피드백</h2>
+      <h2>질문마다 돌아보기</h2>
       {groups.map(({ q, attempts }, i) => (
         <QuestionReport key={q.id} n={i + 1} attempts={attempts} session={session} onUpdate={update} />
       ))}
 
       <details className="card">
-        <summary>이번 면접에 쓴 회사 조사 결과</summary>
-        <InsightView insight={session.insight} />
+        <summary>이번 면접에서 참고한 회사 정보</summary>
+        <InsightView insight={session.insight} company={session.target.company} />
       </details>
 
-      <div className="row">
-        <button className="btn btn--primary" onClick={() => go('setup')}>
-          새 모의면접
-        </button>
-        <button className="btn btn--ghost" onClick={() => window.print()}>
-          인쇄 / PDF 저장
-        </button>
+      <div className="next-step card">
+        <h2>이제 뭘 하면 좋을까요?</h2>
+        <p className="muted">이번 결과는 약점 지도에 반영했어요. 자주 나온 약점은 준비 과제로 담을 수 있어요.</p>
+        <div className="row">
+          {session.goalId ? (
+            <button className="btn btn--primary" onClick={() => go(`goal/${session.goalId}`)}>
+              준비 과제 보러 가기
+            </button>
+          ) : (
+            <button className="btn btn--primary" onClick={() => go('me/weakness')}>
+              약점 지도 보기
+            </button>
+          )}
+          <button className="btn btn--ghost" onClick={() => window.print()}>
+            PDF로 저장
+          </button>
+        </div>
       </div>
     </div>
   );
@@ -176,6 +205,7 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
         {attempts.length > 1 && <span className="badge badge--ok">{attempts.length}번째 시도</span>}
       </div>
       <h3 className="q-text-sm">{a.question.text}</h3>
+      {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
       <MetricChips m={a.metrics} />
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
@@ -210,7 +240,7 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
                 <li key={t.trait}>
                   <span className={`badge lv-${t.level}`}>{LEVEL_LABEL[t.level]}</span>
                   <div>
-                    <strong>{t.trait}</strong> — {t.comment}
+                    <strong>{t.trait}</strong>: {t.comment}
                   </div>
                 </li>
               ))}
@@ -268,8 +298,23 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
               </ol>
             </div>
           </div>
+          {fb.interviewerNote && (
+            <div className="memo">
+              <div className="memo-head">면접관 메모</div>
+              <p className="memo-line">“{fb.interviewerNote.impression}”</p>
+              <div className="small">
+                <span className="memo-tag good">좋았던 점</span> {fb.interviewerNote.liked}
+              </div>
+              {fb.interviewerNote.concern && (
+                <div className="small">
+                  <span className="memo-tag ask">더 듣고 싶은 점</span> {fb.interviewerNote.concern}
+                </div>
+              )}
+            </div>
+          )}
           <details>
-            <summary>이렇게 말해보면 어떨까요 (개선 답변 예시)</summary>
+            <summary>내 말투 그대로 다듬어 보기</summary>
+            <p className="muted small">내가 쓴 말은 살리고 순서만 바꿨어요. 외우지 말고 흐름만 기억해 주세요.</p>
             <p className="improved">{fb.improvedAnswer}</p>
           </details>
         </div>
@@ -280,12 +325,16 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
           session={session}
           onDone={(rec) => {
             setRetrying(false);
-            if (rec) onUpdate({ ...session, answers: [...session.answers, rec] });
+            if (rec) {
+              // 다시 답한 결과도 약점 지도에 반영해 고친 만큼 줄어들게 한다
+              writeWeakness(updateWeaknessMap(readWeakness(), [rec]));
+              onUpdate({ ...session, answers: [...session.answers, rec] });
+            }
           }}
         />
       ) : (
         <button className="btn btn--sm" onClick={() => setRetrying(true)}>
-          ↻ 이 질문 다시 답하기
+          <RotateCcw size={15} /> 이 질문 다시 답하기
         </button>
       )}
     </section>
@@ -295,9 +344,9 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
 function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
   const rows: [string, number, number, boolean][] = [
     ['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true],
-    ['필러(회)', before.metrics.fillerTotal, after.metrics.fillerTotal, false],
+    ['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false],
     ['끊김', before.metrics.longPauses, after.metrics.longPauses, false],
-    ['시간(초)', before.metrics.durationSec, after.metrics.durationSec, false],
+    ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, false],
   ];
   if (before.feedback && after.feedback) rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, true]);
   return (
@@ -306,7 +355,7 @@ function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord 
         <tr>
           <th />
           <th>첫 시도</th>
-          <th>최근</th>
+          <th>방금</th>
         </tr>
       </thead>
       <tbody>
@@ -327,6 +376,7 @@ function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord 
 
 function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: InterviewSession; onDone: (r: AnswerRecord | null) => void }) {
   const [profile] = useProfile();
+  const [settings] = useSettings();
   const [live, setLive] = useState<RecorderUpdate | null>(null);
   const [state, setState] = useState<'idle' | 'rec' | 'eval'>('idle');
   const [err, setErr] = useState('');
@@ -346,10 +396,15 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
     if (!rec.current) return;
     setState('eval');
     const r = await rec.current.stop();
-    const metrics = analyzeSpeech({ transcript: r.transcript, rawTranscript: r.rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses: r.pauses, segments: r.segments });
-    const record: AnswerRecord = { ...base, transcript: r.transcript, rawTranscript: r.rawTranscript, segments: r.segments, pauses: r.pauses, durationMs: r.durationMs, metrics, feedback: undefined, feedbackError: undefined };
+    const server = await transcribeAnswer(r.audio);
+    const transcript = (server?.text || r.transcript).trim();
+    const rawTranscript = server?.text || r.rawTranscript;
+    const segments = server?.segments.length ? server.segments : r.segments;
+    const pauses = server?.segments.length ? server.pauses : r.pauses;
+    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses, segments });
+    const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, feedback: undefined, feedbackError: undefined };
     try {
-      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript: r.transcript, metrics, profileDigest: digestProfile(profile) });
+      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript, metrics, profileDigest: digestProfile(profile), tone: settings.coachTone });
       // 다시 답하기에서는 꼬리질문을 추가하지 않는다
     } catch (e) {
       record.feedbackError = (e as Error).message;
@@ -362,7 +417,7 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
       {state === 'idle' && (
         <div className="row">
           <button className="btn btn--primary btn--sm" onClick={start}>
-            🎙 다시 답하기 시작
+            <Mic size={15} /> 다시 답하기
           </button>
           <button className="btn btn--ghost btn--sm" onClick={() => onDone(null)}>
             취소
@@ -375,7 +430,7 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
             {live?.transcript} <span className="interim">{live?.interim}</span>
           </p>
           <button className="btn btn--sm" onClick={stop}>
-            ■ 끝내기 ({Math.floor((live?.elapsedMs ?? 0) / 1000)}초 / {base.question.timeLimitSec}초)
+            <Square size={13} fill="currentColor" /> 끝내기 ({Math.floor((live?.elapsedMs ?? 0) / 1000)}초 / {base.question.timeLimitSec}초)
           </button>
         </>
       )}
