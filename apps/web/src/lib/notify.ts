@@ -1,0 +1,170 @@
+import { hasInterest, planReminders, type Goal, type JobInterest } from '@cc/core';
+
+/**
+ * 앱 밖 알림. 서비스 워커로 웹 푸시를 구독하고, 계산한 예약 알림을 서버에 맞춰 둔다.
+ * - 지원: 데스크톱 Chrome·Edge·Firefox, Android Chrome, iPhone은 홈 화면에 추가한 앱(iOS 16.4 이상)
+ * - 앱 래퍼(데스크톱·모바일 앱)가 생기면 같은 예약 목록을 기기 알림으로 넘긴다
+ */
+
+// 앱 래퍼 감지: 모바일(Capacitor)은 휴대폰 예약 알림, 데스크톱(Electron)은 앱이 켜진 동안 컴퓨터 알림
+interface LocalNotificationsPlugin {
+  requestPermissions(): Promise<{ display: string }>;
+  getPending(): Promise<{ notifications: { id: number }[] }>;
+  cancel(o: { notifications: { id: number }[] }): Promise<void>;
+  schedule(o: { notifications: { id: number; title: string; body: string; schedule: { at: Date }; extra?: unknown }[] }): Promise<void>;
+}
+const cap = () => (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { LocalNotifications?: LocalNotificationsPlugin } } }).Capacitor;
+const isNative = () => !!cap()?.isNativePlatform?.();
+const isElectron = () => /Electron/.test(navigator.userAgent);
+const localPlugin = () => cap()?.Plugins?.LocalNotifications;
+
+const DEVICE_KEY = 'cc.device.v1';
+const ENABLED_KEY = 'cc.notify.v1';
+
+export function deviceId(): string {
+  try {
+    let id = localStorage.getItem(DEVICE_KEY);
+    if (!id) {
+      id = crypto.randomUUID();
+      localStorage.setItem(DEVICE_KEY, id);
+    }
+    return id;
+  } catch {
+    return 'no-storage-device';
+  }
+}
+
+export function notifySupported(): { ok: boolean; reason: string } {
+  if (isNative()) return localPlugin() ? { ok: true, reason: '' } : { ok: false, reason: '알림 기능이 앱에 포함되지 않았어요.' };
+  if (isElectron()) return 'Notification' in window ? { ok: true, reason: '' } : { ok: false, reason: '이 기기는 알림을 지원하지 않아요.' };
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
+    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    return { ok: false, reason: ios ? '아이폰에서는 공유 버튼으로 "홈 화면에 추가"한 뒤 그 앱에서 알림을 켤 수 있어요.' : '이 브라우저는 알림을 지원하지 않아요.' };
+  }
+  return { ok: true, reason: '' };
+}
+
+export function notifyEnabled(): boolean {
+  try {
+    if (isNative()) return localStorage.getItem(ENABLED_KEY) === 'on';
+    return localStorage.getItem(ENABLED_KEY) === 'on' && Notification.permission === 'granted';
+  } catch {
+    return false;
+  }
+}
+
+function urlBase64ToUint8Array(base64: string): Uint8Array {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+async function post(path: string, body: unknown) {
+  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  if (!res.ok) throw new Error('알림 서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.');
+  return res.json();
+}
+
+export async function enableNotifications(): Promise<void> {
+  const sup = notifySupported();
+  if (!sup.ok) throw new Error(sup.reason);
+  if (isNative()) {
+    const r = await localPlugin()!.requestPermissions();
+    if (r.display !== 'granted') throw new Error('휴대폰 설정에서 커리어센터 알림을 허용해 주세요.');
+    localStorage.setItem(ENABLED_KEY, 'on');
+    return;
+  }
+  if (isElectron()) {
+    if ((await Notification.requestPermission()) !== 'granted') throw new Error('컴퓨터 설정에서 커리어센터 알림을 허용해 주세요.');
+    localStorage.setItem(ENABLED_KEY, 'on');
+    return;
+  }
+  const perm = await Notification.requestPermission();
+  if (perm !== 'granted') throw new Error('알림이 꺼져 있어요. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.');
+  const reg = await navigator.serviceWorker.register('/sw.js');
+  await navigator.serviceWorker.ready;
+  const { publicKey } = (await fetch('/api/push/key').then((r) => r.json())) as { publicKey: string };
+  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource }));
+  await post('/api/push/subscribe', { deviceId: deviceId(), subscription: sub.toJSON() });
+  localStorage.setItem(ENABLED_KEY, 'on');
+  lastInterest = '';
+}
+
+export async function disableNotifications(): Promise<void> {
+  localStorage.removeItem(ENABLED_KEY);
+  if (isNative()) {
+    const p = await localPlugin()!.getPending();
+    if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
+    return;
+  }
+  if (isElectron()) {
+    timers.forEach((t) => window.clearTimeout(t));
+    timers = [];
+    return;
+  }
+  const reg = await navigator.serviceWorker?.getRegistration('/sw.js');
+  await (await reg?.pushManager.getSubscription())?.unsubscribe();
+  await post('/api/push/unsubscribe', { deviceId: deviceId() }).catch(() => undefined);
+}
+
+export async function testNotification(): Promise<void> {
+  if (isNative()) {
+    await localPlugin()!.schedule({ notifications: [{ id: 1, title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', schedule: { at: new Date(Date.now() + 3000) } }] });
+    return;
+  }
+  if (isElectron()) {
+    new Notification('알림이 잘 와요', { body: '햄스터가 중요한 순간에 알려 드릴게요.', icon: '/icon.svg' });
+    return;
+  }
+  await post('/api/push/test', { deviceId: deviceId() });
+}
+
+let timers: number[] = [];
+/** 알림 id는 숫자여야 하는 기기가 있어 문자열 id를 숫자로 바꾼다 */
+const numId = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) & 0x7fffffff;
+
+let lastSent = '';
+/** 목표나 알림 시간이 바뀌면 예약 알림을 다시 맞춘다 */
+export async function syncReminders(goals: Goal[], dailyTime: string | null | undefined): Promise<void> {
+  if (!notifyEnabled()) return;
+  const reminders = planReminders(goals, { dailyTime });
+  const key = JSON.stringify(reminders);
+  if (key === lastSent) return;
+  lastSent = key;
+  if (isNative()) {
+    const p = await localPlugin()!.getPending();
+    if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
+    if (reminders.length) await localPlugin()!.schedule({ notifications: reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at) }, extra: { url: r.url } })) });
+    return;
+  }
+  if (isElectron()) {
+    // 앱이 켜져 있는 동안만 알릴 수 있다 (트레이 상주는 다음 단계)
+    timers.forEach((t) => window.clearTimeout(t));
+    timers = reminders.map((r) =>
+      window.setTimeout(() => {
+        const n = new Notification(r.title, { body: r.body, icon: '/icon.svg' });
+        n.onclick = () => {
+          window.focus();
+          window.location.hash = r.url.replace(/^\/?#?/, '#');
+        };
+      }, Math.max(0, Date.parse(r.at) - Date.now())),
+    );
+    return;
+  }
+  await post('/api/push/reminders', { deviceId: deviceId(), reminders }).catch(() => {
+    lastSent = '';
+  });
+}
+
+let lastInterest = '';
+/** 새 공고 알림: 웹 푸시를 켠 기기는 관심 직무와 기술을 서버에 맞춰 둔다. 앱 래퍼는 앱을 열 때 확인한다 */
+export async function syncJobInterest(interest: JobInterest): Promise<void> {
+  if (!notifyEnabled() || isNative() || isElectron()) return;
+  const body = hasInterest(interest) ? interest : null;
+  const key = JSON.stringify(body);
+  if (key === lastInterest) return;
+  lastInterest = key;
+  await post('/api/push/interest', { deviceId: deviceId(), interest: body }).catch(() => {
+    lastInterest = '';
+  });
+}

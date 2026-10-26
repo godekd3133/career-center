@@ -1,3 +1,6 @@
+import { readTheme, setTheme, type Theme } from '../lib/theme.ts';
+import { joinSync, startSync, stopSync, syncNow, syncState } from '../lib/sync.ts';
+import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft } from 'lucide-react';
 import { exportAll, deleteAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { ANSWER_KIND, type AnswerKind } from '@cc/core';
@@ -5,9 +8,11 @@ import { ProviderPicker } from '../components/ProviderPicker.tsx';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
 import { useEffect, useState } from 'react';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
+import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, testNotification } from '../lib/notify.ts';
 
 export function SettingsPage() {
   const [settings, setSettings] = useSettings();
+  const [theme, setThemeState] = useState<Theme>(readTheme());
   const [profile] = useProfile();
   const [goals] = useGoals();
   const downloadText = (name: string, text: string, type: string) => {
@@ -34,10 +39,29 @@ export function SettingsPage() {
     downloadText(`내-경험-카드-${new Date().toISOString().slice(0, 10)}.md`, lines.join('\n'), 'text/markdown');
   };
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  const [notifyOn, setNotifyOn] = useState(notifyEnabled());
+  const [notifyMsg, setNotifyMsg] = useState('');
+  const support = notifySupported();
+  const toggleNotify = async () => {
+    setNotifyMsg('');
+    try {
+      if (notifyOn) {
+        await disableNotifications();
+        setNotifyOn(false);
+      } else {
+        await enableNotifications();
+        setNotifyOn(true);
+        if (settings.dailyTime === undefined) setSettings({ ...settings, dailyTime: '20:00' });
+      }
+    } catch (e) {
+      setNotifyMsg((e as Error).message);
+    }
+  };
   useEffect(() => {
     voiceStatus().then(setVoice);
   }, []);
-  const ENGINE = { elevenlabs: 'ElevenLabs', openai: 'OpenAI', browser: '브라우저 기본' } as const;
+  const READ_LABEL = (e: VoiceStatus['tts']) => (e === 'browser' ? '기기 기본 목소리' : '사람 같은 목소리');
+  const HEAR_LABEL = (e: VoiceStatus['stt']) => (e === 'browser' ? '기기 기본 받아쓰기' : '꼼꼼한 받아쓰기');
   const download = () => {
     const blob = new Blob([exportAll()], { type: 'application/json' });
     const a = document.createElement('a');
@@ -52,11 +76,25 @@ export function SettingsPage() {
       </a>
       <h1>설정</h1>
       <section className="stack">
-        <h2>AI 연결</h2>
-        <p className="muted">
-          <b>내 구독</b>은 이 PC에 로그인된 Claude Code(<code>claude</code>) 또는 Codex(<code>codex login</code>)를 써요. 앱은 비밀번호나 토큰을 받지 않아요. 휴대폰이나 웹에서는 <b>인앱 구독</b>을 써요.
-        </p>
-        <ProviderPicker value={settings.provider} onChange={(provider) => setSettings({ ...settings, provider })} />
+        <h2>AI 고르기</h2>
+        <p className="muted">면접 질문을 만들고 답변을 봐 줄 AI를 골라요. 쓰고 있는 Claude나 ChatGPT 구독이 있으면 그걸로 더 자세히 봐 드려요.</p>
+        <ProviderPicker value={settings.provider} onChange={(provider) => setSettings({ ...settings, provider, providerChosen: true })} />
+      </section>
+      <section className="card stack">
+        <h2>화면</h2>
+        <div className="chips">
+          {(
+            [
+              ['light', '밝게'],
+              ['dark', '어둡게'],
+              ['auto', '기기 설정 따르기'],
+            ] as const
+          ).map(([k, l]) => (
+            <button key={k} className={`chip ${theme === k ? 'selected' : ''}`} onClick={() => { setTheme(k); setThemeState(k); }}>
+              {l}
+            </button>
+          ))}
+        </div>
       </section>
       <section className="card stack">
         <h2>면접 진행</h2>
@@ -78,29 +116,62 @@ export function SettingsPage() {
           </div>
         </div>
         <label className="toggle">
-          <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 면접관이 질문을 소리로 읽어주기
+          <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 면접관이 질문을 소리 내어 읽어 주기
         </label>
         <label className="toggle">
-          <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 모드: 질문 후 자동 녹음, 5초 침묵 시 다음 질문 (이어폰 연습용)
+          <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} />
+          <span className="toggle-text">
+            손 대지 않고 연습하기
+            <span className="muted small">질문이 끝나면 바로 녹음하고, 5초 동안 말이 없으면 다음 질문으로 넘어가요. 이어폰을 끼고 연습할 때 좋아요.</span>
+          </span>
         </label>
         <div className="voice-box">
           <div>
             <strong>목소리와 받아쓰기</strong>
             <p className="small">
-              질문 읽기: {voice ? ENGINE[voice.tts] : '확인하고 있어요'}, 받아쓰기: {voice ? ENGINE[voice.stt] : '확인하고 있어요'}
+              {voice ? `질문은 ${READ_LABEL(voice.tts)}로 읽고, 답변은 ${HEAR_LABEL(voice.stt)}로 받아 적어요.` : '목소리를 확인하고 있어요.'}
             </p>
-            {voice?.stt === 'browser' && (
-              <p className="muted small">
-                지금은 브라우저 기본 음성을 써요. 서버 설정에 ElevenLabs나 OpenAI 키를 넣으면 사람 같은 목소리로 읽고, "음", "어"까지 정확하게 받아 적어요.
-                {!speechRecognitionSupported() && ' 이 브라우저는 받아쓰기도 안 돼요. Chrome, Edge, Safari에서 열어 주세요.'}
-              </p>
-            )}
+            {voice?.stt === 'browser' && !speechRecognitionSupported() && <p className="muted small">이 브라우저는 받아쓰기가 안 돼요. Chrome, Edge, Safari에서 열어 주세요.</p>}
           </div>
           <button className="btn btn--sm" onClick={() => speak('안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.')}>
             목소리 들어 보기
           </button>
         </div>
       </section>
+      <section className="card stack">
+        <h2>알림</h2>
+        <p className="muted small">면접 전날 밤, 면접 직전 워밍업, 면접 끝난 뒤 복기, 매일 3분 면접, 나와 맞는 새 공고를 알려 드려요. 알림을 켜면 앱을 닫아 둬도 받을 수 있어요.</p>
+        <label className="toggle">
+          <input type="checkbox" checked={settings.jobAlerts !== false} onChange={(e) => setSettings({ ...settings, jobAlerts: e.target.checked })} />
+          나와 맞는 새 공고 알림
+        </label>
+        {!support.ok ? (
+          <p className="small">{support.reason}</p>
+        ) : (
+          <>
+            <div className="row">
+              <button className={`btn ${notifyOn ? 'btn--ghost' : 'btn--primary'}`} onClick={toggleNotify}>
+                {notifyOn ? '알림 끄기' : '알림 켜기'}
+              </button>
+              {notifyOn && (
+                <button className="btn btn--ghost btn--sm" onClick={() => testNotification().catch((e) => setNotifyMsg(e.message))}>
+                  시험 알림 받기
+                </button>
+              )}
+            </div>
+            {notifyOn && (
+              <label className="toggle">
+                <input type="checkbox" checked={!!settings.dailyTime} onChange={(e) => setSettings({ ...settings, dailyTime: e.target.checked ? '20:00' : null })} />
+                매일 3분 면접 알림
+                {settings.dailyTime && <input type="time" className="time-inline" value={settings.dailyTime} onChange={(e) => setSettings({ ...settings, dailyTime: e.target.value })} />}
+              </label>
+            )}
+            {notifyMsg && <div className="alert">{notifyMsg}</div>}
+            <p className="muted small">알림을 보내려고 알림 시간과 짧은 문구, 새 공고를 찾을 희망 직무와 기술만 저장해요. 알림을 끄면 바로 지워요.</p>
+          </>
+        )}
+      </section>
+      <SyncSection />
       <section className="card stack">
         <h2>내 데이터</h2>
         <p className="muted small">내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에만 저장돼요. 녹음은 저장하지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.</p>
@@ -122,5 +193,81 @@ export function SettingsPage() {
         </div>
       </section>
     </div>
+  );
+}
+
+/** 기기 간 동기화: 계정 없이 코드 하나로 잇는다 */
+function SyncSection() {
+  const [state, setState] = useState(syncState());
+  const [input, setInput] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState('');
+  const [reveal, setReveal] = useState(false);
+  useEffect(() => {
+    const on = () => setState(syncState());
+    window.addEventListener('cc-sync', on);
+    return () => window.removeEventListener('cc-sync', on);
+  }, []);
+  const run = async (fn: () => Promise<unknown>) => {
+    setBusy(true);
+    setMsg('');
+    try {
+      await fn();
+    } catch (e) {
+      setMsg((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <section className="card stack">
+      <h2>기기 간 동기화</h2>
+      <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 내용은 이 기기에서 잠근 뒤에 보내서, 저희도 읽을 수 없어요.</p>
+      {state ? (
+        <>
+          <div className="sync-code">
+            <span className="small muted">내 동기화 코드</span>
+            <code>{reveal ? state.code : state.code.replace(/[A-Z0-9]/g, '•')}</code>
+            <div className="row">
+              <button className="btn btn--sm" onClick={() => setReveal(!reveal)}>
+                {reveal ? '가리기' : '코드 보기'}
+              </button>
+              <button
+                className="btn btn--sm"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(state.code);
+                  toast('코드를 복사했어요', '다른 기기에 붙여 넣어 주세요');
+                }}
+              >
+                복사하기
+              </button>
+            </div>
+          </div>
+          <p className="small">{state.lastSyncedAt ? `마지막으로 ${new Date(state.lastSyncedAt).toLocaleString('ko-KR')}에 맞췄어요.` : '아직 맞추지 않았어요.'}</p>
+          <div className="row">
+            <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => run(async () => { const n = await syncNow(); toast('기기를 맞췄어요', n ? `${n}개 항목을 가져왔어요` : '이미 최신이에요'); })}>
+              {busy ? '맞추고 있어요…' : '지금 맞추기'}
+            </button>
+            <button className="btn btn--ghost btn--sm" onClick={() => { stopSync(); toast('이 기기의 동기화를 껐어요'); }}>
+              이 기기에서 끄기
+            </button>
+          </div>
+          <p className="muted small">코드는 비밀번호처럼 다뤄 주세요. 코드를 잃어버리면 다른 기기에서 기록을 다시 열 수 없어요.</p>
+        </>
+      ) : (
+        <>
+          <button className="btn btn--primary" disabled={busy} onClick={() => run(async () => { await startSync(); setReveal(true); toast('동기화를 켰어요', '코드를 다른 기기에 넣으면 이어져요'); })}>
+            이 기기에서 동기화 켜기
+          </button>
+          <div className="row">
+            <input value={input} placeholder="다른 기기의 코드 (XXXX-XXXX-...)" onChange={(e) => setInput(e.target.value)} />
+            <button className="btn btn--sm" disabled={busy || !input.trim()} onClick={() => run(async () => { const n = await joinSync(input); toast('다른 기기와 이었어요', `${n}개 항목을 가져왔어요`); })}>
+              코드로 잇기
+            </button>
+          </div>
+        </>
+      )}
+      {msg && <div className="alert">{msg}</div>}
+    </section>
   );
 }

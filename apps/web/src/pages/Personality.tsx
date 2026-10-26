@@ -32,7 +32,7 @@ export function PersonalityPage() {
     return (
       <div className="page">
         <div className="eyebrow">인성검사 결과</div>
-        <h1>응답 신뢰도 {result.consistency}점</h1>
+        <h1>솔직하게 답한 정도 {result.consistency}점</h1>
         <p className="lead">실제 인성검사는 좋은 성향보다 솔직하고 한결같이 답했는지를 먼저 봐요.</p>
         {result.warnings.length > 0 && (
           <div className="card warn-block">

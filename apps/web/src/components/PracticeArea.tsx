@@ -45,6 +45,7 @@ const FORMATS = [
   ['one', '1:1 면접'],
   ['pt', 'PT 발표'],
   ['panel', '다대일'],
+  ['debate', '토론'],
 ] as const;
 const STYLES = [
   ['warm', '다정한 면접관'],
@@ -55,15 +56,17 @@ const STYLES = [
 function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
-  const [format, setFormat] = useState<NonNullable<InterviewTarget['format']>>('one');
+  const [format, setFormat] = useState<NonNullable<InterviewTarget['format']> | 'debate'>('one');
   const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>('warm');
   const [type, setType] = useState<InterviewTarget['interviewType']>('mixed');
   const [count, setCount] = useState(5);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const sessions = j.sessions.filter((s) => s.goalId === goal.id);
+  // 시작만 하고 한 문항도 답하지 않은 면접은 지난 연습에 보이지 않는다
+  const sessions = j.sessions.filter((s) => s.goalId === goal.id && s.answers.length > 0);
 
   const start = async () => {
+    if (format === 'debate') return go(`debate/${goal.id}`);
     setBusy(true);
     setError('');
     try {
@@ -98,6 +101,10 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           ))}
         </div>
       </div>
+      {format === 'debate' ? (
+        <p className="muted small">AI 지원자 세 명과 한 주제로 토론해요. 이기는 것보다 잘 듣고, 이유를 들어 말하고, 흐름을 정리하는 모습을 봐요.</p>
+      ) : (
+      <>
       <div className="opt">
         <span className="opt-label">면접관</span>
         <div className="chips">
@@ -122,9 +129,14 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           ))}
         </select>
       </div>
+      </>
+      )}
       <button className="btn btn--primary" onClick={start}>
-        <Mic size={18} /> 모의면접 시작하기
+        <Mic size={18} /> {format === 'debate' ? '토론 면접 시작하기' : '모의면접 시작하기'}
       </button>
+      {(goal.debates?.length ?? 0) > 0 && (
+        <p className="muted small">지난 토론: {goal.debates!.slice(0, 3).map((d) => `${d.score}점`).join(', ')}</p>
+      )}
       {sessions.length > 0 && (
         <>
           <h3>지난 연습</h3>

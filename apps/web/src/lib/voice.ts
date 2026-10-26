@@ -28,15 +28,17 @@ function bestKoreanVoice(): SpeechSynthesisVoice | undefined {
   return voices.sort((a, b) => score(b) - score(a))[0];
 }
 
-function speakBrowser(text: string): Promise<void> {
+function speakBrowser(text: string, voice = 0): Promise<void> {
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window)) return resolve();
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'ko-KR';
-    u.rate = 1;
-    u.pitch = 1;
-    const v = bestKoreanVoice();
+    // 기기 목소리가 하나뿐이어도 사람마다 조금씩 다르게 들리도록 높낮이를 바꾼다
+    u.rate = [1, 1.06, 0.96, 1.02][voice % 4];
+    u.pitch = [1, 1.25, 0.8, 1.1][voice % 4];
+    const voices = window.speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().startsWith('ko'));
+    const v = voice > 0 && voices.length > 1 ? voices[voice % voices.length] : bestKoreanVoice();
     if (v) u.voice = v;
     u.onend = () => resolve();
     u.onerror = () => resolve();
@@ -45,12 +47,12 @@ function speakBrowser(text: string): Promise<void> {
   });
 }
 
-export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm'): Promise<void> {
+export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<void> {
   stopSpeaking();
   const status = await voiceStatus();
-  if (status.tts === 'browser') return speakBrowser(text);
+  if (status.tts === 'browser') return speakBrowser(text, voice);
   try {
-    const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style }) });
+    const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice }) });
     if (!res.ok) throw new Error(String(res.status));
     const url = URL.createObjectURL(await res.blob());
     const audio = new Audio(url);
@@ -63,7 +65,7 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'wa
     URL.revokeObjectURL(url);
   } catch {
     // 서버 음성이 실패하면 브라우저 음성으로라도 읽는다
-    await speakBrowser(text);
+    await speakBrowser(text, voice);
   }
 }
 

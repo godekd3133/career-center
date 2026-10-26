@@ -1,9 +1,11 @@
+import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { digestProfile, type CardDraft, type Experience } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
+import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 
 interface Msg {
@@ -70,6 +72,7 @@ export function DiscoverPage() {
     const card: Experience = { id: uid(), ...c, origin: 'discovery', createdAt: new Date().toISOString() };
     j.setProfile({ ...j.profile, experiences: [...j.profile.experiences, card], updatedAt: new Date().toISOString() });
     setSaved(new Set(saved).add(key));
+    toast('경험 카드가 생겼어요', `"${c.title}"`);
   };
 
   return (
@@ -79,6 +82,7 @@ export function DiscoverPage() {
       </a>
       <h1>대화로 경험 찾기</h1>
       <p className="muted">편하게 답해 주세요. 이야기가 충분히 모이면 면접에서 꺼낼 경험 카드로 정리해 드려요.</p>
+      <DemoNote what="내 답에 맞춰 되묻고 경험 카드를 다듬어 드려요" />
       <div className="chat">
         {msgs.map((m, i) => (
           <div key={i} className={`bubble-row ${m.role}`}>

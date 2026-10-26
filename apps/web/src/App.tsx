@@ -1,4 +1,11 @@
+import { useEffect } from 'react';
 import { useRoute } from './lib/router.ts';
+import { useGoals, useInbox, useProfile, useSettings } from './lib/store.ts';
+import { checkInbox } from './lib/jobs.ts';
+import { jobInterest } from '@cc/core';
+import { InboxPage, JobsPage } from './pages/Jobs.tsx';
+import { StartPage } from './pages/Start.tsx';
+import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
 import { GoalNewPage, GoalsPage } from './pages/Goals.tsx';
 import { GoalPage } from './pages/Goal.tsx';
@@ -11,7 +18,13 @@ import { OnboardingPage } from './pages/Onboarding.tsx';
 import { DiscoverPage } from './pages/Discover.tsx';
 import { AvatarPage, CardsPage, MePage, WeaknessPage } from './pages/Me.tsx';
 import { PacePage, PracticeHub } from './pages/Practice.tsx';
-import { Flag, PenLine, Sun, UserRound } from 'lucide-react';
+import { DebatePage } from './pages/Debate.tsx';
+import { ResultsPage } from './pages/Results.tsx';
+import { Bell, Flag, Menu, PenLine, Sun, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import { SideMenu } from './components/SideMenu.tsx';
+import { autoPickProvider } from './lib/ai.ts';
+import { LevelUp, Toaster } from './components/Overlays.tsx';
 
 /** 최상위 탭은 4개로 고정한다 (docs/UX.md) */
 const TABS = [
@@ -21,17 +34,68 @@ const TABS = [
   { key: 'me', label: '나', icon: UserRound },
 ] as const;
 
+/** 위쪽에 보이는 화면 이름 */
+const TITLES: Record<string, string> = {
+  today: '오늘',
+  goals: '목표',
+  goal: '목표',
+  'goal/new': '새 목표',
+  report: '모의면접 결과',
+  practice: '연습',
+  'practice/personality': '인성검사',
+  'practice/aptitude': '적성검사',
+  'practice/pace': '말하기 훈련',
+  me: '나',
+  'me/cards': '경험 카드',
+  'me/discover': '대화로 경험 찾기',
+  'me/weakness': '약점 지도',
+  'me/results': '지원 기록',
+  'me/avatar': '햄스터 꾸미기',
+  'me/profile': '내 정보와 서류',
+  'me/settings': '설정',
+  jobs: '채용공고',
+  inbox: '알림함',
+};
+
 /** 경로가 어느 탭에 속하는지 */
 function tabOf(page: string): string {
-  if (page === 'goals' || page === 'goal' || page === 'report') return 'goals';
+  if (page === 'goals' || page === 'goal' || page === 'report' || page === 'jobs') return 'goals';
   if (page === 'practice') return 'practice';
   if (page === 'me') return 'me';
+  if (page === 'inbox') return '';
   return 'today';
 }
 
 export function App() {
   const [page, ...params] = useRoute();
-  const inRoom = page === 'interview';
+  const [goals] = useGoals();
+  const [settings] = useSettings();
+  // 면접 일정이나 연습 시간이 바뀌면 앱 밖 알림 예약을 다시 맞춘다
+  // 처음 쓰는 사람이 체험 모드에 머물지 않게, 연결된 AI가 있으면 대신 고른다
+  useEffect(() => {
+    void autoPickProvider();
+  }, []);
+  useEffect(() => {
+    void syncReminders(goals, settings.dailyTime);
+  }, [goals, settings.dailyTime]);
+  const inRoom = page === 'interview' || page === 'debate' || page === 'start';
+  const [profile] = useProfile();
+  const [inbox] = useInbox();
+  const unread = inbox.filter((i) => !i.read).length;
+  // 새 공고와 지난 알림을 알림함에 모은다: 열 때, 다시 볼 때, 켜 둔 동안 30분마다
+  useEffect(() => {
+    const jobsOn = settings.jobAlerts !== false;
+    const run = () => void checkInbox(profile, goals, settings.dailyTime, jobsOn);
+    void syncJobInterest(jobsOn ? jobInterest(profile, goals) : { roles: [], skills: [], careerStage: '', location: '' });
+    run();
+    const t = window.setInterval(run, 30 * 60_000);
+    const onVis = () => document.visibilityState === 'visible' && run();
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      window.clearInterval(t);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [JSON.stringify([profile.desiredRoles, profile.skills, profile.careerStage, goals.map((g) => g.role)]), settings.dailyTime, settings.jobAlerts]);
 
   let body;
   switch (page) {
@@ -44,6 +108,18 @@ export function App() {
     case 'interview':
       body = <InterviewPage sessionId={params[0]} />;
       break;
+    case 'debate':
+      body = <DebatePage goalId={params[0]} />;
+      break;
+    case 'start':
+      body = <StartPage />;
+      break;
+    case 'jobs':
+      body = <JobsPage />;
+      break;
+    case 'inbox':
+      body = <InboxPage />;
+      break;
     case 'report':
       body = <ReportPage sessionId={params[0]} />;
       break;
@@ -55,6 +131,7 @@ export function App() {
         params[0] === 'cards' ? <CardsPage /> :
         params[0] === 'discover' ? <DiscoverPage /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
+        params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :
         params[0] === 'profile' ? <OnboardingPage /> :
         params[0] === 'settings' ? <SettingsPage /> :
@@ -65,27 +142,55 @@ export function App() {
   }
 
   const active = tabOf(page);
+  const [menu, setMenu] = useState(false);
+  // 본문에 큰 제목이 있으면 위쪽 바 제목은 그 제목을 지나 내려갔을 때만 보인다 (같은 제목이 두 번 보이지 않게)
+  const [barTitle, setBarTitle] = useState(true);
+  useEffect(() => {
+    const update = () => {
+      const h1 = document.querySelector('.route h1');
+      setBarTitle(!h1 || h1.getBoundingClientRect().bottom < 64);
+    };
+    const t = window.setTimeout(update, 0);
+    window.addEventListener('scroll', update, { passive: true });
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('scroll', update);
+    };
+  }, [page, params[0]]);
+  const path = [page, ...params].join('/');
+  const title = TITLES[path] ?? TITLES[page] ?? '';
   return (
     <div className={`shell ${inRoom ? 'shell--room' : ''}`}>
+      {!inRoom && <SideMenu open={menu} onClose={() => setMenu(false)} active={active} path={path} />}
       {!inRoom && (
         <header className="topbar">
-          <a className="brand" href="#/today">
-            <img src="/icon.svg" alt="" width={28} height={28} />
-            <span>커리어센터</span>
+          <button className="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴 열기">
+            <Menu size={24} />
+          </button>
+          <span className={`top-title ${barTitle ? '' : 'hidden'}`}>{title}</span>
+          <a className={`bell ${page === 'inbox' ? 'on' : ''}`} href="#/inbox" aria-label={unread ? `알림함, 안 읽은 알림 ${unread}개` : '알림함'}>
+            <Bell size={22} />
+            {unread > 0 && <span className="bell-dot">{unread > 9 ? '9+' : unread}</span>}
           </a>
-          <nav className="nav">
-            {TABS.map((t) => (
-              <a key={t.key} href={`#/${t.key}`} className={active === t.key ? 'active' : ''} aria-current={active === t.key ? 'page' : undefined}>
-                <span className="nav-icon">
-                  <t.icon size={22} strokeWidth={2.4} />
-                </span>
-                <span>{t.label}</span>
-              </a>
-            ))}
-          </nav>
         </header>
       )}
-      <main className="main">{body}</main>
+      <main className="main">
+        <div key={`${page}/${params[0] ?? ''}`} className="route">
+          {body}
+        </div>
+      </main>
+      {!inRoom && (
+        <nav className="tabbar" aria-label="주요 화면">
+          {TABS.map((t) => (
+            <a key={t.key} href={`#/${t.key}`} className={active === t.key ? 'on' : ''} aria-current={active === t.key ? 'page' : undefined}>
+              <t.icon size={22} strokeWidth={2.3} />
+              <span>{t.label}</span>
+            </a>
+          ))}
+        </nav>
+      )}
+      <Toaster />
+      <LevelUp />
     </div>
   );
 }

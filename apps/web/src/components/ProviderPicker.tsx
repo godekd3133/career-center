@@ -21,7 +21,7 @@ export function ProviderPicker({ value, onChange }: { value: ProviderId; onChang
         {error} <button className="btn btn--sm" onClick={reload}>다시 확인</button>
       </div>
     );
-  if (!list) return <p className="muted">AI 연결 상태 확인 중…</p>;
+  if (!list) return <p className="muted">쓸 수 있는 AI를 확인하고 있어요</p>;
   return (
     <div className="providers">
       {list.map((p) => (

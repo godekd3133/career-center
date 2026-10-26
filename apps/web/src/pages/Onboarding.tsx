@@ -1,11 +1,11 @@
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
-import { applyOnboardingAnswer, ONBOARDING_STEPS, profileCompleteness, type Profile } from '@cc/core';
+import { applyOnboardingAnswer, ONBOARDING_STEPS, profileCompleteness, resumeLines, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
 
-type Tab = 'quick' | 'docs';
+type Tab = 'quick' | 'docs' | 'resume';
 
 export function OnboardingPage() {
   const [profile, setProfile] = useProfile();
@@ -29,9 +29,13 @@ export function OnboardingPage() {
         <button className={tab === 'docs' ? 'active' : ''} onClick={() => setTab('docs')}>
           이력서와 포트폴리오
         </button>
+        <button className={tab === 'resume' ? 'active' : ''} onClick={() => setTab('resume')}>
+          이력서 초안
+        </button>
       </div>
-      {tab === 'quick' && <QuickSteps profile={profile} setProfile={setProfile} onDone={() => go('me/discover')} />}
+      {tab === 'quick' && <QuickSteps profile={profile} setProfile={setProfile} onDone={() => go('me')} />}
       {tab === 'docs' && <Docs profile={profile} setProfile={setProfile} />}
+      {tab === 'resume' && <ResumeDraft profile={profile} />}
     </div>
   );
 }
@@ -40,18 +44,11 @@ function currentValue(profile: Profile, field: string): string | string[] {
   return (profile as unknown as Record<string, string | string[]>)[field] ?? '';
 }
 
-function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProfile: (p: Profile) => void; onDone: () => void }) {
-  const [i, setI] = useState(0);
-  const step = ONBOARDING_STEPS[i];
+/** 온보딩 질문 하나의 입력: 하나 고르기, 여러 개 고르기, 직접 쓰기 */
+export function StepInput({ step, profile, setProfile, onPicked }: { step: OnboardingStep; profile: Profile; setProfile: (p: Profile) => void; onPicked?: () => void }) {
   const value = currentValue(profile, step.field);
   const [draft, setDraft] = useState('');
-
   const set = (v: string | string[]) => setProfile(applyOnboardingAnswer(profile, step, v));
-  const next = () => {
-    setDraft('');
-    if (i < ONBOARDING_STEPS.length - 1) setI(i + 1);
-    else onDone();
-  };
   const list = Array.isArray(value) ? value : [];
   const toggle = (opt: string) => {
     if (list.includes(opt)) set(list.filter((x) => x !== opt));
@@ -62,15 +59,8 @@ function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProf
     if (parts.length) set(Array.from(new Set([...list, ...parts])));
     setDraft('');
   };
-
   return (
-    <div className="card onboard">
-      <div className="muted small">
-        {i + 1} / {ONBOARDING_STEPS.length}
-      </div>
-      <h2>{step.title}</h2>
-      {step.help && <p className="muted">{step.help}</p>}
-
+    <>
       {step.kind === 'single' && (
         <div className="choices">
           {step.options!.map((o) => (
@@ -79,7 +69,7 @@ function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProf
               className={`choice ${value === o.value ? 'selected' : ''}`}
               onClick={() => {
                 set(o.value);
-                setTimeout(next, 150);
+                if (onPicked) setTimeout(onPicked, 180);
               }}
             >
               {o.label}
@@ -109,12 +99,12 @@ function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProf
                   }
                 }}
               />
-              <button className="btn" onClick={addTag}>
+              <button className="btn" onClick={addTag} disabled={!draft.trim()}>
                 추가
               </button>
             </div>
           )}
-          {step.max && <p className="muted small">{list.length} / {step.max}개 선택</p>}
+          {step.max && <p className="muted small">{list.length} / {step.max}개 골랐어요</p>}
         </>
       )}
       {step.kind === 'text' &&
@@ -123,13 +113,33 @@ function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProf
         ) : (
           <input value={String(value)} placeholder={step.placeholder} onChange={(e) => set(e.target.value)} />
         ))}
+    </>
+  );
+}
 
+export function hasAnswer(profile: Profile, step: OnboardingStep) {
+  const v = currentValue(profile, step.field);
+  return Array.isArray(v) ? v.length > 0 : !!String(v).trim();
+}
+
+function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProfile: (p: Profile) => void; onDone: () => void }) {
+  const [i, setI] = useState(0);
+  const step = ONBOARDING_STEPS[i];
+  const next = () => (i < ONBOARDING_STEPS.length - 1 ? setI(i + 1) : onDone());
+  return (
+    <div className="card onboard">
+      <div className="muted small">
+        {i + 1} / {ONBOARDING_STEPS.length}
+      </div>
+      <h2>{step.title}</h2>
+      {step.help && <p className="muted">{step.help}</p>}
+      <StepInput key={step.id} step={step} profile={profile} setProfile={setProfile} onPicked={next} />
       <div className="row spread">
         <button className="btn btn--ghost" disabled={i === 0} onClick={() => setI(i - 1)}>
           이전
         </button>
         <button className="btn btn--primary" onClick={next}>
-          {i === ONBOARDING_STEPS.length - 1 ? '대화로 경험 찾기' : value && (!Array.isArray(value) || value.length) ? '다음' : '건너뛰기'}
+          {i === ONBOARDING_STEPS.length - 1 ? '저장하기' : '다음'}
         </button>
       </div>
     </div>
@@ -175,6 +185,93 @@ function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
           <span className="muted small">{profile[field].length.toLocaleString()}자</span>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** 사용자가 "이력서에 넣기"로 고른 것만 모은 이력서 초안 */
+function ResumeDraft({ profile }: { profile: Profile }) {
+  const r = resumeLines(profile);
+  const empty = !r.certs.length && !r.experiences.length;
+  const download = () => {
+    const lines = [`# ${profile.name || '이름'} 이력서 초안`, ''];
+    if (profile.desiredRoles.length) lines.push(`희망 직무: ${profile.desiredRoles.join(', ')}`, '');
+    if (r.experiences.length) {
+      lines.push('## 경험');
+      for (const e of r.experiences) {
+        lines.push(`### ${e.title}${e.meta ? ` (${e.meta})` : ''}`, ...e.bullets.map((b) => `- ${b}`));
+        if (e.link) lines.push(`- 결과물: ${e.link}`);
+        lines.push('');
+      }
+    }
+    if (r.certs.length) lines.push('## 자격증', ...r.certs.map((c) => `- ${c}`), '');
+    if (profile.skills.length) lines.push('## 기술', profile.skills.join(', '));
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown' }));
+    a.download = '이력서-초안.md';
+    a.click();
+  };
+  if (empty)
+    return (
+      <div className="empty card">
+        <p>아직 이력서에 넣은 게 없어요.</p>
+        <p className="muted small">과제를 끝내거나 경험 카드를 만들면 "이력서에 넣을까요?"를 물어볼게요. 넣기로 한 것만 여기에 모여요.</p>
+        <a className="btn" href="#/me/cards">
+          경험 카드 보러 가기
+        </a>
+      </div>
+    );
+  return (
+    <div className="card resume">
+      <h2>{profile.name || '내'} 이력서 초안</h2>
+      {profile.desiredRoles.length > 0 && <p className="muted">{profile.desiredRoles.join(', ')}</p>}
+      {r.experiences.length > 0 && (
+        <>
+          <h3>경험</h3>
+          {r.experiences.map((e) => (
+            <div key={e.title} className="resume-exp">
+              <strong>{e.title}</strong> {e.meta && <span className="muted small">{e.meta}</span>}
+              <ul>
+                {e.bullets.map((b) => (
+                  <li key={b}>{b}</li>
+                ))}
+                {e.link && (
+                  <li>
+                    <a href={e.link} target="_blank" rel="noreferrer">
+                      {e.link}
+                    </a>
+                  </li>
+                )}
+              </ul>
+            </div>
+          ))}
+        </>
+      )}
+      {r.certs.length > 0 && (
+        <>
+          <h3>자격증</h3>
+          <ul>
+            {r.certs.map((c) => (
+              <li key={c}>{c}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {profile.skills.length > 0 && (
+        <>
+          <h3>기술</h3>
+          <p>{profile.skills.join(', ')}</p>
+        </>
+      )}
+      <div className="row">
+        <button className="btn btn--primary" onClick={download}>
+          문서로 받기
+        </button>
+        <button className="btn btn--ghost" onClick={() => window.print()}>
+          PDF로 저장하기
+        </button>
+      </div>
+      <p className="muted small">내가 적은 사실만 옮겼어요. 실제로 낼 때는 회사 양식에 맞춰 다듬어 주세요.</p>
     </div>
   );
 }

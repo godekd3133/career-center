@@ -6,7 +6,7 @@ import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
-import { Coach } from '../components/Character.tsx';
+import { Coach, itemSrc } from '../components/Character.tsx';
 
 /** 연습 탭: 회사와 상관없이 기본기를 다지는 곳 */
 export function PracticeHub() {
@@ -70,9 +70,7 @@ export function PracticeHub() {
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">
         <button className="card card--link drill" onClick={() => start(unknownSet(), '모르는 질문 받아치기')}>
-          <span className="task-icon ti-discovery">
-            <Brain size={24} />
-          </span>
+          <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden />
           <span className="task-body">
             <strong>모르는 질문 받아치기</strong>
             <span className="muted small">모르는 건 인정하고, 아는 것과 연결하고, 어떻게 알아볼지 말하는 연습이에요.</span>
@@ -80,9 +78,7 @@ export function PracticeHub() {
           <ChevronRight size={20} />
         </button>
         <a className="card card--link drill" href="#/practice/pace">
-          <span className="task-icon ti-interview">
-            <Gauge size={24} />
-          </span>
+          <img className="sticker" src={itemSrc('mic')} alt="" aria-hidden />
           <span className="task-body">
             <strong>천천히 또박또박 말하기</strong>
             <span className="muted small">긴장하면 말이 빨라져요. 문장을 읽으며 편한 속도를 몸에 익혀요.</span>
@@ -94,9 +90,7 @@ export function PracticeHub() {
       <h2>인적성</h2>
       <div className="grid2">
         <a className="card card--link drill" href="#/practice/personality">
-          <span className="task-icon ti-quest">
-            <ListChecks size={24} />
-          </span>
+          <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden />
           <span className="task-body">
             <strong>인성검사</strong>
             <span className="muted small">40문항, 4분이면 돼요. 한결같이 솔직하게 답하는지 봐요.</span>
@@ -104,9 +98,7 @@ export function PracticeHub() {
           <ChevronRight size={20} />
         </a>
         <a className="card card--link drill" href="#/practice/aptitude">
-          <span className="task-icon ti-goal">
-            <Brain size={24} />
-          </span>
+          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden />
           <span className="task-body">
             <strong>적성검사</strong>
             <span className="muted small">수열, 응용 수리, 자료 해석, 언어 추리를 12분 동안 풀어요.</span>
