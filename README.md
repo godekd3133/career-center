@@ -13,4 +13,13 @@ npm install
 npm run dev   # http://127.0.0.1:4410
 ```
 
+## AI와 목소리 연결 (운영자용)
+
+앱 화면에는 설치 안내를 보여 주지 않는다. 직접 띄워 쓸 때는 아래처럼 준비한다.
+
+- 내 Claude 구독: 서버를 띄우는 PC에 Claude Code를 설치하고 터미널에서 `claude`로 로그인
+- 내 ChatGPT 구독: Codex CLI를 설치하고 `codex login`으로 로그인
+- 커리어센터 AI(Claude API): `apps/server/.env`에 `ANTHROPIC_API_KEY`
+- 사람 같은 목소리와 꼼꼼한 받아쓰기: `ELEVENLABS_API_KEY` 또는 `OPENAI_API_KEY` (없으면 브라우저 기본 음성)
+
 설계: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 로드맵: [docs/ROADMAP.md](docs/ROADMAP.md) · 경쟁 분석: [docs/competitive-analysis.md](docs/competitive-analysis.md)
