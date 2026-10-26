@@ -14,18 +14,19 @@ const only = args.includes('--only') ? args[args.indexOf('--only') + 1] : null;
 const force = args.includes('--force');
 const CONCURRENCY = 4;
 
+// 모바일 앱 마스코트 느낌: 화면의 남색 테두리(#1f2a44)와 같은 굵은 외곽선, 단색 면, 털결 없음
 const STYLE =
-  'Style: cute chibi 2D illustration for a friendly Korean learning app, soft pastel colors, thick rounded shapes, clean outlines, simple flat shading, big sparkly eyes, small rosy blush. ' +
+  'Style: modern mobile app mascot like a polished language-learning app character. Flat vector illustration with bold smooth geometric shapes, a single uniform thick dark navy outline (#1f2a44) around every shape, solid flat color fills with at most one soft cel-shade tone, no fur texture, no hair strands, no whiskers, no gradients. Simple shiny oval black eyes with one white highlight, tiny mouth, small pink blush ovals. Clean, iconic, readable at small sizes like an app icon sticker. ' +
   'Transparent background (PNG with alpha). If transparency is not possible use a plain pure white background. No text, no letters, no logos, no watermark, no extra objects.';
 
 // 내 캐릭터는 햄스터. 털 색만 다른 6종 (말해보카처럼 동글동글한 느낌)
 const LOOKS = {
-  a: 'a chubby golden-orange and white hamster with round cheeks',
-  b: 'a chubby pure white hamster with pink ears and round cheeks',
-  c: 'a chubby soft gray hamster with a darker back stripe and round cheeks',
-  d: 'a chubby black-and-white patched hamster with round cheeks',
-  e: 'a chubby pale cream hamster with round cheeks',
-  f: 'a chubby chocolate-brown hamster with a white belly and round cheeks',
+  a: 'golden-orange fur with a cream white face and belly',
+  b: 'pure white fur with pink inner ears',
+  c: 'soft light gray fur with a darker gray patch on top of the head and a cream white face and belly',
+  d: 'white fur with black patches around the ears and on top of the head',
+  e: 'pale cream yellow fur with a white face and belly',
+  f: 'chocolate-brown fur with a cream white face and belly',
 };
 
 const STAGES = [
@@ -51,10 +52,15 @@ for (const [look, hair] of Object.entries(LOOKS)) {
     jobs.push({
       group: 'avatar',
       out: `avatar/${look}-${stage}.png`,
-      ref: stage === 0 ? undefined : `avatar/${look}-0.png`,
+      // 첫 햄스터(a-0)를 기준으로 다른 털 색을, 각 털 색의 첫 단계를 기준으로 옷차림을 바꾼다
+      ref: stage > 0 ? `avatar/${look}-0.png` : look === 'a' ? undefined : 'avatar/a-0.png',
       prompt:
-        `One cute chibi hamster character: ${hair}, tiny paws, standing upright like a young job seeker, ${outfit}. Full body, front view, centered, same proportions every time (big round head about half of the height). ` +
-        (stage === 0 ? '' : 'Keep exactly the same hamster, face, fur colors, body shape and art style as the attached reference image; change only the outfit, pose and expression. ') +
+        `One hamster mascot character with ${hair}, standing upright like a young job seeker, ${outfit}. Full body, front view, centered. The head is very big and round (about 55% of the total height), the body is small and round, tiny stubby paws and feet. ` +
+        (stage > 0
+          ? 'Keep exactly the same hamster, face, fur colors, body shape, outline and art style as the attached reference image; change only the outfit, pose and expression. '
+          : look === 'a'
+            ? ''
+            : 'Keep exactly the same character design, body shape, proportions, outline and art style as the attached reference image; change only the fur colors as described. ') +
         STYLE,
     });
   });
@@ -65,12 +71,51 @@ for (const [pose, desc] of Object.entries(COACH)) {
     out: `coach/${pose}.png`,
     ref: pose === 'wave' ? undefined : 'coach/wave.png',
     prompt:
-      `A cute round lavender-purple baby owl mascot who is an interview coach, wearing a tiny headset microphone, ${desc}. Full body, centered. ` +
+      `A round lavender-purple baby owl mascot who is an interview coach, wearing a tiny headset microphone, ${desc}. Full body, centered. ` +
       (pose === 'wave' ? '' : 'Keep exactly the same owl character and art style as the attached reference image. ') +
       STYLE,
   });
 }
 // 아이콘은 이모지 느낌을 피하려고 그림으로 만들지 않는다 (화면에서는 선 아이콘을 쓴다)
+
+// 햄스터 꾸미기 아이템: 캐릭터 위에 겹쳐 입히는 투명 배경 그림 (캐릭터 없이 아이템만)
+const ITEMS = {
+  gradcap: 'a small black graduation cap with a golden tassel, front view, sized to sit on top of a chibi head',
+  beret: 'a soft pastel lavender beret, front view, sized to sit on top of a chibi head',
+  flowercrown: 'a flower crown of small pink, yellow and white flowers with green leaves, front view',
+  headset: 'a cute pastel purple over-ear headset with a small boom microphone, front view',
+  roundglasses: 'a pair of round thin gold-framed glasses, front view, transparent lenses',
+  redtie: 'a short chubby red necktie with a knot, front view',
+  ribbon: 'a pink ribbon bow tie, front view',
+  scarf: 'a short cozy mint green knitted scarf wrapped as a collar, front view',
+  coffee: 'a small takeaway coffee cup with a sleeve, upright',
+  laptop: 'a small open silver laptop seen from the front-left, simple',
+  certframe: 'a small wooden picture frame holding a certificate with a gold seal, upright',
+  mic: 'a small handheld microphone, upright',
+  badge: 'a small round enamel pin badge with a star, front view',
+};
+for (const [id, desc] of Object.entries(ITEMS)) {
+  jobs.push({
+    group: 'item',
+    out: `item/${id}.png`,
+    prompt: `A single costume accessory item for a cute chibi hamster mascot: ${desc}. Only the item itself as a plain inanimate object: no face, no eyes, no mouth, no blush, no character, no hands. Centered, filling most of the canvas. ${STYLE}`,
+  });
+}
+
+// 오늘 화면 무대 배경 (가로 그림, 가운데 아래쪽은 캐릭터가 설 자리로 비워 둔다)
+const BACKGROUNDS = {
+  room: 'a cozy small study room with a desk, a bookshelf, a window with soft daylight and a potted plant',
+  cafe: 'a warm cafe corner with a window, pendant lights, plants and a wooden counter',
+  office: 'a bright modern interview waiting area with a sofa, a plant and large windows',
+  park: 'a sunny park with soft green trees, a bench and a few clouds',
+};
+for (const [id, desc] of Object.entries(BACKGROUNDS)) {
+  jobs.push({
+    group: 'bg',
+    out: `bg/${id}.jpg`,
+    prompt: `A background illustration for a cute learning app: ${desc}. Wide landscape composition, no characters, no people, no animals, no text. Leave the lower center area as open floor where a small character will stand. Flat vector illustration in the same style as a modern mobile app mascot: simple bold rounded shapes, a uniform thick dark navy outline (#1f2a44) on main objects, solid flat pastel fills with at most one soft shade tone, no gradients, no texture, no photographic perspective blur. Calm, slightly muted colors so a character in front stands out. Opaque background (no transparency).`,
+  });
+}
 
 function run(cmd, argv, opts) {
   return new Promise((resolveP) => {
@@ -96,7 +141,9 @@ async function generate(job) {
     const png = existsSync(join(dir, 'out.png')) ? join(dir, 'out.png') : readdirSync(dir).filter((f) => f.endsWith('.png')).map((f) => join(dir, f))[0];
     if (!png) throw new Error(`이미지 없음 (code ${code}): ${log.slice(-300)}`);
     mkdirSync(dirname(target), { recursive: true });
-    await run('sips', ['-Z', '512', png, '--out', target], { cwd: dir });
+    // 배경은 투명할 필요가 없어 JPEG로 줄여 저장한다
+    const fmt = job.group === 'bg' ? ['-s', 'format', 'jpeg', '-s', 'formatOptions', '82'] : [];
+    await run('sips', ['-Z', job.group === 'bg' ? '1024' : '512', ...fmt, png, '--out', target], { cwd: dir });
     if (!existsSync(target)) copyFileSync(png, target);
     return 'ok';
   } finally {
