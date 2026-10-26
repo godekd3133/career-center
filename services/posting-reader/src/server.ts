@@ -1,0 +1,86 @@
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { timingSafeEqual } from 'node:crypto';
+import { isUsable, postingFromHtml, siteOf, toPostingText, type Posting } from './extract.ts';
+import { politeGet, ReadError, USER_AGENT } from './fetcher.ts';
+
+/**
+ * 공고 원문 읽기 서버 (posting-reader).
+ * 커리어센터 사용자가 공고를 열거나 목표로 고를 때, 그 공고 한 건의 원문을 읽어
+ * 주요 업무, 자격요건, 우대사항으로 나눠 돌려준다. 미리 대량으로 모으지 않는다.
+ *
+ *   GET /health
+ *   GET /v1/posting?url=<공고 주소>   (Authorization: Bearer <READER_TOKEN>)
+ */
+
+const TOKEN = process.env.READER_TOKEN || '';
+const PORT = Number(process.env.PORT || 4420);
+const CACHE_MS = 24 * 3600_000;
+const cache = new Map<string, { at: number; value: unknown; status: number }>();
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(body));
+}
+
+function authorized(req: IncomingMessage): boolean {
+  if (!TOKEN) return true; // 로컬 개발
+  const got = Buffer.from((req.headers.authorization ?? '').replace(/^Bearer\s+/i, ''));
+  const want = Buffer.from(TOKEN);
+  return got.length === want.length && timingSafeEqual(got, want);
+}
+
+async function read(url: string): Promise<Posting & { postingText: string }> {
+  let u: URL;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new ReadError('공고 주소를 다시 확인해 주세요.', 400);
+  }
+  if (u.protocol !== 'https:') throw new ReadError('https 주소만 읽어요.', 400);
+  const site = siteOf(u);
+  if (!site) throw new ReadError('아직 읽을 수 없는 채용 사이트예요.', 422);
+
+  let pageTitle = '';
+  // 첫 페이지에서 바로 꺼낼 수 있는 사이트(원티드)는 그것부터
+  if (site.fromPage) {
+    const html = await politeGet(u.toString());
+    const quick = site.fromPage(html);
+    if (quick?.sections) {
+      const p: Posting = { url, source: site.label, title: quick.title ?? '', sections: quick.sections, text: quick.text ?? '', images: 0 };
+      return { ...p, postingText: toPostingText(p) };
+    }
+  }
+  for (const bodyUrl of site.bodyUrls(u)) {
+    const html = await politeGet(bodyUrl);
+    const p = postingFromHtml(url, site, html, pageTitle);
+    if (isUsable(p)) return { ...p, postingText: toPostingText(p) };
+    pageTitle ||= p.title;
+    if (p.images > 0) throw new ReadError('본문이 그림으로만 올라온 공고예요. 원문을 직접 확인해 주세요.', 422);
+  }
+  throw new ReadError('공고 본문을 찾지 못했어요.', 422);
+}
+
+const server = createServer(async (req, res) => {
+  const u = new URL(req.url ?? '/', 'http://local');
+  if (req.method === 'GET' && u.pathname === '/health') return send(res, 200, { ok: true, agent: USER_AGENT });
+  if (req.method !== 'GET' || u.pathname !== '/v1/posting') return send(res, 404, { error: '없는 주소예요.' });
+  if (!authorized(req)) return send(res, 401, { error: '인증이 필요해요.' });
+  const url = (u.searchParams.get('url') ?? '').slice(0, 600);
+  const hit = cache.get(url);
+  if (hit && Date.now() - hit.at < CACHE_MS) return send(res, hit.status, hit.value);
+  try {
+    const posting = await read(url);
+    cache.set(url, { at: Date.now(), value: { posting }, status: 200 });
+    send(res, 200, { posting });
+  } catch (e) {
+    const status = e instanceof ReadError ? e.status : 500;
+    const body = { error: e instanceof ReadError ? e.message : '잠깐 문제가 생겼어요.' };
+    if (!(e instanceof ReadError)) console.error(e);
+    // 막힌 곳이나 그림 공고도 잠시 기억해서 같은 주소를 다시 두드리지 않는다
+    if (status === 451 || status === 422 || status === 404) cache.set(url, { at: Date.now(), value: body, status });
+    send(res, status, body);
+  }
+  if (cache.size > 2000) cache.delete(cache.keys().next().value!);
+});
+
+server.listen(PORT, () => console.log(`posting-reader :${PORT} (${TOKEN ? '토큰 필요' : '토큰 없음, 로컬 전용'})`));

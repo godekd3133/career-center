@@ -78,8 +78,20 @@ export function evaluatePrompt(args: {
   transcript: string;
   metrics: SpeechMetrics;
   profileDigest: string;
+  /** 글로 쓴 답변이면 말하기 지표와 시간은 보내지 않는다 */
+  typed?: boolean;
+  /** 이 면접에서 아직 남은 질문. 꼬리질문이 겹치지 않게 */
+  upcoming?: string[];
 }): string {
-  const { target, insight, question, transcript, metrics, profileDigest } = args;
+  const { target, insight, question, transcript, metrics, profileDigest, typed, upcoming = [] } = args;
+  const speechBlock = typed
+    ? `[글로 쓴 답변]
+지원자가 말 대신 글로 답했어요. 말버릇, 말속도, 답변 시간, 끊김은 평가하지 말고 언급도 하지 마세요. 내용과 문장 구성만 봅니다.`
+    : `[자동 측정한 말하기 지표]
+- 답변 시간 ${metrics.durationSec}초 (권장 ${metrics.timeLimitSec}초, 상태 ${metrics.timeStatus})
+- "음", "어" 같은 말버릇 ${metrics.fillerTotal}회 (분당 ${metrics.fillerPerMin}) ${metrics.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
+- 반복/말 고침 ${metrics.repetitions.length}회, 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})
+- 자동 전달력 점수 ${metrics.deliveryScore}`;
   return `모의면접 답변을 평가하세요.
 
 회사: ${target.company} / 직무: ${target.role}
@@ -89,29 +101,25 @@ export function evaluatePrompt(args: {
 [질문] ${question.text}
 - 질문 의도: ${question.intent}
 - 확인하려는 역량: ${question.traitsProbed.join(', ')}
-- 권장 시간: ${question.timeLimitSec}초
-
-[답변 - 음성 인식 결과이므로 인식 오류가 있을 수 있음]
+${typed ? '' : `- 권장 시간: ${question.timeLimitSec}초\n`}
+${typed ? '[답변 - 지원자가 직접 쓴 글]' : '[답변 - 음성 인식 결과이므로 인식 오류가 있을 수 있음]'}
 ${transcript || '(답변 없음)'}
 
-[자동 측정한 발화 지표]
-- 답변 시간 ${metrics.durationSec}초 (권장 ${metrics.timeLimitSec}초, 상태 ${metrics.timeStatus})
-- 필러워드 ${metrics.fillerTotal}회 (분당 ${metrics.fillerPerMin}) ${metrics.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
-- 반복/말 고침 ${metrics.repetitions.length}회, 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})
-- 자동 전달력 점수 ${metrics.deliveryScore}
-
+${speechBlock}
+${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
 ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\n${profileDigest.slice(0, 20000)}` : '[제출 서류 없음] consistencyIssues는 빈 배열로 두세요.'}
 
 평가 기준:
 - contentScore: 질문 의도에 답했는지, 구체성(상황·행동·결과), 논리, 결론 먼저 말하기.
-- deliveryScore: 위 자동 지표를 출발점으로, 문장 구성의 명료함을 반영해 조정.
+- deliveryScore: ${typed ? '글로 쓴 답변이라 말하기 지표는 없습니다. 문장이 읽기 쉽고 결론이 분명한지만 보고 매기세요.' : '위 자동 지표를 출발점으로, 문장 구성의 명료함을 반영해 조정.'}
 - fitScore: 인재상·직무 기대역량과 맞는지. 인재상과 충돌하는 발언(예: 협업 중시 회사에서 "혼자 하는 게 편하다")은 level=conflict.
-- awkwardExpressions: 구어로 어색하거나 부정확한 표현, 면접에서 불리한 표현을 원문 그대로 인용하고 고친 문장 제시. 음성 인식 오류로 보이는 것은 제외.
+- awkwardExpressions: 구어로 어색하거나 부정확한 표현, 면접에서 불리한 표현을 원문 그대로 인용하고 고친 문장 제시. ${typed ? '오타는 제외.' : '음성 인식 오류로 보이는 것은 제외.'}
 - consistencyIssues: 답변 내용이 제출 서류(이력서·자소서·포트폴리오)와 다르거나 과장된 곳.
 - spokenStyle: 서류 문장을 외워서 읽는 듯한 문어체인지.
-- improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간 안에 말할 수 있게. 새 사실을 더하거나 문어체로 바꾸지 마세요.
+- improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간(${question.timeLimitSec}초) 안에 말할 수 있게. 새 사실을 더하거나 문어체로 바꾸지 마세요.
 - interviewerNote: 이 회사 면접관이 평가표에 실제로 적을 법한 메모. impression은 한 줄 인상, liked는 좋게 본 점, concern은 걱정되거나 더 확인하고 싶은 점.
-- followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
+- followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.${upcoming.length ? ' 위 "이어서 물을 질문"과 묻는 내용이 겹치면 꼬리질문을 만들지 마세요(null). 꼬리질문은 이번 답변에서 나온 내용만 파고드세요.' : ''}
+- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${typed ? '\n- 글로 쓴 답변이므로 피드백 어디에도 말버릇, 말속도, 답변 시간, 끊김 이야기를 넣지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
 }
 
 export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: CoachTone): string {
@@ -120,15 +128,19 @@ export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, 
     question: a.question.text,
     traits: a.question.traitsProbed,
     transcript: a.transcript.slice(0, 1500),
-    delivery: {
-      sec: a.metrics.durationSec,
-      limit: a.metrics.timeLimitSec,
-      fillersPerMin: a.metrics.fillerPerMin,
-      pauses: a.metrics.longPauses,
-      pace: a.metrics.paceStatus,
-    },
+    // 글로 쓴 답변은 말하기 지표가 없다
+    answeredBy: a.typed ? '글' : '말',
+    delivery: a.typed
+      ? null
+      : {
+          sec: a.metrics.durationSec,
+          limit: a.metrics.timeLimitSec,
+          fillersPerMin: a.metrics.fillerPerMin,
+          pauses: a.metrics.longPauses,
+          pace: a.metrics.paceStatus,
+        },
     feedback: a.feedback
-      ? { content: a.feedback.contentScore, delivery: a.feedback.deliveryScore, fit: a.feedback.fitScore, improvements: a.feedback.improvements.slice(0, 3) }
+      ? { content: a.feedback.contentScore, delivery: a.typed ? null : a.feedback.deliveryScore, fit: a.feedback.fitScore, improvements: a.feedback.improvements.slice(0, 3) }
       : null,
   }));
   return `모의면접 세션 전체 결과로 최종 보고서 요약을 작성하세요.
@@ -141,7 +153,9 @@ ${JSON.stringify(rows)}
 
 - topPriorities는 다음 연습 전까지 고칠 3가지를 구체적 행동으로 (예: "결론을 첫 문장에 말하기 — 3번 답변처럼 배경 설명이 40초를 넘지 않게").
 - traitCoverage는 인재상마다 이번 답변들로 얼마나 보여줬는지.
-- nextPracticePlan은 다음 세션에서 연습할 질문 유형이나 보완할 경험.${toneRule(tone)}`;
+- nextPracticePlan은 다음 세션에서 연습할 질문 유형이나 보완할 경험.
+- answeredBy가 "글"인 문항은 지원자가 글로 답한 것이라 말버릇, 말속도, 답변 시간, 끊김을 언급하지 마세요. 말하기 이야기는 "말"로 답한 문항에서만 하세요.${answers.length > 0 && answers.every((a) => a.typed) ? ' 이번에는 모든 문항을 글로 답했으니 말하기 이야기는 아예 하지 마세요.' : ''}
+- "필러워드", "STAR", "두괄식" 같은 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${toneRule(tone)}`;
 }
 
 export function discoveryPrompt(args: { messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }): string {
@@ -242,4 +256,40 @@ ${args.docText.slice(0, 20000)}
 - sentence는 서류의 문장을 그대로 인용하세요.
 - 숫자, 성과, "주도했다" 같은 강한 표현, 모호한 표현을 면접관이 가장 먼저 파고듭니다.
 - prepare에는 그 질문에 대비해 미리 확인하거나 정리할 것을 짧게.`;
+}
+
+export function debateSetupPrompt(args: { company: string; role: string; insight: CompanyInsight }): string {
+  return `${args.company} ${args.role} 채용의 토론 면접(지원자 여러 명이 한 주제로 토론) 연습을 준비하세요.
+회사가 찾는 모습: ${args.insight.talentTraits.map((t) => t.trait).join(', ')}
+
+- 주제는 이 회사·직무와 관련 있고, 정답이 하나로 정해지지 않아 의견이 갈리는 것으로.
+- 참가자 3명은 서로 다른 입장과 성격. 한 명은 상대 말을 자주 끊는 등 지원자가 대응해 볼 만한 성격을 넣으세요.
+- 이름은 "지원자 A", "지원자 B", "지원자 C".`;
+}
+
+export function debateTurnPrompt(args: { setup: { topic: string; participants: { name: string; stance: string; personality: string }[] }; history: { speaker: string; text: string }[]; speaker: string; round: number }): string {
+  const me = args.setup.participants.find((p) => p.name === args.speaker);
+  return `토론 면접에서 "${args.speaker}" 역할로 다음 발언을 하세요.
+주제: ${args.setup.topic}
+내 입장: ${me?.stance ?? ''}
+내 성격: ${me?.personality ?? ''}
+
+[지금까지 토론]
+${args.history.map((h) => `${h.speaker}: ${h.text}`).join('\n') || '(아직 없음, 첫 발언)'}
+
+규칙:
+- 실제 지원자처럼 자연스러운 구어체 존댓말 2~4문장. 30초 안에 말할 길이.
+- 바로 앞 발언, 특히 "나(지원자)"의 말이 있으면 그 내용을 짚어 동의하거나 반박하세요.
+- ${args.round >= 2 ? '토론 후반이니 합의할 지점을 찾거나 입장을 조금 좁혀 보세요.' : '처음에는 내 입장과 근거를 분명히 말하세요.'}
+- 회사나 사람을 비방하지 마세요.`;
+}
+
+export function debateEvaluatePrompt(args: { company: string; role: string; setup: { topic: string }; history: { speaker: string; text: string }[] }): string {
+  return `${args.company} ${args.role} 토론 면접에서 "나"라고 표시된 지원자의 발언을 평가하세요.
+주제: ${args.setup.topic}
+
+[토론 기록]
+${args.history.map((h) => `${h.speaker}: ${h.text}`).join('\n')}
+
+토론 면접 평가는 이기는 것보다 경청, 근거 있는 주장, 협력, 흐름 정리를 봅니다. 다른 참가자(AI)는 평가하지 마세요. 음성 인식 결과라 오타가 있을 수 있어요.`;
 }

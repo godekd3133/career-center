@@ -4,13 +4,16 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { AnswerFeedback, AnswerVersion, CardDraft, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { JobInterest, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { DemoProvider } from './providers/demo.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
-import { answerVersionPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
+import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
+import { jobDetail, recommendJobs, searchJobs, yioStatus } from './yio.ts';
+import { publicKey, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
+import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
 const providers: Record<ProviderId, AIProvider> = {
   'claude-subscription': new ClaudeSubscriptionProvider(),
@@ -32,7 +35,19 @@ const Target = z.object({
 });
 
 const app = express();
+app.use('/api/sync', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '2mb' }));
+
+// 모바일 앱(capacitor://localhost 등)처럼 다른 주소에서 부를 때 허용할 주소. 쉼표로 여러 개
+const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
+app.use((req, res, next) => {
+  const origin = req.headers.origin;
+  if (origin && CORS.includes(origin)) {
+    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    if (req.method === 'OPTIONS') return res.sendStatus(204);
+  }
+  next();
+});
 
 const route =
   <T extends z.ZodType>(schema: T, handler: (body: z.infer<T>, provider: AIProvider) => Promise<unknown>) =>
@@ -94,6 +109,8 @@ app.post(
       metrics: z.any(),
       profileDigest: z.string().max(60000).default(''),
       tone: z.enum(['cheer', 'plain', 'direct']).optional(),
+      typed: z.boolean().optional(),
+      upcoming: z.array(z.string().max(500)).max(30).default([]),
     }),
     (b, p) =>
       p.run({
@@ -196,13 +213,36 @@ app.post(
   ),
 );
 
+// ───────── 토론 면접 ─────────
+const Setup = z.object({ topic: z.string().max(400), background: z.string().max(1000), participants: z.array(z.object({ name: z.string().max(40), stance: z.string().max(300), personality: z.string().max(200) })).max(4) });
+const History = z.array(z.object({ speaker: z.string().max(40), text: z.string().max(3000) })).max(40);
+
+app.post(
+  '/api/debate/setup',
+  route(z.object({ provider: ProviderIdSchema, company: z.string().max(200), role: z.string().max(200), insight: CompanyInsight }), (b, p) =>
+    p.run({ kind: 'debateSetup', system: SYSTEM_COACH, prompt: debateSetupPrompt(b), schema: DebateSetup, input: b }),
+  ),
+);
+app.post(
+  '/api/debate/turn',
+  route(z.object({ provider: ProviderIdSchema, setup: Setup, history: History, speaker: z.string().max(40), round: z.number().int().min(0).max(10) }), (b, p) =>
+    p.run({ kind: 'debateTurn', system: '당신은 토론 면접에 참가한 한국인 취업 준비생입니다. 자연스러운 구어체로 말합니다.', prompt: debateTurnPrompt(b), schema: DebateTurn, input: b }),
+  ),
+);
+app.post(
+  '/api/debate/evaluate',
+  route(z.object({ provider: ProviderIdSchema, company: z.string().max(200), role: z.string().max(200), setup: Setup, history: History }), (b, p) =>
+    p.run({ kind: 'debateEvaluate', system: SYSTEM_COACH, prompt: debateEvaluatePrompt(b), schema: DebateFeedback, input: b }),
+  ),
+);
+
 // ───────── 음성 ─────────
 app.get('/api/voice/status', (_req, res) => res.json(voiceStatus()));
 
 app.post('/api/voice/tts', async (req, res, next) => {
   try {
-    const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm') }).parse(req.body);
-    const audio = await synthesize(body.text, body.style);
+    const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm'), voice: z.number().int().min(0).max(3).default(0) }).parse(req.body);
+    const audio = await synthesize(body.text, body.style, body.voice);
     res.set('content-type', 'audio/mpeg').set('cache-control', 'private, max-age=86400').send(audio);
   } catch (err) {
     next(err);
@@ -218,6 +258,107 @@ app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-st
     next(err);
   }
 });
+
+// ───────── 공고 검색 (YIO가 모은 공고, 읽기 전용) ─────────
+app.get('/api/jobs/status', async (_req, res) => res.json(await yioStatus()));
+app.get('/api/jobs/search', async (req, res, next) => {
+  try {
+    const q = z
+      .object({ q: z.string().max(100).default(''), career: z.string().max(20).optional(), location: z.string().max(20).optional(), cursor: z.string().max(600).optional() })
+      .parse(req.query);
+    res.json(await searchJobs(q.q, { career: q.career, location: q.location, cursor: q.cursor }));
+  } catch (err) {
+    next(err);
+  }
+});
+app.get('/api/jobs/detail/:id', async (req, res, next) => {
+  try {
+    const job = await jobDetail(z.string().min(1).max(180).parse(req.params.id));
+    if (!job) return res.status(404).json({ error: '공고를 찾지 못했어요. 이미 마감됐을 수 있어요.' });
+    res.json({ job });
+  } catch (err) {
+    next(err);
+  }
+});
+// 내 직무와 기술에 맞는 공고. 사용자 정보 중 관심 직무, 기술, 경력 단계만 받는다
+app.post('/api/jobs/recommend', async (req, res, next) => {
+  try {
+    res.json({ jobs: await recommendJobs(JobInterest.parse(req.body.interest)) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ───────── 기기 간 동기화 (기기에서 암호화한 덩어리만 보관) ─────────
+app.get('/api/sync/:id', async (req, res, next) => {
+  try {
+    const v = await getVault(VaultId.parse(req.params.id));
+    if (!v) return res.status(404).json({ error: '아직 동기화한 내용이 없어요.' });
+    res.json(v);
+  } catch (err) {
+    next(err);
+  }
+});
+app.put('/api/sync/:id', async (req, res, next) => {
+  try {
+    await putVault(VaultId.parse(req.params.id), VaultBody.parse(req.body));
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ───────── 앱 밖 알림 (웹 푸시) ─────────
+const DeviceId = z.string().min(8).max(80);
+app.get('/api/push/key', async (_req, res, next) => {
+  try {
+    res.json({ publicKey: await publicKey() });
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/push/subscribe', async (req, res, next) => {
+  try {
+    const b = z.object({ deviceId: DeviceId, subscription: z.object({ endpoint: z.string().url(), keys: z.object({ p256dh: z.string(), auth: z.string() }) }) }).parse(req.body);
+    await subscribe(b.deviceId, b.subscription);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/push/unsubscribe', async (req, res, next) => {
+  try {
+    await unsubscribe(z.object({ deviceId: DeviceId }).parse(req.body).deviceId);
+    res.json({ ok: true });
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/push/reminders', async (req, res, next) => {
+  try {
+    const b = z.object({ deviceId: DeviceId, reminders: z.array(Reminder).max(50) }).parse(req.body);
+    res.json({ ok: await setReminders(b.deviceId, b.reminders) });
+  } catch (err) {
+    next(err);
+  }
+});
+// 새 공고 알림: 관심 직무와 기술을 맞춰 두면 서버가 한 시간마다 새 공고를 확인한다. null이면 끈다
+app.post('/api/push/interest', async (req, res, next) => {
+  try {
+    const b = z.object({ deviceId: DeviceId, interest: JobInterest.nullable() }).parse(req.body);
+    res.json({ ok: await setInterest(b.deviceId, b.interest) });
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/push/test', async (req, res, next) => {
+  try {
+    res.json({ ok: await sendTest(z.object({ deviceId: DeviceId }).parse(req.body).deviceId) });
+  } catch (err) {
+    next(err);
+  }
+});
+startScheduler();
 
 // 빌드된 웹 앱 제공 (npm start)
 const webDist = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
