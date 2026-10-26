@@ -3,7 +3,7 @@ import type { ProviderId, ProviderStatus } from '@cc/core';
 
 export interface StructuredTask<S extends z.ZodType> {
   /** 데모 제공자가 어떤 고정 응답을 줄지 고르는 키 */
-  kind: 'research' | 'questions' | 'evaluate' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps';
+  kind: 'research' | 'questions' | 'evaluate' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate';
   system: string;
   prompt: string;
   schema: S;

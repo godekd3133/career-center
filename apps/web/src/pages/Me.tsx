@@ -1,9 +1,10 @@
-import { ArrowLeft, ExternalLink, MessagesSquare } from 'lucide-react';
+import { toast } from '../lib/celebrate.ts';
+import { ArrowLeft, ExternalLink, Lock, MessagesSquare } from 'lucide-react';
 import { useState } from 'react';
-import { practiceQuestFor, profileCompleteness, STAR_PROMPTS, topWeaknesses, type Experience } from '@cc/core';
+import { inResume, practiceQuestFor, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { uid } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
-import { avatarSrc, Character, Coach, DEFAULT_AVATAR, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
+import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
 
 export function MePage() {
@@ -14,7 +15,7 @@ export function MePage() {
     <div className="page">
       <section className="me-head card">
         <div className="me-char">
-          <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={124} />
+          <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={124} equip={j.equip} />
         </div>
         <div className="grow">
           <div className="eyebrow">Lv.{j.level.level} {j.level.stageName}</div>
@@ -24,23 +25,39 @@ export function MePage() {
       </section>
       <div className="me-links">
         <a className="card card--link" href="#/me/cards">
+          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden />
           <strong>경험 카드</strong>
           <span className="big-num">{j.cards.length}</span>
           <span className="muted small">면접에서 꺼낼 내 이야기</span>
         </a>
+        <a className="card card--link" href="#/me/avatar">
+          <img className="sticker" src={itemSrc('beret')} alt="" aria-hidden />
+          <strong>햄스터 꾸미기</strong>
+          <span className="big-num">{j.unlocked.length - 1}</span>
+          <span className="muted small">성장할 때마다 생기는 아이템</span>
+        </a>
         <a className="card card--link" href="#/me/weakness">
+          <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden />
           <strong>약점 지도</strong>
           <span className="big-num">{weak.length}</span>
           <span className="muted small">{weak[0] ? `${weak[0].label}부터 고쳐 봐요` : '모의면접을 하면 채워져요'}</span>
         </a>
+        <a className="card card--link" href="#/me/results">
+          <img className="sticker" src={itemSrc('gradcap')} alt="" aria-hidden />
+          <strong>지원 기록</strong>
+          <span className="big-num">{j.goals.filter((g) => (g.debriefs ?? []).length).length}</span>
+          <span className="muted small">결과와 그 전까지 한 연습</span>
+        </a>
         <a className="card card--link" href="#/me/profile">
+          <img className="sticker" src={itemSrc('laptop')} alt="" aria-hidden />
           <strong>내 정보와 서류</strong>
           <span className="big-num">{comp.percent}%</span>
           <span className="muted small">{comp.missing.length ? `${comp.missing.length}개만 더 채우면 돼요` : '다 채웠어요'}</span>
         </a>
         <a className="card card--link" href="#/me/settings">
+          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden />
           <strong>설정</strong>
-          <span className="muted small">AI 연결, 면접 진행 방식, 내 데이터</span>
+          <span className="muted small">AI 고르기, 면접 진행, 내 데이터</span>
         </a>
       </div>
     </div>
@@ -57,6 +74,7 @@ export function CardsPage() {
     if (!editing?.title.trim()) return;
     const others = j.cards.filter((c) => c.id !== editing.id);
     j.setProfile({ ...j.profile, experiences: [...others, editing], updatedAt: new Date().toISOString() });
+    toast('경험 카드를 저장했어요');
     setEditing(null);
   };
   const remove = (id: string) => {
@@ -74,9 +92,7 @@ export function CardsPage() {
         </button>
       </div>
       <a href="#/me/discover" className="card card--link discover-cta">
-        <span className="task-icon ti-discovery">
-          <MessagesSquare size={24} strokeWidth={2.2} />
-        </span>
+        <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden />
         <span>
           <strong>대화로 경험 찾기</strong>
           <span className="muted small"> 이력서에 쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요.</span>
@@ -117,12 +133,13 @@ export function CardsPage() {
       {(j.profile.certifications?.length ?? 0) > 0 && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>자격증</h3>
+          <p className="muted small">눌러서 이력서에 넣거나 뺄 수 있어요.</p>
           <div className="chips">
             {j.profile.certifications!.map((c) => (
-              <span key={`${c.name}-${c.date}`} className="chip static">
+              <button key={`${c.name}-${c.date}`} className={`chip ${inResume(j.profile, 'cert', c.name) ? 'selected' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'cert', c.name))}>
                 {c.name}
                 {c.date ? ` ${c.date}` : ''}
-              </span>
+              </button>
             ))}
           </div>
         </div>
@@ -156,6 +173,9 @@ export function CardsPage() {
               <dt>결과</dt>
               <dd>{c.result || <span className="muted">결과를 채우면 더 설득력 있어요</span>}</dd>
             </dl>
+            <button className={`resume-toggle ${inResume(j.profile, 'experience', c.id) ? 'on' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'experience', c.id))}>
+              {inResume(j.profile, 'experience', c.id) ? '이력서에 들어갔어요' : '이력서에 넣기'}
+            </button>
             {c.traits && c.traits.length > 0 && (
               <div className="chips">
                 {c.traits.map((t) => (
@@ -215,36 +235,85 @@ export function WeaknessPage() {
 export function AvatarPage() {
   const j = useJourney();
   const a = j.avatar ?? DEFAULT_AVATAR;
+  const [tab, setTab] = useState<'closet' | 'fur'>('closet');
+  const [slot, setSlot] = useState<Slot>('hat');
+  const have = new Set(j.unlocked.map((w) => w.id));
+  const equip = j.equip;
+  const toggle = (id: string, s: Slot) => {
+    const next = { ...equip };
+    if (next[s] === id) delete next[s];
+    else next[s] = id;
+    j.setAvatar({ ...a, equip: next });
+  };
+  const bg = equip.bg ?? 'room';
+  const items = WARDROBE.filter((w) => w.slot === slot);
   return (
     <div className="page narrow">
       <a href="#/me" className="back small">
         <ArrowLeft size={16} /> 나
       </a>
-      <h1>내 햄스터 고르기</h1>
-      <p className="muted">준비를 해낼 때마다 옷차림이 바뀌어요. 지금은 {j.level.stageName} 단계예요.</p>
-      <div className="avatar-edit">
-        <div className="avatar-stage">
-          <Character avatar={a} stage={j.level.stage} size={220} />
-        </div>
-        <div className="looks" role="radiogroup" aria-label="햄스터 털 색">
-          {LOOKS.map((l) => (
-            <button key={l.id} role="radio" aria-checked={a.look === l.id} className={`look ${a.look === l.id ? 'on' : ''}`} onClick={() => j.setAvatar({ look: l.id })}>
-              <img src={avatarSrc(l.id, 0)} alt="" width={64} height={96} />
-              <span className="small">{l.label}</span>
-            </button>
-          ))}
-        </div>
+      <h1>햄스터 꾸미기</h1>
+      <p className="muted">준비를 해낼 때마다 아이템이 하나씩 생겨요. 지금 {j.unlocked.length - 1}개를 모았어요.</p>
+      <div className="dress-stage" style={{ ['--stage-bg' as string]: `url(${bgSrc(bg)})` }}>
+        <Character avatar={a} stage={j.level.stage} size={230} equip={equip} />
       </div>
-      <h3>이렇게 자라요</h3>
-      <div className="evolution">
-        {STAGE_NAMES.map((name, i) => (
-          <div key={name} className={`evo ${i <= j.level.stage ? 'reached' : ''}`}>
-            <Character avatar={a} stage={i} size={96} still />
-            <span className="small">{name}</span>
+      <div className="seg seg--wide" role="tablist">
+        <button role="tab" aria-selected={tab === 'closet'} className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>
+          옷장
+        </button>
+        <button role="tab" aria-selected={tab === 'fur'} className={tab === 'fur' ? 'on' : ''} onClick={() => setTab('fur')}>
+          털 색
+        </button>
+      </div>
+      {tab === 'fur' ? (
+        <>
+          <div className="looks" role="radiogroup" aria-label="햄스터 털 색">
+            {LOOKS.map((l) => (
+              <button key={l.id} role="radio" aria-checked={a.look === l.id} className={`look ${a.look === l.id ? 'on' : ''}`} onClick={() => j.setAvatar({ ...a, look: l.id })}>
+                <img src={avatarSrc(l.id, 0)} alt="" width={64} height={96} />
+                <span className="small">{l.label}</span>
+              </button>
+            ))}
           </div>
-        ))}
-      </div>
-      <p className="muted small">경험 카드를 채우고, 준비 과제를 끝내고, 모의면접 점수가 오르면 자라요. 접속만 해서는 자라지 않아요.</p>
+          <h3>이렇게 자라요</h3>
+          <div className="evolution">
+            {STAGE_NAMES.map((name, i) => (
+              <div key={name} className={`evo ${i <= j.level.stage ? 'reached' : ''}`}>
+                <Character avatar={a} stage={i} size={96} still equip={{}} />
+                <span className="small">{name}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <>
+          <div className="chips slot-chips">
+            {(Object.keys(SLOT_LABEL) as Slot[]).map((s) => (
+              <button key={s} className={`chip ${slot === s ? 'selected' : ''}`} onClick={() => setSlot(s)}>
+                {SLOT_LABEL[s]}
+                <span className="slot-count">{WARDROBE.filter((w) => w.slot === s && have.has(w.id)).length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="closet">
+            {items.map((w) => {
+              const owned = have.has(w.id);
+              const on = equip[w.slot] === w.id || (w.slot === 'bg' && !equip.bg && w.id === 'room');
+              return (
+                <button key={w.id} className={`item ${owned ? '' : 'locked'} ${on ? 'on' : ''}`} disabled={!owned} onClick={() => toggle(w.id, w.slot)}>
+                  <span className={`item-img ${w.slot === 'bg' ? 'item-bg' : ''}`}>
+                    <img src={w.slot === 'bg' ? bgSrc(w.id) : itemSrc(w.id)} alt="" />
+                    {!owned && <Lock size={20} className="item-lock" />}
+                  </span>
+                  <strong className="small">{w.name}</strong>
+                  <span className="item-how">{owned ? (on ? '입고 있어요' : '눌러서 입기') : w.how}</span>
+                </button>
+              );
+            })}
+          </div>
+        </>
+      )}
+      <p className="muted small">아이템은 결과물을 내거나 말하기가 좋아지는 것처럼 실제로 성장했을 때만 생겨요.</p>
     </div>
   );
 }

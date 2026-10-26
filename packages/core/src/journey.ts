@@ -1,5 +1,6 @@
 import type { CompanyInsight, InterviewQuestion, RoadmapPlan } from './schemas.ts';
 import type { AnswerRecord, Experience, InterviewSession } from './types.ts';
+import { withJosa } from './jobs.ts';
 
 /**
  * 성장 여정의 핵심 고리: 목표 → 갭 → 퀘스트 → 경험 카드 → 면접 → 약점 지도.
@@ -33,6 +34,10 @@ export interface Goal {
   postingText: string;
   extraNotes: string;
   interviewDate: string;
+  /** 면접 시작 시각 HH:MM (알림 계산용) */
+  interviewTime?: string;
+  /** 공고에서 골랐다면 출처, 원문 링크, 마감일 */
+  posting?: { source: string; url: string; deadline: string | null; location?: string };
   createdAt: string;
   research?: CompanyInsight;
   roadmap?: Roadmap;
@@ -40,6 +45,7 @@ export interface Goal {
   /** 회사별 답변 버전 (자기소개 30초/1분/2분, 지원 동기) */
   answers?: Partial<Record<AnswerKind, { text: string; keywords: string[]; updatedAt: string }>>;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
+  debates?: { id: string; date: string; topic: string; score: number }[];
   debriefs?: Debrief[];
 }
 
@@ -173,6 +179,52 @@ export function quoteInPosting(quote: string | null | undefined, posting: string
   return false;
 }
 
+// 공고 원문에서 구역을 나누는 머리글. 짧은 줄에서만 찾는다
+const PREFERRED_HEAD = /우대|이런\s*(경험|분)이?\s*(있다면|이라면|면)|있으면\s*좋|preferred|nice\s*to\s*have/i;
+const REQUIRED_HEAD = /자격\s*(요건|사항|조건)|지원\s*자격|필수\s*(요건|사항|조건|역량)?|requirements?|qualifications?|must\s*have/i;
+
+function headingKind(line: string): 'preferred' | 'required' | null {
+  const t = line.trim();
+  // 목록 줄("- ...")은 머리글이 아니다. 머리글은 짧고 문장 끝맺음이 없다
+  if (!t || /^[-•·*]|^\d+[.)]\s/.test(t) || t.length > 24) return null;
+  const head = t.replace(/^[\[【<(■□▶▣◆◇●○#\s]+|[\]】>):：\s]+$/g, '');
+  if (PREFERRED_HEAD.test(head)) return 'preferred';
+  if (REQUIRED_HEAD.test(head)) return 'required';
+  return null;
+}
+
+/**
+ * 인용이 공고의 어느 구역에 있는지. 인용 위치 앞에서 가장 가까운 머리글 줄로 판단한다.
+ * 원문에서 인용을 못 찾거나 앞에 머리글이 없으면 null.
+ */
+export function postingSectionOf(quote: string | null | undefined, posting: string): 'required' | 'preferred' | null {
+  if (!quote || !posting) return null;
+  const q = norm(quote);
+  if (q.length < 6) return null;
+  // 줄마다 이어 붙인 원문에서의 시작 위치와, 그 줄이 속한 구역
+  const rows: { start: number; section: 'required' | 'preferred' | null }[] = [];
+  let section: 'required' | 'preferred' | null = null;
+  let flat = '';
+  for (const line of posting.split(/\r?\n/)) {
+    section = headingKind(line) ?? section;
+    rows.push({ start: flat.length, section });
+    flat += norm(line);
+  }
+  let at = flat.indexOf(q);
+  if (at < 0 && q.length >= 16) at = flat.indexOf(q.slice(Math.floor(q.length * 0.2), Math.ceil(q.length * 0.8)));
+  if (at < 0) return null;
+  let found: 'required' | 'preferred' | null = null;
+  for (const r of rows) if (r.start <= at) found = r.section;
+  return found;
+}
+
+/** 공고에 있고 우대사항 구역이 아닌 인용만 필수로 본다 */
+function tierOf(quote: string | null | undefined, posting: string): { verified: boolean; tier: QuestTier } {
+  const verified = quoteInPosting(quote, posting);
+  if (!verified) return { verified, tier: 'recommended' };
+  return { verified, tier: postingSectionOf(quote, posting) === 'preferred' ? 'recommended' : 'required' };
+}
+
 /** AI 로드맵 결과를 저장 형태로 바꾸며 필수/권장 라벨과 카드 연결을 검증한다 */
 export function finalizeRoadmap(
   plan: RoadmapPlan,
@@ -183,8 +235,8 @@ export function finalizeRoadmap(
 ): { roadmap: Roadmap; quests: Quest[] } {
   const reqTier = new Map<string, { tier: QuestTier; quote: string | null; kind: 'requirement' | 'trait' }>();
   for (const r of plan.requirements) {
-    const ok = quoteInPosting(r.sourceQuote, goal.postingText);
-    reqTier.set(r.text, { tier: ok ? 'required' : 'recommended', quote: ok ? r.sourceQuote : null, kind: r.kind });
+    const { verified, tier } = tierOf(r.sourceQuote, goal.postingText);
+    reqTier.set(r.text, { tier, quote: verified ? r.sourceQuote : null, kind: r.kind });
   }
   const byTitle = new Map(cards.map((c) => [norm(c.title), c.id]));
   const gaps: GapItem[] = plan.requirements.map((r) => {
@@ -196,7 +248,7 @@ export function finalizeRoadmap(
     return { target: r.text, meaning: r.meaning ?? '', kind: meta.kind, tier: meta.tier, sourceQuote: meta.quote, coverage, cardIds, comment: g?.comment ?? '' };
   });
   const quests: Quest[] = plan.quests.map((q) => {
-    const verified = quoteInPosting(q.sourceQuote, goal.postingText);
+    const { verified, tier } = tierOf(q.sourceQuote, goal.postingText);
     return {
       id: makeId(),
       goalId: goal.id,
@@ -204,7 +256,7 @@ export function finalizeRoadmap(
       why: q.why,
       doneWhen: q.doneWhen,
       round: q.round,
-      tier: verified ? 'required' : 'recommended',
+      tier,
       category: q.category,
       target: q.target,
       sourceQuote: verified ? q.sourceQuote : null,
@@ -258,13 +310,19 @@ interface Observation {
 /** 답변 하나에서 약점 관측값을 뽑는다. 문제 없음(hit=false)도 기록해야 개선이 반영된다 */
 export function observeAnswer(a: AnswerRecord): Observation[] {
   const m = a.metrics;
-  const obs: Observation[] = [
-    { key: 'speech:filler', kind: 'speech', label: '"음", "어" 같은 말버릇', hit: m.fillerPerMin >= 3 },
-    { key: 'speech:overtime', kind: 'speech', label: '답변 시간 초과', hit: m.timeStatus === 'over' },
-    { key: 'speech:short', kind: 'speech', label: '너무 짧은 답변', hit: m.timeStatus === 'too-short' },
-    { key: 'speech:pause', kind: 'speech', label: '말이 길게 끊김', hit: m.longPauses > 0 },
-    { key: 'speech:hedge', kind: 'speech', label: '"~것 같습니다" 같은 흐린 말끝', hit: m.hedgeCount >= 2 },
-  ];
+  // 글로 답한 문항은 말버릇, 시간, 끊김을 재지 않는다 (흐린 말끝은 글에서도 보인다)
+  const obs: Observation[] = a.typed
+    ? [{ key: 'speech:hedge', kind: 'speech', label: '"~것 같습니다" 같은 흐린 말끝', hit: m.hedgeCount >= 2 }]
+    : [
+        { key: 'speech:filler', kind: 'speech', label: '"음", "어" 같은 말버릇', hit: m.fillerPerMin >= 3 },
+        { key: 'speech:overtime', kind: 'speech', label: '답변 시간 초과', hit: m.timeStatus === 'over' },
+        { key: 'speech:short', kind: 'speech', label: '너무 짧은 답변', hit: m.timeStatus === 'too-short' },
+        { key: 'speech:pause', kind: 'speech', label: '말이 길게 끊김', hit: m.longPauses > 0 },
+        { key: 'speech:hedge', kind: 'speech', label: '"~것 같습니다" 같은 흐린 말끝', hit: m.hedgeCount >= 2 },
+        { key: 'speech:stutter', kind: 'speech', label: '말이 막혀 되풀이하거나 고쳐 말함', hit: m.repetitions.length >= 2 },
+        // 1분에 세 번 넘게 짧게 머뭇거리면
+        { key: 'speech:hesitate', kind: 'speech', label: '말하다 자주 머뭇거림', hit: (m.shortPauses ?? 0) / Math.max(m.durationSec / 60, 1 / 6) >= 3 },
+      ];
   const fb = a.feedback;
   if (fb) {
     obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !fb.structure.hasResult });
@@ -312,13 +370,17 @@ export function practiceQuestFor(w: WeaknessItem): Pick<Quest, 'title' | 'why' |
   const base = { category: 'practice' as const, effort: '10분', target: w.label, doneWhen: '이 과제를 담은 뒤 모의면접 한 번 하기' };
   switch (w.key) {
     case 'speech:filler':
-      return { ...base, title: '필러워드 없이 1분 자기소개 3번', why: '생각할 때 "음" 대신 1초 쉬는 습관을 들이면 답변이 훨씬 단단하게 들려요.' };
+      return { ...base, title: '"음", "어" 없이 1분 자기소개 3번', why: '생각할 때 "음" 대신 1초 쉬는 습관을 들이면 답변이 훨씬 단단하게 들려요.' };
     case 'speech:overtime':
       return { ...base, title: '결론 먼저 말하기: 90초 안에 경험 답변 2개', why: '첫 문장에 결론을 두면 시간 안에 핵심을 전할 수 있어요.' };
     case 'speech:short':
       return { ...base, title: '경험 답변을 상황-행동-결과로 60초 이상 말하기', why: '구체적인 장면이 들어가야 면접관이 나를 판단할 수 있어요.' };
     case 'speech:pause':
       return { ...base, title: '대표 경험 3개를 키워드로 정리하고 소리 내어 말하기', why: '꺼낼 이야기가 정리돼 있으면 말이 끊기지 않아요.' };
+    case 'speech:stutter':
+      return { ...base, title: '첫 낱말 떠올리고 한 박자 쉬었다 말하기, 경험 답변 2개', why: '말이 막힐 때 같은 말을 되풀이하는 대신 1초 쉬면 훨씬 차분하게 들려요.' };
+    case 'speech:hesitate':
+      return { ...base, title: '결론, 이유, 예시 순서를 정하고 60초 답변 3번 말하기', why: '말할 순서가 정해져 있으면 중간에 머뭇거리는 일이 줄어요.' };
     case 'speech:hedge':
       return { ...base, title: '"~했습니다"로 끝맺는 답변 연습', why: '단정한 말끝이 자신감 있게 들려요.' };
     case 'content:result':
@@ -328,7 +390,7 @@ export function practiceQuestFor(w: WeaknessItem): Pick<Quest, 'title' | 'why' |
     case 'consistency':
       return { ...base, title: '서류와 답변 사실관계 맞추기', why: '기간과 역할, 숫자를 서류와 똑같이 말할 수 있게 정리해요.' };
     default:
-      return { ...base, category: 'experience', effort: '1주', doneWhen: '어떤 일을 했는지 적은 글이나 링크', title: `${w.label.replace(/ 보여주기$/, '')} 보여 줄 경험 만들기`, why: '이 역량을 보여줄 경험 카드가 있으면 답변이 훨씬 설득력 있어요.' };
+      return { ...base, category: 'experience', effort: '1주', doneWhen: '어떤 일을 했는지 적은 글이나 링크', title: `${withJosa(w.label.replace(/ 보여주기$/, ''), '을', '를')} 보여 줄 경험 만들기`, why: '이 역량을 보여줄 경험 카드가 있으면 답변이 훨씬 설득력 있어요.' };
   }
 }
 
@@ -367,6 +429,9 @@ function cardScore(c: Experience): number {
   return s;
 }
 
+/** 말하기와 회사 적합도 점수를 온전히 인정받는 답변 수 */
+export const GROWTH_FULL_AT = 15;
+
 /**
  * 능력치는 모두 실제 기록에서 계산한다. 접속·클릭으로는 오르지 않는다.
  * asOf를 주면 그 시점까지의 기록만으로 계산해 "어제의 나"와 비교할 수 있다.
@@ -375,12 +440,19 @@ export function computeGrowth(input: GrowthInput, asOf?: string): GrowthStats {
   const cutoff = asOf ? Date.parse(asOf) : Infinity;
   const before = (iso?: string) => !iso || Date.parse(iso) <= cutoff;
 
-  const sessions = input.sessions.filter((s) => s.answers.length > 0 && before(s.createdAt)).slice(0, 3);
-  const answers = sessions.flatMap(firstAttempts);
+  const all = input.sessions.filter((s) => s.answers.length > 0 && before(s.createdAt));
+  // 점수는 최근 3번의 면접으로, 연습량은 지금까지 전체로 본다
+  const answers = all.slice(0, 3).flatMap(firstAttempts);
+  const allAnswers = all.flatMap(firstAttempts);
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+  // 연습한 양이 찰 때까지는 점수를 그만큼만 인정한다. 답변 하나로 85점이 되지 않게
+  const volume = (n: number) => Math.min(1, n / GROWTH_FULL_AT);
 
-  const speaking = Math.round(avg(answers.map((a) => a.metrics.deliveryScore)));
-  const fit = Math.round(avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.fitScore)));
+  // 말하기는 말로 답한 답변만 본다. 글로 쓴 답변의 전달력 점수는 말하기가 아니다
+  const spoken = answers.filter((a) => !a.typed);
+  const speaking = Math.round(avg(spoken.map((a) => a.metrics.deliveryScore)) * volume(allAnswers.filter((a) => !a.typed).length));
+  const rated = answers.filter((a) => a.feedback);
+  const fit = Math.round(avg(rated.map((a) => a.feedback!.fitScore)) * volume(allAnswers.filter((a) => a.feedback).length));
   const cards = input.cards.filter((c) => before(c.createdAt));
   const experience = Math.min(100, cards.reduce((s, c) => s + cardScore(c), 0));
   // 결과물을 낸 퀘스트만 실행력에 들어간다 ("했어요" 체크만으로는 오르지 않음)
@@ -417,17 +489,23 @@ export function growthLevel(s: GrowthStats): GrowthLevel {
 // ───────── 오늘 할 일 ─────────
 
 export interface TodayTask {
-  kind: 'profile' | 'discovery' | 'goal' | 'research' | 'roadmap' | 'quest' | 'interview' | 'practice' | 'debrief' | 'daily';
+  kind: 'profile' | 'discovery' | 'goal' | 'research' | 'roadmap' | 'quest' | 'interview' | 'practice' | 'debrief' | 'daily' | 'dday';
   title: string;
   detail: string;
   href: string;
 }
 
-export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap }): TodayTask[] {
+export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean }): TodayTask[] {
   const { goals, cards, quests, sessions, weakness } = args;
   const tasks: TodayTask[] = [];
-  if (cards.length < 2) tasks.push({ kind: 'discovery', title: '대화로 경험 찾기', detail: '대화하듯 답하면 면접에서 꺼낼 경험 카드가 만들어져요.', href: '#/me/discover' });
-  if (!goals.length) tasks.push({ kind: 'goal', title: '목표 회사 정하기', detail: '회사와 직무를 정하면 여정이 시작돼요.', href: '#/goal/new' });
+  const discovery: TodayTask = { kind: 'discovery', title: '대화로 경험 찾기', detail: '대화하듯 답하면 면접에서 꺼낼 경험 카드가 만들어져요.', href: '#/me/discover' };
+  const goal: TodayTask = args.hasJobInterest
+    ? { kind: 'goal', title: '나에게 맞는 공고로 목표 정하기', detail: '희망 직무에 맞는 공고를 골라 두었어요. 하나 골라 준비를 시작해요.', href: '#/jobs' }
+    : { kind: 'goal', title: '목표 회사 정하기', detail: '회사와 직무를 정하면 여정이 시작돼요.', href: '#/goal/new' };
+  // 경험 카드가 하나도 없으면 경험 찾기부터, 하나라도 있으면 목표 정하기를 먼저 권한다
+  if (!cards.length) tasks.push(discovery);
+  if (!goals.length) tasks.push(goal);
+  if (cards.length === 1) tasks.push(discovery);
   for (const g of goals) {
     if (!g.research) tasks.push({ kind: 'research', title: `${g.company} 인재상 알아보기`, detail: '면접 질문과 준비 과제가 이 회사에 맞춰져요.', href: `#/goal/${g.id}` });
     else if (!g.roadmap) tasks.push({ kind: 'roadmap', title: `${g.company} 로드맵 받기`, detail: '내 경험과 비교해 채울 과제를 제안해요.', href: `#/goal/${g.id}` });
@@ -435,6 +513,13 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     for (const q of active.slice(0, 2)) tasks.push({ kind: 'quest', title: q.title, detail: `${g.company} ${q.tier === 'required' ? '필수 과제' : '준비 과제'}`, href: `#/goal/${g.id}` });
     if (g.research && !sessions.some((s) => s.goalId === g.id && s.answers.length)) {
       tasks.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 실력을 재 두면 성장이 보여요.', href: `#/goal/${g.id}` });
+    }
+  }
+  // 면접이 일주일 안이면 D-day 할 일을 가장 먼저
+  for (const g of goals) {
+    const plan = ddayPlan(g, sessions);
+    if (plan?.todayStep && plan.daysLeft <= 7) {
+      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}` });
     }
   }
   // 면접 날이 지났는데 복기가 없으면 먼저 권한다
@@ -472,6 +557,8 @@ const DAILY_BANK: Record<string, string[]> = {
   'speech:short': ['어려운 일을 끝까지 해낸 경험을 들려주세요.', '팀에서 내가 맡았던 역할을 구체적으로 말해 주세요.'],
   'speech:pause': ['요즘 관심 있게 보는 산업 소식이 있나요?', '처음 보는 일을 맡으면 어떻게 시작하나요?'],
   'speech:hedge': ['본인이 이 직무에 잘 맞는 이유를 말해 주세요.', '5년 뒤 어떤 모습이고 싶나요?'],
+  'speech:stutter': ['가장 자신 있는 경험 하나를 천천히 말해 주세요.', '지원 동기를 세 문장으로 말해 주세요.'],
+  'speech:hesitate': ['본인의 강점과 그 강점이 드러난 장면을 말해 주세요.', '최근에 해결한 문제 하나를 결론부터 말해 주세요.'],
   'content:result': ['성과를 냈던 경험과 그 결과를 말해 주세요.', '무언가를 개선해 본 경험이 있나요?'],
   'content:action': ['팀 프로젝트에서 내가 직접 한 일을 말해 주세요.', '갈등이 생겼을 때 내가 한 행동을 말해 주세요.'],
   consistency: ['이력서에 쓴 경험 하나를 골라 자세히 설명해 주세요.'],
@@ -524,3 +611,141 @@ export const PACE_SENTENCES: string[] = [
   '이 경험을 통해 문제를 먼저 정의하는 습관을 갖게 되었습니다.',
   '입사하면 첫 석 달 동안 팀의 일하는 방식을 빠르게 익히겠습니다.',
 ];
+
+// ───────── 알림 예약 ─────────
+
+export interface ReminderPlan {
+  id: string;
+  at: string;
+  title: string;
+  body: string;
+  url: string;
+}
+
+/**
+ * 면접 일정과 연습 시간으로 앞으로 일주일 안의 알림을 계산한다.
+ * 면접 전날 밤 핵심 카드, 면접 90분 전 워밍업, 면접 끝난 뒤 복기, 매일 3분 면접.
+ */
+export function planReminders(goals: Goal[], opts: { dailyTime?: string | null }, now = new Date()): ReminderPlan[] {
+  const out: ReminderPlan[] = [];
+  const week = now.getTime() + 7 * 86400000;
+  const at = (date: string, time: string, addMin = 0) => {
+    const d = new Date(`${date}T${time}:00`);
+    d.setMinutes(d.getMinutes() + addMin);
+    return d;
+  };
+  const push = (id: string, d: Date, title: string, body: string, url: string) => {
+    if (d.getTime() > now.getTime() && d.getTime() < week) out.push({ id, at: d.toISOString(), title, body, url });
+  };
+  for (const g of goals) {
+    if (!g.interviewDate) continue;
+    const time = g.interviewTime || '10:00';
+    const url = `/#/goal/${g.id}`;
+    const eve = at(g.interviewDate, '21:00', -24 * 60);
+    push(`eve-${g.id}`, eve, `내일 ${g.company} 면접이에요`, '핵심 카드 한 장만 보고 푹 자요.', url);
+    push(`warm-${g.id}`, at(g.interviewDate, time, -90), `${g.company} 면접 전 워밍업`, '30분이면 충분해요. 자기소개부터 소리 내어 해 봐요.', url);
+    if (!(g.debriefs ?? []).some((d) => d.date >= g.interviewDate)) {
+      push(`debrief-${g.id}`, at(g.interviewDate, time, 90), `${g.company} 면접 어땠어요?`, '기억날 때 받은 질문을 적어 두면 다음 면접이 쉬워져요.', url);
+    }
+  }
+  if (opts.dailyTime) {
+    for (let k = 0; k < 7; k++) {
+      const day = new Date(now.getTime() + k * 86400000).toISOString().slice(0, 10);
+      push(`daily-${day}`, at(day, opts.dailyTime), '오늘의 3분 면접', '딱 한 문제만 답해 봐요. 햄스터가 기다리고 있어요.', '/#/practice');
+    }
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+// ───────── 3단계: D-day 모드 ─────────
+
+export interface DdayStep {
+  offset: number; // 면접까지 남은 날 (7, 5, 3, 2, 1, 0)
+  title: string;
+  detail: string;
+  action: 'research' | 'answers' | 'deep' | 'doc' | 'eve' | 'warmup';
+  done: boolean;
+}
+
+/**
+ * 면접일을 거꾸로 세어 날마다 할 일 하나. 이미 해 둔 건 기록을 보고 끝난 것으로 표시한다.
+ */
+export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new Date()): { daysLeft: number; steps: DdayStep[]; todayStep: DdayStep | null } | null {
+  if (!goal.interviewDate) return null;
+  const day = (iso: string) => Math.round((Date.parse(`${iso}T00:00:00`) - Date.parse(`${today.toISOString().slice(0, 10)}T00:00:00`)) / 86400000);
+  const daysLeft = day(goal.interviewDate);
+  if (daysLeft < 0) return { daysLeft, steps: [], todayStep: null };
+  const mine = sessions.filter((s) => s.goalId === goal.id && s.answers.length);
+  const all: DdayStep[] = [
+    { offset: 7, title: '회사가 찾는 모습 다시 보기', detail: '인재상과 공고 요건을 한 번 더 읽어요.', action: 'research', done: !!goal.research && !!goal.roadmap },
+    { offset: 5, title: '내 답변 만들기', detail: '자기소개와 지원 동기를 이 회사에 맞춰요.', action: 'answers', done: !!goal.answers?.intro60 && !!goal.answers?.motivation },
+    { offset: 3, title: '꼬리를 무는 면접관과 연습', detail: '가장 깐깐한 면접관으로 한 번 해 봐요.', action: 'deep', done: mine.some((s) => s.target.interviewerStyle === 'deep') },
+    { offset: 2, title: '자소서에서 나올 질문 대비', detail: '서류 문장마다 나올 꼬리질문을 확인해요.', action: 'doc', done: !!goal.docFollowUps?.length },
+    { offset: 1, title: '핵심 카드와 역질문', detail: '키워드만 보고 일찍 자요.', action: 'eve', done: !!goal.reverseQuestions?.some((r) => r.picked) },
+    { offset: 0, title: '30분 워밍업', detail: '자기소개, 지원 동기, 나올 것 같은 질문 하나를 소리 내어.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(s.createdAt.slice(0, 10)) === 0) },
+  ];
+  const steps = all.filter((s) => s.offset <= Math.max(7, daysLeft));
+  // 오늘 할 일: 남은 날보다 같거나 큰 단계 중 아직 안 한 가장 이른 것
+  const todayStep = steps.filter((s) => s.offset >= daysLeft && !s.done).sort((a, b) => b.offset - a.offset)[0] ?? (daysLeft === 0 ? steps.find((s) => s.offset === 0) ?? null : null);
+  return { daysLeft, steps, todayStep };
+}
+
+/** 면접 당일 워밍업 질문 세 개 */
+export function warmupQuestions(goal: Goal, sessions: InterviewSession[], cards: Experience[], weakness: WeaknessMap): InterviewQuestion[] {
+  const eve = buildEveCard(goal, cards, sessions, weakness);
+  const expected = eve.expected[0] ?? '우리 회사에서 가장 하고 싶은 일은 무엇인가요?';
+  const base = { traitsProbed: [], fromPastQuestion: false, askedBy: null };
+  return [
+    { ...base, id: 'w1', text: ANSWER_KIND.intro30.question, category: 'intro', intent: '첫인상 30초', timeLimitSec: 30, basis: '오늘 면접 첫 질문이 될 가능성이 커요' },
+    { ...base, id: 'w2', text: ANSWER_KIND.motivation.question, category: 'motivation', intent: '지원 동기를 결론부터', timeLimitSec: 60, basis: null },
+    { ...base, id: 'w3', text: expected, category: 'past', intent: '나올 것 같은 질문 미리 풀기', timeLimitSec: 60, basis: '핵심 카드에 넣어 둔 예상 질문이에요' },
+  ];
+}
+
+// ───────── 3단계: 지원 결과 돌아보기 ─────────
+
+export interface GoalOutcome {
+  goal: Goal;
+  outcome: Debrief['outcome'] | 'none';
+  round: InterviewRound | null;
+  practice: { sessions: number; delivery: number; content: number; fit: number; questsDone: number };
+}
+
+/** 회사마다 결과와, 그 면접 전까지 한 연습을 묶는다 */
+export function outcomesByGoal(goals: Goal[], sessions: InterviewSession[], quests: Quest[]): GoalOutcome[] {
+  return goals.map((goal) => {
+    const last = (goal.debriefs ?? []).slice().sort((a, b) => b.date.localeCompare(a.date))[0];
+    const until = last?.date ?? goal.interviewDate ?? '9999';
+    const before = sessions.filter((s) => s.goalId === goal.id && s.answers.length && s.createdAt.slice(0, 10) <= until);
+    const answers = before.flatMap((s) => s.answers);
+    const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
+    return {
+      goal,
+      outcome: last?.outcome ?? 'none',
+      round: last?.round ?? null,
+      practice: {
+        sessions: before.length,
+        delivery: avg(answers.map((a) => a.metrics.deliveryScore)),
+        content: avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.contentScore)),
+        fit: avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.fitScore)),
+        questsDone: quests.filter((q) => q.goalId === goal.id && q.status === 'done' && (!q.doneAt || q.doneAt.slice(0, 10) <= until)).length,
+      },
+    };
+  });
+}
+
+/**
+ * 붙은 면접과 떨어진 면접 전의 연습을 비교한다. 양쪽 결과가 두 개 이상씩 쌓였을 때만 비교하고,
+ * 그 전에는 비교하지 않는다(적은 기록으로 단정하지 않기).
+ */
+export function compareOutcomes(list: GoalOutcome[]): { ready: boolean; pass?: GoalOutcome['practice']; fail?: GoalOutcome['practice']; need: number } {
+  const pass = list.filter((x) => x.outcome === 'pass');
+  const fail = list.filter((x) => x.outcome === 'fail');
+  const need = Math.max(0, 2 - pass.length) + Math.max(0, 2 - fail.length);
+  if (pass.length < 2 || fail.length < 2) return { ready: false, need };
+  const mean = (xs: GoalOutcome[]) => {
+    const keys = ['sessions', 'delivery', 'content', 'fit', 'questsDone'] as const;
+    return Object.fromEntries(keys.map((k) => [k, Math.round((xs.reduce((s, x) => s + x.practice[k], 0) / xs.length) * 10) / 10])) as GoalOutcome['practice'];
+  };
+  return { ready: true, pass: mean(pass), fail: mean(fail), need: 0 };
+}

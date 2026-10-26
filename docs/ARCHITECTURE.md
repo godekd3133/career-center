@@ -36,8 +36,14 @@ career-center/
 ├─ apps/server       Express API. AI 호출 중계만 하고 사용자 데이터는 보관하지 않음
 │   ├─ providers/    AIProvider 구현 4종 (아래)
 │   └─ prompts.ts    조사·질문·평가·요약 프롬프트
-└─ apps/web          React + Vite PWA. 해시 라우팅으로 WebView/정적 호스팅 호환
+├─ apps/web          React + Vite PWA. 해시 라우팅으로 WebView/정적 호스팅 호환
 ```
+
+### 채용공고 흐름
+
+- 목록과 추천: YIO 공고 API를 읽기만 한다 (`apps/server/src/yio.ts`). 같은 공고가 여러 사이트에 있으면 하나만 남긴다.
+- 원문: 국내 사이트 공고는 목록에 본문이 없어서, 사용자가 공고를 열거나 고를 때 `posting-reader`가 그 한 건의 원문을 읽어 주요 업무, 자격요건, 우대사항으로 나눠 준다. robots.txt를 따르고 사이트마다 2초 간격을 둔다. 잡플래닛은 자동 읽기를 막아서, 같은 공고가 올라온 다른 사이트의 원문을 대신 읽는다.
+- 본문이 그림뿐이거나 읽지 못하면 앱이 원문을 붙여 넣도록 안내한다.
 
 ### AI 제공자 (`AIProvider.run(task) → 스키마 검증된 JSON`)
 

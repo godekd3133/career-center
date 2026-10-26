@@ -1,8 +1,17 @@
+import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
-import { ChevronRight, ClipboardPen, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
-import { profileCompleteness, STAT_LABEL, todayTasks, type GrowthStats, type TodayTask } from '@cc/core';
+import { CalendarClock, ChevronRight, ClipboardPen, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
+import { hasInterest, jobInterest, profileCompleteness, STAT_LABEL, todayTasks, type GrowthStats, type TodayTask } from '@cc/core';
+import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
+import { handOffJob, useRecommended } from '../lib/jobs.ts';
+import { go } from '../lib/router.ts';
 import { useJourney, statDelta } from '../lib/journey.ts';
-import { Character, DEFAULT_AVATAR, STAGE_NAMES } from '../components/Character.tsx';
+import { bgSrc, Character, DEFAULT_AVATAR, itemSrc, STAGE_NAMES } from '../components/Character.tsx';
+import { Gift } from 'lucide-react';
+import { createPortal } from 'react-dom';
+import { DemoNote } from '../components/DemoNote.tsx';
+import { useCelebrationFree } from '../components/Overlays.tsx';
+import type { WardrobeItem } from '@cc/core';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -15,6 +24,7 @@ const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   practice: Repeat,
   debrief: ClipboardPen,
   daily: Timer,
+  dday: CalendarClock,
 };
 
 /** 햄스터가 오늘 할 일을 직접 권하는 말 */
@@ -34,6 +44,8 @@ function bubbleLine(t: TodayTask | undefined, name: string): string {
       return `${you}어제 아쉬웠던 거, 오늘 한 번 더 해 봐요.`;
     case 'debrief':
       return `${you}면접 잘 다녀왔어요? 기억날 때 같이 정리해요!`;
+    case 'dday':
+      return `${you}${t.title.split(' ')[0]}! 오늘은 "${t.title.split(' ').slice(1).join(' ')}" 하나만 해요.`;
     case 'daily':
       return `${you}오늘의 3분 면접, 딱 한 문제만 해 볼까요?`;
     default:
@@ -79,18 +91,46 @@ function StatPill({ k, value, delta }: { k: keyof GrowthStats; value: number; de
 
 const STAGE_AT = [0, 60, 140, 230, 320];
 
+/** 할 일 옆에 붙이는 아이템 스티커 (아이콘 타일 대신) */
+const TASK_STICKER: Record<TodayTask['kind'], string> = {
+  profile: 'badge',
+  discovery: 'coffee',
+  goal: 'laptop',
+  research: 'roundglasses',
+  roadmap: 'scarf',
+  quest: 'certframe',
+  interview: 'mic',
+  practice: 'headset',
+  debrief: 'badge',
+  daily: 'headset',
+  dday: 'gradcap',
+};
+
 export function TodayPage() {
   const j = useJourney();
   const delta = statDelta(j.stats, j.yesterday);
   const comp = profileCompleteness(j.profile);
-  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness });
-  if (comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '객관식으로 3분이면 돼요. 이력서가 없어도 괜찮아요.', href: '#/me/profile' });
+  const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));
+  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs });
+  if (comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '객관식으로 3분이면 돼요. 이력서가 없어도 괜찮아요.', href: '#/start' });
   const [main, ...rest] = tasks;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
+  // 어제는 아무것도 없었다면 오늘 시작한 것
+  const firstDay = Object.values(j.yesterday).every((v) => !v);
 
   const lo = STAGE_AT[j.level.stage];
   const hi = STAGE_AT[j.level.stage + 1] ?? lo + 100;
   const progress = Math.min(100, Math.round(((j.level.total - lo) / (hi - lo)) * 100));
+  // 새로 생긴 아이템이 있으면 선물 상자로 하나씩 보여 준다
+  const avatar = j.avatar ?? DEFAULT_AVATAR;
+  const seen = new Set(avatar.seen ?? ['room']);
+  const gift = j.unlocked.find((w) => !seen.has(w.id)) ?? null;
+  // 레벨업 창이 떠 있거나 막 닫혔으면 선물 상자는 조금 기다렸다가 띄운다
+  const giftFree = useCelebrationFree();
+  const openGift = (wear: boolean) => {
+    if (!gift) return;
+    j.setAvatar({ ...avatar, seen: [...seen, gift.id], equip: wear ? { ...j.equip, [gift.slot]: gift.id } : j.equip });
+  };
   const [bar, setBar] = useState(0);
   useEffect(() => {
     const t = window.setTimeout(() => setBar(progress), 150);
@@ -99,7 +139,8 @@ export function TodayPage() {
 
   return (
     <div className="today">
-      <section className="stage-scene" aria-label="내 햄스터">
+      {gift && giftFree && <GiftModal item={gift} onWear={() => openGift(true)} onLater={() => openGift(false)} />}
+      <section className="stage-scene has-bg" aria-label="내 햄스터" style={{ ['--stage-bg' as string]: `url(${bgSrc(j.equip.bg ?? 'room')})` }}>
         <div className="scene-sky" aria-hidden>
           <span className="cloud c1" />
           <span className="cloud c2" />
@@ -108,7 +149,7 @@ export function TodayPage() {
           <span className="lv-badge">Lv.{j.level.level}</span>
           <span className="stage-name">{j.level.stageName}</span>
           <a className="dress-btn" href="#/me/avatar">
-            햄스터 바꾸기
+            꾸미기
           </a>
         </div>
 
@@ -126,7 +167,7 @@ export function TodayPage() {
         </div>
 
         <div className="scene-hamster">
-          <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={320} happy={grew} />
+          <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={320} happy={grew} equip={j.equip} />
         </div>
         <div className="scene-floor" aria-hidden />
 
@@ -144,19 +185,17 @@ export function TodayPage() {
             <StatPill key={k} k={k} value={j.stats[k]} delta={delta[k]} />
           ))}
         </div>
-        {grew && <p className="grew-line">어제보다 자랐어요. 이 기세로 하나만 더 해 봐요!</p>}
+        {grew && <p className="grew-line">{firstDay ? '시작한 첫날부터 자랐어요. 이 기세로 하나만 더 해 봐요!' : '어제보다 자랐어요. 이 기세로 하나만 더 해 봐요!'}</p>}
+        <DemoNote />
 
         {rest.length > 0 && (
           <section>
             <h2>이것도 해 볼 수 있어요</h2>
             <div className="tasks">
               {rest.slice(0, 2).map((t) => {
-                const Icon = TASK_ICON[t.kind] ?? NotebookPen;
                 return (
                   <a key={`${t.kind}-${t.title}`} href={t.href} className="task">
-                    <span className={`task-icon ti-${t.kind}`}>
-                      <Icon size={24} strokeWidth={2.2} />
-                    </span>
+                    <img className="sticker" src={itemSrc(TASK_STICKER[t.kind] ?? 'coffee')} alt="" aria-hidden />
                     <span className="task-body">
                       <strong>{t.title}</strong>
                       <span className="muted small">{t.detail}</span>
@@ -171,11 +210,13 @@ export function TodayPage() {
           </section>
         )}
 
+        {!j.goals.length && wantsJobs && j.cards.length > 0 && <TodayJobs />}
+
         {j.goals.length > 0 && (
           <section>
             <div className="section-head">
               <h2>내 목표</h2>
-              <a href="#/goals" className="small">
+              <a href="#/goals" className="link-btn">
                 모두 보기
               </a>
             </div>
@@ -196,5 +237,85 @@ export function TodayPage() {
         )}
       </div>
     </div>
+  );
+}
+
+/** 선물 상자: 눌러서 열면 아이템이 튀어나온다 */
+function GiftModal({ item, onWear, onLater }: { item: WardrobeItem; onWear: () => void; onLater: () => void }) {
+  const [open, setOpen] = useState(false);
+  // 무대 위 말풍선이나 애니메이션 층에 가리지 않도록 화면 맨 위에 띄운다
+  return createPortal(
+    <div className="gift-backdrop" role="dialog" aria-modal="true" aria-label="선물이 도착했어요">
+      <div className="gift-card">
+        {!open ? (
+          <>
+            <p className="gift-title">선물이 도착했어요!</p>
+            <button
+              className="gift-box"
+              onClick={() => {
+                setOpen(true);
+                confetti(60);
+              }}
+              aria-label="선물 열기"
+            >
+              <Gift size={88} strokeWidth={1.6} />
+            </button>
+            <p className="muted small">눌러서 열어 보세요</p>
+          </>
+        ) : (
+          <>
+            <div className="gift-burst" aria-hidden>
+              {Array.from({ length: 12 }).map((_, i) => (
+                <i key={i} style={{ transform: `rotate(${i * 30}deg)` }} />
+              ))}
+            </div>
+            <img className={`gift-item ${item.slot === 'bg' ? 'gift-item-bg' : ''}`} src={item.slot === 'bg' ? bgSrc(item.id) : itemSrc(item.id)} alt="" />
+            <p className="gift-title">{item.name}</p>
+            <p className="gift-story">{item.story}</p>
+            <div className="row center">
+              <button className="btn btn--primary" onClick={onWear}>
+                {item.slot === 'bg' ? '배경 바꾸기' : '바로 입어 보기'}
+              </button>
+              <button className="btn btn--ghost" onClick={onLater}>
+                나중에
+              </button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+/** 아직 목표가 없을 때: 나에게 맞는 공고 두 개를 바로 보여 주고, 고르면 목표로 이어진다 */
+function TodayJobs() {
+  const j = useJourney();
+  const rec = useRecommended(j.profile, j.goals);
+  const [open, setOpen] = useState<AnyJob | null>(null);
+  if (!rec.loading && !rec.jobs?.length) return null;
+  return (
+    <section>
+      <div className="section-head">
+        <h2>나에게 맞는 공고</h2>
+        <a href="#/jobs" className="link-btn">
+          모두 보기
+        </a>
+      </div>
+      <div className="job-list">{rec.jobs?.slice(0, 2).map((x) => <JobRow key={x.id} job={x} onOpen={setOpen} />)}</div>
+      {open && (
+        <JobSheet
+          job={open}
+          onClose={() => setOpen(null)}
+          action={{
+            label: '목표로 만들기',
+            run: (job) => {
+              handOffJob(job);
+              go('goal/new');
+            },
+          }}
+        />
+      )}
+    </section>
   );
 }

@@ -1,4 +1,6 @@
 import type {
+  DebateFeedback,
+  DebateSetup,
   CardDraft,
   DiscoveryTurn,
   RoadmapPlan,
@@ -13,17 +15,37 @@ import type {
   SpeechMetrics,
 } from '@cc/core';
 
+const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
+
+/** 서버가 오류 문구 없이 실패했을 때 보여 줄 말 */
+function statusMessage(status: number): string {
+  if (status === 413) return '보낸 내용이 너무 길어요. 조금 줄여서 다시 해 주세요.';
+  if (status === 429) return '요청이 많이 몰렸어요. 잠시 후 다시 해 주세요.';
+  if (status >= 500) return '서버에서 문제가 생겼어요. 잠시 후 다시 해 주세요.';
+  return '요청을 처리하지 못했어요. 다시 한 번 해 주세요.';
+}
+
+/** fetch가 연결 단계에서 실패하면 TypeError를 던진다. 취소(AbortError)는 그대로 둔다 */
+async function send(path: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(path, init);
+  } catch (err) {
+    if (err instanceof TypeError) throw new Error(OFFLINE);
+    throw err;
+  }
+}
+
 async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await fetch(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
+  const res = await send(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error ?? `요청 실패 (${res.status})`);
+  if (!res.ok) throw new Error((data as { error?: string }).error || statusMessage(res.status));
   return data as T;
 }
 
 export const api = {
   providers: async (): Promise<ProviderStatus[]> => {
-    const res = await fetch('/api/providers');
-    if (!res.ok) throw new Error('서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.');
+    const res = await send('/api/providers');
+    if (!res.ok) throw new Error(OFFLINE);
     return res.json();
   },
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal) =>
@@ -40,6 +62,11 @@ export const api = {
     post<{ text: string; keywords: string[]; usedCards: string[] }>('/api/answer-version', args),
   docFollowUps: (args: { provider: ProviderId; company: string; role: string; docText: string }) =>
     post<{ items: { sentence: string; question: string; prepare: string }[] }>('/api/doc-followups', args),
+  debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }) => post<DebateSetup>('/api/debate/setup', args),
+  debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }) =>
+    post<{ utterance: string }>('/api/debate/turn', args),
+  debateEvaluate: (args: { provider: ProviderId; company: string; role: string; setup: DebateSetup; history: { speaker: string; text: string }[] }) =>
+    post<DebateFeedback>('/api/debate/evaluate', args),
   questCard: (args: { provider: ProviderId; questTitle: string; questWhy: string; target: string; result: string; company: string; role: string }) =>
     post<CardDraft>('/api/quest-card', args),
   evaluate: (args: {
@@ -51,6 +78,10 @@ export const api = {
     metrics: SpeechMetrics;
     profileDigest: string;
     tone?: 'cheer' | 'plain' | 'direct';
+    /** 글로 쓴 답변. 말버릇, 말속도, 시간은 평가하지 않는다 */
+    typed?: boolean;
+    /** 이 면접에서 아직 남은 질문 문구. 꼬리질문이 겹치지 않게 */
+    upcoming?: string[];
   }) => post<AnswerFeedback>('/api/evaluate', args),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct') =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }),

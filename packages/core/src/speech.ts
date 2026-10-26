@@ -6,11 +6,12 @@ import type { PauseSpan, TimedSegment } from './types.ts';
  */
 
 /** 단독 어절로 나왔을 때 필러로 보는 표현 */
-const FILLER_TOKENS = ['음', '음..', '으음', '흠', '어', '어..', '어어', '아', '그', '저', '뭐', '막', '약간', '이제', '좀', '그냥'];
+const FILLER_TOKENS = ['음', '음..', '으음', '흠', '어', '어..', '어어', '아', '에', '으', '그', '저', '뭐', '막', '약간', '이제', '좀', '그냥'];
 /** 여러 어절이 붙는 필러 구 */
-const FILLER_PHRASES = ['뭐랄까', '그러니까', '그니까', '어떻게 보면', '사실상', '말하자면', '그런 거', '그런 게', '같은 경우에는', '것 같습니다'];
+// "~것 같습니다"는 흐린 말끝(hedge)으로 따로 센다
+const FILLER_PHRASES = ['뭐랄까', '그러니까', '그니까', '어떻게 보면', '사실상', '말하자면', '그런 거', '그런 게', '같은 경우에는'];
 /** 문장 맥락상 의미가 있을 수 있어 단독으로 반복될 때만 감점하는 표현 */
-const SOFT_FILLERS = new Set(['그', '저', '좀', '그냥', '이제', '약간', '막', '것 같습니다']);
+const SOFT_FILLERS = new Set(['그', '저', '좀', '그냥', '이제', '약간', '막']);
 
 export interface FillerHit {
   word: string;
@@ -31,6 +32,8 @@ export interface SpeechMetrics {
   fillerPerMin: number;
   repetitions: string[];
   longPauses: number;
+  /** 1.2~2.5초 짧게 멈칫한 횟수 (말할 거리를 찾느라 생기는 머뭇거림) */
+  shortPauses: number;
   longestPauseSec: number;
   /** 답변 시작까지 걸린 시간 */
   startLatencySec: number;
@@ -40,6 +43,7 @@ export interface SpeechMetrics {
 }
 
 const LONG_PAUSE_MS = 2500;
+const SHORT_PAUSE_MS = 1200;
 
 export function normalizeKo(text: string): string {
   return text.replace(/\s+/g, ' ').trim();
@@ -66,10 +70,13 @@ function countPhrase(text: string, phrase: string): number {
 export function detectFillers(text: string): FillerHit[] {
   const tokens = tokenize(text);
   const counts = new Map<string, number>();
-  for (const raw of tokens) {
-    const t = raw.replace(/\.+$/, '');
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i].replace(/\.+$/, '');
+    const next = tokens[i + 1];
+    // "저 저 저는", "그 그러니까"처럼 뒤 낱말을 더듬은 것은 말버릇이 아니라 더듬음으로 센다
+    if (SOFT_FILLERS.has(t) && next && (next === t || (next.startsWith(t) && /^[가-힣]+$/.test(next)))) continue;
     if (FILLER_TOKENS.includes(t)) counts.set(t, (counts.get(t) ?? 0) + 1);
-    else if (/^(으*음+|어{2,}|아{2,}|흠+)$/.test(t)) counts.set('음/어', (counts.get('음/어') ?? 0) + 1);
+    else if (/^(으*음+|어{2,}|아{2,}|흠+|으{2,}|에{2,})$/.test(t)) counts.set('음/어', (counts.get('음/어') ?? 0) + 1);
   }
   const flat = normalizeKo(text);
   for (const p of FILLER_PHRASES) {
@@ -85,19 +92,67 @@ export function detectFillers(text: string): FillerHit[] {
   return hits.sort((a, b) => b.count - a.count);
 }
 
-/** "제가 제가", "그래서 그래서" 같은 연속 반복(말 더듬음) */
+/** 강조로 일부러 되풀이하는 말 ("정말 정말", "하나 하나")은 더듬음으로 보지 않는다 */
+const EMPHASIS = new Set(['진짜', '정말', '너무', '아주', '많이', '계속', '하나', '조금', '점점', '차근', '천천히', '빨리']);
+/** 지시어 "그, 저, 이"는 뒤 낱말 앞부분과 같아도 대개 정상 문장이라("그 그룹"), 흔한 더듬음 꼴만 잡는다 */
+const DETERMINER_STUTTER = /^(그(러니까|래서|런데|게|거|러면|리고)|저(는|희|도)|제가|이(제|번|게|거))/;
+/** 말 고침 신호: "작년에, 아니 재작년에" */
+const SELF_CORRECTION = new Set(['아니', '아니아니']);
+
+/**
+ * 말이 막히거나 고쳐 말한 곳.
+ * - 같은 말 되풀이: "제가 제가", "저 저 저는", "그 그 그러니까"
+ * - 음절 더듬음: "데, 데이터베이스"
+ * - 고쳐 말하기: "개발을 개발자로서", "작년에, 아니 재작년에"
+ */
 export function detectRepetitions(text: string): string[] {
   const tokens = tokenize(text);
   const reps: string[] = [];
-  for (let i = 1; i < tokens.length; i++) {
-    const a = tokens[i - 1];
-    const b = tokens[i];
-    if (a === b && a.length >= 1 && !FILLER_TOKENS.includes(a)) reps.push(`${a} ${b}`);
-    // 말 고침: "개발을 개발자로" 처럼 앞 2글자 이상이 같고 바로 이어지는 경우
-    else if (a.length >= 3 && b.length >= 3 && a.slice(0, 2) === b.slice(0, 2) && a !== b && /[가-힣]/.test(a)) {
-      const stemA = a.slice(0, 2);
-      if (!['그래', '그리', '하지', '그런'].includes(stemA)) reps.push(`${a} → ${b}`);
+  let i = 0;
+  while (i < tokens.length) {
+    const a = tokens[i];
+    // 같은 낱말이 이어지는 묶음
+    let j = i + 1;
+    while (j < tokens.length && tokens[j] === a) j++;
+    const run = j - i;
+    const next = tokens[j];
+    if (run >= 2 && !EMPHASIS.has(a)) {
+      // 바로 뒤 낱말이 이 말로 시작하면 함께 보여 준다 ("저 저 저는")
+      const tail = next && next !== a && next.startsWith(a) ? ` ${next}` : '';
+      reps.push(`${tokens.slice(i, j).join(' ')}${tail}`);
+      i = tail ? j + 1 : j;
+      continue;
     }
+    const b = tokens[i + 1];
+    if (b) {
+      if (SELF_CORRECTION.has(b) && tokens[i + 2]) {
+        reps.push(`${a} → ${b} ${tokens[i + 2]}`);
+        i += 3;
+        continue;
+      }
+      const hangul = /^[가-힣]+$/.test(a);
+      // 음절 더듬음: 한두 음절을 꺼냈다가 그 말로 시작하는 낱말을 다시 말한다
+      if (hangul && a.length <= 2 && b.length > a.length && b.startsWith(a) && !FILLER_TOKENS.includes(a) && a !== '이') {
+        reps.push(`${a} → ${b}`);
+        i += 2;
+        continue;
+      }
+      if ((a === '그' || a === '저' || a === '이') && b.startsWith(a) && b !== a && DETERMINER_STUTTER.test(b)) {
+        reps.push(`${a} → ${b}`);
+        i += 2;
+        continue;
+      }
+      // 말 고침: "개발을 개발자로" 처럼 앞 2글자 이상이 같고 바로 이어지는 경우
+      if (a.length >= 3 && b.length >= 3 && a.slice(0, 2) === b.slice(0, 2) && a !== b && /[가-힣]/.test(a)) {
+        const stemA = a.slice(0, 2);
+        if (!['그래', '그리', '하지', '그런'].includes(stemA)) {
+          reps.push(`${a} → ${b}`);
+          i += 2;
+          continue;
+        }
+      }
+    }
+    i++;
   }
   return reps;
 }
@@ -140,6 +195,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const startLatencyMs = input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0);
   // 답변 시작 전 대기는 길게 멈춤에서 제외
   const innerPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= LONG_PAUSE_MS);
+  const shortPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= SHORT_PAUSE_MS && p.durationMs < LONG_PAUSE_MS).length;
+  const shortPerMin = shortPauses / minutes;
   const longestPauseSec = innerPauses.reduce((m, p) => Math.max(m, p.durationMs), 0) / 1000;
 
   const syllables = countSyllables(transcript);
@@ -159,6 +216,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   score -= Math.min(30, fillerPerMin * 4);
   score -= Math.min(15, repetitions.length * 3);
   score -= Math.min(15, innerPauses.length * 4);
+  // 짧은 멈칫은 자주 나올 때만 (1분에 3번 이상)
+  if (shortPerMin >= 3) score -= Math.min(8, shortPauses * 1.5);
   score -= Math.min(10, hedgeCount * 2);
   if (timeStatus === 'over') score -= Math.min(20, 5 + overBySec / 3);
   if (timeStatus === 'too-short') score -= 12;
@@ -167,7 +226,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
 
   const notes: string[] = [];
   if (fillerPerMin >= 3) notes.push(`${fillers.slice(0, 3).map((f) => `"${f.word}"`).join(', ')} 같은 말버릇이 1분에 ${fillerPerMin}번 나왔어요. 생각할 땐 말 대신 잠깐 쉬어 보세요.`);
-  if (repetitions.length) notes.push(`같은 말을 되풀이하거나 고쳐 말한 곳이 ${repetitions.length}번 있었어요.`);
+  if (repetitions.length) notes.push(`말이 막혀 되풀이하거나 고쳐 말한 곳이 ${repetitions.length}번 있었어요. 첫 낱말을 떠올린 뒤 한 박자 쉬고 말해 보세요.`);
+  if (shortPerMin >= 3) notes.push(`짧게 머뭇거린 곳이 ${shortPauses}번 있었어요. 말할 순서(결론, 이유, 예시)를 먼저 정해 두면 줄어요.`);
   if (innerPauses.length) notes.push(`말이 2초 넘게 멈춘 곳이 ${innerPauses.length}번 있었어요. 가장 길게는 ${longestPauseSec.toFixed(1)}초였어요.`);
   if (hedgeCount >= 2) notes.push(`"~것 같습니다"로 끝낸 말이 ${hedgeCount}번이에요. "~했습니다"로 끝내면 더 자신 있게 들려요.`);
   if (timeStatus === 'over') notes.push(`${limit}초 안에 말하면 좋은데 ${overBySec}초 더 걸렸어요. 결론부터 말하고 이유는 한두 개만 남겨 보세요.`);
@@ -189,6 +249,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
     fillerPerMin,
     repetitions,
     longPauses: innerPauses.length,
+    shortPauses,
     longestPauseSec,
     startLatencySec: Math.round(startLatencyMs / 100) / 10,
     hedgeCount,

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { emptyProfile, type Goal, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
+import { emptyProfile, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
 
 /**
  * 기본 저장소는 이 기기의 브라우저(localStorage). 음성 녹음은 저장하지 않는다.
@@ -15,11 +15,19 @@ const KEYS = {
   quests: 'cc.quests.v1',
   weakness: 'cc.weakness.v1',
   avatar: 'cc.avatar.v1',
+  inbox: 'cc.inbox.v1',
+  savedJobs: 'cc.savedjobs.v1',
 };
 
 export interface Avatar {
   /** 캐릭터 모습 a~f */
   look: string;
+  /** 입고 있는 꾸미기 아이템 (슬롯별 아이템 id) */
+  equip?: Partial<Record<'hat' | 'eyes' | 'neck' | 'hand' | 'pin' | 'bg', string>>;
+  /** 이미 선물로 보여 준 아이템 (새 선물 연출용) */
+  seen?: string[];
+  /** 마지막으로 축하한 성장 단계 (레벨업 연출용) */
+  lastStage?: number;
 }
 
 export interface Settings {
@@ -28,6 +36,14 @@ export interface Settings {
   handsFree: boolean;
   /** 코치 말투: 응원형, 담백형, 직설형 */
   coachTone?: 'cheer' | 'plain' | 'direct';
+  /** 매일 3분 면접 알림 시각 HH:MM, 끄면 null */
+  dailyTime?: string | null;
+  /** 시작 흐름(햄스터 고르기와 첫 질문)을 마쳤는지 */
+  onboarded?: boolean;
+  /** 사용자가 AI 연결을 직접 골랐는지. 안 골랐으면 앱이 쓸 수 있는 AI를 대신 고른다 */
+  providerChosen?: boolean;
+  /** 나와 맞는 새 공고 알림 (기본 켜짐) */
+  jobAlerts?: boolean;
 }
 
 export interface TestRecord {
@@ -47,13 +63,60 @@ function read<T>(key: string, fallback: T): T {
   }
 }
 
-function write(key: string, value: unknown) {
+const MTIME_KEY = 'cc.mtime.v1';
+
+/** 항목마다 마지막으로 바뀐 시각 (기기 간 동기화에서 더 최근 쪽을 고를 때 쓴다) */
+function touch(key: string, at = new Date().toISOString()) {
+  try {
+    const m = JSON.parse(localStorage.getItem(MTIME_KEY) || '{}') as Record<string, string>;
+    m[key] = at;
+    localStorage.setItem(MTIME_KEY, JSON.stringify(m));
+  } catch {
+    /* noop */
+  }
+}
+
+function write(key: string, value: unknown, opts: { silent?: boolean; at?: string } = {}) {
   try {
     localStorage.setItem(key, JSON.stringify(value));
   } catch (e) {
     console.warn('저장 실패', e);
   }
+  touch(key, opts.at);
   window.dispatchEvent(new CustomEvent('cc-store', { detail: key }));
+  if (!opts.silent) window.dispatchEvent(new CustomEvent('cc-changed', { detail: key }));
+}
+
+/** 동기화할 항목 전체와 바뀐 시각 */
+export function exportBundle(): Record<string, { value: unknown; at: string }> {
+  const m = (() => {
+    try {
+      return JSON.parse(localStorage.getItem(MTIME_KEY) || '{}') as Record<string, string>;
+    } catch {
+      return {};
+    }
+  })();
+  const out: Record<string, { value: unknown; at: string }> = {};
+  for (const key of Object.values(KEYS)) {
+    const value = read<unknown>(key, null);
+    if (value !== null) out[key] = { value, at: m[key] ?? new Date(0).toISOString() };
+  }
+  return out;
+}
+
+/** 다른 기기의 묶음과 합친다: 항목마다 더 최근에 바뀐 쪽을 남긴다. 바뀐 항목 수를 돌려준다 */
+export function mergeBundle(remote: Record<string, { value: unknown; at: string }>): number {
+  const local = exportBundle();
+  let changed = 0;
+  for (const [key, r] of Object.entries(remote)) {
+    if (!Object.values(KEYS).includes(key)) continue;
+    const l = local[key];
+    if (!l || r.at > l.at) {
+      write(key, r.value, { silent: true, at: r.at });
+      changed++;
+    }
+  }
+  return changed;
 }
 
 function useStored<T>(key: string, fallback: () => T): [T, (v: T | ((prev: T) => T)) => void] {
@@ -83,6 +146,35 @@ export const useQuests = () => useStored<Quest[]>(KEYS.quests, () => []);
 export const useWeakness = () => useStored<WeaknessMap>(KEYS.weakness, () => ({}));
 export const useAvatar = () => useStored<Avatar | null>(KEYS.avatar, () => null);
 
+/** 알림함 한 칸 */
+export interface InboxItem {
+  id: string;
+  kind: 'job' | 'reminder' | 'info';
+  at: string;
+  title: string;
+  body: string;
+  /** 누르면 열 주소. 공고는 job으로 상세를 연다 */
+  url?: string;
+  job?: JobPosting & { reasons?: string[] };
+  read?: boolean;
+}
+
+export const useInbox = () => useStored<InboxItem[]>(KEYS.inbox, () => []);
+export const useSavedJobs = () => useStored<JobPosting[]>(KEYS.savedJobs, () => []);
+export function readInbox(): InboxItem[] {
+  return read<InboxItem[]>(KEYS.inbox, []);
+}
+export function writeInbox(list: InboxItem[]) {
+  write(KEYS.inbox, list.slice(0, 200));
+}
+
+export function readSettings(): Settings {
+  return read<Settings>(KEYS.settings, { provider: 'demo', speakQuestions: true, handsFree: false });
+}
+export function writeSettings(s: Settings) {
+  write(KEYS.settings, s);
+}
+
 export function readWeakness(): WeaknessMap {
   return read<WeaknessMap>(KEYS.weakness, {});
 }
@@ -94,7 +186,11 @@ export function saveSession(session: InterviewSession) {
   const list = read<InterviewSession[]>(KEYS.sessions, []);
   const idx = list.findIndex((s) => s.id === session.id);
   if (idx >= 0) list[idx] = session;
-  else list.unshift(session);
+  else {
+    // 시작만 하고 한 문항도 답하지 않은 면접은 새 면접을 시작할 때 정리한다
+    for (let i = list.length - 1; i >= 0; i--) if (list[i].status === 'in-progress' && !list[i].answers.length) list.splice(i, 1);
+    list.unshift(session);
+  }
   write(KEYS.sessions, list.slice(0, 50));
 }
 

@@ -1,8 +1,11 @@
+import { confetti, toast } from '../lib/celebrate.ts';
 import { ArrowLeft, Check, ExternalLink, Mic } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   digestProfile,
   applyQuestToGaps,
+  inResume,
+  toggleResume,
   finalizeRoadmap,
   practiceQuestFor,
   QUEST_CATEGORY_LABEL,
@@ -19,6 +22,7 @@ import { go } from '../lib/router.ts';
 import { InsightView } from '../components/InsightView.tsx';
 import { Coach } from '../components/Character.tsx';
 import { InterviewDay } from '../components/InterviewDay.tsx';
+import { DemoNote } from '../components/DemoNote.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 
 export function GoalPage({ goalId }: { goalId: string }) {
@@ -61,7 +65,7 @@ export function GoalPage({ goalId }: { goalId: string }) {
   const dday = goal.interviewDate ? Math.ceil((Date.parse(goal.interviewDate) - Date.now()) / 86400000) : null;
 
   const summary: Record<StageKey, string> = {
-    research: goal.research ? `인재상 ${goal.research.talentTraits.length}개를 정리했어요` : '',
+    research: goal.research ? `${eul(goal.research.talentTraits.slice(0, 3).map((t) => t.trait).join(', '))} 중요하게 봐요` : '',
     compare: goal.roadmap ? `채운 곳 ${goal.roadmap.gaps.filter((g) => g.coverage === 'covered').length}개, 채울 곳 ${goal.roadmap.gaps.filter((g) => g.coverage !== 'covered').length}개` : '',
     prepare: quests.length ? `과제 ${counts.questsDone}개 끝, ${counts.questsActive}개 진행 중` : '',
     practice: counts.sessionsDone ? `모의면접 ${counts.sessionsDone}번 했어요` : '',
@@ -78,6 +82,15 @@ export function GoalPage({ goalId }: { goalId: string }) {
         <span className="muted">{goal.role}</span>
         {dday !== null && dday >= 0 && <span className="dday">{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
       </div>
+      {goal.posting && (
+        <p className="small muted goal-posting">
+          {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline} 마감` : ''}.{' '}
+          <a href={goal.posting.url} target="_blank" rel="noreferrer">
+            원문 보기
+          </a>
+        </p>
+      )}
+      <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
 
       <ol className="journey">
         {STAGES.map((s, i) => {
@@ -95,7 +108,7 @@ export function GoalPage({ goalId }: { goalId: string }) {
               </button>
               {isOpen && (
                 <div className="stage-body">
-                  {s.key === 'research' && <ResearchStage goal={goal} onDone={(research) => updateGoal({ research })} />}
+                  {s.key === 'research' && <ResearchStage goal={goal} onDone={(research) => updateGoal({ research })} onPosting={(postingText) => updateGoal({ postingText })} />}
                   {s.key === 'compare' && <CompareStage goal={goal} cards={j.cards} onDone={(roadmap, newQuests) => {
                     updateGoal({ roadmap });
                     j.setQuests((list) => [...list.filter((q) => !(q.goalId === goal.id && q.status === 'suggested')), ...newQuests]);
@@ -149,6 +162,13 @@ function Waiting({ text, onCancel }: { text: string; onCancel: () => void }) {
   );
 }
 
+/** 받침에 맞춰 을/를을 붙인다 */
+function eul(word: string) {
+  const c = word.trim().charCodeAt(word.trim().length - 1);
+  if (c < 0xac00 || c > 0xd7a3) return `${word}을(를)`;
+  return `${word}${(c - 0xac00) % 28 ? '을' : '를'}`;
+}
+
 function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): InterviewTarget {
   // 실제 면접에서 받은 질문(복기)도 기출로 함께 넘긴다
   const debriefQs = (goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => `${q.text} (${d.round}에서 실제로 받은 질문)`));
@@ -156,7 +176,8 @@ function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): InterviewTa
   return { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes, interviewType: 'mixed', questionCount: 6, ...extra };
 }
 
-function ResearchStage({ goal, onDone }: { goal: Goal; onDone: (r: NonNullable<Goal['research']>) => void }) {
+function ResearchStage({ goal, onDone, onPosting }: { goal: Goal; onDone: (r: NonNullable<Goal['research']>) => void; onPosting: (text: string) => void }) {
+  const [paste, setPaste] = useState('');
   const [settings] = useSettings();
   const j = useJourney();
   const { busy, error, run, cancel } = useBusy();
@@ -175,6 +196,27 @@ function ResearchStage({ goal, onDone }: { goal: Goal; onDone: (r: NonNullable<G
       ) : (
         <>
           <p>회사가 어떤 사람을 찾는지 정리하면, 이후 질문과 과제가 모두 이 회사에 맞춰져요.</p>
+          {!goal.postingText.trim() && (
+            <div className="paste-box">
+              <p className="small">
+                <b>공고 본문이 아직 없어요.</b> 주요 업무와 자격요건을 붙여 넣으면 공고에 적힌 요건을 꼭 필요한 것으로 짚어 드려요.
+                {goal.posting && (
+                  <>
+                    {' '}
+                    <a href={goal.posting.url} target="_blank" rel="noreferrer">
+                      원문 열기
+                    </a>
+                  </>
+                )}
+              </p>
+              <textarea rows={4} value={paste} placeholder="공고 본문을 붙여 넣어 주세요" onChange={(e) => setPaste(e.target.value)} />
+              {paste.trim().length > 20 && (
+                <button className="btn btn--sm" onClick={() => onPosting(paste.trim())}>
+                  공고 저장하기
+                </button>
+              )}
+            </div>
+          )}
           <button className="btn btn--primary" onClick={research}>
             {goal.company} 알아보기
           </button>
@@ -338,6 +380,8 @@ function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) {
               <li key={q.id}>
                 <Check size={16} className="inline-ok" /> {q.title}
                 {q.submission && <div className="small muted">{submissionLabel(q)}</div>}
+                {q.submission?.kind === 'cert' && <ResumeToggle kind="cert" sourceId={q.submission.name} />}
+                {q.cardId && <ResumeToggle kind="experience" sourceId={q.cardId} />}
                 {q.cardId && (
                   <a href="#/me/cards" className="small">
                     {' '}
@@ -350,6 +394,17 @@ function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) {
         </>
       )}
     </>
+  );
+}
+
+/** "이력서에 넣을까요?" 한 번 묻는 버튼. 누른 것만 이력서 초안에 들어간다 */
+function ResumeToggle({ kind, sourceId }: { kind: 'cert' | 'experience'; sourceId: string }) {
+  const j = useJourney();
+  const has = inResume(j.profile, kind, sourceId);
+  return (
+    <button className={`resume-toggle ${has ? 'on' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, kind, sourceId))}>
+      {has ? '이력서에 들어갔어요' : '이력서에 넣을까요?'}
+    </button>
   );
 }
 
@@ -419,6 +474,8 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
       j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, roadmap } : g)));
     }
     onDone(patch);
+    confetti();
+    toast('과제를 끝냈어요!', card ? '경험 카드도 생겼어요' : '실행력이 올랐어요');
   };
 
   if (q.category === 'practice')

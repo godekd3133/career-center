@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSpeech, computeGrowth, finalizeRoadmap, growthLevel, quoteInPosting, topWeaknesses, updateWeaknessMap, type AnswerRecord, type Experience, type RoadmapPlan } from '../src/index.ts';
+import { analyzeSpeech, computeGrowth, finalizeRoadmap, GROWTH_FULL_AT, growthLevel, postingSectionOf, quoteInPosting, todayTasks, topWeaknesses, updateWeaknessMap, type AnswerRecord, type Experience, type RoadmapPlan } from '../src/index.ts';
 
 const posting = `[자격요건]
 - Java 또는 Kotlin 기반 서버 개발 경험 2년 이상
@@ -45,6 +45,54 @@ test('finalizeRoadmap: 출처 없는 필수는 권장으로 강등, 카드 연�
   assert.equal(quests[1].links.length, 0, 'http(s)가 아닌 링크 제거');
 });
 
+const javaPosting = `[자격요건]
+- 학력 : 고졸 이상 (전공 무관)
+- 관련 교육 이수
+- 맡은 업무를 끝까지 책임지고 완수하는 성실함과 꼼꼼함을 갖춘 분
+
+[우대사항]
+- Spring / Spring Boot, MyBatis를 사용해 본 경험 (학습·개인 프로젝트 포함)
+- 남이 작성한 코드를 읽고 수정해 본 경험
+- 인근 거주 또는 이주 가능자 / 장기 근무를 생각하는 분`;
+
+test('우대사항 구역의 인용은 필수가 아니라 권장', () => {
+  assert.equal(postingSectionOf('관련 교육 이수', javaPosting), 'required');
+  assert.equal(postingSectionOf('남이 작성한 코드를 읽고 수정해 본 경험', javaPosting), 'preferred');
+  assert.equal(postingSectionOf('대용량 트래픽 처리 경험', posting), 'preferred');
+  assert.equal(postingSectionOf('관련 교육 이수', '- 관련 교육 이수'), null, '머리글이 없으면 모름');
+  for (const head of ['■ 우대 조건', '우대 요건', '이런 경험이 있다면', 'Preferred']) {
+    assert.equal(postingSectionOf('남이 작성한 코드를 읽고 수정해 본 경험', `지원자격\n- 성실한 분\n${head}\n- 남이 작성한 코드를 읽고 수정해 본 경험`), 'preferred', head);
+  }
+  for (const head of ['필수 요건', '자격 사항', '지원자격']) {
+    assert.equal(postingSectionOf('관련 교육 이수', `${head}\n- 관련 교육 이수\n[우대사항]\n- 장기 근무`), 'required', head);
+  }
+
+  let n = 0;
+  const plan: RoadmapPlan = {
+    requirements: [
+      { text: '관련 교육 이수', kind: 'requirement', sourceQuote: '관련 교육 이수', meaning: '' },
+      { text: '남의 코드 읽기', kind: 'requirement', sourceQuote: '남이 작성한 코드를 읽고 수정해 본 경험', meaning: '' },
+      { text: '머리글 없는 요건', kind: 'requirement', sourceQuote: '학력 : 고졸 이상 (전공 무관)', meaning: '' },
+    ],
+    gaps: [],
+    quests: [
+      { title: '오픈소스 코드 고쳐 보기', doneWhen: '', why: '', category: 'portfolio', target: '남의 코드 읽기', sourceQuote: '남이 작성한 코드를 읽고 수정해 본 경험', links: [], effort: '1주', round: '면접' },
+      { title: '국비 교육 수료', doneWhen: '', why: '', category: 'study', target: '관련 교육 이수', sourceQuote: '관련 교육 이수', links: [], effort: '3달', round: '서류' },
+    ],
+  };
+  const { roadmap, quests } = finalizeRoadmap(plan, { id: 'g', postingText: javaPosting }, [], () => `q${++n}`);
+  assert.equal(roadmap.gaps[0].tier, 'required');
+  assert.equal(roadmap.gaps[1].tier, 'recommended');
+  assert.equal(roadmap.gaps[1].sourceQuote, '남이 작성한 코드를 읽고 수정해 본 경험', '권장이어도 출처는 남긴다');
+  assert.equal(roadmap.gaps[2].tier, 'required');
+  assert.equal(quests[0].title, '국비 교육 수료');
+  assert.equal(quests[0].tier, 'required');
+  assert.equal(quests[1].tier, 'recommended');
+
+  const noHeads = finalizeRoadmap(plan, { id: 'g', postingText: javaPosting.replace(/\[.+\]\n/g, '') }, [], () => 'x');
+  assert.ok(noHeads.quests.every((q) => q.tier === 'required'), '머리글이 없으면 지금처럼 필수');
+});
+
 function answer(fillers: boolean, over: boolean): AnswerRecord {
   const transcript = fillers ? '음 어 음 어 음 어 음 어 저는 개발자입니다' : '저는 개발자입니다';
   const metrics = analyzeSpeech({ transcript, durationMs: over ? 150_000 : 60_000, timeLimitSec: 90 });
@@ -74,6 +122,39 @@ test('성장 능력치: 기록에서만 계산되고 과거 시점과 비교 가
   assert.equal(growthLevel({ speaking: 70, fit: 60, experience: 30, execution: 0 }).stageName, '면접 도전자');
 });
 
+function session(id: string, createdAt: string, answers: AnswerRecord[]) {
+  return { id, createdAt, provider: 'demo', target: {}, insight: {}, questions: [], answers, status: 'completed' } as never;
+}
+function rated(i: number, delivery: number, fitScore: number, typed = false): AnswerRecord {
+  const a = answer(false, false);
+  return { ...a, questionId: `q${i}`, typed, metrics: { ...a.metrics, deliveryScore: delivery }, feedback: { fitScore } as never };
+}
+
+test('성장 능력치: 첫 답변 하나로 크게 뛰지 않고 연습한 만큼 오른다', () => {
+  const one = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', [rated(0, 85, 80)])], cards: [], quests: [] });
+  assert.ok(one.speaking <= 10 && one.fit <= 10, `답변 하나: ${JSON.stringify(one)}`);
+  assert.equal(growthLevel(one).stage, 0);
+  const many = Array.from({ length: GROWTH_FULL_AT }, (_, i) => rated(i, 85, 80));
+  const full = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', many)], cards: [], quests: [] });
+  assert.deepEqual([full.speaking, full.fit], [85, 80], '충분히 연습하면 평균 그대로');
+  const half = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', many.slice(0, Math.floor(GROWTH_FULL_AT / 2)))], cards: [], quests: [] });
+  assert.ok(half.speaking > one.speaking && half.speaking < full.speaking);
+});
+
+test('성장 능력치: 말하기는 말로 답한 답변만, 어제와 비교도 된다', () => {
+  const typedOnly = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', [rated(0, 90, 80, true), rated(1, 90, 80, true)])], cards: [], quests: [] });
+  assert.equal(typedOnly.speaking, 0, '글로만 답하면 말하기는 오르지 않는다');
+  assert.ok(typedOnly.fit > 0, '내용 평가는 글로 답해도 반영');
+  const sessions = [
+    session('s2', '2026-10-05T00:00:00Z', Array.from({ length: 5 }, (_, i) => rated(i, 80, 70))),
+    session('s1', '2026-10-01T00:00:00Z', Array.from({ length: 5 }, (_, i) => rated(i, 60, 50))),
+  ];
+  const now = computeGrowth({ sessions, cards: [], quests: [] });
+  const past = computeGrowth({ sessions, cards: [], quests: [] }, '2026-10-02T00:00:00Z');
+  assert.ok(now.speaking > past.speaking && now.fit > past.fit);
+  assert.equal(past.speaking, Math.round(60 * 5 / GROWTH_FULL_AT));
+});
+
 test('실행력은 결과물을 낸 퀘스트만 센다, 제출하면 갭이 채워진다', async () => {
   const { applyQuestToGaps } = await import('../src/index.ts');
   const base = { id: 'q', goalId: 'g', title: 't', why: '', doneWhen: '', tier: 'recommended' as const, category: 'cert' as const, target: 'SQL', sourceQuote: null, links: [], effort: '', status: 'done' as const, createdAt: '2026-10-01T00:00:00Z', doneAt: '2026-10-02T00:00:00Z' };
@@ -99,4 +180,82 @@ test('면접 전날 핵심 카드와 복기 연습 질문', async () => {
   const qs = debriefPracticeQuestions(goal);
   assert.equal(qs.length, 1);
   assert.equal(qs[0].text, '왜 우리 회사인가요?');
+});
+
+test('알림 예약: 지난 시간은 빼고 일주일 안만', async () => {
+  const { planReminders } = await import('../src/index.ts');
+  const now = new Date('2026-10-16T09:00:00');
+  const goal = { id: 'g', company: '넥슨', role: '', postingText: '', extraNotes: '', interviewDate: '2026-10-18', interviewTime: '14:00', createdAt: '' };
+  const r = planReminders([goal], { dailyTime: '08:00' }, now);
+  const ids = r.map((x) => x.id);
+  assert.ok(ids.includes('eve-g') && ids.includes('warm-g') && ids.includes('debrief-g'));
+  assert.ok(!ids.includes('daily-2026-10-16'), '오늘 8시는 이미 지남');
+  assert.ok(ids.includes('daily-2026-10-17'));
+});
+
+test('D-day 계획: 남은 날에 맞는 오늘 할 일', async () => {
+  const { ddayPlan } = await import('../src/index.ts');
+  const today = new Date('2026-10-16T09:00:00Z');
+  const goal = { id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: '2026-10-19', createdAt: '' };
+  const plan = ddayPlan(goal, [], today)!;
+  assert.equal(plan.daysLeft, 3);
+  assert.equal(plan.todayStep?.action, 'research', '앞 단계를 안 했으면 그것부터');
+  const ready = { ...goal, research: {} as never, roadmap: {} as never, answers: { intro60: { text: '', keywords: [], updatedAt: '' }, motivation: { text: '', keywords: [], updatedAt: '' } } };
+  assert.equal(ddayPlan(ready, [], today)!.todayStep?.action, 'deep');
+});
+
+test('이력서 초안: 고른 항목만, 다시 누르면 빠짐', async () => {
+  const { emptyProfile, toggleResume, resumeLines, inResume } = await import('../src/index.ts');
+  let p: import('../src/index.ts').Profile = { ...emptyProfile(), certifications: [{ name: 'SQLD', date: '2026-09' }], experiences: [{ id: 'c1', title: '재고 개선', org: '편의점', period: '2025', situation: '', action: '체크표 도입', result: '폐기 감소', skills: [] }] };
+  assert.equal(resumeLines(p).certs.length, 0, '고르기 전에는 비어 있음');
+  p = toggleResume(toggleResume(p, 'cert', 'SQLD'), 'experience', 'c1');
+  const r = resumeLines(p);
+  assert.deepEqual(r.certs, ['SQLD (2026-09)']);
+  assert.deepEqual(r.experiences[0].bullets, ['체크표 도입', '폐기 감소']);
+  p = toggleResume(p, 'cert', 'SQLD');
+  assert.ok(!inResume(p, 'cert', 'SQLD'));
+});
+
+test('결과 비교: 양쪽이 두 번씩 쌓여야 비교한다', async () => {
+  const { compareOutcomes } = await import('../src/index.ts');
+  const mk = (outcome: 'pass' | 'fail', sessions: number) => ({ goal: {} as never, outcome, round: null, practice: { sessions, delivery: 70, content: 70, fit: 70, questsDone: 1 } });
+  assert.equal(compareOutcomes([mk('pass', 3), mk('fail', 1)]).ready, false);
+  assert.equal(compareOutcomes([mk('pass', 3), mk('fail', 1)]).need, 2);
+  const r = compareOutcomes([mk('pass', 4), mk('pass', 2), mk('fail', 1), mk('fail', 1)]);
+  assert.equal(r.ready, true);
+  assert.equal(r.pass!.sessions, 3);
+});
+
+test('햄스터 꾸미기: 기록으로만 아이템을 얻는다', async () => {
+  const { unlockedItems, validEquip, emptyProfile } = await import('../src/index.ts');
+  const base = { profile: emptyProfile(), quests: [], sessions: [], goals: [] };
+  assert.deepEqual(unlockedItems(base).map((w) => w.id), ['room'], '처음엔 공부방 배경만');
+  const card = { id: 'c', title: 't', org: '', period: '', situation: '', action: '', result: '', skills: [] };
+  const withCard = { ...base, profile: { ...emptyProfile(), experiences: [card] } };
+  assert.ok(unlockedItems(withCard).some((w) => w.id === 'coffee'));
+  const certQuest = { id: 'q', goalId: 'g', title: '', why: '', doneWhen: '', tier: 'recommended' as const, category: 'cert' as const, target: '', sourceQuote: null, links: [], effort: '', status: 'done' as const, createdAt: '', submission: { kind: 'cert' as const, name: 'SQLD', date: '' } };
+  assert.ok(unlockedItems({ ...base, quests: [certQuest] }).some((w) => w.id === 'certframe'));
+  assert.deepEqual(validEquip({ hand: 'coffee', hat: 'gradcap' }, withCard), { hand: 'coffee' }, '없는 아이템은 벗긴다');
+  const typedSession = { id: 's', createdAt: '2026-10-01T00:00:00Z', answers: [{ ...answer(false, false), typed: true }] } as never;
+  assert.ok(!unlockedItems({ ...base, sessions: [typedSession] }).some((w) => w.id === 'mic'), '글로만 답한 면접으로는 마이크를 받지 않는다');
+  const spokenSession = { id: 's', createdAt: '2026-10-01T00:00:00Z', answers: [answer(false, false)] } as never;
+  assert.ok(unlockedItems({ ...base, sessions: [spokenSession] }).some((w) => w.id === 'mic'));
+});
+
+test('약점 지도: 글로 답한 문항은 말버릇과 시간을 재지 않는다', () => {
+  const typed = { ...answer(true, true), typed: true };
+  const map = updateWeaknessMap({}, [typed], '2026-10-01T00:00:00Z');
+  assert.equal(map['speech:filler'], undefined);
+  assert.equal(map['speech:overtime'], undefined);
+  assert.ok(map['speech:hedge'], '흐린 말끝은 글에서도 본다');
+});
+
+test('오늘 할 일: 경험 카드가 생기면 목표 정하기를 먼저, 관심 직무가 있으면 공고로', () => {
+  const card = { id: 'c', title: 't', org: '', period: '', situation: '', action: '', result: '', skills: [], traits: [], createdAt: '' } as never;
+  const base = { goals: [], quests: [], sessions: [], weakness: {} };
+  assert.equal(todayTasks({ ...base, cards: [] }).map((t) => t.kind)[0], 'discovery');
+  const one = todayTasks({ ...base, cards: [card], hasJobInterest: true });
+  assert.equal(one[0].kind, 'goal');
+  assert.equal(one[0].href, '#/jobs');
+  assert.equal(one[1].kind, 'discovery');
 });

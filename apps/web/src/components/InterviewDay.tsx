@@ -1,6 +1,7 @@
+import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
 import { useState } from 'react';
-import { buildEveCard, debriefPracticeQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
+import { buildEveCard, ddayPlan, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -16,6 +17,9 @@ export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Par
   const debriefs = goal.debriefs ?? [];
 
   const sections = [
+    <section key="dday" className="day-sec">
+      <DdayView goal={goal} />
+    </section>,
     <section key="eve" className="day-sec">
       <EveCardView goal={goal} />
     </section>,
@@ -26,15 +30,22 @@ export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Par
       <DebriefView goal={goal} update={update} />
     </section>,
   ];
-  // 면접이 지났거나 복기가 있으면 복기를 먼저
+  // 면접이 지났거나 복기가 있으면 복기를 먼저, D-day 표는 면접 전에만
+  if (after) sections.shift();
   if (after || debriefs.length) sections.unshift(sections.pop()!);
 
   return (
     <>
-      <label className="small day-date">
-        면접 날짜
-        <input type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
-      </label>
+      <div className="day-when">
+        <label className="small day-date">
+          면접 날짜
+          <input type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
+        </label>
+        <label className="small day-date">
+          시작 시각
+          <input type="time" value={goal.interviewTime ?? ''} onChange={(e) => update({ interviewTime: e.target.value })} />
+        </label>
+      </div>
       {sections}
     </>
   );
@@ -195,6 +206,7 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
   const save = () => {
     if (!draft) return;
     update({ debriefs: [draft, ...debriefs.filter((d) => d.id !== draft.id)] });
+    toast('복기를 저장했어요', '다음 면접은 더 수월할 거예요');
     setDraft(null);
     setLines('');
   };
@@ -377,5 +389,66 @@ function Recovery({ goal, hasRetry, onRetry }: { goal: Goal; hasRetry: boolean; 
           </a>
         ))}
     </div>
+  );
+}
+
+const WHERE: Record<string, string> = {
+  research: '① 회사 알아보기와 ② 나와 비교하기에서',
+  answers: '④ 면접 연습의 "내 답변 만들기"에서',
+  deep: '④ 면접 연습에서 "꼬리를 무는 면접관"으로',
+  doc: '④ 면접 연습의 "자소서에서 나올 질문"에서',
+  eve: '아래 핵심 카드와 역질문에서',
+  warmup: '',
+};
+
+/** 면접일을 거꾸로 센 일주일 계획과 당일 워밍업 */
+function DdayView({ goal }: { goal: Goal }) {
+  const [settings] = useSettings();
+  const j = useJourney();
+  const plan = ddayPlan(goal, j.sessions);
+  if (!plan) return <p className="muted small">면접 날짜를 넣으면 남은 날에 맞춰 할 일을 하나씩 알려 드려요.</p>;
+  const startWarmup = () => {
+    const questions = warmupQuestions(goal, j.sessions, j.cards, j.weakness);
+    const id = uid();
+    saveSession({
+      id,
+      createdAt: new Date().toISOString(),
+      provider: settings.provider,
+      target: { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes: goal.extraNotes, interviewType: 'mixed', questionCount: questions.length, interviewerStyle: 'warm' },
+      insight: goal.research!,
+      questions,
+      answers: [],
+      status: 'in-progress',
+      goalId: goal.id,
+    });
+    go(`interview/${id}`);
+  };
+  return (
+    <>
+      <h3>{plan.daysLeft === 0 ? '오늘이 면접이에요' : `면접까지 ${plan.daysLeft}일`}</h3>
+      <ol className="dday">
+        {plan.steps.map((s) => {
+          const isToday = plan.todayStep?.offset === s.offset;
+          return (
+            <li key={s.offset} className={`${s.done ? 'done' : ''} ${isToday ? 'today' : ''}`}>
+              <span className="dday-badge">{s.offset === 0 ? 'D-Day' : `D-${s.offset}`}</span>
+              <div>
+                <strong>
+                  {s.done && <Check size={15} strokeWidth={3} className="inline-ok" />} {s.title}
+                </strong>
+                <div className="small muted">
+                  {s.detail} {WHERE[s.action] && !s.done ? `${WHERE[s.action]}할 수 있어요.` : ''}
+                </div>
+                {s.action === 'warmup' && plan.daysLeft === 0 && goal.research && (
+                  <button className="btn btn--primary btn--sm" onClick={startWarmup}>
+                    워밍업 시작하기
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </>
   );
 }

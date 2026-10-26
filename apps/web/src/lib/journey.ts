@@ -1,4 +1,4 @@
-import { computeGrowth, growthLevel, type Goal, type GrowthStats } from '@cc/core';
+import { computeGrowth, growthLevel, unlockedItems, validEquip, type Goal, type GrowthStats } from '@cc/core';
 import { useAvatar, useGoals, useProfile, useQuests, useSessions, useWeakness } from './store.ts';
 
 /** 여정 화면들이 함께 쓰는 데이터와 성장 계산 */
@@ -14,7 +14,10 @@ export function useJourney() {
   const stats = computeGrowth(input);
   const yesterday = computeGrowth(input, new Date(Date.now() - 24 * 3600_000).toISOString());
   const level = growthLevel(stats);
-  return { profile, setProfile, goals, setGoals, quests, setQuests, sessions, weakness, avatar, setAvatar, cards, stats, yesterday, level };
+  const wardrobeInput = { profile, quests, sessions, goals };
+  const unlocked = unlockedItems(wardrobeInput);
+  const equip = validEquip(avatar?.equip, wardrobeInput);
+  return { profile, setProfile, goals, setGoals, quests, setQuests, sessions, weakness, avatar, setAvatar, cards, stats, yesterday, level, unlocked, equip };
 }
 
 export type StageKey = 'research' | 'compare' | 'prepare' | 'practice' | 'interview';

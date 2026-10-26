@@ -1,10 +1,13 @@
-import { ArrowLeft, Mic, RotateCcw, Square } from 'lucide-react';
+import { ArrowLeft, Mic, RotateCcw, Square, Timer } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { analyzeSpeech, digestProfile, updateWeaknessMap, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { analyzeSpeech, digestProfile, observeAnswer, practiceQuestFor, updateWeaknessMap, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, readWeakness, saveSession, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
+import { getSession, readWeakness, saveSession, uid, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
+import { useJourney } from '../lib/journey.ts';
+import { toast } from '../lib/celebrate.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, type RecorderUpdate } from '../lib/recorder.ts';
+import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { transcribeAnswer } from '../lib/voice.ts';
 import { InsightView } from '../components/InsightView.tsx';
 
@@ -23,7 +26,10 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const groups = session.questions
     .map((q) => ({ q, attempts: session.answers.filter((a) => a.questionId === q.id) }))
     .filter((g) => g.attempts.length > 0);
-  const first = groups.map((g) => g.attempts[0]);
+  const allFirst = groups.map((g) => g.attempts[0]);
+  // 말하기 점수는 말로 답한 문항만으로 낸다 (글로 답한 문항은 시간과 말버릇을 재지 않는다)
+  const first = allFirst.filter((a) => !a.typed);
+  const typedCount = allFirst.length - first.length;
   const avg = (f: (m: SpeechMetrics) => number) => Math.round((first.reduce((s, a) => s + f(a.metrics), 0) / Math.max(1, first.length)) * 10) / 10;
   const fillerTop = new Map<string, number>();
   first.forEach((a) => a.metrics.fillers.forEach((f) => fillerTop.set(f.word, (fillerTop.get(f.word) ?? 0) + f.count)));
@@ -45,10 +51,15 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
           <ArrowLeft size={16} /> {session.target.company}
         </a>
       )}
-      <div className="eyebrow">{new Date(session.createdAt).toLocaleDateString('ko-KR')} 모의면접</div>
       <h1>
         {session.target.company} {session.target.role}
       </h1>
+      <p className="muted small">{new Date(session.createdAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 본 모의면접이에요.</p>
+      {typedCount > 0 && (
+        <p className="muted small">
+          {first.length ? `글로 답한 ${typedCount}문항은 말버릇과 시간을 재지 않았어요.` : '글로 답해서 말버릇과 시간은 재지 않았어요. 다음엔 소리 내어 답해 보세요.'}
+        </p>
+      )}
       {session.provider === 'demo' && <div className="note">체험 모드로 본 결과예요. 말하기 기록은 실제로 잰 값이고, 내용 평가는 AI를 연결하면 더 정확해져요.</div>}
 
       <section className="score-row">
@@ -56,28 +67,32 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
           <span>종합</span>
           <strong>{s?.overallScore ?? '-'}</strong>
         </div>
+        {first.length > 0 && (
+          <>
         <div className="score-card">
-          <span>전달력</span>
-          <strong>{avg((m) => m.deliveryScore)}</strong>
-        </div>
-        <div className="score-card">
-          <span>말버릇</span>
-          <strong>
-            {avg((m) => m.fillerPerMin)}
-            <small>번/분</small>
-          </strong>
-        </div>
-        <div className="score-card">
-          <span>시간 초과</span>
-          <strong>
-            {first.filter((a) => a.metrics.timeStatus === 'over').length}
-            <small>/{first.length}</small>
-          </strong>
-        </div>
-        <div className="score-card">
-          <span>말 끊김</span>
-          <strong>{first.reduce((x, a) => x + a.metrics.longPauses, 0)}</strong>
-        </div>
+            <span>전달력</span>
+            <strong>{avg((m) => m.deliveryScore)}</strong>
+          </div>
+          <div className="score-card">
+            <span>말버릇</span>
+            <strong>
+              {avg((m) => m.fillerPerMin)}
+              <small>번/분</small>
+            </strong>
+          </div>
+          <div className="score-card">
+            <span>시간 초과</span>
+            <strong>
+              {first.filter((a) => a.metrics.timeStatus === 'over').length}
+              <small>/{first.length}</small>
+            </strong>
+          </div>
+          <div className="score-card">
+            <span>말 끊김</span>
+            <strong>{first.reduce((x, a) => x + a.metrics.longPauses, 0)}</strong>
+          </div>
+          </>
+        )}
       </section>
 
       {s ? (
@@ -148,23 +163,73 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
         <InsightView insight={session.insight} company={session.target.company} />
       </details>
 
-      <div className="next-step card">
-        <h2>이제 뭘 하면 좋을까요?</h2>
-        <p className="muted">이번 결과는 약점 지도에 반영했어요. 자주 나온 약점은 준비 과제로 담을 수 있어요.</p>
-        <div className="row">
-          {session.goalId ? (
-            <button className="btn btn--primary" onClick={() => go(`goal/${session.goalId}`)}>
-              준비 과제 보러 가기
-            </button>
-          ) : (
-            <button className="btn btn--primary" onClick={() => go('me/weakness')}>
-              약점 지도 보기
-            </button>
-          )}
+      <NextStep session={session} answers={allFirst} />
+      <div className="row center">
           <button className="btn btn--ghost" onClick={() => window.print()}>
             PDF로 저장
           </button>
-        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 결과 화면은 다음 행동으로 끝난다: 이번 면접에서 드러난 약점을 바로 준비 과제로 담는다.
+ * 목표 없이 본 연습이면 약점 지도로 보낸다.
+ */
+function NextStep({ session, answers }: { session: InterviewSession; answers: AnswerRecord[] }) {
+  const j = useJourney();
+  const [added, setAdded] = useState<string[]>([]);
+  // 이번 면접에서 걸린 약점 (약점 지도에 쌓인 것 중에서)
+  const hits = new Map<string, string>();
+  for (const a of answers) for (const o of observeAnswer(a)) if (o.hit) hits.set(o.key, o.label);
+  const items = [...hits.keys()]
+    .map((k) => j.weakness[k])
+    .filter(Boolean)
+    .sort((a, b) => b.severity - a.severity)
+    .slice(0, 3);
+  const goalId = session.goalId;
+  const has = (key: string) => added.includes(key) || j.quests.some((q) => q.goalId === goalId && q.weaknessKey === key && q.status !== 'dropped');
+  const add = (key: string) => {
+    if (!goalId) return;
+    const p = practiceQuestFor(j.weakness[key]);
+    j.setQuests((list) => [...list, { id: uid(), goalId, ...p, tier: 'recommended', sourceQuote: null, links: [], status: 'accepted', createdAt: new Date().toISOString(), weaknessKey: key }]);
+    setAdded((x) => [...x, key]);
+    toast('준비 과제로 담았어요', `${session.target.company} 목표에서 이어서 할 수 있어요`);
+  };
+  return (
+    <div className="next-step card">
+      <h2>이제 뭘 하면 좋을까요?</h2>
+      {items.length > 0 ? (
+        <>
+          <p className="muted">이번 면접에서 보인 약점이에요. 과제로 담아 두면 다음 연습에서 고쳤는지 확인해 드려요.</p>
+          <ul className="next-weak">
+            {items.map((w) => (
+              <li key={w.key}>
+                <span>
+                  <strong>{w.label}</strong>
+                  <span className="muted small">{practiceQuestFor(w).title}</span>
+                </span>
+                {goalId ? (
+                  has(w.key) ? (
+                    <span className="done-chip">담았어요</span>
+                  ) : (
+                    <button className="btn btn--sm" onClick={() => add(w.key)}>
+                      과제로 담기
+                    </button>
+                  )
+                ) : null}
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p className="muted">이번 면접에서 눈에 띄는 약점은 없었어요. 같은 질문을 다시 답해 보거나 다음 단계로 넘어가 보세요.</p>
+      )}
+      <div className="row">
+        <button className="btn btn--primary" onClick={() => go(goalId ? `goal/${goalId}` : 'me/weakness')}>
+          {goalId ? `${session.target.company} 준비 이어서 하기` : '약점 지도 보기'}
+        </button>
       </div>
     </div>
   );
@@ -179,7 +244,7 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
   return (
     <div className="chips">
       <span className={`chip static ${m.timeStatus !== 'ok' ? 'warn' : ''}`}>
-        ⏱ {m.durationSec}초 / {m.timeLimitSec}초{m.timeStatus === 'over' ? ` (+${m.overBySec})` : m.timeStatus === 'too-short' ? ' (짧음)' : ''}
+        <Timer size={13} /> {m.durationSec}초 / {m.timeLimitSec}초{m.timeStatus === 'over' ? ` (+${m.overBySec})` : m.timeStatus === 'too-short' ? ' (짧음)' : ''}
       </span>
       <span className={`chip static ${m.fillerPerMin >= 3 ? 'warn' : ''}`}>필러 {m.fillerTotal}회</span>
       <span className={`chip static ${m.longPauses ? 'warn' : ''}`}>끊김 {m.longPauses}</span>
@@ -207,19 +272,19 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
       <h3 className="q-text-sm">{a.question.text}</h3>
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
-      <MetricChips m={a.metrics} />
+      {a.typed ? <p className="muted small">글로 답한 문항이에요.</p> : <MetricChips m={a.metrics} />}
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
       <blockquote className="transcript">
         {a.transcript ? highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics) : <span className="muted">(인식된 답변 없음)</span>}
       </blockquote>
-      {a.metrics.notes.length > 0 && (
+      {!a.typed && a.metrics.notes.length > 0 && (
         <ul className="notes">
           {a.metrics.notes.map((x) => (
             <li key={x}>{x}</li>
           ))}
         </ul>
       )}
-      {a.feedbackError && <div className="alert">평가 실패: {a.feedbackError}</div>}
+      {a.feedbackError && <div className="alert">이 답변은 평가하지 못했어요. {a.feedbackError}</div>}
       {fb && (
         <div className="feedback">
           <div className="mini-scores">
@@ -342,13 +407,18 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
 }
 
 function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
-  const rows: [string, number, number, boolean][] = [
-    ['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true],
-    ['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false],
-    ['끊김', before.metrics.longPauses, after.metrics.longPauses, false],
-    ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, false],
-  ];
+  // 둘 다 말로 답했을 때만 말하기 지표를 견준다
+  const spoken = !before.typed && !after.typed;
+  const rows: [string, number, number, boolean][] = spoken
+    ? [
+        ['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true],
+        ['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false],
+        ['끊김', before.metrics.longPauses, after.metrics.longPauses, false],
+        ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, false],
+      ]
+    : [];
   if (before.feedback && after.feedback) rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, true]);
+  if (!rows.length) return null;
   return (
     <table className="compare">
       <thead>
@@ -378,7 +448,7 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
   const [profile] = useProfile();
   const [settings] = useSettings();
   const [live, setLive] = useState<RecorderUpdate | null>(null);
-  const [state, setState] = useState<'idle' | 'rec' | 'eval'>('idle');
+  const [state, setState] = useState<'idle' | 'rec' | 'typing' | 'eval'>('idle');
   const [err, setErr] = useState('');
   const rec = useRef<AnswerRecorder | null>(null);
 
@@ -388,9 +458,20 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
     try {
       await r.start();
       setState('rec');
-    } catch (e) {
-      setErr((e as Error).message);
+    } catch {
+      // 마이크를 쓸 수 없으면 글로 다시 답한다
+      setErr('');
+      setState('typing');
     }
+  };
+  const finishRecord = async (record: AnswerRecord) => {
+    setState('eval');
+    try {
+      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript: record.transcript, metrics: record.metrics, profileDigest: digestProfile(profile), tone: settings.coachTone, typed: record.typed });
+    } catch (e) {
+      record.feedbackError = (e as Error).message;
+    }
+    onDone(record);
   };
   const stop = async () => {
     if (!rec.current) return;
@@ -402,7 +483,8 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
     const segments = server?.segments.length ? server.segments : r.segments;
     const pauses = server?.segments.length ? server.pauses : r.pauses;
     const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses, segments });
-    const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, feedback: undefined, feedbackError: undefined };
+    // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
+    const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined };
     try {
       record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript, metrics, profileDigest: digestProfile(profile), tone: settings.coachTone });
       // 다시 답하기에서는 꼬리질문을 추가하지 않는다
@@ -419,6 +501,9 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
           <button className="btn btn--primary btn--sm" onClick={start}>
             <Mic size={15} /> 다시 답하기
           </button>
+          <button className="btn btn--ghost btn--sm" onClick={() => setState('typing')}>
+            글로 다시 답하기
+          </button>
           <button className="btn btn--ghost btn--sm" onClick={() => onDone(null)}>
             취소
           </button>
@@ -434,7 +519,10 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
           </button>
         </>
       )}
-      {state === 'eval' && <p className="muted small">평가 중…</p>}
+      {state === 'typing' && (
+        <TypedAnswer compact onSubmit={(text, ms) => void finishRecord({ ...typedRecord(base.question, text, ms), questionId: base.questionId })} onVoice={start} />
+      )}
+      {state === 'eval' && <p className="muted small">답변을 살펴보고 있어요</p>}
       {err && <div className="alert">{err}</div>}
     </div>
   );

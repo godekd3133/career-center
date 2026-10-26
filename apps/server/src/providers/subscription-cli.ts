@@ -37,7 +37,8 @@ function run(bin: string, args: string[], opts: { stdin?: string; cwd: string })
     child.stderr.on('data', (d) => (stderr += d));
     child.on('error', (e) => {
       clearTimeout(timer);
-      reject(new ProviderError(`${bin} 실행 실패: ${e.message}`));
+      console.error(`${bin} 실행 실패`, e);
+      reject(new ProviderError('AI를 열지 못했어요. 잠시 후 다시 해 주세요.'));
     });
     child.on('close', (code) => {
       clearTimeout(timer);
@@ -69,7 +70,7 @@ export class ClaudeSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 Claude 구독', webResearch: true };
-    if (!this.bin) return { ...base, available: false, detail: 'Claude Code를 설치하고 터미널에서 `claude`로 로그인해 주세요' };
+    if (!this.bin) return { ...base, available: false, detail: '이 컴퓨터에서 Claude에 로그인하면 쓸 수 있어요' };
     const out = await execText(this.bin, ['auth', 'status']);
     try {
       const s = JSON.parse(out) as { loggedIn?: boolean; authMethod?: string };
@@ -77,11 +78,11 @@ export class ClaudeSubscriptionProvider implements AIProvider {
     } catch {
       /* 구버전 CLI는 JSON이 아님 */
     }
-    return { ...base, available: false, detail: '터미널에서 `claude`를 실행해 로그인해 주세요' };
+    return { ...base, available: false, detail: '이 컴퓨터에서 Claude에 로그인하면 쓸 수 있어요' };
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    if (!this.bin) throw new ProviderError('Claude Code를 먼저 설치해 주세요.', 400);
+    if (!this.bin) throw new ProviderError('이 컴퓨터에서는 Claude 구독을 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     const schema = JSON.stringify(jsonSchemaOf(task.schema));
     const args = [
       '-p',
@@ -98,9 +99,13 @@ export class ClaudeSubscriptionProvider implements AIProvider {
     try {
       parsed = JSON.parse(res.stdout);
     } catch {
-      throw new ProviderError(`Claude 실행 오류: ${(res.stderr || res.stdout).slice(0, 300)}`);
+      console.error('Claude 실행 오류', (res.stderr || res.stdout).slice(0, 500));
+      throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
     }
-    if (parsed.is_error) throw new ProviderError(`Claude 오류: ${String(parsed.result ?? '').slice(0, 300)}`);
+    if (parsed.is_error) {
+      console.error('Claude 오류', String(parsed.result ?? '').slice(0, 500));
+      throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
+    }
     const data = parsed.structured_output ?? extractJson(parsed.result ?? '');
     return validate(task.schema, data);
   }
@@ -112,14 +117,14 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 ChatGPT 구독', webResearch: true };
-    if (!this.bin) return { ...base, available: false, detail: 'Codex를 설치하고 `codex login`으로 ChatGPT에 로그인해 주세요' };
+    if (!this.bin) return { ...base, available: false, detail: '이 컴퓨터에서 ChatGPT에 로그인하면 쓸 수 있어요' };
     const out = await execText(this.bin, ['login', 'status']);
     if (/logged in/i.test(out)) return { ...base, available: true, detail: '로그인돼 있어요' };
-    return { ...base, available: false, detail: '터미널에서 `codex login`으로 로그인해 주세요' };
+    return { ...base, available: false, detail: '이 컴퓨터에서 ChatGPT에 로그인하면 쓸 수 있어요' };
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    if (!this.bin) throw new ProviderError('Codex를 먼저 설치해 주세요.', 400);
+    if (!this.bin) throw new ProviderError('이 컴퓨터에서는 ChatGPT 구독을 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     return withTempDir(async (cwd) => {
       const schemaPath = join(cwd, 'schema.json');
       const outPath = join(cwd, 'out.json');
@@ -133,7 +138,10 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
       args.push('-');
       const res = await run(this.bin!, args, { stdin: `${task.system}\n\n${task.prompt}`, cwd });
       const out = await readFile(outPath, 'utf8').catch(() => '');
-      if (!out) throw new ProviderError(`ChatGPT 실행 오류: ${res.stderr.slice(-300)}`);
+      if (!out) {
+        console.error('ChatGPT 실행 오류', res.stderr.slice(-500));
+        throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
+      }
       return validate(task.schema, extractJson(out));
     });
   }
@@ -154,6 +162,9 @@ function strictify(node: unknown): unknown {
 
 function validate<S extends z.ZodType>(schema: S, data: unknown): z.infer<S> {
   const r = schema.safeParse(data);
-  if (!r.success) throw new ProviderError(`AI 답이 예상과 달라요. 다시 해 주세요. (${r.error.issues.slice(0, 2).map((i) => i.path.join('.') + ' ' + i.message).join('; ')})`);
+  if (!r.success) {
+    console.error('AI 답 형식 오류', r.error.issues.slice(0, 3).map((i) => i.path.join('.') + ' ' + i.message).join('; '));
+    throw new ProviderError('AI 답을 제대로 받지 못했어요. 한 번 더 해 주세요.');
+  }
   return r.data;
 }

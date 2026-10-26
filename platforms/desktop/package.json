@@ -1,0 +1,14 @@
+{
+  "name": "career-center-desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "커리어센터 데스크톱 앱. 앱 안에서 API 서버를 함께 띄워 '내 구독(Claude/ChatGPT)'을 쓸 수 있다.",
+  "main": "main.cjs",
+  "scripts": {
+    "start": "npm --prefix ../.. run build && electron .",
+    "dev": "electron . --dev"
+  },
+  "devDependencies": {
+    "electron": "^44.0.0"
+  }
+}

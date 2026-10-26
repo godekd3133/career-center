@@ -1,10 +1,10 @@
 {
-  "name": "커리어센터 · AI 모의면접",
+  "name": "커리어센터",
   "short_name": "커리어센터",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#fff8ef",
-  "theme_color": "#7c5cff",
+  "background_color": "#f4f3fa",
+  "theme_color": "#6c4ef6",
   "lang": "ko",
   "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }]
 }

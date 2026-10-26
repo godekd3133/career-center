@@ -1,10 +1,14 @@
-import { Mic, Square, Volume2, X } from 'lucide-react';
+import { toast } from '../lib/celebrate.ts';
+import { Keyboard, Mic, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { analyzeSpeech, digestProfile, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
+import { DemoNote } from '../components/DemoNote.tsx';
+import { Coach } from '../components/Character.tsx';
+import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { transcribeAnswer } from '../lib/voice.ts';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
@@ -13,6 +17,32 @@ const fmt = (ms: number) => {
   const s = Math.max(0, Math.floor(ms / 1000));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
+
+// 질문끼리 비교할 때 빼는 흔한 말. 이것만 겹쳐서는 같은 질문으로 보지 않는다
+const COMMON_WORDS = new Set(['어떻게', '어떤', '무엇', '무엇인가요', '무엇이었나요', '있나요', '있으신가요', '있었나요', '말씀해', '말씀해주세요', '주세요', '해주세요', '해', '본인', '지원자', '지원자님', '경험', '그때', '그', '이', '저', '좀', '조금', '더', '구체적으로', '하셨나요', '했나요', '생각하시나요', '생각하나요', '이유', '이유는', '왜']);
+
+function questionWords(text: string): Set<string> {
+  const words = text
+    .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+    .split(/\s+/)
+    .map((w) => w.replace(/(에서|으로|에게|까지|부터|이라|라고|은|는|이|가|을|를|에|로|와|과|의|도|만)$/, ''))
+    .filter((w) => w.length >= 2 && !COMMON_WORDS.has(w))
+    // 어미가 달라도 같은 낱말로 보게 앞 두 글자만 쓴다 (해결하셨나요, 해결 방법)
+    .map((w) => w.slice(0, 2));
+  return new Set(words);
+}
+
+/** 꼬리질문이 남은 질문과 많이 겹치는지. 핵심 낱말의 절반 이상이 같으면 겹친다고 본다 */
+function overlapsUpcoming(followUp: string, upcoming: string[]): boolean {
+  const a = questionWords(followUp);
+  if (a.size === 0) return false;
+  return upcoming.some((u) => {
+    const b = questionWords(u);
+    let shared = 0;
+    for (const w of a) if (b.has(w)) shared += 1;
+    return shared >= 2 && shared / Math.min(a.size, b.size) >= 0.5;
+  });
+}
 
 export function InterviewPage({ sessionId }: { sessionId: string }) {
   const initial = getSession(sessionId);
@@ -29,6 +59,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [live, setLive] = useState<RecorderUpdate | null>(null);
   const [error, setError] = useState('');
   const [typed, setTyped] = useState('');
+  // 글로 답하기: 마이크를 쓸 수 없거나 소리 내기 어려운 곳에서
+  const [textMode, setTextMode] = useState(false);
+  const [notice, setNotice] = useState('');
   const recorder = useRef<AnswerRecorder | null>(null);
   const sessionRef = useRef(session);
   const pendingEval = useRef(0);
@@ -61,7 +94,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       setPhase('asking');
       await speak(question.text, session.target.interviewerStyle);
     }
-    if (settings.handsFree || !settings.speakQuestions) await startAnswer();
+    if (!textMode && (settings.handsFree || !settings.speakQuestions)) await startAnswer();
     else setPhase('ready');
   };
 
@@ -73,10 +106,23 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     try {
       await rec.start();
       setPhase('recording');
-    } catch (e) {
-      setError(e instanceof Error && e.name === 'NotAllowedError' ? '마이크 권한을 허용해 주세요.' : `마이크를 켜지 못했어요. 브라우저 설정에서 마이크를 허용해 주세요.`);
+    } catch {
+      // 마이크를 쓸 수 없으면 멈추지 않고 글로 답하도록 바꾼다
+      recorder.current = null;
+      setTextMode(true);
+      setNotice('마이크를 쓸 수 없어서 글로 답하도록 바꿨어요. 브라우저에서 마이크를 허용하면 다시 말로 답할 수 있어요.');
       setPhase('ready');
     }
+  };
+
+  const submitTyped = async (text: string, writingMs: number) => {
+    if (!question) return;
+    stopSpeaking();
+    setPhase('thinking');
+    const record = typedRecord(question, text, writingMs);
+    const base = sessionRef.current!;
+    commit({ ...base, answers: [...base.answers, record] });
+    await evaluate(record, index);
   };
 
   const stopAnswer = async () => {
@@ -122,13 +168,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         metrics: record.metrics,
         profileDigest: digestProfile(profile),
         tone: settings.coachTone,
+        typed: record.typed,
+        upcoming: s0.questions.slice(atIndex + 1).map((q) => q.text),
       });
       const s = sessionRef.current!;
       const answers = s.answers.map((a) => (a === record || (a.questionId === record.questionId && a.durationMs === record.durationMs) ? { ...a, feedback: fb } : a));
       let questions = s.questions;
       // 꼬리질문은 원 질문당 한 번만, 아직 다음 질문으로 넘어가기 전일 때 끼워 넣는다
       const isFollowUp = record.question.id.includes('-f');
-      if (fb.followUpQuestion && !isFollowUp && !questions.some((q) => q.id === `${record.question.id}-f`)) {
+      // 뒤에 예정된 질문과 비슷하면 넣지 않는다 (곧 같은 걸 다시 묻게 되므로)
+      const upcoming = questions.slice(atIndex + 1).map((q) => q.text);
+      if (fb.followUpQuestion && !isFollowUp && !questions.some((q) => q.id === `${record.question.id}-f`) && !overlapsUpcoming(fb.followUpQuestion, upcoming)) {
         const fq: InterviewQuestion = {
           id: `${record.question.id}-f`,
           text: fb.followUpQuestion,
@@ -173,6 +223,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       commit({ ...s, status: 'completed' });
       console.warn(e);
     }
+    toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
     go(`report/${s.id}`);
   };
 
@@ -224,6 +275,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         </div>
       ) : (
         <div className="room-center">
+          {/* 면접관 코치: 묻는 동안은 고개를 갸웃, 답하는 동안은 받아 적는다 */}
+          <span className="room-coach">
+            <Coach pose={phase === 'recording' ? 'note' : 'think'} size={84} />
+          </span>
           <div className="q-meta">
             질문 {index + 1} / {total}
             {question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
@@ -259,7 +314,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </>
           )}
 
-          {phase === 'asking' && <p className="muted">면접관이 질문하는 중…</p>}
+          {phase === 'asking' && <p className="muted">면접관이 질문하고 있어요</p>}
 
           {phase === 'thinking' && (
             <div className="stack center">
@@ -271,7 +326,22 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </div>
           )}
 
-          {phase === 'ready' && (
+          {phase === 'ready' && textMode && (
+            <>
+              <TypedAnswer
+                key={question.id}
+                onSubmit={submitTyped}
+                onVoice={() => {
+                  setTextMode(false);
+                  setNotice('');
+                }}
+              />
+              {notice && <p className="muted small typed-note">{notice}</p>}
+              <DemoNote what="이 회사 질문과 꼬리질문을 받아요" />
+            </>
+          )}
+
+          {phase === 'ready' && !textMode && (
             <>
               <button className="mic" onClick={startAnswer} aria-label="답변 시작">
                 <Mic size={42} strokeWidth={2.4} />
@@ -280,6 +350,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle)}>
                   <Volume2 size={16} /> 질문 다시 듣기
                 </button>
+                <button className="btn btn--ghost btn--sm" onClick={() => setTextMode(true)}>
+                  <Keyboard size={16} /> 글로 답하기
+                </button>
                 {index === session.answers.length && session.answers.length === 0 && settings.handsFree && (
                   <button className="btn btn--sm" onClick={ask}>
                     핸즈프리 시작
@@ -287,6 +360,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 )}
               </div>
               <p className="muted small">버튼을 누르고 실제 면접처럼 소리 내어 답해 보세요. 녹음은 저장하지 않아요.</p>
+              <DemoNote what="이 회사 질문과 꼬리질문을 받아요" />
             </>
           )}
           {error && <div className="alert">{error}</div>}
