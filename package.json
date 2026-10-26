@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
   "scripts": {
     "dev": "node scripts/dev.mjs",
     "dev:server": "npm run dev -w @cc/server",
@@ -11,7 +14,7 @@
     "build": "npm run build -w @cc/web",
     "start": "npm run start -w @cc/server",
     "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
-    "test": "tsx --test packages/core/test/*.test.ts"
+    "test": "tsx --test packages/core/test/*.test.ts services/posting-reader/test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
