@@ -1,0 +1,21 @@
+{
+  "name": "career-center-mobile",
+  "version": "0.1.0",
+  "private": true,
+  "description": "커리어센터 모바일 앱(iOS/Android). 같은 웹 화면을 감싸고, AI는 인앱 구독 서버를 쓴다.",
+  "scripts": {
+    "build:web": "npm --prefix ../.. run build",
+    "sync": "npm run build:web && cap sync",
+    "ios": "npm run sync && cap open ios",
+    "android": "npm run sync && cap open android"
+  },
+  "dependencies": {
+    "@capacitor/core": "^8.0.0",
+    "@capacitor/ios": "^8.0.0",
+    "@capacitor/android": "^8.0.0",
+    "@capacitor/local-notifications": "^8.0.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.0.0"
+  }
+}

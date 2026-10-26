@@ -1,0 +1,14 @@
+{
+  "appId": "app.careercenter.mobile",
+  "appName": "커리어센터",
+  "webDir": "../../apps/web/dist",
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "LocalNotifications": {
+      "smallIcon": "ic_stat_icon",
+      "iconColor": "#7C5CFF"
+    }
+  }
+}
