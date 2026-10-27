@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { careerOf, cleanTitle, dedupeJobs, withJosa, dday, minYears, rankJobs, scoreJob, type JobInterest, type JobPosting } from '../src/index.ts';
+import { careerOf, cleanTitle, dedupeJobs, withExperienceReason, withJosa, dday, minYears, rankJobs, scoreJob, type JobInterest, type JobPosting } from '../src/index.ts';
 
 const now = new Date('2026-10-16T12:00:00+09:00');
 const job = (over: Partial<JobPosting>): JobPosting => ({
@@ -89,4 +89,11 @@ test('dedupeJobs: 사이트만 다른 같은 공고는 요건 있는 쪽 하나�
 test('withJosa: 받침에 맞춘 조사', () => {
   assert.equal(withJosa('백엔드 개발', '과', '와'), '백엔드 개발과');
   assert.equal(withJosa('서버 개발자', '과', '와'), '서버 개발자와');
+});
+
+test('경험 카드와 이어지는 공고는 그 경험을 이유로 먼저 보여 준다', () => {
+  const cards = [{ title: '동아리 예약 서비스 중복 예약 해결', skills: ['MySQL', 'Spring'] }, { title: '카페 아르바이트', skills: [] }];
+  const j = withExperienceReason({ ...job({ postingText: 'Spring Boot와 MySQL로 주문 시스템 개발' }), reasons: ['찾고 있는 서버 개발자 자리예요'] }, cards);
+  assert.equal(j.reasons[0], '"동아리 예약 서비스 중복 예약…" 경험을 살릴 수 있어요');
+  assert.equal(withExperienceReason({ ...job({ postingText: '', role: '홀 서빙' }), reasons: undefined as string[] | undefined }, cards).reasons, undefined);
 });

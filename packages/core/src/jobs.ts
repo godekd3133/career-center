@@ -68,7 +68,8 @@ const uniq = (list: string[]) => [...new Map(list.map((s) => [s.trim().toLowerCa
 export function jobInterest(profile: Profile, goals: Goal[] = []): JobInterest {
   return {
     roles: uniq([...profile.desiredRoles, ...goals.map((g) => g.role)]).slice(0, 6),
-    skills: uniq(profile.skills).slice(0, 16),
+    // 내가 적은 기술에 경험 카드에서 쓴 기술을 더한다 (지금까지의 경험으로 맞는 공고를 찾는다)
+    skills: uniq([...profile.skills, ...profile.experiences.flatMap((c) => c.skills ?? [])]).slice(0, 16),
     careerStage: profile.careerStage,
     location: '',
   };
@@ -237,6 +238,28 @@ export function dedupeJobs<T extends JobPosting>(jobs: T[]): T[] {
     if (!prev || (!prev.hasDetail && j.hasDetail)) byKey.set(key, j);
   }
   return [...byKey.values()];
+}
+
+/**
+ * 이 공고에서 살릴 수 있는 내 경험 카드. 카드의 기술이 공고에 나오면 그 카드를 고른다.
+ * 서버에는 카드 내용을 보내지 않고, 앱 안에서만 이유 문장을 붙인다.
+ */
+export function experienceFor(job: JobPosting, cards: { title: string; skills?: string[] }[]): { title: string } | null {
+  const hay = `${job.role} ${job.skills.join(' ')} ${job.postingText}`.toLowerCase();
+  let best: { title: string; hits: number } | null = null;
+  for (const c of cards) {
+    const hits = (c.skills ?? []).filter((k) => k.length >= 2 && hay.includes(k.toLowerCase())).length;
+    if (hits && (!best || hits > best.hits)) best = { title: c.title, hits };
+  }
+  return best ? { title: best.title } : null;
+}
+
+/** 경험 카드와 이어지는 공고면 그 이유를 맨 앞에 붙인다 */
+export function withExperienceReason<T extends JobPosting & { reasons?: string[] }>(job: T, cards: { title: string; skills?: string[] }[]): T {
+  const card = experienceFor(job, cards);
+  if (!card) return job;
+  const title = card.title.length > 18 ? `${card.title.slice(0, 17).trimEnd()}…` : card.title;
+  return { ...job, reasons: [`"${title}" 경험을 살릴 수 있어요`, ...(job.reasons ?? [])] };
 }
 
 /** 검색어 묶음: 직무마다 하나, 직무가 없으면 기술로 */

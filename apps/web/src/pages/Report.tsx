@@ -4,6 +4,7 @@ import { analyzeSpeech, digestProfile, observeAnswer, practiceQuestFor, updateWe
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, uid, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
+import { readTrial } from '../lib/trial.ts';
 import { toast } from '../lib/celebrate.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, type RecorderUpdate } from '../lib/recorder.ts';
@@ -60,7 +61,7 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
           {first.length ? `글로 답한 ${typedCount}문항은 말버릇과 시간을 재지 않았어요.` : '글로 답해서 말버릇과 시간은 재지 않았어요. 다음엔 소리 내어 답해 보세요.'}
         </p>
       )}
-      {session.provider === 'demo' && <div className="note">체험 모드로 본 결과예요. 말하기 기록은 실제로 잰 값이고, 내용 평가는 AI를 연결하면 더 정확해져요.</div>}
+      {session.provider === 'demo' && readTrial()?.engine !== 'ai' && <div className="note">체험 모드로 본 결과예요. 말하기 기록은 실제로 잰 값이고, 내용 평가는 AI를 연결하면 더 정확해져요.</div>}
 
       <section className="score-row">
         <div className="score-card big">

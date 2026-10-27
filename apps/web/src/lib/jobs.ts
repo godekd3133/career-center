@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { companyName, hasInterest, jobInterest, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
+import { companyName, hasInterest, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
 import { readInbox, writeInbox, type InboxItem } from './store.ts';
 import { toast } from './celebrate.ts';
 
@@ -84,7 +84,7 @@ export function useRecommended(profile: Profile, goals: Goal[]) {
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: '' }));
     recommendCached(interest)
-      .then((jobs) => alive && setState({ jobs, error: '', loading: false }))
+      .then((jobs) => alive && setState({ jobs: jobs.map((j) => withExperienceReason(j, profile.experiences)), error: '', loading: false }))
       .catch((e: Error) => alive && setState({ jobs: null, error: e.message, loading: false }));
     return () => {
       alive = false;
@@ -148,7 +148,7 @@ export async function checkInbox(profile: Profile, goals: Goal[], dailyTime?: st
     const interest = jobInterest(profile, goals);
     if (!jobsOn || !hasInterest(interest)) return writeWatch({ checkedAt: now.toISOString(), interestKey: '', seen: watch?.seen ?? [] });
     const key = JSON.stringify(interest);
-    const jobs = await recommendCached(interest, true);
+    const jobs = (await recommendCached(interest, true)).map((j) => withExperienceReason(j, profile.experiences));
     const seen = new Set(watch?.seen ?? []);
 
     if (!watch || watch.interestKey !== key) {

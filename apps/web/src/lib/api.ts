@@ -15,6 +15,8 @@ import type {
   SpeechMetrics,
 } from '@cc/core';
 
+import { deviceHeader, rememberTrial } from './trial.ts';
+
 const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
 
 /** 서버가 오류 문구 없이 실패했을 때 보여 줄 말 */
@@ -28,7 +30,17 @@ function statusMessage(status: number): string {
 /** fetch가 연결 단계에서 실패하면 TypeError를 던진다. 취소(AbortError)는 그대로 둔다 */
 async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
-    return await fetch(path, init);
+    const res = await fetch(path, { ...init, headers: { ...(init?.headers as Record<string, string>), ...deviceHeader() } });
+    // 체험 모드 요청이면 남은 횟수를 기억해 둔다
+    const trial = res.headers.get('x-cc-trial');
+    if (trial) {
+      try {
+        rememberTrial(JSON.parse(trial));
+      } catch {
+        /* noop */
+      }
+    }
+    return res;
   } catch (err) {
     if (err instanceof TypeError) throw new Error(OFFLINE);
     throw err;
