@@ -8,6 +8,7 @@ import { JobInterest, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, 
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { DemoProvider } from './providers/demo.ts';
+import { countsAsUse, trialState, useTrial } from './trial.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
@@ -21,6 +22,14 @@ const providers: Record<ProviderId, AIProvider> = {
   'anthropic-api': new AnthropicApiProvider(),
   demo: new DemoProvider(),
 };
+
+// 커리어센터 AI(서버 키로 쓰는 AI)가 켜져 있는지. 자주 묻지 않도록 1분 기억한다
+let inAppCache = { at: 0, ok: false };
+async function inAppAvailable(): Promise<boolean> {
+  if (Date.now() - inAppCache.at < 60_000) return inAppCache.ok;
+  inAppCache = { at: Date.now(), ok: (await providers['anthropic-api'].status()).available };
+  return inAppCache.ok;
+}
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
 const Target = z.object({
@@ -43,7 +52,7 @@ const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim())
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin && CORS.includes(origin)) {
-    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device').set('access-control-expose-headers', 'x-cc-trial').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
@@ -54,7 +63,15 @@ const route =
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = schema.parse(req.body);
-      const provider = providers[(body as { provider: ProviderId }).provider];
+      let provider = providers[(body as { provider: ProviderId }).provider];
+      // 체험 모드: 커리어센터 AI가 있으면 기기마다 정해진 횟수까지 실제 AI로 처리한다
+      if (provider.id === 'demo') {
+        const inApp = await inAppAvailable();
+        const device = req.header('x-cc-device') || undefined;
+        const t = inApp ? await useTrial(device, countsAsUse(req.path, body)) : { ai: false, state: await trialState(device) };
+        if (t.ai) provider = providers['anthropic-api'];
+        res.setHeader('x-cc-trial', JSON.stringify({ engine: t.ai ? 'ai' : 'sample', inApp, ...t.state }));
+      }
       res.json(await handler(body, provider));
     } catch (err) {
       next(err);
@@ -63,8 +80,22 @@ const route =
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
-app.get('/api/providers', async (_req, res) => {
-  res.json(await Promise.all(Object.values(providers).map((p) => p.status())));
+app.get('/api/providers', async (req, res) => {
+  const list = await Promise.all(Object.values(providers).map((p) => p.status()));
+  // 체험 모드 설명은 이 기기에 남은 횟수에 맞춘다
+  const inApp = list.find((p) => p.id === 'anthropic-api')?.available ?? false;
+  const t = await trialState(req.header('x-cc-device') || undefined);
+  res.json(
+    list.map((p) =>
+      p.id !== 'demo'
+        ? p
+        : { ...p, label: '체험', detail: inApp ? (t.left ? `이번 달 ${t.left}번 더 커리어센터 AI로 써 볼 수 있어요` : '이번 달 체험을 다 썼어요. 다음 달에 다시 채워져요') : '예시 화면으로 흐름을 둘러봐요. 말하기는 실제로 재요.' },
+    ),
+  );
+});
+// 체험 모드로 이번 달 남은 횟수
+app.get('/api/trial', async (req, res) => {
+  res.json({ inApp: await inAppAvailable(), ...(await trialState(req.header('x-cc-device') || undefined)) });
 });
 
 app.post(
