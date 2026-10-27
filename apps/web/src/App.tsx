@@ -25,6 +25,7 @@ import { useState } from 'react';
 import { SideMenu } from './components/SideMenu.tsx';
 import { autoPickProvider } from './lib/ai.ts';
 import { LevelUp, Toaster } from './components/Overlays.tsx';
+import { useHomeWidget } from './lib/widget.ts';
 
 /** 최상위 탭은 4개로 고정한다 (docs/UX.md) */
 const TABS = [
@@ -70,6 +71,7 @@ export function App() {
   const [page, ...params] = useRoute();
   const [goals] = useGoals();
   const [settings] = useSettings();
+  useHomeWidget();
   // 면접 일정이나 연습 시간이 바뀌면 앱 밖 알림 예약을 다시 맞춘다
   // 처음 쓰는 사람이 체험 모드에 머물지 않게, 연결된 AI가 있으면 대신 고른다
   useEffect(() => {
