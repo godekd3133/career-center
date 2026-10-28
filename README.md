@@ -5,6 +5,7 @@
 
 웹(PWA)을 기본으로, 같은 코드를 데스크톱(Electron)과 iOS(Capacitor) 앱으로 감싸 씁니다.
 
+- 위키: [docs/wiki](docs/wiki/README.md) (시작하기, 구조, AI 연결, 채용공고 흐름, 플랫폼, 배포 등)
 - 변경 기록: [CHANGELOG.md](CHANGELOG.md)
 - 설계: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 로드맵: [docs/ROADMAP.md](docs/ROADMAP.md) · 화면 규칙: [docs/UX.md](docs/UX.md) · 경쟁 분석: [docs/competitive-analysis.md](docs/competitive-analysis.md)
 
