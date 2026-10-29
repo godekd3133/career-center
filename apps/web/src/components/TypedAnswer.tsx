@@ -17,7 +17,19 @@ export function typedRecord(question: InterviewQuestion, text: string, writingMs
  * 글로 답하기. 마이크를 쓸 수 없거나 소리 내기 어려운 곳에서도 면접을 이어 갈 수 있게 한다.
  * 내용 평가와 꼬리질문은 말로 답할 때와 같고, 말버릇과 시간은 재지 않는다.
  */
-export function TypedAnswer({ onSubmit, onVoice, busy = false, compact = false }: { onSubmit: (text: string, writingMs: number) => void; onVoice?: () => void; busy?: boolean; compact?: boolean }) {
+export function TypedAnswer({
+  onSubmit,
+  onVoice,
+  busy = false,
+  compact = false,
+  placeholder = '면접관에게 말하듯 써 주세요. 상황, 내가 한 일, 결과 순서면 좋아요.',
+}: {
+  onSubmit: (text: string, writingMs: number) => void;
+  onVoice?: () => void;
+  busy?: boolean;
+  compact?: boolean;
+  placeholder?: string;
+}) {
   const [text, setText] = useState('');
   const started = useRef(Date.now());
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -32,7 +44,7 @@ export function TypedAnswer({ onSubmit, onVoice, busy = false, compact = false }
         ref={ref}
         rows={compact ? 4 : 6}
         value={text}
-        placeholder="면접관에게 말하듯 써 주세요. 상황, 내가 한 일, 결과 순서면 좋아요."
+        placeholder={placeholder}
         onChange={(e) => setText(e.target.value)}
       />
       <div className="typed-foot">

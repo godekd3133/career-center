@@ -1,4 +1,5 @@
 import type { CompanyInsight, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord } from '@cc/core';
+import { writingHabits } from '@cc/core';
 
 export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번 진행해 본 면접관이자 면접 코치입니다.
 원칙:
@@ -84,9 +85,12 @@ export function evaluatePrompt(args: {
   upcoming?: string[];
 }): string {
   const { target, insight, question, transcript, metrics, profileDigest, typed, upcoming = [] } = args;
-  const speechBlock = typed
+  const written = typed ? writingHabits(transcript) : null;
+  const speechBlock = written
     ? `[글로 쓴 답변]
-지원자가 말 대신 글로 답했어요. 말버릇, 말속도, 답변 시간, 끊김은 평가하지 말고 언급도 하지 마세요. 내용과 문장 구성만 봅니다.`
+지원자가 말 대신 글로 답했어요. 말속도, 답변 시간, 끊김은 평가하지 말고 언급도 하지 마세요. 내용과 문장 구성을 봅니다.
+- 글에 쓴 군말 ${written.fillerTotal}회 ${written.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
+- "~것 같아요" 같은 흐린 말끝 ${written.hedgeCount}회`
     : `[자동 측정한 말하기 지표]
 - 답변 시간 ${metrics.durationSec}초 (권장 ${metrics.timeLimitSec}초, 상태 ${metrics.timeStatus})
 - "음", "어" 같은 말버릇 ${metrics.fillerTotal}회 (분당 ${metrics.fillerPerMin}) ${metrics.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
@@ -119,7 +123,7 @@ ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\
 - improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간(${question.timeLimitSec}초) 안에 말할 수 있게. 새 사실을 더하거나 문어체로 바꾸지 마세요.
 - interviewerNote: 이 회사 면접관이 평가표에 실제로 적을 법한 메모. impression은 한 줄 인상, liked는 좋게 본 점, concern은 걱정되거나 더 확인하고 싶은 점.
 - followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.${upcoming.length ? ' 위 "이어서 물을 질문"과 묻는 내용이 겹치면 꼬리질문을 만들지 마세요(null). 꼬리질문은 이번 답변에서 나온 내용만 파고드세요.' : ''}
-- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${typed ? '\n- 글로 쓴 답변이므로 피드백 어디에도 말버릇, 말속도, 답변 시간, 끊김 이야기를 넣지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
+- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${typed ? '\n- 글로 쓴 답변이므로 말속도, 답변 시간, 끊김 이야기는 넣지 마세요. 위에서 센 군말과 흐린 말끝은 "글에도 보인 군말"처럼 글 습관으로만 짚고, 세지 않은 말버릇이 없었다고 말하지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
 }
 
 export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: CoachTone): string {
@@ -130,6 +134,8 @@ export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, 
     transcript: a.transcript.slice(0, 1500),
     // 글로 쓴 답변은 말하기 지표가 없다
     answeredBy: a.typed ? '글' : '말',
+    // 글에서도 보이는 습관: 군말, 흐린 말끝
+    writing: a.typed ? (({ fillerTotal, hedgeCount }) => ({ fillers: fillerTotal, hedges: hedgeCount }))(writingHabits(a.transcript)) : null,
     delivery: a.typed
       ? null
       : {
@@ -154,7 +160,8 @@ ${JSON.stringify(rows)}
 - topPriorities는 다음 연습 전까지 고칠 3가지를 구체적 행동으로 (예: "결론을 첫 문장에 말하기 — 3번 답변처럼 배경 설명이 40초를 넘지 않게").
 - traitCoverage는 인재상마다 이번 답변들로 얼마나 보여줬는지.
 - nextPracticePlan은 다음 세션에서 연습할 질문 유형이나 보완할 경험.
-- answeredBy가 "글"인 문항은 지원자가 글로 답한 것이라 말버릇, 말속도, 답변 시간, 끊김을 언급하지 마세요. 말하기 이야기는 "말"로 답한 문항에서만 하세요.${answers.length > 0 && answers.every((a) => a.typed) ? ' 이번에는 모든 문항을 글로 답했으니 말하기 이야기는 아예 하지 마세요.' : ''}
+- answeredBy가 "글"인 문항은 지원자가 글로 답한 것이라 말버릇, 말속도, 답변 시간, 끊김을 언급하지 마세요. 말하기 이야기는 "말"로 답한 문항에서만 하세요.${answers.length > 0 && answers.every((a) => a.typed) ? ' 이번에는 모든 문항을 글로 답했으니 말하기 이야기는 아예 하지 마세요. "말버릇이 거의 없었다"처럼 재지 않은 것을 칭찬하지도 마세요. topPriorities 첫 줄은 내용(결과를 말했는지, 내가 한 일, 숫자)에서 고르세요.' : ''}
+- writing은 글로 답한 문항의 글에 쓴 군말(fillers)과 "~것 같아요" 같은 흐린 말끝(hedges) 개수예요. 짚을 때는 "글에도 보인 군말"처럼 글 습관으로 말하세요.
 - "필러워드", "STAR", "두괄식" 같은 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${toneRule(tone)}`;
 }
 

@@ -4,6 +4,16 @@ import { App } from './App.tsx';
 import './styles.css';
 import { applyTheme, watchSystemTheme } from './lib/theme.ts';
 import { autoSync } from './lib/sync.ts';
+import { tidyGoals } from './lib/store.ts';
+
+// 앱(휴대폰 앱 래퍼) 안에서는 웹처럼 확대되거나 옆으로 밀리지 않게, 확대를 막고 앱 표시를 단다
+const native = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() || /Electron/.test(navigator.userAgent);
+if (native) {
+  document.documentElement.classList.add('native');
+  document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+  // iOS 핀치 확대 막기 (사파리 계열은 viewport만으로는 막히지 않는다)
+  for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
+}
 
 // 첫 화면이 그려지기 전에 테마를 맞춘다 (깜빡임 방지)
 applyTheme();
@@ -15,6 +25,9 @@ if (API_BASE) {
   const original = window.fetch.bind(window);
   window.fetch = (input, init) => (typeof input === 'string' && input.startsWith('/api/') ? original(API_BASE.replace(/\/$/, '') + input, init) : original(input, init));
 }
+
+// 예전에 저장한 목표를 다듬는다 (직무 앞 [신입] 꼬리표 등)
+tidyGoals();
 
 // 기기 간 동기화를 켜 둔 기기면 자동으로 맞춘다
 autoSync();

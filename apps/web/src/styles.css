@@ -571,12 +571,14 @@ html.dark .cloud { background: rgba(255, 255, 255, 0.12); }
 .debate-intro { background: var(--surface); border: 2px solid var(--line); border-radius: 20px; padding: 14px 16px; }
 .mic--sm { width: 72px; height: 72px; margin: 0; }
 .debate .room-bottom { gap: 12px; }
+.debate-typed { padding: 0 16px; }
 .debate-result { animation: pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
-.dday { list-style: none; margin: 8px 0; display: flex; flex-direction: column; gap: 8px; }
-.dday li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 16px; background: var(--surface-2); }
-.dday li.done { opacity: 0.6; }
-.dday li.today { background: var(--primary-soft); border: 2px solid var(--primary); opacity: 1; animation: popIn 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.dday li .btn { margin-top: 6px; }
+.dday-plan { list-style: none; margin: 8px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.dday-plan li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 16px; background: var(--surface-2); min-width: 0; }
+.dday-plan li > div { min-width: 0; overflow-wrap: anywhere; }
+.dday-plan li.done { opacity: 0.6; }
+.dday-plan li.today { background: var(--primary-soft); border: 2px solid var(--primary); opacity: 1; animation: popIn 0.4s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.dday-plan li .btn { margin-top: 6px; }
 .dday-badge { flex: none; min-width: 54px; text-align: center; font-weight: 900; font-size: 0.8rem; background: var(--pink); color: #fff; border-radius: 999px; padding: 2px 8px; }
 .ti-dday { background: var(--pink-soft); color: #d2457c; }
 .resume-toggle { display: inline-flex; align-items: center; margin: 6px 0 0; border: 2px dashed var(--primary); background: transparent; font: inherit; font-size: 0.82rem; font-weight: 800; border-radius: 999px; padding: 3px 12px; cursor: pointer; }
@@ -878,6 +880,8 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); backgr
 .stage-dot { border: 0; background: var(--surface-2); color: var(--muted); box-shadow: none; }
 .stage--done .stage-dot { background: var(--mint); color: #fff; box-shadow: 0 3px 0 #0f9466; }
 .stage--now .stage-dot { background: var(--primary); color: #fff; box-shadow: 0 3px 0 var(--primary-dark), 0 0 0 6px var(--primary-soft); animation: none; }
+.stage--doing .stage-dot { background: var(--mint-soft); color: var(--mint-dark); box-shadow: inset 0 0 0 3px var(--mint); }
+.stage-doing { display: inline-block; margin-right: 6px; padding: 1px 8px; border-radius: 999px; background: var(--mint-soft); color: var(--mint-dark); font-weight: 800; font-size: 0.78rem; }
 .stage-body { border: 0; border-radius: 22px; box-shadow: var(--shadow); }
 .gap { background: var(--surface-2); }
 .quest { border: 0; box-shadow: var(--shadow); }
@@ -1183,3 +1187,51 @@ html.dark .char-zzz { color: var(--sun); }
 /* 설정: 설명이 붙은 켜고 끄기 */
 .toggle-text { display: flex; flex-direction: column; gap: 2px; }
 .toggle-text .small { font-weight: 500; }
+/* 회사 로고: 불러오는 동안은 첫 글자, 다 불러오면 로고 */
+.co-mark { position: relative; overflow: hidden; }
+.co-mark img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; padding: 14%; opacity: 0; transition: opacity 0.2s; }
+.co-mark.has-logo { box-shadow: inset 0 0 0 1px var(--line); }
+.co-mark.has-logo img { opacity: 1; }
+html.dark .co-mark.has-logo { filter: none; }
+
+/* 하고 싶은 일 고르기: 분야, 세부 직무 */
+.role-picker { display: flex; flex-direction: column; gap: 12px; }
+.role-picker .families .chip { position: relative; }
+.role-picker .chip.has-pick:not(.selected) { border-color: var(--primary); color: var(--primary); }
+.pick-count { display: inline-grid; place-items: center; min-width: 18px; height: 18px; margin-left: 6px; padding: 0 5px; border-radius: 999px; background: var(--primary); color: #fff; font-size: 0.72rem; font-weight: 800; }
+.chip.selected .pick-count { background: #fff; color: var(--primary); }
+.role-sub { padding: 14px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); display: flex; flex-direction: column; gap: 8px; animation: fadeIn 0.2s ease-out; }
+.role-sub p { margin: 0; }
+
+/* ── 앱처럼: 옆으로 밀림, 확대, 웹 티 나는 동작 막기 ── */
+html, body { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; overscroll-behavior: none; }
+/* 화면보다 넓은 내용이 생겨도 옆으로 밀리지 않게 (sticky를 깨지 않는 clip) */
+html, body, .shell, .main, .route, .page { overflow-x: clip; max-width: 100%; }
+body { overflow-wrap: break-word; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+/* 긴 영문, 주소, 붙여 쓴 제목이 화면을 넘지 않게 */
+.job-role, .job-co, .sheet-head h2, .posting-text, .q-text, .bubble, .card, .note, .alert, .inbox-main strong { overflow-wrap: anywhere; min-width: 0; }
+img, video, svg, table, pre { max-width: 100%; }
+/* iOS는 16px보다 작은 입력칸을 누르면 화면을 확대한다 */
+input, textarea, select { font-size: max(16px, 1em); }
+/* 앱 안에서는 버튼과 메뉴 글자를 길게 눌러도 선택되지 않게, 그림을 길게 눌러도 메뉴가 뜨지 않게 */
+html.native button, html.native .tabbar, html.native .chip, html.native .seg, html.native .job-row, html.native .task, html.native .side, html.native .topbar { -webkit-user-select: none; user-select: none; }
+html.native img, html.native a { -webkit-touch-callout: none; }
+html.native { overscroll-behavior: none; }
+
+/* 공고 정렬, 기업 규모, 기간, 공고 그림 */
+.sort-bar { display: flex; align-items: center; gap: 8px; }
+.sort-bar .chip-row { flex: 1; min-width: 0; }
+.sort-select select { width: auto; min-height: 36px; padding: 4px 30px 4px 12px; border-radius: 999px; background-color: var(--surface); box-shadow: var(--shadow); font-weight: 800; font-size: 16px; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.job-tags .tag-size, .tag.tag-size { background: var(--primary-soft); color: var(--primary); }
+.job-period { font-size: 0.78rem; color: var(--muted); font-weight: 600; margin-top: 2px; }
+.period-line { margin: 0; font-weight: 700; color: var(--ink); }
+.posting-images { display: flex; flex-direction: column; gap: 8px; }
+.posting-images p { margin: 0; }
+.posting-images img { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--surface-2); }
+.ocr-box { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border-radius: 16px; background: var(--primary-soft); }
+.ocr-box p { margin: 0; }
+.positions h3 { margin: 4px 0 8px; }
+.positions ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.positions li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); }
+.positions li > span { display: flex; flex-direction: column; min-width: 0; }

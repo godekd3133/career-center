@@ -15,6 +15,8 @@ export interface Posting {
   text: string;
   /** 본문 안에 그림이 몇 장 있었는지. 글이 짧고 그림이 많으면 그림으로만 올린 공고다 */
   images: number;
+  /** 공고 본문 그림 주소 (대기업 공고는 내용을 그림으로 올리는 경우가 많다) */
+  imageUrls?: string[];
 }
 
 export interface Site {
@@ -173,10 +175,38 @@ export function siteOf(url: URL): Site | null {
   return SITES.find((s) => s.host.test(url.hostname)) ?? null;
 }
 
+// 공고 내용이 아닌 그림 (로고, 아이콘, 버튼, 배너, 추적용 픽셀)
+const NOT_CONTENT_IMG = /(logo|icon|btn|button|banner|blank|spacer|sprite|pixel|tracking|share|sns|kakao|facebook|naver|arrow|bullet|ico_|bg_|_bg|loading|profile)/i;
+
+/** 본문 HTML에서 공고 내용 그림을 고른다 (같은 그림은 한 번만) */
+export function contentImages(html: string, baseUrl: string): string[] {
+  const out: string[] = [];
+  for (const m of html.matchAll(/<img\b[^>]*>/gi)) {
+    const tag = m[0];
+    const src = tag.match(/\s(?:data-src|src)=["']([^"']+)["']/i)?.[1];
+    if (!src || src.startsWith('data:')) continue;
+    const w = Number(tag.match(/\swidth=["']?(\d+)/i)?.[1] ?? 0);
+    if (w && w < 200) continue;
+    let abs: string;
+    try {
+      abs = new URL(src.replace(/&amp;/g, '&'), baseUrl).toString();
+    } catch {
+      continue;
+    }
+    if (!/^https:/i.test(abs) && !/^http:/i.test(abs)) continue;
+    if (NOT_CONTENT_IMG.test(abs.split('?')[0])) continue;
+    if (!/\.(jpe?g|png|gif|webp)(\?|$)/i.test(abs) && !/image|img|file/i.test(abs)) continue;
+    if (!out.includes(abs)) out.push(abs);
+    if (out.length >= 12) break;
+  }
+  return out;
+}
+
 /** 본문 HTML에서 공고를 만든다 */
-export function postingFromHtml(url: string, site: Site, html: string, pageTitle = ''): Posting {
+export function postingFromHtml(url: string, site: Site, html: string, pageTitle = '', bodyUrl = url): Posting {
   const text = htmlToText(html).slice(0, 20000);
-  return { url, source: site.label, title: pageTitle || title(html), sections: splitSections(text), text, images: (html.match(/<img\b/gi) ?? []).length };
+  const imageUrls = contentImages(html, bodyUrl);
+  return { url, source: site.label, title: pageTitle || title(html), sections: splitSections(text), text, images: imageUrls.length, imageUrls };
 }
 
 /** 글이 너무 짧으면 본문을 못 읽은 것 (그림으로만 올린 공고 등) */

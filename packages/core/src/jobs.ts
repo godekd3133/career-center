@@ -31,6 +31,63 @@ export interface JobPosting {
   postingText: string;
   /** 본문이나 자격요건을 가져왔는지. 없으면 원문을 붙여 넣어야 필수 요건을 짚을 수 있다 */
   hasDetail: boolean;
+  /** 공고 본문 그림 (대기업 공고는 내용을 그림으로 올리는 경우가 많다) */
+  images?: string[];
+  /** 기업 규모. 모르면 없음 */
+  size?: CompanySize | null;
+}
+
+export type CompanySize = '대기업' | '중견기업' | '중소기업' | '스타트업' | '공공기관' | '외국계';
+
+/** 기업 규모 순서 (정렬용). 모르는 회사는 맨 뒤 */
+export const SIZE_ORDER: Record<CompanySize, number> = { 대기업: 0, 공공기관: 1, 외국계: 2, 중견기업: 3, 중소기업: 4, 스타트업: 5 };
+
+// 공정위 대기업집단에 드는 그룹 이름으로 시작하는 회사 (계열사로 보이는 것)
+const MAJOR_GROUPS = ['삼성', 'SK', 'LG', '엘지', '롯데', '포스코', 'POSCO', '한화', 'GS', 'HD현대', '현대자동차', '현대모비스', '현대건설', '현대백화점', '현대제철', '기아', '신세계', '이마트', 'CJ', '씨제이', 'KT', '케이티', '카카오', '네이버', 'NAVER', '쿠팡', '두산', 'LS', '효성', '코오롱', '한진', '대한항공', '아모레퍼시픽', '농협', 'NH', '하나', 'KB', '신한', '우리은행', '미래에셋', '셀트리온', 'HMM', '에쓰오일', 'S-OIL', '넥슨', '엔씨소프트', '넷마블', '크래프톤', '하이브', 'KCC', 'OCI', 'DB', 'DL', '영풍', '태광'];
+/** 회사 이름만으로 짐작할 수 있는 규모 (공공기관, 큰 그룹 계열사). 모르면 null */
+export function sizeHint(company: string): CompanySize | null {
+  const n = company.replace(/\(주\)|㈜|주식회사|\s/g, '');
+  if (/(공사|공단|진흥원|개발원|평가원|관리원|재단법인|연구원|공기업|청$|시청|구청|도청|대학교병원)/.test(n)) return '공공기관';
+  if (MAJOR_GROUPS.some((g) => n.toUpperCase().startsWith(g.toUpperCase()) && n.length <= g.length + 12)) return '대기업';
+  return null;
+}
+
+export type JobSort = 'fit' | 'newest' | 'deadline' | 'size';
+
+/**
+ * 공고 정렬: 추천순(나와 맞는 정도), 최신순, 마감 임박순, 기업 규모순.
+ * 마감된 공고는 뺀다. 마감일을 모르는 공고(상시)는 마감 임박순에서 맨 뒤.
+ */
+export function sortJobs<T extends JobPosting>(jobs: T[], sort: JobSort, interest: JobInterest | null, now = new Date()): T[] {
+  const fit = (j: T) => ('score' in j && typeof (j as unknown as ScoredJob).score === 'number' ? (j as unknown as ScoredJob).score : interest ? scoreJob(j, interest, now).score : 0);
+  const time = (j: T) => Date.parse(j.collectedAt || j.postedAt) || 0;
+  const due = (j: T) => {
+    const d = dday(j.deadline, now);
+    return d === '상시' ? Infinity : d === '오늘 마감' ? 0 : Number(d.replace('D-', '')) || Infinity;
+  };
+  const sizeRank = (j: T) => (j.size ? SIZE_ORDER[j.size] : 9);
+  const live = jobs.filter((j) => dday(j.deadline, now) !== '마감');
+  const by: Record<JobSort, (a: T, b: T) => number> = {
+    fit: (a, b) => fit(b) - fit(a) || time(b) - time(a),
+    newest: (a, b) => time(b) - time(a),
+    deadline: (a, b) => due(a) - due(b) || fit(b) - fit(a),
+    size: (a, b) => sizeRank(a) - sizeRank(b) || fit(b) - fit(a),
+  };
+  return [...live].sort(by[sort]);
+}
+
+/** 공고 기간 "10월 16일 ~ 11월 14일". 마감일이 없으면 "10월 16일부터 상시" */
+export function postingPeriod(j: Pick<JobPosting, 'postedAt' | 'collectedAt' | 'deadline'>, now = new Date()): string {
+  const fmt = (iso: string) => {
+    const d = new Date(iso.length === 10 ? `${iso}T00:00:00` : iso);
+    if (Number.isNaN(d.getTime())) return '';
+    return d.getFullYear() !== now.getFullYear() ? `${d.getFullYear()}년 ${d.getMonth() + 1}월 ${d.getDate()}일` : `${d.getMonth() + 1}월 ${d.getDate()}일`;
+  };
+  const start = fmt(j.postedAt || j.collectedAt);
+  const end = dday(j.deadline, now) === '상시' ? '' : j.deadline ? fmt(j.deadline) : '';
+  if (start && end) return `${start} ~ ${end}`;
+  if (start) return `${start}부터 상시`;
+  return end ? `${end}까지` : '';
 }
 
 export interface ScoredJob extends JobPosting {
@@ -53,6 +110,13 @@ export function companyName(company: string): string {
   return company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').replace(/\s+/g, ' ').trim() || company.trim();
 }
 
+const BLANK = /^(미입력|미정|미기재|없음|정보\s*없음|해당\s*없음|null|undefined|n\/a|-+)$/i;
+/** 채용 사이트가 빈 칸에 넣어 두는 말("미입력", "-")은 빈 문자열로 */
+export function filled(value: string | null | undefined): string {
+  const v = (value ?? '').trim();
+  return BLANK.test(v) ? '' : v;
+}
+
 /** 받침에 맞춰 조사를 붙인다: withJosa('개발', '과', '와') → '개발과' */
 export function withJosa(word: string, batchim: string, none: string): string {
   const w = word.trim();
@@ -64,10 +128,28 @@ export function withJosa(word: string, batchim: string, none: string): string {
 
 const uniq = (list: string[]) => [...new Map(list.map((s) => [s.trim().toLowerCase(), s.trim()])).values()].filter(Boolean);
 
+/**
+ * 공고 제목에서 직무 이름만 남긴다: "[신입] Java/Spring 웹 개발자 채용 (경력 3년↑)" → "Java/Spring 웹 개발자"
+ * 목표의 직무는 공고 제목을 그대로 쓴 경우가 많아서, 추천 검색어와 이유 문장에 쓰기 전에 다듬는다.
+ */
+export function roleKeyword(role: string): string {
+  const t = role
+    .replace(/\[[^\]]*\]|\([^)]*\)|【[^】]*】/g, ' ')
+    .replace(/(신입|경력|인턴|정규직|계약직|채용|모집|구인|공고|담당자?)(\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return t.length >= 2 ? t : role.trim();
+}
+
+/** 목표에 넣을 직무 이름: 맨 앞의 [신입], [경력] 같은 꼬리표만 뗀다 ("[신입] Java/Spring 웹 개발자" → "Java/Spring 웹 개발자") */
+export function roleTitle(role: string): string {
+  return role.replace(/^(\s*(\[[^\]]*\]|【[^】]*】))+\s*/, '').trim() || role.trim();
+}
+
 /** 프로필과 목표에서 공고 추천에 쓸 관심사를 뽑는다 */
 export function jobInterest(profile: Profile, goals: Goal[] = []): JobInterest {
   return {
-    roles: uniq([...profile.desiredRoles, ...goals.map((g) => g.role)]).slice(0, 6),
+    roles: uniq([...profile.desiredRoles, ...goals.map((g) => roleKeyword(g.role))]).slice(0, 6),
     // 내가 적은 기술에 경험 카드에서 쓴 기술을 더한다 (지금까지의 경험으로 맞는 공고를 찾는다)
     skills: uniq([...profile.skills, ...profile.experiences.flatMap((c) => c.skills ?? [])]).slice(0, 16),
     careerStage: profile.careerStage,
@@ -146,6 +228,13 @@ const STAGE_YEARS: Record<JobInterest['careerStage'], [number, number]> = {
   senior: [5, 99],
 };
 
+/** Staff, Lead, 팀장처럼 연차가 높은 사람을 찾는 직함인지. Product Manager 같은 직무 이름은 빼고 본다 */
+export function seniorTitle(role: string): boolean {
+  // Group, Senior, Lead가 붙은 PM은 경력자 자리로 본다
+  const t = role.toLowerCase().replace(/(?<!(group|senior|lead|principal|head of)\s+)(product|project|program)\s+manager/g, ' ');
+  return /\b(staff|principal|lead|head|director|senior|sr|vp|manager)\b|시니어|리드|팀장|파트장|실장|본부장|수석|책임/.test(t);
+}
+
 /** 공고 하나가 나와 얼마나 맞는지. 점수가 낮으면 추천하지 않는다 */
 export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): ScoredJob {
   const reasons: string[] = [];
@@ -169,7 +258,8 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
       const hit = tokens(role).find((t) => title.includes(t) || fields.includes(t));
       if (hit) {
         score += title.includes(hit) ? 25 : 15;
-        reasons.push(`${withJosa(role, '과', '와')} 가까운 일이에요`);
+        // 영문으로 끝나는 직무(AI/ML)도 있어서 조사가 붙지 않는 문장으로 쓴다
+        reasons.push(`찾고 있는 ${role} 일과 가까워요`);
         roleHit = true;
         break;
       }
@@ -190,12 +280,14 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
 
   const need = minYears(job.career);
   const [lo, hi] = STAGE_YEARS[i.careerStage];
+  // 경력 단계보다 높은 연차를 바라거나, 시니어 직함인 공고는 추천하지 않는다
+  if (need !== null && i.careerStage && need > hi) return { ...job, score: 0, reasons: [] };
+  if (hi <= 3 && i.careerStage && seniorTitle(job.role)) return { ...job, score: 0, reasons: [] };
   if (need !== null && i.careerStage) {
     if (need === 0 && hi <= 1) {
       score += 15;
       reasons.push('신입도 지원할 수 있어요');
-    } else if (need > hi) score -= 35;
-    else if (need >= lo) score += 8;
+    } else if (need >= lo) score += 8;
   }
 
   const dd = dday(job.deadline, now);
@@ -267,6 +359,13 @@ export function interestQueries(i: JobInterest): string[] {
   const q = [...i.roles.slice(0, 3)];
   if (q.length < 2) q.push(...i.skills.slice(0, 3 - q.length));
   return uniq(q).slice(0, 4);
+}
+
+/** 이미 목표로 만든 공고인지: 원문 주소가 같거나, 회사와 직무 이름이 같다 */
+export function isGoalJob(job: Pick<JobPosting, 'company' | 'role' | 'url'>, goals: Pick<Goal, 'company' | 'role' | 'posting'>[]): boolean {
+  return goals.some(
+    (g) => (!!g.posting?.url && g.posting.url === job.url) || (normCompany(g.company) === normCompany(job.company) && normRole(roleKeyword(g.role)) === normRole(roleKeyword(job.role))),
+  );
 }
 
 /** 경력 조건으로 거른다. 사이트가 경력을 비워 둔 공고는 남긴다 */

@@ -1,19 +1,40 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { companyName, dday, type JobPosting, type ScoredJob } from '@cc/core';
+import { companyName, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
-import { useSavedJobs } from '../lib/store.ts';
+import { useSavedJobs, useSettings } from '../lib/store.ts';
+import { api } from '../lib/api.ts';
 import { jobDetail, searchJobs, useRecommended, type SearchFilters } from '../lib/jobs.ts';
 
 type AnyJob = JobPosting & { reasons?: string[] };
 
 /** 회사 동그라미: 회사 이름 첫 글자 */
+// 로고가 없는 회사는 이번에 다시 묻지 않는다
+const noLogo = new Set<string>();
+
+/**
+ * 회사 동그라미: 회사 공식 홈페이지 로고가 있으면 로고, 없으면 회사 이름 첫 글자.
+ * 로고는 서버가 회사 홈페이지를 알게 된 회사만 있다 (공고 원문을 열거나 회사를 알아본 뒤).
+ */
 export function CompanyMark({ company, color, size = 44 }: { company: string; color?: string; size?: number }) {
   const name = company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').trim();
+  const [logo, setLogo] = useState<'loading' | 'ok' | 'none'>(noLogo.has(name) ? 'none' : 'loading');
   return (
-    <span className="co-mark" style={{ width: size, height: size, background: color || 'var(--primary-soft)', fontSize: size * 0.42 }} aria-hidden>
-      {name.slice(0, 1) || '?'}
+    <span className={`co-mark ${logo === 'ok' ? 'has-logo' : ''}`} style={{ width: size, height: size, background: logo === 'ok' ? '#fff' : color || 'var(--primary-soft)', fontSize: size * 0.42 }} aria-hidden>
+      {logo !== 'ok' && (name.slice(0, 1) || '?')}
+      {logo !== 'none' && name && (
+        <img
+          src={`/api/logo?company=${encodeURIComponent(name)}`}
+          alt=""
+          loading="lazy"
+          onLoad={() => setLogo('ok')}
+          onError={() => {
+            noLogo.add(name);
+            setLogo('none');
+          }}
+        />
+      )}
     </span>
   );
 }
@@ -24,8 +45,11 @@ function DDay({ deadline }: { deadline: string | null }) {
   return <span className={`dday ${soon ? 'soon' : ''}`}>{d}</span>;
 }
 
+// 채용 사이트가 비워 둔 칸에 넣는 말은 보여 주지 않는다 (예전에 저장한 공고에는 남아 있을 수 있다)
+const shown = (list: string[]) => [...new Set(list.map(filled).filter(Boolean))];
+
 export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => void }) {
-  const meta = [job.career, job.location, job.employment].filter(Boolean);
+  const meta = shown([job.career, job.location, job.employment]);
   return (
     <button className="job-row" onClick={() => onOpen(job)}>
       <CompanyMark company={job.company} color={job.color} />
@@ -33,11 +57,12 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
         <span className="job-co">{companyName(job.company)}</span>
         <strong className="job-role">{job.role}</strong>
         <span className="job-tags">
+          {job.size && <span className="tag-size">{job.size}</span>}
           {meta.map((m) => (
             <span key={m}>{m}</span>
           ))}
-          {job.hasDetail && <span className="tag-detail">자격요건 있음</span>}
         </span>
+        {postingPeriod(job) && <span className="job-period">{postingPeriod(job)}</span>}
         {job.reasons?.[0] && (
           <span className="job-why">
             <Sparkles size={13} /> {job.reasons[0]}
@@ -55,6 +80,21 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
   // 열면 상세와 원문을 읽어 와 본문을 채운다
   const [job, setJob] = useState<AnyJob>(base);
   const [reading, setReading] = useState(!base.hasDetail);
+  // 그림으로 올린 공고: AI가 그림을 글로 옮긴다
+  const [settings] = useSettings();
+  const [ocr, setOcr] = useState<{ busy: boolean; error: string; positions: PostingFromImage['positions'] }>({ busy: false, error: '', positions: [] });
+  const readImages = async () => {
+    if (!job.images?.length) return;
+    setOcr({ busy: true, error: '', positions: [] });
+    try {
+      const r = await api.postingImage(settings.provider, companyName(job.company), job.role, job.images);
+      if (!r.text.trim()) throw new Error(settings.provider === 'demo' ? '체험 예시로는 그림을 읽지 않아요. AI를 고르면 그림 속 공고를 글로 옮겨 드려요.' : '그림에서 글을 찾지 못했어요. 원문에서 직접 확인해 주세요.');
+      setJob((j) => ({ ...j, postingText: r.text, hasDetail: true }));
+      setOcr({ busy: false, error: '', positions: r.positions.filter((p) => p.title.trim()) });
+    } catch (e) {
+      setOcr({ busy: false, error: (e as Error).message, positions: [] });
+    }
+  };
   // 원문 서버가 잠들어 있으면 오래 걸려서, 조금 지나면 기다려 달라고 알려 준다
   const [slow, setSlow] = useState(false);
   useEffect(() => {
@@ -77,7 +117,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
-  const meta = [job.career, job.employment, job.location].filter(Boolean);
+  const meta = shown([job.career, job.employment, job.location]);
   return createPortal(
     <div className="sheet-wrap" onClick={onClose}>
       <div className="sheet" role="dialog" aria-label={`${job.company} ${job.role}`} onClick={(e) => e.stopPropagation()}>
@@ -94,6 +134,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         </div>
         <div className="sheet-tags">
           <DDay deadline={job.deadline} />
+          {job.size && <span className="tag tag-size">{job.size}</span>}
           {meta.map((m) => (
             <span key={m} className="tag">
               {m === job.location && <MapPin size={13} />} {m}
@@ -110,7 +151,46 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
           </ul>
         )}
         {!!job.fields.length && <p className="muted small">{job.fields.join(', ')} 분야예요.</p>}
+        {postingPeriod(job) && <p className="small period-line">공고 기간 {postingPeriod(job)}</p>}
+        {ocr.positions.length > 1 && (
+          <section className="positions">
+            <h3>함께 뽑는 직무 {ocr.positions.length}개</h3>
+            <ul>
+              {ocr.positions.map((p) => (
+                <li key={`${p.title}-${p.department}`}>
+                  <span>
+                    <strong>{p.title}</strong>
+                    <span className="muted small">{[p.department, p.career, p.location].filter(Boolean).join(', ')}</span>
+                  </span>
+                  {action && (
+                    <button className="btn btn--sm" onClick={() => action.run({ ...job, role: p.title })}>
+                      이 직무로
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
         {!!job.postingText && <pre className="posting-text">{job.postingText}</pre>}
+        {!!job.images?.length && (
+          <section className="posting-images" aria-label="공고 그림">
+            {!job.postingText && (
+              <div className="ocr-box">
+                <p className="small">이 공고는 내용을 그림으로 올렸어요. AI가 그림을 글로 옮기면 자격요건으로 준비 과제와 질문을 만들 수 있어요.</p>
+                <button className="btn btn--primary btn--sm" disabled={ocr.busy} onClick={readImages}>
+                  {ocr.busy ? '그림을 읽고 있어요' : '그림 내용 읽기'}
+                </button>
+                {ocr.error && <p className="muted small">{ocr.error}</p>}
+              </div>
+            )}
+            {job.images.map((src) => (
+              <a key={src} href={src} target="_blank" rel="noreferrer">
+                <img src={src} alt={`${companyName(job.company)} 채용공고 그림`} loading="lazy" referrerPolicy="no-referrer" />
+              </a>
+            ))}
+          </section>
+        )}
         {reading ? (
           <div className="posting-text reading" role="status" aria-live="polite">
             <span className="sk-line" />
@@ -118,10 +198,10 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
             <span className="muted small">{slow ? '원문을 처음 읽을 때는 조금 걸려요. 잠시만 기다려 주세요.' : '원문을 읽고 있어요'}</span>
           </div>
         ) : (
-          !job.hasDetail && <p className="muted small">이 공고는 본문을 가져오지 못했어요. 원문에서 자세한 요건을 볼 수 있어요.</p>
+          !job.hasDetail && !job.images?.length && <p className="muted small">이 공고는 본문을 가져오지 못했어요. 원문에서 자세한 요건을 볼 수 있어요.</p>
         )}
         <p className="muted small">
-          {job.source}에 올라온 공고예요.{job.deadline ? ` ${job.deadline}에 마감해요.` : ''}
+          {job.source}에 올라온 공고예요.
         </p>
         <div className="sheet-actions">
           <button className="btn btn--ghost icon-btn" onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
@@ -160,6 +240,18 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
   const [res, setRes] = useState<{ jobs: JobPosting[]; next: string | null; total: number; q: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  // 정렬과 기업 규모: 탭마다 따로 기억한다
+  const [sorts, setSorts] = useState<Record<'pick' | 'search' | 'saved', JobSort>>({ pick: 'fit', search: 'fit', saved: 'deadline' });
+  const [size, setSize] = useState<CompanySize | ''>('');
+  const arrange = <T extends JobPosting>(list: T[]) => sortJobs(size ? list.filter((x) => x.size === size) : list, sorts[tab], rec.interest);
+  const controls = (
+    <SortBar
+      sort={sorts[tab]}
+      onSort={(v) => setSorts({ ...sorts, [tab]: v })}
+      size={size}
+      onSize={setSize}
+    />
+  );
 
   const run = async (more = false, f = filters) => {
     if (!q.trim()) return;
@@ -213,7 +305,9 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
               {rec.loading && !rec.jobs && <JobSkeleton />}
               {rec.error && <div className="alert">{rec.error}</div>}
               {rec.jobs?.length === 0 && <div className="empty-card">지금은 꼭 맞는 공고가 없어요. 찾아보기에서 넓게 둘러보세요.</div>}
-              <div className="job-list">{rec.jobs?.map((x) => <JobRow key={x.id} job={x} onOpen={onOpen} />)}</div>
+              {!!rec.jobs?.length && controls}
+              {rec.jobs && size && !arrange(rec.jobs).length && <div className="empty-card">{size} 공고가 아직 없어요. 다른 규모를 골라 보세요.</div>}
+              <div className="job-list">{rec.jobs && arrange(rec.jobs).map((x) => <JobRow key={x.id} job={x} onOpen={onOpen} />)}</div>
             </>
           )}
         </>
@@ -252,11 +346,13 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
           {res && (
             <>
               <p className="muted small">
-                {res.q} 공고 {res.total.toLocaleString()}개{res.total > res.jobs.length ? ' 중 최신순이에요' : '예요'}
+                {res.q} 공고 {res.total.toLocaleString()}개{res.total > res.jobs.length ? ` 중 ${res.jobs.length}개를 불러왔어요` : '예요'}
               </p>
               {res.jobs.length === 0 && <div className="empty-card">맞는 공고가 없어요. 다른 말로 찾아보세요.</div>}
+              {res.jobs.length > 0 && controls}
+              {size && res.jobs.length > 0 && !arrange(res.jobs).length && <div className="empty-card">불러온 공고 중에는 {size} 공고가 없어요. 더 보기로 더 불러와 보세요.</div>}
               <div className="job-list">
-                {res.jobs.map((x) => (
+                {arrange(res.jobs).map((x) => (
                   <JobRow key={x.id} job={x} onOpen={onOpen} />
                 ))}
               </div>
@@ -274,12 +370,46 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
         <>
           {saved.length === 0 && <div className="empty-card">마음에 드는 공고를 저장하면 여기 모여요.</div>}
           <div className="job-list">
-            {saved.map((x) => (
+            {saved.length > 0 && controls}
+            {arrange(saved).map((x) => (
               <JobRow key={x.id} job={x} onOpen={onOpen} />
             ))}
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+const SORTS: [JobSort, string][] = [
+  ['fit', '추천순'],
+  ['newest', '최신순'],
+  ['deadline', '마감 임박순'],
+  ['size', '기업 규모순'],
+];
+const SIZES: (CompanySize | '')[] = ['', '대기업', '공공기관', '중견기업', '중소기업', '스타트업', '외국계'];
+
+/** 정렬과 기업 규모 고르기 */
+function SortBar({ sort, onSort, size, onSize }: { sort: JobSort; onSort: (s: JobSort) => void; size: CompanySize | ''; onSize: (s: CompanySize | '') => void }) {
+  return (
+    <div className="sort-bar">
+      <label className="sort-select">
+        <span className="sr-only">정렬</span>
+        <select value={sort} onChange={(e) => onSort(e.target.value as JobSort)}>
+          {SORTS.map(([v, l]) => (
+            <option key={v} value={v}>
+              {l}
+            </option>
+          ))}
+        </select>
+      </label>
+      <div className="chip-row" aria-label="기업 규모">
+        {SIZES.map((z) => (
+          <button key={z || 'all'} className={`chip ${size === z ? 'selected' : ''}`} onClick={() => onSize(z)}>
+            {z || '모든 규모'}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

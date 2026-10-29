@@ -5,7 +5,7 @@ import { hasInterest, jobInterest, profileCompleteness, STAT_LABEL, todayTasks, 
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { handOffJob, useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
-import { useJourney, statDelta } from '../lib/journey.ts';
+import { useJourney, statDelta, goalStatusLine } from '../lib/journey.ts';
 import { bgSrc, Character, DEFAULT_AVATAR, itemSrc, STAGE_NAMES } from '../components/Character.tsx';
 import { Gift } from 'lucide-react';
 import { createPortal } from 'react-dom';
@@ -222,13 +222,17 @@ export function TodayPage() {
             </div>
             <div className="goal-strip">
               {j.goals.slice(0, 3).map((g) => {
-                const done = j.quests.filter((q) => q.goalId === g.id && q.status === 'done').length;
-                const total = j.quests.filter((q) => q.goalId === g.id && q.status !== 'dropped' && q.status !== 'suggested').length;
+                const mine = j.quests.filter((q) => q.goalId === g.id);
+                const status = goalStatusLine(g, {
+                  questsDone: mine.filter((q) => q.status === 'done').length,
+                  questsActive: mine.filter((q) => q.status === 'accepted').length,
+                  sessionsDone: j.sessions.filter((s) => s.goalId === g.id && s.answers.length).length,
+                });
                 return (
                   <a key={g.id} href={`#/goal/${g.id}`} className="card card--link goal-mini">
                     <strong>{g.company}</strong>
                     <span className="muted small">{g.role}</span>
-                    <span className="small">{total ? `준비 과제 ${done}/${total}` : '여정 시작 전'}</span>
+                    <span className="small">{status}</span>
                   </a>
                 );
               })}

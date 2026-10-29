@@ -7,15 +7,14 @@ import { go } from '../lib/router.ts';
 import { AnswerRecorder } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
 import { Coach, itemSrc } from '../components/Character.tsx';
+import { TestPrepSection } from '../components/TestPrep.tsx';
 
-/** 연습 탭: 회사와 상관없이 기본기를 다지는 곳 */
-export function PracticeHub() {
+/** 연습용 면접을 만들어 바로 시작한다 */
+function useStartPractice() {
   const [settings] = useSettings();
   const j = useJourney();
-  const daily = dailyQuestion(j.sessions, j.weakness);
   const goal = j.goals.find((g) => g.research);
-
-  const start = (questions: InterviewQuestion[], label: string) => {
+  return (questions: InterviewQuestion[], label: string) => {
     const id = uid();
     saveSession({
       id,
@@ -30,6 +29,13 @@ export function PracticeHub() {
     });
     go(`interview/${id}`);
   };
+}
+
+/** 연습 탭: 회사와 상관없이 기본기를 다지는 곳 */
+export function PracticeHub() {
+  const j = useJourney();
+  const daily = dailyQuestion(j.sessions, j.weakness);
+  const start = useStartPractice();
 
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
@@ -106,6 +112,7 @@ export function PracticeHub() {
           <ChevronRight size={20} />
         </a>
       </div>
+      <TestPrepSection goals={j.goals} weakness={j.weakness} />
     </div>
   );
 }
@@ -119,18 +126,23 @@ export function PacePage() {
   const [state, setState] = useState<'idle' | 'rec' | 'done'>('idle');
   const [results, setResults] = useState<number[]>([]);
   const [error, setError] = useState('');
+  const [micBlocked, setMicBlocked] = useState(false);
   const rec = useRef<AnswerRecorder | null>(null);
   const sentence = PACE_SENTENCES[i];
+  const j = useJourney();
+  const startPractice = useStartPractice();
 
   const startRec = async () => {
     setError('');
+    setMicBlocked(false);
     const r = new AnswerRecorder(() => undefined, setError);
     rec.current = r;
     try {
       await r.start();
       setState('rec');
     } catch {
-      setError('마이크를 켜지 못했어요. 브라우저 설정에서 마이크를 허용해 주세요.');
+      setError('');
+      setMicBlocked(true);
     }
   };
   const stopRec = async () => {
@@ -168,6 +180,20 @@ export function PacePage() {
         )}
       </div>
       {error && <div className="alert">{error}</div>}
+      {micBlocked && (
+        <div className="card mic-blocked">
+          <strong>마이크를 켜지 못했어요</strong>
+          <p className="muted small">주소창 왼쪽의 자물쇠 아이콘을 눌러 마이크를 허용한 뒤 다시 눌러 주세요. 지금 소리를 내기 어렵다면 글로 답하는 연습부터 해 봐도 좋아요.</p>
+          <div className="row center">
+            <button className="btn btn--sm" onClick={startRec}>
+              다시 시도하기
+            </button>
+            <button className="btn btn--primary btn--sm" onClick={() => startPractice([dailyQuestion(j.sessions, j.weakness).question], '오늘의 3분 면접')}>
+              글로 3분 면접 보기
+            </button>
+          </div>
+        </div>
+      )}
       {state === 'rec' ? (
         <button className="mic mic--on" onClick={stopRec} aria-label="다 읽었어요">
           <Square size={30} fill="currentColor" />

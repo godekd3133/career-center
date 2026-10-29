@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Mic, Square, X } from 'lucide-react';
+import { Keyboard, Mic, SkipForward, Square, X } from 'lucide-react';
 import { analyzeSpeech, updateWeaknessMap, type AnswerRecord, type DebateFeedback, type DebateSetup, type Goal } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { readWeakness, useGoals, useSettings, writeWeakness, useAvatar } from '../lib/store.ts';
@@ -7,6 +7,7 @@ import { go } from '../lib/router.ts';
 import { AnswerRecorder, type RecorderUpdate } from '../lib/recorder.ts';
 import { speak, stopSpeaking, transcribeAnswer } from '../lib/voice.ts';
 import { avatarSrc, Coach, DEFAULT_AVATAR } from '../components/Character.tsx';
+import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 
 /**
  * 토론 면접: 사회자(부엉이 코치)와 AI 참가자 셋, 그리고 나.
@@ -39,6 +40,7 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
   const [step, setStep] = useState(-1); // -1: 준비, 0..ORDER.length-1: 진행, ORDER.length: 평가
   const [speaking, setSpeaking] = useState<string | null>(null);
   const [recording, setRecording] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [live, setLive] = useState<RecorderUpdate | null>(null);
   const [feedback, setFeedback] = useState<DebateFeedback | null>(null);
   const [error, setError] = useState('');
@@ -61,12 +63,14 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
   };
 
   // 준비: 주제와 참가자 만들기
-  useEffect(() => {
+  const prepare = () => {
+    setError('');
     api
       .debateSetup({ provider: settings.provider, company: goal.company, role: goal.role, insight: goal.research! })
       .then(setSetup)
       .catch((e) => setError(e.message));
-  }, []);
+  };
+  useEffect(prepare, []);
 
   const voiceOf = (name: string) => (name === '지원자 A' ? 1 : name === '지원자 B' ? 2 : 3);
 
@@ -116,8 +120,29 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
       setRecording(true);
       setSpeaking('나');
     } catch {
-      setError('마이크를 켜지 못했어요. 브라우저 설정에서 마이크를 허용해 주세요.');
+      // 마이크가 없어도 토론을 이어 갈 수 있게 글로 답하기를 연다
+      setError('마이크를 켜지 못했어요. 이번 차례는 글로 답해도 돼요.');
+      setTyping(true);
     }
+  };
+
+  const debateQuestion = (k: number) => ({ id: `debate-${k}`, text: setup!.topic, category: 'situation' as const, intent: '토론', traitsProbed: [], timeLimitSec: MY_TURN_SEC, fromPastQuestion: false, basis: null, askedBy: null });
+
+  /** 내 발언을 남기고 다음 차례로 넘긴다 */
+  const afterMine = async (record: AnswerRecord) => {
+    myAnswers.current.push(record);
+    add({ speaker: '나', text: record.transcript });
+    setSpeaking(null);
+    setLive(null);
+    const next = step + 1;
+    if (next >= ORDER.length) await finish();
+    else setStep(next);
+  };
+
+  const submitTyped = (text: string, writingMs: number) => {
+    setError('');
+    setTyping(false);
+    void afterMine(typedRecord(debateQuestion(step), text, writingMs));
   };
 
   const stopMine = async () => {
@@ -129,13 +154,7 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     const server = await transcribeAnswer(r.audio);
     const text = (server?.text || r.transcript).trim() || '(말이 잘 들리지 않았어요)';
     const metrics = analyzeSpeech({ transcript: text, rawTranscript: server?.text || r.rawTranscript, durationMs: r.durationMs, timeLimitSec: MY_TURN_SEC, pauses: server?.segments.length ? server.pauses : r.pauses });
-    myAnswers.current.push({ questionId: `debate-${step}`, question: { id: `debate-${step}`, text: setup!.topic, category: 'situation', intent: '토론', traitsProbed: [], timeLimitSec: MY_TURN_SEC, fromPastQuestion: false, basis: null, askedBy: null }, transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics });
-    add({ speaker: '나', text });
-    setSpeaking(null);
-    setLive(null);
-    const next = step + 1;
-    if (next >= ORDER.length) await finish();
-    else setStep(next);
+    await afterMine({ questionId: `debate-${step}`, question: debateQuestion(step), transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics });
   };
 
   const finish = async () => {
@@ -171,7 +190,14 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
 
       {!setup ? (
         <div className="room-center">
-          {error ? <div className="alert">{error}</div> : <><Coach pose="think" size={90} /><div className="loader small" /><p className="muted">토론 주제와 함께할 참가자를 준비하고 있어요.</p></>}
+          {error ? (
+            <>
+              <div className="alert">{error}</div>
+              <button className="btn btn--primary" onClick={prepare}>
+                다시 시도하기
+              </button>
+            </>
+          ) : <><Coach pose="think" size={90} /><div className="loader small" /><p className="muted">토론 주제와 함께할 참가자를 준비하고 있어요.</p></>}
         </div>
       ) : (
         <>
@@ -241,10 +267,32 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
             <div ref={endRef} />
           </div>
 
+          {myTurn && typing && (
+            <div className="debate-typed">
+              <TypedAnswer
+                compact
+                onSubmit={submitTyped}
+                onVoice={() => {
+                  setTyping(false);
+                  void startMine();
+                }}
+                placeholder={isLast ? '지금까지 나온 의견을 묶어 팀의 결론을 정리해 주세요.' : '앞사람 말을 받아서 내 의견과 이유를 써 주세요.'}
+              />
+            </div>
+          )}
+
           <div className="room-bottom">
-            {myTurn && !recording && (
+            {speaking && speaking !== '나' && lines[lines.length - 1]?.speaker === speaking && (
+              <button className="btn btn--ghost btn--sm" onClick={stopSpeaking}>
+                <SkipForward size={16} /> 건너뛰기
+              </button>
+            )}
+            {myTurn && !recording && !typing && (
               <>
                 <span className="small">{isLast ? '이제 토론을 정리해 주세요.' : '내 차례예요. 앞사람 말을 받아서 이어 가 보세요.'}</span>
+                <button className="btn btn--ghost btn--sm" onClick={() => setTyping(true)}>
+                  <Keyboard size={16} /> 글로 답하기
+                </button>
                 <button className="mic mic--sm" onClick={startMine} aria-label="말하기 시작">
                   <Mic size={30} />
                 </button>

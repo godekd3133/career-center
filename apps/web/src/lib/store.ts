@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { emptyProfile, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
+import { emptyProfile, filled, roleTitle, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
 
 /**
  * 기본 저장소는 이 기기의 브라우저(localStorage). 음성 녹음은 저장하지 않는다.
@@ -116,7 +116,36 @@ export function mergeBundle(remote: Record<string, { value: unknown; at: string 
       changed++;
     }
   }
+  // 다른 기기에서 예전 모양의 목표가 올 수 있다
+  if (changed) tidyGoals();
   return changed;
+}
+
+/**
+ * 예전에 공고로 만든 목표를 다듬는다: 직무 앞의 [신입] 꼬리표, 위치 "미입력".
+ * 사용자가 바꾼 것이 아니어서 바뀐 시각은 그대로 둔다 (동기화에서 다른 기기의 새 변경을 덮지 않게).
+ */
+export function tidyGoals() {
+  const goals = read<Goal[]>(KEYS.goals, []);
+  let dirty = false;
+  const next = goals.map((g) => {
+    const role = roleTitle(g.role);
+    const location = g.posting?.location && filled(g.posting.location);
+    if (role === g.role && location === g.posting?.location) return g;
+    dirty = true;
+    const out = { ...g, role };
+    if (g.posting) out.posting = { ...g.posting, location: location || undefined };
+    return out;
+  });
+  if (!dirty) return;
+  const at = (() => {
+    try {
+      return (JSON.parse(localStorage.getItem(MTIME_KEY) || '{}') as Record<string, string>)[KEYS.goals];
+    } catch {
+      return undefined;
+    }
+  })();
+  write(KEYS.goals, next, { silent: true, at: at ?? new Date(0).toISOString() });
 }
 
 function useStored<T>(key: string, fallback: () => T): [T, (v: T | ((prev: T) => T)) => void] {

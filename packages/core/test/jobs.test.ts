@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { careerOf, cleanTitle, dedupeJobs, withExperienceReason, withJosa, dday, minYears, rankJobs, scoreJob, type JobInterest, type JobPosting } from '../src/index.ts';
+import { careerOf, cleanTitle, dedupeJobs, postingPeriod, sizeHint, sortJobs, filled, isGoalJob, roleKeyword, roleTitle, seniorTitle, withExperienceReason, withJosa, dday, minYears, rankJobs, scoreJob, type JobInterest, type JobPosting } from '../src/index.ts';
 
 const now = new Date('2026-10-16T12:00:00+09:00');
 const job = (over: Partial<JobPosting>): JobPosting => ({
@@ -96,4 +96,77 @@ test('경험 카드와 이어지는 공고는 그 경험을 이유로 먼저 보
   const j = withExperienceReason({ ...job({ postingText: 'Spring Boot와 MySQL로 주문 시스템 개발' }), reasons: ['찾고 있는 서버 개발자 자리예요'] }, cards);
   assert.equal(j.reasons[0], '"동아리 예약 서비스 중복 예약…" 경험을 살릴 수 있어요');
   assert.equal(withExperienceReason({ ...job({ postingText: '', role: '홀 서빙' }), reasons: undefined as string[] | undefined }, cards).reasons, undefined);
+});
+
+test('roleKeyword: 공고 제목에서 직무 이름만', () => {
+  assert.equal(roleKeyword('[신입] Java/Spring 웹 개발자'), 'Java/Spring 웹 개발자');
+  assert.equal(roleKeyword('백엔드 개발자 (전환형 인턴)'), '백엔드 개발자');
+  assert.equal(roleKeyword('서버 개발자 채용'), '서버 개발자');
+  assert.equal(roleKeyword('[신입]'), '[신입]');
+});
+
+test('scoreJob: 신입에게 연차 높은 공고와 시니어 직함은 추천하지 않는다', () => {
+  assert.equal(scoreJob(job({ career: '11년~20년' }), me, now).score, 0);
+  assert.equal(scoreJob(job({ career: '3년~10년' }), me, now).score, 0);
+  assert.equal(scoreJob(job({ role: 'Staff 서버 개발자', career: '' }), me, now).score, 0);
+  assert.equal(scoreJob(job({ role: '서버 개발 Manager', career: '' }), me, now).score, 0);
+  // 주니어는 3년까지 본다
+  assert.ok(scoreJob(job({ career: '3년~10년' }), { ...me, careerStage: 'junior' }, now).score >= 20);
+  // 경력 단계를 안 정했으면 거르지 않는다
+  assert.ok(scoreJob(job({ career: '11년~20년' }), { ...me, careerStage: '' }, now).score >= 20);
+  assert.ok(seniorTitle('Senior Backend Engineer'));
+  assert.ok(seniorTitle('게임 서버 팀장'));
+  assert.ok(!seniorTitle('Product Manager'));
+  assert.ok(seniorTitle('Group Product Manager (Retail Product)'));
+  assert.ok(seniorTitle('Senior Product Manager'));
+  assert.ok(!seniorTitle('Java/Spring 웹 개발자'));
+});
+
+test('scoreJob: 영문 직무도 조사 없이 자연스러운 이유', () => {
+  const s = scoreJob(job({ role: 'ML 엔지니어', fields: ['AI'], postingText: '' }), { ...me, roles: ['AI/ML'], skills: [] }, now);
+  assert.ok(s.reasons.includes('찾고 있는 AI/ML 일과 가까워요'));
+  assert.ok(!s.reasons.some((r) => r.includes('ML와')));
+});
+
+test('isGoalJob: 목표로 만든 공고는 원문 주소나 회사와 직무로 알아본다', () => {
+  const posting = job({ company: '(주)넥슨', role: '[신입] Java/Spring 웹 개발자', url: 'https://ex.com/1' });
+  assert.ok(isGoalJob(posting, [{ company: '넥슨', role: 'Java/Spring 웹 개발자', posting: { source: 'x', url: 'https://ex.com/9', deadline: null } }]));
+  assert.ok(isGoalJob(posting, [{ company: '다른 회사', role: '디자이너', posting: { source: 'x', url: 'https://ex.com/1', deadline: null } }]));
+  assert.ok(!isGoalJob(posting, [{ company: '넥슨', role: '게임 기획자' }]));
+});
+
+test('roleTitle: 앞 꼬리표만 뗀다', () => {
+  assert.equal(roleTitle('[신입] Java/Spring 웹 개발자'), 'Java/Spring 웹 개발자');
+  assert.equal(roleTitle('[경력][서울] 백엔드 개발자 (Kotlin)'), '백엔드 개발자 (Kotlin)');
+  assert.equal(roleTitle('서버 개발자'), '서버 개발자');
+  assert.equal(roleTitle('[신입]'), '[신입]');
+});
+
+test('filled: 빈 칸 표시는 빈 문자열로', () => {
+  assert.equal(filled('미입력'), '');
+  assert.equal(filled(' - '), '');
+  assert.equal(filled(undefined), '');
+  assert.equal(filled('서울 강남구'), '서울 강남구');
+});
+
+test('정렬: 추천순, 마감 임박순, 기업 규모순, 마감은 빼기', () => {
+  const a = job({ id: 'a', deadline: '2026-11-30', size: '중소기업', collectedAt: '2026-10-15T00:00:00Z' });
+  const b = job({ id: 'b', deadline: '2026-10-20', size: '대기업', role: '홀 서빙', fields: [], postingText: '', collectedAt: '2026-10-14T00:00:00Z' });
+  const c = job({ id: 'c', deadline: null, size: null, collectedAt: '2026-10-16T00:00:00Z' });
+  const gone = job({ id: 'x', deadline: '2026-10-01' });
+  const ids = (s: Parameters<typeof sortJobs>[1]) => sortJobs([a, b, c, gone], s, me, now).map((j) => j.id);
+  assert.deepEqual(ids('deadline'), ['b', 'a', 'c']);
+  assert.deepEqual(ids('size'), ['b', 'a', 'c']);
+  assert.deepEqual(ids('newest'), ['c', 'a', 'b']);
+  assert.equal(ids('fit').at(-1), 'b', '맞지 않는 공고는 추천순 맨 뒤');
+});
+
+test('공고 기간과 규모 짐작', () => {
+  assert.equal(postingPeriod({ postedAt: '2026-10-16T07:00:00+09:00', collectedAt: '', deadline: '2026-11-14' }, now), '10월 16일 ~ 11월 14일');
+  assert.equal(postingPeriod({ postedAt: '2026-10-16T07:00:00+09:00', collectedAt: '', deadline: null }, now), '10월 16일부터 상시');
+  assert.equal(sizeHint('한국소재융합연구원'), '공공기관');
+  assert.equal(sizeHint('(주)케이티아이에스'), '대기업', 'KT 계열사');
+  assert.equal(sizeHint('(주)쎈큐'), null);
+  assert.equal(sizeHint('삼성전자'), '대기업');
+  assert.equal(sizeHint('아람북스'), null);
 });

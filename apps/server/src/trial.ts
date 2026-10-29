@@ -35,7 +35,7 @@ async function save() {
 
 /** 이 요청이 체험 횟수를 쓰는 "큰 일"인지 */
 export function countsAsUse(path: string, body: unknown): boolean {
-  if (['/api/research', '/api/roadmap', '/api/questions', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate/setup'].includes(path)) return true;
+  if (['/api/research', '/api/roadmap', '/api/questions', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate/setup', '/api/posting-image'].includes(path)) return true;
   // 대화로 경험 찾기는 대화를 새로 시작할 때만 센다
   if (path === '/api/discovery') {
     const messages = (body as { messages?: { role: string }[] })?.messages ?? [];

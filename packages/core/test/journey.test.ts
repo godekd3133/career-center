@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeSpeech, computeGrowth, finalizeRoadmap, GROWTH_FULL_AT, growthLevel, postingSectionOf, quoteInPosting, todayTasks, topWeaknesses, updateWeaknessMap, type AnswerRecord, type Experience, type RoadmapPlan } from '../src/index.ts';
+import { analyzeSpeech, computeGrowth, finalizeRoadmap, GROWTH_FULL_AT, growthLevel, postingSectionOf, quoteInPosting, todayTasks, topWeaknesses, updateWeaknessMap, writingHabits, type AnswerRecord, type Experience, type RoadmapPlan } from '../src/index.ts';
 
 const posting = `[자격요건]
 - Java 또는 Kotlin 기반 서버 개발 경험 2년 이상
@@ -143,7 +143,7 @@ test('성장 능력치: 첫 답변 하나로 크게 뛰지 않고 연습한 만�
 
 test('성장 능력치: 말하기는 말로 답한 답변만, 어제와 비교도 된다', () => {
   const typedOnly = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', [rated(0, 90, 80, true), rated(1, 90, 80, true)])], cards: [], quests: [] });
-  assert.equal(typedOnly.speaking, 0, '글로만 답하면 말하기는 오르지 않는다');
+  assert.equal(typedOnly.speaking, 0, '짧게 쓴 글 답변으로는 말하기가 오르지 않는다');
   assert.ok(typedOnly.fit > 0, '내용 평가는 글로 답해도 반영');
   const sessions = [
     session('s2', '2026-10-05T00:00:00Z', Array.from({ length: 5 }, (_, i) => rated(i, 80, 70))),
@@ -242,12 +242,37 @@ test('햄스터 꾸미기: 기록으로만 아이템을 얻는다', async () => 
   assert.ok(unlockedItems({ ...base, sessions: [spokenSession] }).some((w) => w.id === 'mic'));
 });
 
+test('성장 능력치: 길게 쓴 글 답변은 습관을 고친 만큼 낮은 비중으로 인정한다', () => {
+  const clean = '그 프로젝트에서 제가 배포 과정을 직접 정리했고 테스트를 자동으로 돌리는 도구를 만들었어요. 그 결과 배포 시간이 30분에서 10분으로 줄었어요. 팀원들도 같은 방법을 쓰게 됐어요.';
+  const messy = '음 그 프로젝트에서 뭐랄까, 배포를 좀 정리했던 것 같아요. 어 테스트도 돌렸던 것 같고 팀원들이 괜찮다고 했던 것 같아요. 아마 조금은 나아진 듯해요.';
+  const typedAnswers = (text: string) => Array.from({ length: GROWTH_FULL_AT }, (_, i) => ({ ...rated(i, 90, 80, true), transcript: text }));
+  const good = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', typedAnswers(clean))], cards: [], quests: [] });
+  const bad = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', typedAnswers(messy))], cards: [], quests: [] });
+  assert.ok(good.speaking > 0 && good.speaking <= 30, `글만으로는 30점까지: ${good.speaking}`);
+  assert.ok(bad.speaking < good.speaking, '군말과 흐린 말끝이 많으면 덜 오른다');
+  const spokenMany = computeGrowth({ sessions: [session('s1', '2026-10-01T00:00:00Z', Array.from({ length: GROWTH_FULL_AT }, (_, i) => rated(i, 85, 80)))], cards: [], quests: [] });
+  assert.ok(spokenMany.speaking > good.speaking, '말로 답한 것이 더 크게 오른다');
+});
+
+test('글 습관: 글에서도 분명한 군말과 흐린 말끝만 센다', () => {
+  const h = writingHabits('음 저는 그 프로젝트에서 어 뭐랄까, 그... 팀장을 맡았던 것 같아요. 아마 잘한 듯해요.');
+  assert.deepEqual(h.fillers.map((f) => f.word).sort(), ['그', '뭐랄까', '어', '음'].sort());
+  assert.equal(h.hedgeCount, 3);
+  assert.equal(h.hasResult, false);
+  const plain = writingHabits('저는 그 팀에서 저 일을 맡았고, 그 결과 오류가 절반으로 줄었습니다. 아마존 서비스를 썼습니다.');
+  assert.equal(plain.fillerTotal, 0, '"그 팀", "저 일"은 군말이 아니다');
+  assert.equal(plain.hedgeCount, 0, '"아마존"은 흐린 말끝이 아니다');
+  assert.equal(plain.hasResult, true);
+});
+
 test('약점 지도: 글로 답한 문항은 말버릇과 시간을 재지 않는다', () => {
   const typed = { ...answer(true, true), typed: true };
   const map = updateWeaknessMap({}, [typed], '2026-10-01T00:00:00Z');
   assert.equal(map['speech:filler'], undefined);
   assert.equal(map['speech:overtime'], undefined);
   assert.ok(map['speech:hedge'], '흐린 말끝은 글에서도 본다');
+  assert.equal(map['writing:filler'].hits, 1, '글에 쓴 "음", "어"는 글 군말로 따로 센다');
+  assert.equal(map['content:result'].hits, 1, '평가가 없어도 결과 문장이 없는 건 본다');
 });
 
 test('오늘 할 일: 경험 카드가 생기면 목표 정하기를 먼저, 관심 직무가 있으면 공고로', () => {
@@ -258,4 +283,86 @@ test('오늘 할 일: 경험 카드가 생기면 목표 정하기를 먼저, 관
   assert.equal(one[0].kind, 'goal');
   assert.equal(one[0].href, '#/jobs');
   assert.equal(one[1].kind, 'discovery');
+});
+
+const arambooks = `[주요 업무]
+- 자사 쇼핑몰과 사내 시스템 개발 및 운영
+- 신규 서비스 기획 단계부터 참여해 화면과 API 구현
+- 레거시 코드 개선과 배포 자동화
+[자격요건]
+개발 및 운영( 1명 )
+- Java 또는 PHP로 웹 서비스를 개발해 본 경험
+- Git으로 협업해 본 경험
+[우대사항]
+- AWS 운영 경험
+[채용 절차]
+- 서류 전형 후 1차 실무 면접`;
+
+test('필수는 자격요건 구역에만, 주요 업무와 절차와 모집 인원은 아니다', async () => {
+  const { isHeadcountLine } = await import('../src/index.ts');
+  assert.equal(postingSectionOf('신규 서비스 기획 단계부터 참여해 화면과 API 구현', arambooks), 'other');
+  assert.equal(postingSectionOf('Java 또는 PHP로 웹 서비스를 개발해 본 경험', arambooks), 'required');
+  assert.equal(postingSectionOf('AWS 운영 경험', arambooks), 'preferred');
+  assert.equal(postingSectionOf('서류 전형 후 1차 실무 면접', arambooks), 'other');
+  for (const head of ['담당 업무', '■ 근무 조건', '복리후생', '전형 절차:']) {
+    assert.equal(postingSectionOf('주 5일 사무실로 출근해 일해요', `[자격요건]\n- 성실한 분\n${head}\n- 주 5일 사무실로 출근해 일해요`), 'other', head);
+  }
+  assert.ok(isHeadcountLine('개발 및 운영( 1명 )'));
+  assert.ok(!isHeadcountLine('Git으로 협업해 본 경험'));
+
+  let n = 0;
+  const plan: RoadmapPlan = {
+    requirements: [
+      { text: '쇼핑몰 개발 운영', kind: 'requirement', sourceQuote: '자사 쇼핑몰과 사내 시스템 개발 및 운영', meaning: '' },
+      { text: '개발 및 운영 인원', kind: 'requirement', sourceQuote: '개발 및 운영( 1명 )', meaning: '' },
+      { text: '웹 서비스 개발', kind: 'requirement', sourceQuote: 'Java 또는 PHP로 웹 서비스를 개발해 본 경험', meaning: '' },
+    ],
+    gaps: [],
+    quests: [
+      { title: '쇼핑몰 만들어 보기', doneWhen: '', why: '', category: 'portfolio', target: '쇼핑몰 개발 운영', sourceQuote: '자사 쇼핑몰과 사내 시스템 개발 및 운영', links: [], effort: '2주', round: '서류' },
+      { title: '인원 과제', doneWhen: '', why: '', category: 'study', target: '개발 및 운영 인원', sourceQuote: '개발 및 운영( 1명 )', links: [], effort: '', round: '서류' },
+    ],
+  };
+  const { roadmap, quests } = finalizeRoadmap(plan, { id: 'g', postingText: arambooks }, [], () => `q${++n}`);
+  assert.deepEqual(roadmap.gaps.map((g) => g.target), ['쇼핑몰 개발 운영', '웹 서비스 개발'], '모집 인원 줄은 요건에서 빠진다');
+  assert.deepEqual(roadmap.gaps.map((g) => g.tier), ['recommended', 'required']);
+  assert.ok(quests.every((q) => q.tier === 'recommended'), '주요 업무와 인원 줄은 필수가 아니다');
+});
+
+test('과제를 끝내면 겨냥한 빈 곳이 채워지고 바뀐 만큼 알려 준다', async () => {
+  const { applyQuestToGaps, gapChange } = await import('../src/index.ts');
+  const gap = (target: string, sourceQuote: string | null) => ({ target, meaning: '', kind: 'requirement' as const, tier: 'required' as const, sourceQuote, coverage: 'none' as const, cardIds: [] as string[], comment: '' });
+  const roadmap = { createdAt: '', gaps: [gap('Java 웹 개발 경험', 'Java 또는 PHP로 웹 서비스를 개발해 본 경험'), gap('주도성', null)] };
+  const quest = { id: 'q', goalId: 'g', title: '미니 프로젝트', why: '', doneWhen: '', tier: 'required' as const, category: 'portfolio' as const, target: 'Java 웹 서비스 개발', sourceQuote: 'Java 또는 PHP로 웹 서비스를 개발해 본 경험', links: [], effort: '', status: 'done' as const, createdAt: '' };
+  const card: Experience = { id: 'c9', title: '미니 프로젝트', org: '', period: '', situation: 's', action: 'a', result: '', skills: [] };
+  const after = applyQuestToGaps(roadmap, { ...quest, submission: { kind: 'portfolio', url: 'https://x', summary: '', role: '', period: '' } }, card);
+  assert.equal(after.gaps[0].coverage, 'covered', '요건 이름이 달라도 같은 공고 인용이면 채운다');
+  assert.deepEqual(after.gaps[0].cardIds, ['c9']);
+  assert.equal(after.gaps[1].coverage, 'none');
+  assert.deepEqual(gapChange(roadmap, after), { covered: 1, improved: 1 });
+  const study = applyQuestToGaps(roadmap, { ...quest, category: 'study', submission: { kind: 'study', learned: '세 줄', url: '' } });
+  assert.equal(study.gaps[0].coverage, 'weak', '배운 것 정리는 조금 약함까지');
+  assert.deepEqual(gapChange(roadmap, study), { covered: 0, improved: 1 });
+  assert.equal(applyQuestToGaps(roadmap, { ...quest, target: '없는 요건', sourceQuote: null }, card), roadmap, '겨냥한 곳이 없으면 그대로');
+});
+
+test('지원 기록: 면접 날짜를 비워 두어도 그동안 한 연습을 센다', async () => {
+  const { outcomesByGoal } = await import('../src/index.ts');
+  const goal = { id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: '', createdAt: '', debriefs: [{ id: 'd', date: '', round: '1차 면접' as const, outcome: 'pass' as const, note: '', questions: [] }] };
+  const sessions = [{ ...(session('s1', '2026-10-05T00:00:00Z', [rated(0, 80, 70)]) as object), goalId: 'g' }] as never[];
+  const quests = [{ id: 'q', goalId: 'g', title: 't', why: '', doneWhen: '', tier: 'recommended' as const, category: 'study' as const, target: 'x', sourceQuote: null, links: [], effort: '', status: 'done' as const, createdAt: '', doneAt: '2026-10-06T00:00:00Z' }];
+  const [o] = outcomesByGoal([goal], sessions, quests);
+  assert.equal(o.practice.sessions, 1);
+  assert.equal(o.practice.questsDone, 1);
+  assert.equal(o.outcome, 'pass');
+});
+
+test('조사: 괄호 설명은 빼고 받침에 맞춰 붙인다', async () => {
+  const { joinWithJosa, plainLabel } = await import('../src/index.ts');
+  assert.equal(plainLabel('고객 중심(Customer First)'), '고객 중심');
+  assert.equal(joinWithJosa(['도전', '고객 중심(Customer First)'], '을', '를'), '도전, 고객 중심을');
+  assert.equal(joinWithJosa(['협업', '책임감 (Ownership)'], '을', '를'), '협업, 책임감을');
+  assert.equal(joinWithJosa(['주도성'], '을', '를'), '주도성을');
+  assert.equal(joinWithJosa(['소통'], '을', '를'), '소통을');
+  assert.equal(joinWithJosa(['배려'], '을', '를'), '배려를');
 });

@@ -93,8 +93,17 @@ export class ClaudeSubscriptionProvider implements AIProvider {
       '--tools', task.web ? 'WebSearch,WebFetch' : '',
     ];
     if (task.web) args.push('--allowedTools', 'WebSearch', 'WebFetch');
+    // 그림이 있으면 작업 폴더에 두고 읽기 도구로 열게 한다
+    if (task.images?.length) {
+      args[args.indexOf('--tools') + 1] = 'Read';
+      args.push('--allowedTools', 'Read');
+    }
     if (process.env.CLAUDE_SUBSCRIPTION_MODEL) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_MODEL);
-    const res = await withTempDir((cwd) => run(this.bin!, args, { stdin: task.prompt, cwd }));
+    const res = await withTempDir(async (cwd) => {
+      const files = await writeImages(cwd, task.images);
+      const prompt = files.length ? `${task.prompt}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : task.prompt;
+      return run(this.bin!, args, { stdin: prompt, cwd });
+    });
     let parsed: { structured_output?: unknown; result?: string; is_error?: boolean };
     try {
       parsed = JSON.parse(res.stdout);
@@ -135,6 +144,7 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
         '--output-schema', schemaPath, '-o', outPath,
       ];
       if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL);
+      for (const f of await writeImages(cwd, task.images)) args.push('-i', f);
       args.push('-');
       const res = await run(this.bin!, args, { stdin: `${task.system}\n\n${task.prompt}`, cwd });
       const out = await readFile(outPath, 'utf8').catch(() => '');
@@ -145,6 +155,18 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
       return validate(task.schema, extractJson(out));
     });
   }
+}
+
+/** 그림을 작업 폴더에 파일로 쓴다 */
+async function writeImages(cwd: string, images: StructuredTask<z.ZodType>['images']): Promise<string[]> {
+  const out: string[] = [];
+  for (const [i, img] of (images ?? []).entries()) {
+    const ext = img.mediaType.includes('png') ? 'png' : img.mediaType.includes('webp') ? 'webp' : img.mediaType.includes('gif') ? 'gif' : 'jpg';
+    const path = join(cwd, `posting-${i + 1}.${ext}`);
+    await writeFile(path, img.data);
+    out.push(path);
+  }
+  return out;
 }
 
 /** OpenAI 구조화 출력은 모든 object에 additionalProperties:false 와 전체 required 가 필요 */

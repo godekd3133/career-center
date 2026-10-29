@@ -4,11 +4,12 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { JobInterest, PostingFromImage, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { DemoProvider } from './providers/demo.ts';
 import { countsAsUse, trialState, useTrial } from './trial.ts';
+import { homepageFromSources, learnHomepage, logoFor } from './logos.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
@@ -102,7 +103,7 @@ app.post(
   '/api/research',
   route(z.object({ provider: ProviderIdSchema, target: Target, profileDigest: z.string().max(60000).default('') }), async (b, p) => {
     const status = await p.status();
-    return p.run({
+    const insight = await p.run({
       kind: 'research',
       system: SYSTEM_COACH,
       prompt: researchPrompt(b.target, b.profileDigest, status.webResearch),
@@ -110,6 +111,9 @@ app.post(
       web: status.webResearch,
       input: b,
     });
+    // 조사 출처에 회사 공식 홈페이지가 있으면 로고를 보여 주려고 기억해 둔다
+    await learnHomepage(b.target.company, homepageFromSources(insight.sources)).catch(() => undefined);
+    return insight;
   }),
 );
 
@@ -298,6 +302,58 @@ app.get('/api/jobs/search', async (req, res, next) => {
       .object({ q: z.string().max(100).default(''), career: z.string().max(20).optional(), location: z.string().max(20).optional(), cursor: z.string().max(600).optional() })
       .parse(req.query);
     res.json(await searchJobs(q.q, { career: q.career, location: q.location, cursor: q.cursor }));
+  } catch (err) {
+    next(err);
+  }
+});
+// ───────── 그림으로 올린 채용공고 읽기 ─────────
+// 채용 사이트의 공고 그림만 받는다 (아무 주소나 서버가 대신 받지 않게)
+const POSTING_IMAGE_HOST = /(^|\.)(jobkorea\.co\.kr|saramin\.co\.kr|saraminimage\.co\.kr|wanted\.co\.kr|jumpit\.co\.kr|incruit\.com|jobplanet\.co\.kr)$/;
+async function downloadPostingImage(url: string): Promise<{ data: Buffer; mediaType: string } | null> {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!POSTING_IMAGE_HOST.test(u.hostname)) return null;
+    const res = await fetch(u, { headers: { 'User-Agent': 'CareerCenterBot/0.1' }, signal: AbortSignal.timeout(15000) });
+    const type = (res.headers.get('content-type') ?? '').split(';')[0];
+    if (!res.ok || !/^image\/(jpeg|png|gif|webp)$/.test(type)) return null;
+    const data = Buffer.from(await res.arrayBuffer());
+    return data.length > 0 && data.length <= 5_000_000 ? { data, mediaType: type } : null;
+  } catch {
+    return null;
+  }
+}
+app.post(
+  '/api/posting-image',
+  route(z.object({ provider: ProviderIdSchema, company: z.string().max(200), role: z.string().max(200), images: z.array(z.string().url().max(600)).min(1).max(6) }), async (b, p) => {
+    const images = (await Promise.all(b.images.map(downloadPostingImage))).filter((x): x is { data: Buffer; mediaType: string } => !!x).slice(0, 4);
+    if (!images.length) throw new ProviderError('공고 그림을 받지 못했어요. 원문에서 직접 확인해 주세요.', 422);
+    return p.run({
+      kind: 'postingImage',
+      system: SYSTEM_COACH,
+      prompt: `${b.company}의 "${b.role}" 채용공고를 그림으로 올린 것이에요. 그림에 적힌 공고 내용을 글로 옮겨 주세요. 그림에 없는 내용은 지어내지 말고, 문장은 고치지 말고 그대로 옮겨 주세요. 여러 직무를 함께 뽑는 공고면 직무마다 positions에 넣어 주세요.`,
+      schema: PostingFromImage,
+      images,
+      input: b,
+    });
+  }),
+);
+
+// 회사 로고 (회사 공식 홈페이지의 아이콘). 모르면 404, 화면은 첫 글자로 보여 준다
+app.get('/api/logo', async (req, res, next) => {
+  try {
+    const company = z.string().min(1).max(120).parse(req.query.company);
+    const logo = await logoFor(company);
+    if (!logo) {
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      return res.status(404).end();
+    }
+    res.setHeader('Content-Type', logo.type);
+    res.setHeader('Cache-Control', 'public, max-age=604800');
+    // SVG 안의 스크립트가 실행되지 않게 막는다
+    res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.end(logo.data);
   } catch (err) {
     next(err);
   }

@@ -2,6 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { timingSafeEqual } from 'node:crypto';
 import { isUsable, postingFromHtml, siteOf, toPostingText, type Posting } from './extract.ts';
 import { politeGet, ReadError, USER_AGENT } from './fetcher.ts';
+import { companyOf } from './homepage.ts';
 
 /**
  * 공고 원문 읽기 서버 (posting-reader).
@@ -10,6 +11,7 @@ import { politeGet, ReadError, USER_AGENT } from './fetcher.ts';
  *
  *   GET /health
  *   GET /v1/posting?url=<공고 주소>   (Authorization: Bearer <READER_TOKEN>)
+ *   GET /v1/homepage?url=<공고 주소>  공고를 낸 회사의 공식 홈페이지와 규모 { homepage, size, employees }
  */
 
 const TOKEN = process.env.READER_TOKEN || '';
@@ -52,10 +54,11 @@ async function read(url: string): Promise<Posting & { postingText: string }> {
   }
   for (const bodyUrl of site.bodyUrls(u)) {
     const html = await politeGet(bodyUrl);
-    const p = postingFromHtml(url, site, html, pageTitle);
+    const p = postingFromHtml(url, site, html, pageTitle, bodyUrl);
     if (isUsable(p)) return { ...p, postingText: toPostingText(p) };
     pageTitle ||= p.title;
-    if (p.images > 0) throw new ReadError('본문이 그림으로만 올라온 공고예요. 원문을 직접 확인해 주세요.', 422);
+    // 본문을 그림으로만 올린 공고: 글은 없지만 그림을 돌려준다 (앱이 그림을 보여 주고, AI가 읽을 수 있게)
+    if (p.images > 0) return { ...p, postingText: '' };
   }
   throw new ReadError('공고 본문을 찾지 못했어요.', 422);
 }
@@ -63,8 +66,22 @@ async function read(url: string): Promise<Posting & { postingText: string }> {
 const server = createServer(async (req, res) => {
   const u = new URL(req.url ?? '/', 'http://local');
   if (req.method === 'GET' && u.pathname === '/health') return send(res, 200, { ok: true, agent: USER_AGENT });
-  if (req.method !== 'GET' || u.pathname !== '/v1/posting') return send(res, 404, { error: '없는 주소예요.' });
+  if (req.method !== 'GET' || (u.pathname !== '/v1/posting' && u.pathname !== '/v1/homepage')) return send(res, 404, { error: '없는 주소예요.' });
   if (!authorized(req)) return send(res, 401, { error: '인증이 필요해요.' });
+  if (u.pathname === '/v1/homepage') {
+    const url = (u.searchParams.get('url') ?? '').slice(0, 600);
+    const key = `home:${url}`;
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_MS * 7) return send(res, hit.status, hit.value);
+    try {
+      const body = await companyOf(url);
+      cache.set(key, { at: Date.now(), value: body, status: 200 });
+      return send(res, 200, body);
+    } catch (e) {
+      const status = e instanceof ReadError ? e.status : 500;
+      return send(res, status, { error: e instanceof ReadError ? e.message : '잠깐 문제가 생겼어요.' });
+    }
+  }
   const url = (u.searchParams.get('url') ?? '').slice(0, 600);
   const hit = cache.get(url);
   if (hit && Date.now() - hit.at < CACHE_MS) return send(res, hit.status, hit.value);

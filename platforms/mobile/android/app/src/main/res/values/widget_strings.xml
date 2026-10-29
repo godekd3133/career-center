@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_name">오늘의 커리어센터</string>
+    <string name="widget_description">오늘 할 일과 면접 D-day, 새 공고를 한눈에 봐요.</string>
+    <string name="widget_today">오늘 할 일</string>
+    <string name="widget_task_done">오늘 할 일을 다 했어요</string>
+    <string name="widget_interview">%1$s 면접</string>
+    <string name="widget_jobs_label">나와 맞는 새 공고</string>
+    <string name="widget_jobs_count">%1$d개</string>
+    <string name="widget_jobs_none">아직 없어요</string>
+    <string name="widget_jobs_short">새 공고 %1$d개</string>
+    <string name="widget_empty_title">커리어센터</string>
+    <string name="widget_empty">앱을 열면 오늘 할 일이 여기에 보여요</string>
+    <string name="widget_avatar">내 햄스터</string>
+    <!-- 위젯 고르기 화면의 미리보기 -->
+    <string name="widget_preview_level">Lv.8</string>
+    <string name="widget_preview_task">카카오 첫 모의면접</string>
+    <string name="widget_preview_interview">카카오 면접</string>
+    <string name="widget_preview_dday">D-3</string>
+    <string name="widget_preview_jobs">3개</string>
+</resources>

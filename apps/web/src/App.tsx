@@ -2,7 +2,8 @@ import { useEffect } from 'react';
 import { useRoute } from './lib/router.ts';
 import { useGoals, useInbox, useProfile, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
-import { jobInterest } from '@cc/core';
+import { jobInterest, profileCompleteness } from '@cc/core';
+import { go } from './lib/router.ts';
 import { InboxPage, JobsPage } from './pages/Jobs.tsx';
 import { StartPage } from './pages/Start.tsx';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
@@ -82,6 +83,11 @@ export function App() {
   }, [goals, settings.dailyTime]);
   const inRoom = page === 'interview' || page === 'debate' || page === 'start';
   const [profile] = useProfile();
+  // 처음 연 사람은 바로 시작 흐름(온보딩)으로. 이미 쓰던 사람(정보나 목표가 있으면)은 그대로 둔다
+  const fresh = !settings.onboarded && profileCompleteness(profile).percent === 0 && goals.length === 0;
+  useEffect(() => {
+    if (fresh && page !== 'start') go('start');
+  }, [fresh, page]);
   const [inbox] = useInbox();
   const unread = inbox.filter((i) => !i.read).length;
   // 새 공고와 지난 알림을 알림함에 모은다: 열 때, 다시 볼 때, 켜 둔 동안 30분마다

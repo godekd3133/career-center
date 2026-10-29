@@ -44,7 +44,17 @@ export class AnthropicApiProvider implements AIProvider {
         model: MODEL,
         max_tokens: 16000,
         system: task.system,
-        messages: [{ role: 'user', content: prompt }],
+        messages: [
+          {
+            role: 'user',
+            content: task.images?.length
+              ? [
+                  ...task.images.map((img) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp', data: img.data.toString('base64') } })),
+                  { type: 'text' as const, text: prompt },
+                ]
+              : prompt,
+          },
+        ],
         output_config: { effort: 'medium', format: betaZodOutputFormat(task.schema) },
         betas: [FALLBACK_BETA],
         fallbacks: 'default',

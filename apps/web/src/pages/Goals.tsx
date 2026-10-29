@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Search, X } from 'lucide-react';
-import { companyName, type Goal, type JobPosting } from '@cc/core';
-import { JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
+import { companyName, filled, roleTitle, type Goal, type JobPosting } from '@cc/core';
+import { CompanyMark, JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { handOffJob, jobDetail, jobsAvailable, takeHandedJob, useRecommended } from '../lib/jobs.ts';
 import { uid, useProfile } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -72,7 +72,8 @@ export function GoalsPage() {
             const dday = g.interviewDate ? Math.ceil((Date.parse(g.interviewDate) - Date.now()) / 86400000) : null;
             return (
               <a key={g.id} href={`#/goal/${g.id}`} className="card card--link goal-row">
-                <div>
+                <CompanyMark company={g.company} size={48} />
+                <div className="grow">
                   <strong className="goal-name">{g.company}</strong>
                   <div className="muted">{g.role}</div>
                 </div>
@@ -103,8 +104,9 @@ export function GoalNewPage() {
   const [noBody, setNoBody] = useState(false);
   const postingRef = useRef<HTMLTextAreaElement>(null);
   const fill = (j: JobPosting) => {
-    setForm((f) => ({ ...f, company: companyName(j.company), role: j.role, postingText: j.postingText }));
-    setPosting({ source: j.source, url: j.url, deadline: j.deadline, location: j.location });
+    // 직무는 [신입] 같은 앞 꼬리표를 떼고 넣는다 (질문과 화면 제목에 따라가지 않게)
+    setForm((f) => ({ ...f, company: companyName(j.company), role: roleTitle(j.role), postingText: j.postingText }));
+    setPosting({ source: j.source, url: j.url, deadline: j.deadline, location: filled(j.location) || undefined });
     setNoBody(!j.hasDetail);
     setOpen(null);
     setPicking(false);
