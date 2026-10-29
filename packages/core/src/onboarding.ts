@@ -12,10 +12,59 @@ export interface OnboardingStep {
   field: OnboardingField;
   title: string;
   help?: string;
-  kind: 'single' | 'multi' | 'text' | 'tags';
+  /** roles: 직군을 먼저 고르고 세부 직무를 고르는 단계 */
+  kind: 'single' | 'multi' | 'text' | 'tags' | 'roles';
   options?: { value: string; label: string }[];
   max?: number;
   placeholder?: string;
+}
+
+/**
+ * 직군 → 세부 직무, 그 직군에서 흔한 도구와 자격증, "이루고 싶은 것" 예시.
+ * 직무 이름은 채용 사이트에서 흔히 쓰는 말로 둔다 (공고 추천 검색어로도 쓰인다).
+ */
+export interface RoleFamily {
+  id: string;
+  label: string;
+  roles: string[];
+  tools: string[];
+  example: string;
+}
+
+export const ROLE_FAMILIES: RoleFamily[] = [
+  { id: 'dev', label: '개발과 IT', roles: ['백엔드 개발', '프론트엔드 개발', '앱 개발', '게임 개발', '데이터 엔지니어', 'AI/ML', 'DevOps', '정보보안', 'QA', 'IT 운영'], tools: ['Java', 'Python', 'JavaScript', 'SQL', 'Git', 'AWS', '정보처리기사'], example: '사용자가 많은 서비스의 성능 문제를 직접 해결해 보고 싶어요' },
+  { id: 'plan', label: '기획과 PM', roles: ['서비스 기획', 'PM', 'PO', '게임 기획', '사업 기획', '전략 기획'], tools: ['엑셀', 'PPT', 'Figma', 'Jira', 'SQL', '데이터 분석'], example: '사용자 문제를 찾아 제품으로 풀어내는 일을 하고 싶어요' },
+  { id: 'design', label: '디자인', roles: ['UX/UI 디자인', '그래픽 디자인', '브랜드 디자인', '영상 디자인', '산업 디자인', '패션 디자인'], tools: ['Figma', '포토샵', '일러스트레이터', '애프터이펙트', '포트폴리오'], example: '쓰는 사람이 편해지는 화면을 만들고 싶어요' },
+  { id: 'marketing', label: '마케팅과 홍보', roles: ['퍼포먼스 마케팅', '콘텐츠 마케팅', '브랜드 마케팅', 'CRM 마케팅', '홍보(PR)', '광고 기획'], tools: ['GA4', '메타 광고', '엑셀', '콘텐츠 기획', 'SNS 운영', '검색광고마케터'], example: '숫자로 성과를 증명하는 마케터가 되고 싶어요' },
+  { id: 'sales', label: '영업', roles: ['영업관리', 'B2B 영업', '법인영업', '기술영업', '해외영업', '영업기획', '매장 관리', '제약영업'], tools: ['엑셀', 'CRM', '운전면허', '컴퓨터활용능력', '영어 회화', '협상'], example: '고객과 오래 신뢰를 쌓으며 매출을 키우는 영업을 하고 싶어요' },
+  { id: 'service', label: '고객 상담과 서비스', roles: ['고객 상담', 'CS 운영', '고객 경험(CX)', '항공 서비스', '호텔 서비스'], tools: ['응대 매뉴얼', 'CRM', '외국어', '컴퓨터활용능력'], example: '고객이 다시 찾고 싶은 경험을 만들고 싶어요' },
+  { id: 'admin', label: '경영지원', roles: ['총무', '경영지원', '사무 행정', '비서', '법무', '구매 관리'], tools: ['엑셀', 'ERP', '컴퓨터활용능력', '워드프로세서', 'PPT'], example: '회사가 막힘없이 돌아가게 받치는 일을 하고 싶어요' },
+  { id: 'hr', label: '인사와 교육', roles: ['인사', 'HRD', '채용 담당', '노무', '조직문화', '교육 운영'], tools: ['엑셀', 'ERP', '공인노무사', '직업상담사', 'PPT'], example: '사람이 성장하는 조직을 만드는 일을 하고 싶어요' },
+  { id: 'finance', label: '재무와 회계', roles: ['회계', '재무', '세무', '자금 관리', '감사', 'IR'], tools: ['엑셀', 'ERP', '전산회계', '재경관리사', 'AICPA', '회계관리'], example: '숫자로 회사의 결정을 돕는 일을 하고 싶어요' },
+  { id: 'production', label: '생산과 품질', roles: ['생산 관리', '품질 관리', '공정 엔지니어', '설비 관리', '안전 관리', '환경 관리'], tools: ['품질경영기사', '6시그마', 'CAD', '산업안전기사', '엑셀'], example: '불량 없이 잘 만들어지는 현장을 만들고 싶어요' },
+  { id: 'rnd', label: '연구개발(R&D)', roles: ['기계 설계', '전기전자 설계', '반도체', '화학 연구', '바이오 연구', '소재 연구'], tools: ['CAD', 'MATLAB', '실험 설계', '논문', '전기기사'], example: '연구한 기술이 제품이 되는 걸 보고 싶어요' },
+  { id: 'logistics', label: '물류와 구매', roles: ['물류 관리', 'SCM', '구매', '무역', '유통 관리'], tools: ['엑셀', 'ERP', '물류관리사', '무역영어', '국제무역사'], example: '물건이 제때 정확하게 움직이는 흐름을 만들고 싶어요' },
+  { id: 'medical', label: '의료와 보건', roles: ['간호', '의료 행정', '임상 연구', '약사', '물리치료', '보건 관리'], tools: ['면허', '의료 행정 경험', 'EMR', '영어'], example: '환자에게 믿음을 주는 의료인이 되고 싶어요' },
+  { id: 'media', label: '미디어와 콘텐츠', roles: ['영상 PD', '에디터', '작가', '기자', '콘텐츠 기획', '방송 제작'], tools: ['프리미어', '포토샵', '글쓰기', '포트폴리오', 'SNS 운영'], example: '많은 사람에게 닿는 이야기를 만들고 싶어요' },
+  { id: 'education', label: '교육', roles: ['교사', '강사', '교육 기획', '교육 콘텐츠 개발', '학습 상담'], tools: ['교원자격증', 'PPT', '수업 설계', '상담'], example: '배우는 사람이 달라지는 걸 돕고 싶어요' },
+  { id: 'public', label: '공공기관과 공기업', roles: ['사무 행정', '공기업 사무', '공기업 기술', '연구직', '공무원'], tools: ['NCS', '한국사능력검정', '컴퓨터활용능력', '토익'], example: '많은 사람에게 도움이 되는 일을 오래 하고 싶어요' },
+  { id: 'banking', label: '금융', roles: ['은행 창구', '자산관리(PB)', '보험 영업', '리스크 관리', '투자 분석', '증권'], tools: ['AFPK', '투자자산운용사', '신용분석사', '엑셀', '은행FP'], example: '고객의 돈을 믿고 맡길 수 있는 금융인이 되고 싶어요' },
+];
+
+/** 고른 직무가 들어 있는 직군들 */
+export function familiesOf(roles: string[]): RoleFamily[] {
+  return ROLE_FAMILIES.filter((f) => f.roles.some((r) => roles.includes(r)));
+}
+
+/** 고른 직무의 직군에서 흔한 도구와 자격증 (중복 없이) */
+export function toolSuggestions(roles: string[], max = 12): string[] {
+  const fams = familiesOf(roles);
+  return [...new Set((fams.length ? fams : []).flatMap((f) => f.tools))].slice(0, max);
+}
+
+/** "이루고 싶은 것" 예시: 고른 직군에 맞춰 */
+export function motivationExample(roles: string[]): string {
+  return familiesOf(roles)[0]?.example ?? '내가 잘하는 일로 사람들에게 도움이 되고 싶어요';
 }
 
 export const ONBOARDING_STEPS: OnboardingStep[] = [
@@ -37,9 +86,8 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     id: 'roles',
     field: 'desiredRoles',
     title: '어떤 일을 하고 싶나요?',
-    help: '여러 개 골라도 돼요. 없으면 직접 써 주세요.',
-    kind: 'tags',
-    options: ['백엔드 개발', '프론트엔드 개발', '앱 개발', '게임 클라이언트', '데이터 분석', 'AI/ML', '서비스 기획', '게임 기획', 'UX/UI 디자인', '마케팅', '영업', '인사', '재무와 회계', '사업개발', '경영지원'].map((v) => ({ value: v, label: v })),
+    help: '분야를 고르면 세부 직무가 열려요. 여러 개 골라도 되고, 없으면 직접 써 주세요.',
+    kind: 'roles',
   },
   {
     id: 'strengths',
@@ -60,8 +108,8 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
   {
     id: 'skills',
     field: 'skills',
-    title: '주로 쓰는 기술, 도구, 자격증을 적어 주세요',
-    help: '쉼표나 Enter로 나눠 주세요. 예: TypeScript, SQL, Figma, 정보처리기사',
+    title: '잘 다루는 도구나 갖고 있는 자격증이 있나요?',
+    help: '고른 직무에서 자주 쓰는 것들을 골라 봤어요. 없으면 직접 써 주세요.',
     kind: 'tags',
     options: [],
   },
@@ -71,7 +119,7 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     title: '이번 취업이나 이직에서 가장 이루고 싶은 건 뭐예요?',
     help: '한두 문장이면 충분해요. 지원 동기를 물을 때 이 이야기로 시작할 수 있어요.',
     kind: 'text',
-    placeholder: '예: 사용자 규모가 큰 서비스에서 성능 문제를 직접 해결해 보고 싶다',
+    placeholder: '예: 내가 잘하는 일로 사람들에게 도움이 되고 싶어요',
   },
 ];
 

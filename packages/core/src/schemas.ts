@@ -265,3 +265,21 @@ export const DebateFeedback = z.object({
   improvements: z.array(z.string()).describe('다음 토론에서 바꿀 점 2~3개'),
 });
 export type DebateFeedback = z.infer<typeof DebateFeedback>;
+
+/** 그림으로 올린 채용공고를 글로 옮긴 결과 */
+export const PostingFromImage = z.object({
+  text: z
+    .string()
+    .describe('공고 내용을 글로 옮긴 것. [주요 업무], [자격요건], [우대사항], [채용 절차], [복지와 혜택] 머리글로 나누고, 그림에 적힌 문장을 바꾸지 말고 그대로 옮긴다. 그림에 없는 내용은 쓰지 않는다'),
+  positions: z
+    .array(
+      z.object({
+        title: z.string().describe('모집 직무 이름'),
+        department: z.string().describe('부서나 사업부. 없으면 빈 문자열'),
+        career: z.string().describe('신입, 경력 3년 이상 등. 없으면 빈 문자열'),
+        location: z.string().describe('근무지. 없으면 빈 문자열'),
+      }),
+    )
+    .describe('한 공고에 여러 직무를 함께 뽑으면 직무마다 하나씩. 한 직무면 하나'),
+});
+export type PostingFromImage = z.infer<typeof PostingFromImage>;

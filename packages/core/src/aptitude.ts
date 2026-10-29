@@ -1,7 +1,9 @@
+import { genDiagram, genFigure, genSpatial, genVerbal, type ChoiceVisual, type Visual } from './figures.ts';
+
 /**
  * 인성검사 / 역량(적성)검사 연습.
  * 인성검사: 리커트 문항 + 역문항 + 일관성 쌍 + 사회적 바람직성(과장 응답) 문항.
- * 적성검사: 수열·응용수리·자료해석·언어추리를 시드 기반으로 생성해 매번 새 문제를 낸다.
+ * 적성검사: 수열, 응용 수리, 자료 해석, 언어 추리와 그림 유형(figures.ts)을 시드로 만들어 매번 새 문제를 낸다.
  */
 
 export type PersonalityDimension = 'conscientiousness' | 'openness' | 'extraversion' | 'agreeableness' | 'stability' | 'challenge';
@@ -136,13 +138,17 @@ export function scorePersonality(answers: Record<string, number>, totalMs: numbe
 
 // ───────── 적성(역량) 검사 ─────────
 
-export type AptitudeKind = 'sequence' | 'arithmetic' | 'data' | 'logic';
+export type AptitudeKind = 'sequence' | 'arithmetic' | 'data' | 'logic' | 'verbal' | 'spatial' | 'figure' | 'diagram';
 
 export const APTITUDE_LABEL: Record<AptitudeKind, string> = {
   sequence: '수열 추리',
   arithmetic: '응용 수리',
   data: '자료 해석',
   logic: '언어 추리',
+  verbal: '언어 이해',
+  spatial: '공간 지각',
+  figure: '도형 추리',
+  diagram: '도식 추리',
 };
 
 export interface AptitudeQuestion {
@@ -150,6 +156,10 @@ export interface AptitudeQuestion {
   kind: AptitudeKind;
   prompt: string;
   table?: string[][];
+  /** 그림 문제의 본문 그림 */
+  visual?: Visual;
+  /** 보기가 그림일 때 보기마다의 그림. choices는 읽어 주기용 설명이 된다 */
+  choiceVisuals?: ChoiceVisual[];
   choices: string[];
   answerIndex: number;
   explanation: string;
@@ -324,6 +334,36 @@ const LOGIC_TEMPLATES: { premises: string[]; correct: string; wrong: string[]; e
     wrong: ['비가 왔다.', '행사가 취소되었다.', '행사는 야외에서 열리지 않았다.', '알 수 없다.'],
     explanation: '조건문의 대우: 실내가 아니면 비가 오지 않았다.',
   },
+  {
+    premises: ['보고서를 쓴 사람은 모두 발표를 했다.', '발표를 한 사람 중 일부는 질문을 받았다.', '지수는 보고서를 썼다.'],
+    correct: '지수는 발표를 했다.',
+    wrong: ['지수는 질문을 받았다.', '지수는 질문을 받지 않았다.', '발표를 한 사람은 모두 보고서를 썼다.', '질문을 받은 사람은 모두 보고서를 썼다.'],
+    explanation: '보고서를 쓴 사람은 모두 발표를 했으니 지수도 발표를 했어요. 질문을 받았는지는 알 수 없어요.',
+  },
+  {
+    premises: ['A, B, C 중 범인은 한 명이고, 세 사람 중 한 명만 거짓말을 한다.', 'A: "B가 범인이다."', 'B: "C가 범인이다."', 'C: "B는 거짓말을 한다."'],
+    correct: 'B가 범인이다.',
+    wrong: ['A가 범인이다.', 'C가 범인이다.', 'B는 진실을 말했다.', 'A가 거짓말을 했다.'],
+    explanation: 'C 말이 거짓이면 B가 참이라 A도 거짓이 되어 거짓말한 사람이 둘이에요. 그러니 C가 참이고, B가 거짓, A가 참이라 B가 범인이에요.',
+  },
+  {
+    premises: ['기획, 영업, 인사, 개발, 총무 다섯 팀이 월요일부터 금요일까지 하루씩 회의실을 쓴다.', '기획팀은 수요일에 쓴다.', '영업팀은 기획팀보다 하루 늦게 쓴다.', '인사팀은 월요일에 쓰지 않는다.', '개발팀은 영업팀 바로 다음 날 쓴다.'],
+    correct: '인사팀은 화요일에 쓴다.',
+    wrong: ['인사팀은 금요일에 쓴다.', '개발팀은 목요일에 쓴다.', '영업팀은 화요일에 쓴다.', '기획팀은 월요일에 쓴다.'],
+    explanation: '기획 수, 영업 목, 개발 금이에요. 남은 월, 화 중 인사팀은 월요일이 아니라 화요일이에요.',
+  },
+  {
+    premises: ['커피를 좋아하는 사람은 차도 좋아한다.', '차를 좋아하는 사람은 우유를 좋아하지 않는다.'],
+    correct: '우유를 좋아하는 사람은 커피를 좋아하지 않는다.',
+    wrong: ['차를 좋아하는 사람은 커피를 좋아한다.', '우유를 좋아하지 않는 사람은 차를 좋아한다.', '커피를 좋아하지 않는 사람은 우유를 좋아한다.', '차를 좋아하지 않는 사람은 커피를 좋아한다.'],
+    explanation: '커피→차→우유 아님이 이어져요. 대우를 잡으면 우유를 좋아하면 커피를 좋아하지 않아요.',
+  },
+  {
+    premises: ['키가 큰 순서는 지민 > 서준이다.', '하린은 서준보다 크고 지민보다 작다.', '도윤은 넷 중 가장 작다.'],
+    correct: '서준은 두 번째로 작다.',
+    wrong: ['하린이 가장 크다.', '서준이 가장 작다.', '도윤은 서준보다 크다.', '지민은 두 번째로 크다.'],
+    explanation: '지민 > 하린 > 서준 > 도윤 순서예요.',
+  },
 ];
 
 function genLogic(r: () => number, id: string): AptitudeQuestion {
@@ -332,17 +372,38 @@ function genLogic(r: () => number, id: string): AptitudeQuestion {
   return { id, kind: 'logic', prompt: `다음 전제가 모두 참일 때 반드시 참인 것은?\n${t.premises.map((p) => `- ${p}`).join('\n')}`, choices, answerIndex, explanation: t.explanation };
 }
 
+const GENERATORS: Record<AptitudeKind, (r: () => number, id: string) => AptitudeQuestion> = {
+  sequence: genSequence,
+  arithmetic: genArithmetic,
+  data: genData,
+  logic: genLogic,
+  verbal: genVerbal,
+  spatial: genSpatial,
+  figure: genFigure,
+  diagram: genDiagram,
+};
+
+/** 같은 세트 안에서 똑같은 문제가 두 번 나오지 않게 몇 번 다시 뽑는다 */
+function uniqueQuestion(r: () => number, kind: AptitudeKind, id: string, seen: Set<string>): AptitudeQuestion {
+  let q = GENERATORS[kind](r, id);
+  for (let tries = 0; seen.has(q.prompt + JSON.stringify(q.visual ?? '')) && tries < 8; tries++) q = GENERATORS[kind](r, id);
+  seen.add(q.prompt + JSON.stringify(q.visual ?? ''));
+  return q;
+}
+
 export function generateAptitudeSet(seed: number, perKind = 3, kinds: AptitudeKind[] = ['sequence', 'arithmetic', 'data', 'logic']): AptitudeQuestion[] {
   const r = rng(seed);
-  const gens: Record<AptitudeKind, (r: () => number, id: string) => AptitudeQuestion> = {
-    sequence: genSequence,
-    arithmetic: genArithmetic,
-    data: genData,
-    logic: genLogic,
-  };
+  const seen = new Set<string>();
   const out: AptitudeQuestion[] = [];
-  for (const k of kinds) for (let i = 0; i < perKind; i++) out.push(gens[k](r, `${k}-${seed}-${i}`));
+  for (const k of kinds) for (let i = 0; i < perKind; i++) out.push(uniqueQuestion(r, k, `${k}-${seed}-${i}`, seen));
   return out;
+}
+
+/** 여러 유형을 번갈아 count문제 낸다 (기업형 모의검사의 한 영역) */
+export function generateMixedSet(seed: number, kinds: AptitudeKind[], count: number, prefix = 'q'): AptitudeQuestion[] {
+  const r = rng(seed);
+  const seen = new Set<string>();
+  return Array.from({ length: count }, (_, i) => uniqueQuestion(r, kinds[i % kinds.length], `${prefix}-${seed}-${i}`, seen));
 }
 
 export interface AptitudeResult {

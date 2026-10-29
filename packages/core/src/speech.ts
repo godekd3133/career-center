@@ -164,6 +164,66 @@ export function countHedges(text: string): number {
   return HEDGES.reduce((sum, h) => sum + countPhrase(flat, h), 0);
 }
 
+// ───────── 글로 쓴 답변의 습관 ─────────
+// 글에는 시간과 소리가 없어서 말버릇 계산(detectFillers)을 그대로 쓰면 "그 프로젝트"의 "그"까지 잡힌다.
+// 글에서도 분명히 군말인 꼴만 센다: 홀로 쓴 "음", "어", 쉼표나 말줄임표가 붙은 "그", "저", 그리고 군말 구.
+
+/** 글에서 군말로 보는 구. FILLER_PHRASES 중 글에서도 뜻 없이 끼어드는 것만 */
+const WRITTEN_FILLER_PHRASES = ['뭐랄까', '뭐라고 해야 할까', '어떻게 보면', '말하자면', '그니까'];
+const WRITTEN_FILLER = new RegExp(
+  `(?<=^|[\\s,.…])(?:으*음+|어+|흠+|에{2,}|아{2,}|(?:그|저)(?=[,…]|\\.{2,}))(?=$|[\\s,.…!?])|${WRITTEN_FILLER_PHRASES.join('|')}`,
+  'g',
+);
+/** 흐린 말끝: "~것 같아요", "~듯해요", "아마", "어쩌면" */
+const WRITTEN_HEDGE = /것\s?같[가-힣]*|듯(?:해|하|합|싶)[가-힣]*|(?<=^|\s)(?:아마|어쩌면)(?=\s|,|$)|잘 모르겠[가-힣]*/g;
+/** 결과를 말한 문장의 흔한 꼴 */
+const RESULT_CUE = /결과|덕분에|개선|줄였|줄어|늘렸|늘어|달성|성공|배웠|바뀌|바꿨|높였|낮췄|해결|완성|마쳤|끝냈|\d+\s?(?:%|퍼센트|배|명|건|개|시간|분|일|주|달|만)/;
+
+export interface WritingHabits {
+  fillers: FillerHit[];
+  fillerTotal: number;
+  hedgeCount: number;
+  hasResult: boolean;
+}
+
+export interface HabitSpan {
+  text: string;
+  kind: 'filler' | 'hedge' | null;
+}
+
+/** 글 답변을 군말과 흐린 말끝 위치로 나눈다. 보고서에서 칠하는 곳과 세는 곳이 같도록 한 군데서 찾는다 */
+export function markWritingHabits(text: string): HabitSpan[] {
+  const hits: { start: number; end: number; kind: 'filler' | 'hedge' }[] = [];
+  for (const m of text.matchAll(WRITTEN_FILLER)) hits.push({ start: m.index!, end: m.index! + m[0].length, kind: 'filler' });
+  for (const m of text.matchAll(WRITTEN_HEDGE)) hits.push({ start: m.index!, end: m.index! + m[0].length, kind: 'hedge' });
+  hits.sort((a, b) => a.start - b.start);
+  const spans: HabitSpan[] = [];
+  let at = 0;
+  for (const h of hits) {
+    if (h.start < at) continue;
+    if (h.start > at) spans.push({ text: text.slice(at, h.start), kind: null });
+    spans.push({ text: text.slice(h.start, h.end), kind: h.kind });
+    at = h.end;
+  }
+  if (at < text.length) spans.push({ text: text.slice(at), kind: null });
+  return spans;
+}
+
+/** 글로 쓴 답변에서도 보이는 습관. 소리 내어 답할 때 그대로 나오기 쉬운 것들이다 */
+export function writingHabits(text: string): WritingHabits {
+  const spans = markWritingHabits(text);
+  const counts = new Map<string, number>();
+  let hedgeCount = 0;
+  for (const s of spans) {
+    if (s.kind === 'hedge') hedgeCount += 1;
+    if (s.kind !== 'filler') continue;
+    const word = /^(으*음+|어+|흠+|에+|아+)$/.test(s.text) ? s.text.replace(/(.)\1+$/, '$1') : s.text;
+    counts.set(word, (counts.get(word) ?? 0) + 1);
+  }
+  const fillers = [...counts].map(([word, count]) => ({ word, count })).sort((a, b) => b.count - a.count);
+  return { fillers, fillerTotal: sumOf(fillers), hedgeCount, hasResult: RESULT_CUE.test(text) };
+}
+
 export function countSyllables(text: string): number {
   return (text.match(/[가-힣]/g) ?? []).length + Math.round((text.match(/[A-Za-z]+/g) ?? []).join('').length / 3);
 }
