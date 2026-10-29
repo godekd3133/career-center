@@ -194,7 +194,7 @@ function demoSummary(answers: AnswerRecord[], insight: CompanyInsight): SessionS
   const writtenHedges = written.reduce((s, h) => s + h.hedgeCount, 0);
 
   // 내용에서 고칠 것: 결과를 말하지 않은 답, 숫자가 없는 답
-  const noResult = answers.filter((a) => !(a.feedback?.structure.hasResult ?? writingHabits(a.transcript).hasResult)).length;
+  const noResult = answers.filter((a) => !(a.feedback?.structure?.hasResult ?? writingHabits(a.transcript).hasResult)).length;
   const noNumber = answers.filter((a) => !/\d/.test(a.transcript)).length;
   const contentPriorities = [
     noResult ? `${noResult}개 답변에서 결과를 말하지 않았어요. 마지막 문장을 "그래서 이렇게 바뀌었어요"로 끝내 보세요.` : '',

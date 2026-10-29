@@ -15,6 +15,12 @@ import { companyOf } from './homepage.ts';
  */
 
 const TOKEN = process.env.READER_TOKEN || '';
+// 운영(Azure App Service 포함)에서는 토큰 없이 열지 않는다
+const PRODUCTION = process.env.NODE_ENV === 'production' || !!process.env.WEBSITE_SITE_NAME;
+if (PRODUCTION && !TOKEN) {
+  console.error('posting-reader: 운영 환경에서는 READER_TOKEN이 필요해요. 시작하지 않아요.');
+  process.exit(1);
+}
 const PORT = Number(process.env.PORT || 4420);
 const CACHE_MS = 24 * 3600_000;
 const cache = new Map<string, { at: number; value: unknown; status: number }>();

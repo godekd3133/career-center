@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import type { z } from 'zod';
 import { jsonSchemaOf, type ProviderStatus } from '@cc/core';
 import { extractJson, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+import { isPublic } from '../security.ts';
 
 /**
  * "내 구독으로 쓰기" 경로.
@@ -15,6 +16,12 @@ import { extractJson, ProviderError, type AIProvider, type StructuredTask } from
  */
 
 const TIMEOUT_MS = 6 * 60_000;
+
+// 서버가 루프백 밖으로 열려 있으면 구독 CLI는 쓰지 않는다. 남이 운영자 구독을 쓰거나, 공고 원문에 심은 지시로 서버 파일을 읽게 할 수 있어서다
+const PUBLIC_DETAIL = '이 서버에서는 쓸 수 없어요. 내 컴퓨터에서 앱을 열면 쓸 수 있어요';
+function assertLocal() {
+  if (isPublic()) throw new ProviderError('이 서버에서는 구독 AI를 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 403);
+}
 
 function findBinary(name: string, envKey: string, extra: string[]): string | null {
   const fromEnv = process.env[envKey];
@@ -70,6 +77,7 @@ export class ClaudeSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 Claude 구독', webResearch: true };
+    if (isPublic()) return { ...base, available: false, detail: PUBLIC_DETAIL };
     if (!this.bin) return { ...base, available: false, detail: '이 컴퓨터에서 Claude에 로그인하면 쓸 수 있어요' };
     const out = await execText(this.bin, ['auth', 'status']);
     try {
@@ -82,6 +90,7 @@ export class ClaudeSubscriptionProvider implements AIProvider {
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
+    assertLocal();
     if (!this.bin) throw new ProviderError('이 컴퓨터에서는 Claude 구독을 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     const schema = JSON.stringify(jsonSchemaOf(task.schema));
     const args = [
@@ -126,6 +135,7 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 ChatGPT 구독', webResearch: true };
+    if (isPublic()) return { ...base, available: false, detail: PUBLIC_DETAIL };
     if (!this.bin) return { ...base, available: false, detail: '이 컴퓨터에서 ChatGPT에 로그인하면 쓸 수 있어요' };
     const out = await execText(this.bin, ['login', 'status']);
     if (/logged in/i.test(out)) return { ...base, available: true, detail: '로그인돼 있어요' };
@@ -133,6 +143,7 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
+    assertLocal();
     if (!this.bin) throw new ProviderError('이 컴퓨터에서는 ChatGPT 구독을 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     return withTempDir(async (cwd) => {
       const schemaPath = join(cwd, 'schema.json');

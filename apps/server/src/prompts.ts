@@ -126,7 +126,12 @@ ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\
 - 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${typed ? '\n- 글로 쓴 답변이므로 말속도, 답변 시간, 끊김 이야기는 넣지 마세요. 위에서 센 군말과 흐린 말끝은 "글에도 보인 군말"처럼 글 습관으로만 짚고, 세지 않은 말버릇이 없었다고 말하지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
 }
 
-export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: CoachTone): string {
+/** 요약에 쓰는 답변 기록. 서버가 받는 필드만 */
+export type SummaryAnswer = Pick<AnswerRecord, 'question' | 'transcript' | 'typed' | 'metrics'> & {
+  feedback?: Pick<NonNullable<AnswerRecord['feedback']>, 'contentScore' | 'deliveryScore' | 'fitScore' | 'improvements'>;
+};
+
+export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: SummaryAnswer[], tone?: CoachTone): string {
   const rows = answers.map((a, i) => ({
     n: i + 1,
     question: a.question.text,
