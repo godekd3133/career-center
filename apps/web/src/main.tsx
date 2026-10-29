@@ -1,6 +1,7 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 import { applyTheme, watchSystemTheme } from './lib/theme.ts';
 import { autoSync } from './lib/sync.ts';
@@ -14,6 +15,7 @@ if (native) {
   // iOS 핀치 확대 막기 (사파리 계열은 viewport만으로는 막히지 않는다)
   for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }
+import { registerServiceWorker } from './lib/offline.ts';
 
 // 첫 화면이 그려지기 전에 테마를 맞춘다 (깜빡임 방지)
 applyTheme();
@@ -31,6 +33,9 @@ tidyGoals();
 
 // 기기 간 동기화를 켜 둔 기기면 자동으로 맞춘다
 autoSync();
+
+// 연결이 없어도 앱과 기록을 볼 수 있게 화면을 기기에 저장해 둔다
+registerServiceWorker();
 
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>

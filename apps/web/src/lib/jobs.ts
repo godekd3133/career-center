@@ -13,13 +13,15 @@ export interface SearchFilters {
   location?: string;
 }
 
-export async function jobsAvailable(): Promise<boolean> {
-  try {
-    const r = await fetch('/api/jobs/status');
-    return ((await r.json()) as { available: boolean }).available;
-  } catch {
-    return false;
-  }
+// 공고 서버 상태는 1분 동안 나눠 쓴다 (여러 화면이 거의 동시에 물어도 요청은 한 번)
+let statusMemo: { at: number; promise: Promise<boolean> } | null = null;
+export function jobsAvailable(): Promise<boolean> {
+  if (statusMemo && Date.now() - statusMemo.at < 60_000) return statusMemo.promise;
+  const promise = fetch('/api/jobs/status')
+    .then(async (r) => ((await r.json()) as { available: boolean }).available)
+    .catch(() => false);
+  statusMemo = { at: Date.now(), promise };
+  return promise;
 }
 
 async function json<T>(res: Response): Promise<T> {
@@ -64,14 +66,26 @@ export async function recommendJobs(interest: JobInterest): Promise<ScoredJob[]>
   return (await json<{ jobs: ScoredJob[] }>(res)).jobs;
 }
 
-// 같은 관심사로 몇 분 안에 다시 부르면 지난 결과를 쓴다
-let memo: { key: string; at: number; jobs: ScoredJob[] } | null = null;
-async function recommendCached(interest: JobInterest, fresh = false) {
+// 같은 관심사로 몇 분 안에 다시 부르면 지난 결과를 쓴다.
+// 응답을 기다리는 promise를 바로 넣어 두어, 동시에 부른 화면들도 요청 하나를 나눠 쓴다
+let memo: { key: string; at: number; promise: Promise<ScoredJob[]>; done: boolean } | null = null;
+function recommendCached(interest: JobInterest, fresh = false): Promise<ScoredJob[]> {
   const key = JSON.stringify(interest);
-  if (!fresh && memo && memo.key === key && Date.now() - memo.at < 10 * 60_000) return memo.jobs;
-  const jobs = await recommendJobs(interest);
-  memo = { key, at: Date.now(), jobs };
-  return jobs;
+  const same = memo && memo.key === key;
+  // fresh: 새 공고 확인용. 다 받은 결과는 버리지만, 지금 받고 있는 요청은 같이 기다린다
+  if (same && !memo!.done) return memo!.promise;
+  if (same && !fresh && Date.now() - memo!.at < 10 * 60_000) return memo!.promise;
+  const entry = { key, at: Date.now(), done: false, promise: recommendJobs(interest) };
+  memo = entry;
+  entry.promise.then(
+    () => {
+      entry.done = true;
+    },
+    () => {
+      if (memo === entry) memo = null;
+    },
+  );
+  return entry.promise;
 }
 
 const goalKey = (goals: Goal[]) => goals.map((g) => g.posting?.url ?? `${g.company}|${g.role}`).join('\n');

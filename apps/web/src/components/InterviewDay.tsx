@@ -1,18 +1,20 @@
 import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
-import { useState } from 'react';
-import { buildEveCard, ddayPlan, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
+import { useRef, useState } from 'react';
+import { buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { Coach } from './Character.tsx';
+import { InlineWaiting } from './Waiting.tsx';
+import { useBusy } from '../lib/useBusy.ts';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
 /** 목표 ⑤ 면접 보기: 날짜, 전날 핵심 카드, 역질문, 실제 면접 복기와 결과 */
 export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
-  const dday = goal.interviewDate ? Math.ceil((Date.parse(goal.interviewDate) - Date.now()) / 86400000) : null;
+  const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const after = dday !== null && dday < 0;
   const debriefs = goal.debriefs ?? [];
 
@@ -140,22 +142,15 @@ function EveCardView({ goal }: { goal: Goal }) {
 
 function ReverseQuestionsView({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
   const [settings] = useSettings();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run, cancel } = useBusy();
   const list = goal.reverseQuestions ?? [];
-  const make = async () => {
-    if (!goal.research) return;
-    setBusy(true);
-    setError('');
-    try {
-      const r = await api.reverseQuestions({ provider: settings.provider, company: goal.company, role: goal.role, insight: goal.research, postingText: goal.postingText });
+  const make = () =>
+    run(async (signal) => {
+      if (!goal.research) return;
+      const r = await api.reverseQuestions({ provider: settings.provider, company: goal.company, role: goal.role, insight: goal.research, postingText: goal.postingText }, signal);
       update({ reverseQuestions: r.items.map((i, k) => ({ ...i, picked: k < 2 })) });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
+  const waiting = <InlineWaiting text="이 회사에 맞는 역질문을 고르고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />;
   const toggle = (k: number) => update({ reverseQuestions: list.map((r, i) => (i === k ? { ...r, picked: !r.picked } : r)) });
   return (
     <>
@@ -164,9 +159,13 @@ function ReverseQuestionsView({ goal, update }: { goal: Goal; update: (patch: Pa
       {list.length === 0 ? (
         <>
           <p className="muted small">면접 마지막 질문도 준비해 두면 좋은 인상을 남길 수 있어요.</p>
-          <button className="btn btn--sm" disabled={busy || !goal.research} onClick={make}>
-            {busy ? '고르고 있어요…' : '역질문 추천받기'}
-          </button>
+          {busy ? (
+            waiting
+          ) : (
+            <button className="btn btn--sm" disabled={!goal.research} onClick={make}>
+              역질문 추천받기
+            </button>
+          )}
           {!goal.research && <p className="muted small">회사부터 알아보면 추천해 드릴 수 있어요.</p>}
         </>
       ) : (
@@ -185,21 +184,55 @@ function ReverseQuestionsView({ goal, update }: { goal: Goal; update: (patch: Pa
               </li>
             ))}
           </ul>
-          <button className="btn btn--ghost btn--sm" disabled={busy} onClick={make}>
-            {busy ? '고르고 있어요…' : '다른 질문 추천받기'}
-          </button>
+          {busy ? (
+            waiting
+          ) : (
+            <button className="btn btn--ghost btn--sm" onClick={make}>
+              다른 질문 추천받기
+            </button>
+          )}
         </>
       )}
     </>
   );
 }
 
-const emptyDebrief = (): Debrief => ({ id: uid(), date: new Date().toISOString().slice(0, 10), round: '1차 면접', questions: [], outcome: 'waiting', note: '' });
+function readDraft(key: string): { draft: Debrief; lines: string } | null {
+  try {
+    return JSON.parse(localStorage.getItem(key) || 'null');
+  } catch {
+    return null;
+  }
+}
+
+const emptyDebrief = (): Debrief => ({ id: uid(), date: localDay(), round: '1차 면접', questions: [], outcome: 'waiting', note: '' });
 
 function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
   const [settings] = useSettings();
-  const [draft, setDraft] = useState<Debrief | null>(null);
-  const [lines, setLines] = useState('');
+  // 쓰던 복기는 이 기기에 초안으로 남겨 둔다 (다른 화면에 다녀오거나 새로고침해도 이어서 쓴다)
+  const draftKey = `cc.draft.debrief.${goal.id}`;
+  const saved = readDraft(draftKey);
+  const [draft, setDraftState] = useState<Debrief | null>(saved?.draft ?? null);
+  const [lines, setLinesState] = useState(saved?.lines ?? '');
+  // 한 번의 입력에서 setLines와 setDraft를 잇달아 불러도 둘 다 최신 값으로 남게 ref로 들고 있는다
+  const latest = useRef({ draft, lines });
+  const keep = (d: Debrief | null, l: string) => {
+    latest.current = { draft: d, lines: l };
+    try {
+      if (d) localStorage.setItem(draftKey, JSON.stringify({ draft: d, lines: l }));
+      else localStorage.removeItem(draftKey);
+    } catch {
+      /* 저장 공간이 없으면 초안만 못 남긴다 */
+    }
+  };
+  const setDraft = (d: Debrief | null) => {
+    setDraftState(d);
+    keep(d, d ? latest.current.lines : '');
+  };
+  const setLines = (l: string) => {
+    setLinesState(l);
+    keep(latest.current.draft, l);
+  };
   const debriefs = goal.debriefs ?? [];
   const retry = debriefPracticeQuestions(goal);
 

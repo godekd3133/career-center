@@ -229,14 +229,17 @@ function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProf
 function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profile) => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [err, setErr] = useState('');
+  const [note, setNote] = useState('');
   const load = async (field: 'resumeText' | 'portfolioText', file?: File) => {
     if (!file) return;
     setBusy(field);
     setErr('');
+    setNote('');
     try {
-      const text = await extractText(file);
+      const { text, note } = await extractText(file);
       if (!text) throw new Error('글자를 읽지 못했어요. 사진으로 된 PDF라면 내용을 복사해 붙여 넣어 주세요.');
       setProfile({ ...profile, [field]: text, updatedAt: new Date().toISOString() });
+      if (note) setNote(note);
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -247,6 +250,7 @@ function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
     <div className="stack">
       <p className="muted">PDF나 텍스트 파일을 고르거나 내용을 붙여 넣어 주세요. 파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 자기소개서도 함께 넣으면 면접 답변과 다른 곳을 짚어 드려요.</p>
       {err && <div className="alert">{err}</div>}
+      {note && <p className="note">{note}</p>}
       {(
         [
           ['resumeText', '이력서와 자기소개서'],

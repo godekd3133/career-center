@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { computeGrowth, growthLevel, unlockedItems, validEquip, type Goal, type GrowthStats } from '@cc/core';
 import { useAvatar, useGoals, useProfile, useQuests, useSessions, useWeakness } from './store.ts';
 
@@ -10,13 +11,16 @@ export function useJourney() {
   const [weakness] = useWeakness();
   const [avatar, setAvatar] = useAvatar();
   const cards = profile.experiences;
-  const input = { sessions, cards, quests };
-  const stats = computeGrowth(input);
-  const yesterday = computeGrowth(input, new Date(Date.now() - 24 * 3600_000).toISOString());
-  const level = growthLevel(stats);
-  const wardrobeInput = { profile, quests, sessions, goals };
-  const unlocked = unlockedItems(wardrobeInput);
-  const equip = validEquip(avatar?.equip, wardrobeInput);
+  // 저장 값이 그대로면 같은 객체라서, 바뀐 때만 다시 계산한다
+  const { stats, yesterday } = useMemo(() => {
+    const input = { sessions, cards, quests };
+    return { stats: computeGrowth(input), yesterday: computeGrowth(input, new Date(Date.now() - 24 * 3600_000).toISOString()) };
+  }, [sessions, cards, quests]);
+  const level = useMemo(() => growthLevel(stats), [stats]);
+  const { unlocked, equip } = useMemo(() => {
+    const wardrobeInput = { profile, quests, sessions, goals };
+    return { unlocked: unlockedItems(wardrobeInput), equip: validEquip(avatar?.equip, wardrobeInput) };
+  }, [profile, quests, sessions, goals, avatar]);
   return { profile, setProfile, goals, setGoals, quests, setQuests, sessions, weakness, avatar, setAvatar, cards, stats, yesterday, level, unlocked, equip };
 }
 

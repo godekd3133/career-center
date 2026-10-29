@@ -57,7 +57,7 @@ export function StartPage() {
           <div className="look-row">
             {LOOKS.map((l) => (
               <button key={l.id} className={`look-pick ${look === l.id ? 'on' : ''}`} onClick={() => setAvatar({ ...(avatar ?? DEFAULT_AVATAR), look: l.id })} aria-label={l.label} aria-pressed={look === l.id}>
-                <img src={avatarSrc(l.id, 0)} alt="" />
+                <img src={avatarSrc(l.id, 0)} alt="" decoding="async" />
                 <span>{l.label}</span>
               </button>
             ))}

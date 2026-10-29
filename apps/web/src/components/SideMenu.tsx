@@ -1,7 +1,22 @@
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, DEFAULT_AVATAR } from './Character.tsx';
+import { FOCUSABLE } from './Dialog.tsx';
+
+const WIDE = '(min-width: 900px)';
+
+/** 넓은 화면인지. 옆 메뉴가 늘 보이는 너비다 */
+function useWide() {
+  const [wide, setWide] = useState(() => window.matchMedia(WIDE).matches);
+  useEffect(() => {
+    const mq = window.matchMedia(WIDE);
+    const on = () => setWide(mq.matches);
+    mq.addEventListener('change', on);
+    return () => mq.removeEventListener('change', on);
+  }, []);
+  return wide;
+}
 
 export const MAIN_TABS = [
   { key: 'today', label: '오늘' },
@@ -26,16 +41,43 @@ const MORE = [
 /**
  * 옆 메뉴. 넓은 화면에서는 늘 보이고, 좁은 화면에서는 메뉴 버튼으로 연다.
  * 설정은 맨 아래에 따로 둔다.
+ * 좁은 화면에서 닫혀 있으면 inert로 Tab 순서에서 빼고, 열면 안으로 초점을 옮겨 가두고, 닫으면 메뉴 버튼으로 돌려준다.
  */
 export function SideMenu({ open, onClose, active, path }: { open: boolean; onClose: () => void; active: string; path: string }) {
   const j = useJourney();
   const look = (j.avatar ?? DEFAULT_AVATAR).look;
+  const wide = useWide();
+  const ref = useRef<HTMLElement>(null);
+  const modal = open && !wide;
   useEffect(() => {
-    if (!open) return;
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
+    ref.current?.toggleAttribute('inert', !open && !wide);
+  }, [open, wide]);
+  useEffect(() => {
+    const el = ref.current;
+    if (!modal || !el) return;
+    el.querySelector<HTMLElement>(FOCUSABLE)?.focus({ preventScroll: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') return onClose();
+      if (e.key !== 'Tab') return;
+      const items = [...el.querySelectorAll<HTMLElement>(FOCUSABLE)];
+      const head = items[0];
+      const tail = items[items.length - 1];
+      const now = document.activeElement;
+      if (e.shiftKey && (now === head || !el.contains(now))) {
+        e.preventDefault();
+        tail.focus();
+      } else if (!e.shiftKey && (now === tail || !el.contains(now))) {
+        e.preventDefault();
+        head.focus();
+      }
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [open]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      // 링크를 눌러 닫혀도 초점은 메뉴 버튼으로 돌아온다
+      document.querySelector<HTMLElement>('.menu-btn')?.focus({ preventScroll: true });
+    };
+  }, [modal]);
   const link = (href: string, label: string, on: boolean) => (
     <a key={href} href={href} className={on ? 'on' : ''} aria-current={on ? 'page' : undefined} onClick={onClose}>
       {label}
@@ -44,7 +86,7 @@ export function SideMenu({ open, onClose, active, path }: { open: boolean; onClo
   return (
     <>
       <div className={`side-backdrop ${open ? 'open' : ''}`} onClick={onClose} aria-hidden />
-      <aside className={`side ${open ? 'open' : ''}`} aria-label="메뉴">
+      <aside ref={ref} id="side-menu" className={`side ${open ? 'open' : ''}`} aria-label="메뉴" aria-modal={modal || undefined} role={modal ? 'dialog' : undefined}>
         <button className="side-close" onClick={onClose} aria-label="메뉴 닫기">
           <X size={22} />
         </button>

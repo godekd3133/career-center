@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { confetti, type ToastMsg } from '../lib/celebrate.ts';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, Character, DEFAULT_AVATAR, STAGE_NAMES } from './Character.tsx';
+import { Dialog } from './Dialog.tsx';
 
 /** 햄스터가 알려 주는 짧은 소식 */
 export function Toaster() {
@@ -90,20 +91,17 @@ export function LevelUp() {
     window.dispatchEvent(new Event(QUIET_EVENT));
     j.setAvatar({ ...avatar, lastStage: stage });
   };
-  return createPortal(
-    <div className="levelup-backdrop" role="dialog" aria-modal="true" aria-label="햄스터가 자랐어요">
-      <div className="levelup">
-        <span className="eyebrow">새로운 모습</span>
-        <h2>{STAGE_NAMES[stage]}가 되었어요!</h2>
-        <p className="muted">준비한 만큼 햄스터도 자랐어요. 옷차림이 바뀌었어요.</p>
-        <div className="lv-hamster">
-          <Character avatar={avatar} stage={stage} size={220} happy equip={j.equip} />
-        </div>
-        <button className="btn btn--primary btn--lg" onClick={close}>
-          계속하기
-        </button>
+  return (
+    <Dialog backdrop="levelup-backdrop" className="levelup" label="햄스터가 자랐어요" onClose={close}>
+      <span className="eyebrow">새로운 모습</span>
+      <h2>{STAGE_NAMES[stage]}가 되었어요!</h2>
+      <p className="muted">준비한 만큼 햄스터도 자랐어요. 옷차림이 바뀌었어요.</p>
+      <div className="lv-hamster">
+        <Character avatar={avatar} stage={stage} size={220} happy equip={j.equip} />
       </div>
-    </div>,
-    document.body,
+      <button className="btn btn--primary btn--lg" onClick={close}>
+        계속하기
+      </button>
+    </Dialog>
   );
 }

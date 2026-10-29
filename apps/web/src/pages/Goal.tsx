@@ -1,6 +1,6 @@
 import { confetti, toast } from '../lib/celebrate.ts';
 import { ArrowLeft, Check, ExternalLink, Mic } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   digestProfile,
   applyQuestToGaps,
@@ -12,6 +12,7 @@ import {
   practiceQuestFor,
   QUEST_CATEGORY_LABEL,
   topWeaknesses,
+  daysUntil,
   type Experience,
   type Goal,
   type InterviewTarget,
@@ -22,9 +23,10 @@ import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { InsightView } from '../components/InsightView.tsx';
-import { Coach } from '../components/Character.tsx';
 import { InterviewDay } from '../components/InterviewDay.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
+import { InlineWaiting, Waiting } from '../components/Waiting.tsx';
+import { useBusy } from '../lib/useBusy.ts';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 
 export function GoalPage({ goalId }: { goalId: string }) {
@@ -65,7 +67,7 @@ export function GoalPage({ goalId }: { goalId: string }) {
   const progress = stageProgress(goal, counts);
   const shown = open ?? now;
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
-  const dday = goal.interviewDate ? Math.ceil((Date.parse(goal.interviewDate) - Date.now()) / 86400000) : null;
+  const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
 
   const summary: Record<StageKey, string> = {
     research: goal.research?.talentTraits.length ? `${joinWithJosa(goal.research.talentTraits.slice(0, 3).map((t) => t.trait), '을', '를')} 중요하게 봐요` : '',
@@ -146,39 +148,6 @@ export function GoalPage({ goalId }: { goalId: string }) {
 
 // ───────── ① 회사 알아보기 ─────────
 
-function useBusy() {
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  const ctrl = useRef<AbortController | null>(null);
-  useEffect(() => () => ctrl.current?.abort(), []);
-  const run = async (fn: (signal: AbortSignal) => Promise<void>) => {
-    ctrl.current = new AbortController();
-    setBusy(true);
-    setError('');
-    try {
-      await fn(ctrl.current.signal);
-    } catch (e) {
-      if ((e as Error).name !== 'AbortError') setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return { busy, error, run, cancel: () => ctrl.current?.abort() };
-}
-
-function Waiting({ text, onCancel }: { text: string; onCancel: () => void }) {
-  return (
-    <div className="waiting">
-      <Coach pose="think" size={80} />
-      <div className="loader small" />
-      <p>{text}</p>
-      <button className="btn btn--ghost btn--sm" onClick={onCancel}>
-        그만두기
-      </button>
-    </div>
-  );
-}
-
 function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): InterviewTarget {
   // 실제 면접에서 받은 질문(복기)도 기출로 함께 넘긴다
   const debriefQs = (goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => `${q.text} (${d.round}에서 실제로 받은 질문)`));
@@ -192,7 +161,7 @@ function ResearchStage({ goal, onDone, onPosting, onNext }: { goal: Goal; onDone
   const j = useJourney();
   const { busy, error, run, cancel } = useBusy();
   const research = () => run(async (signal) => onDone(await api.research(settings.provider, targetOf(goal), digestProfile(j.profile), signal)));
-  if (busy) return <Waiting text={`${goal.company}의 채용 페이지와 공고를 살펴보고 있어요. 1~2분 걸려요.`} onCancel={cancel} />;
+  if (busy) return <Waiting text={`${goal.company}의 채용 페이지와 공고를 살펴보고 있어요. 1~2분 걸려요.`} onCancel={() => cancel()} />;
   return (
     <>
       {error && <div className="alert">{error}</div>}
@@ -271,7 +240,7 @@ function CompareStage({ goal, cards, onDone }: { goal: Goal; cards: Experience[]
       const { roadmap, quests } = finalizeRoadmap(plan, goal, cards, uid);
       onDone(roadmap, quests);
     });
-  if (busy) return <Waiting text="공고 요건과 내 경험 카드를 하나씩 맞춰 보고 있어요." onCancel={cancel} />;
+  if (busy) return <Waiting text="공고 요건과 내 경험 카드를 하나씩 맞춰 보고 있어요. 1~2분 걸려요." onCancel={() => cancel()} />;
   const titleOf = (id: string) => cards.find((c) => c.id === id)?.title;
   return (
     <>
@@ -479,7 +448,7 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
   const [openForm, setOpenForm] = useState(false);
   const [f, setF] = useState({ name: q.title.replace(/\s*(자격증)?\s*따기$/, '').replace(/^"|"$/g, ''), date: '', url: '', summary: '', role: '', period: '', text: '', learned: '' });
   const [draft, setDraft] = useState<Experience | null>(null);
-  const { busy, error, run } = useBusy();
+  const { busy, error, run, cancel } = useBusy();
   const now = () => new Date().toISOString();
   const set = (k: keyof typeof f) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
 
@@ -527,8 +496,8 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
       : `${f.text}${f.url ? `\n링크: ${f.url}` : ''}`;
 
   const makeCard = () =>
-    run(async () => {
-      const d = await api.questCard({ provider: settings.provider, questTitle: q.title, questWhy: q.why, target: q.target, result: resultText, company: goal.company, role: goal.role });
+    run(async (signal) => {
+      const d = await api.questCard({ provider: settings.provider, questTitle: q.title, questWhy: q.why, target: q.target, result: resultText, company: goal.company, role: goal.role }, signal);
       setDraft({ id: uid(), ...d, period: d.period || f.period, origin: 'quest', questId: q.id, evidenceUrl: f.url.trim() || undefined, createdAt: now() });
     });
 
@@ -607,9 +576,11 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
           <button className="btn btn--primary btn--sm" disabled={!valid} onClick={submitStudy}>
             끝내기
           </button>
+        ) : busy ? (
+          <InlineWaiting text="경험 카드로 정리하고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
         ) : (
-          <button className="btn btn--primary btn--sm" disabled={!valid || busy} onClick={makeCard}>
-            {busy ? '정리하고 있어요…' : '경험 카드 만들기'}
+          <button className="btn btn--primary btn--sm" disabled={!valid} onClick={makeCard}>
+            경험 카드 만들기
           </button>
         )}
         <button className="btn btn--ghost btn--sm" onClick={() => setOpenForm(false)}>

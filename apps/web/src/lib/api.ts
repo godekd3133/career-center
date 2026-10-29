@@ -16,7 +16,7 @@ import type {
   PostingFromImage,
 } from '@cc/core';
 
-import { deviceHeader, rememberTrial } from './trial.ts';
+import { deviceHeader, rememberTrial, rememberTrialHeaders } from './trial.ts';
 
 const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
 
@@ -32,6 +32,7 @@ function statusMessage(status: number): string {
 async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
     const res = await fetch(path, { ...init, headers: { ...(init?.headers as Record<string, string>), ...deviceHeader() } });
+    rememberTrialHeaders(res);
     // 체험 모드 요청이면 남은 횟수를 기억해 둔다
     const trial = res.headers.get('x-cc-trial');
     if (trial) {
@@ -48,11 +49,43 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
   }
 }
 
-async function post<T>(path: string, body: unknown, signal?: AbortSignal): Promise<T> {
-  const res = await send(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error((data as { error?: string }).error || statusMessage(res.status));
-  return data as T;
+/** AI 호출을 기다리는 기본 시간. 서버 제한 시간(6분)보다 짧게 둔다 */
+const DEFAULT_TIMEOUT_MS = 4 * 60_000;
+/** 오래 걸리는 호출(회사 알아보기, 로드맵, 면접 정리) */
+const LONG_TIMEOUT_MS = 5 * 60_000;
+
+function timeoutMessage(ms: number): string {
+  return `${Math.round(ms / 60_000)}분이 지나도 답이 오지 않아 멈췄어요. 잠시 후 다시 해 주세요.`;
+}
+
+/**
+ * JSON을 보내고 받는다.
+ * signal로 취소하면 AbortError를 그대로 던지고, 제한 시간이 지나면 한국어 안내로 바꿔 던진다.
+ */
+async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    ctrl.abort();
+  }, timeoutMs);
+  const onAbort = () => ctrl.abort();
+  if (signal?.aborted) ctrl.abort();
+  else signal?.addEventListener('abort', onAbort, { once: true });
+  try {
+    const res = await send(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
+    const data = await res.json().catch(() => ({}));
+    // 본문을 읽다 끊기면 json()이 빈 값으로 끝나므로 여기서 다시 확인한다
+    if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
+    if (!res.ok) throw new Error((data as { error?: string }).error || statusMessage(res.status));
+    return data as T;
+  } catch (err) {
+    if (timedOut && !signal?.aborted) throw new Error(timeoutMessage(timeoutMs));
+    throw err;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', onAbort);
+  }
 }
 
 export const api = {
@@ -65,26 +98,27 @@ export const api = {
   postingImage: (provider: ProviderId, company: string, role: string, images: string[], signal?: AbortSignal) =>
     post<PostingFromImage>('/api/posting-image', { provider, company, role, images: images.slice(0, 6) }, signal),
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal) =>
-    post<CompanyInsight>('/api/research', { provider, target, profileDigest }, signal),
+    post<CompanyInsight>('/api/research', { provider, target, profileDigest }, signal, LONG_TIMEOUT_MS),
   questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal) =>
     post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses }, signal),
-  discovery: (args: { provider: ProviderId; messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }) =>
-    post<DiscoveryTurn>('/api/discovery', args),
+  discovery: (args: { provider: ProviderId; messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }, signal?: AbortSignal) =>
+    post<DiscoveryTurn>('/api/discovery', args, signal),
   roadmap: (args: { provider: ProviderId; goal: { company: string; role: string; postingText: string }; insight: CompanyInsight; cards: { title: string; summary: string }[]; weaknesses: string[] }, signal?: AbortSignal) =>
-    post<RoadmapPlan>('/api/roadmap', args, signal),
-  reverseQuestions: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight; postingText: string }) =>
-    post<{ items: { question: string; why: string }[] }>('/api/reverse-questions', args),
-  answerVersion: (args: { provider: ProviderId; company: string; role: string; kind: string; seconds: number; question: string; insight: CompanyInsight; profileDigest: string; styleSample: string }) =>
-    post<{ text: string; keywords: string[]; usedCards: string[] }>('/api/answer-version', args),
-  docFollowUps: (args: { provider: ProviderId; company: string; role: string; docText: string }) =>
-    post<{ items: { sentence: string; question: string; prepare: string }[] }>('/api/doc-followups', args),
-  debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }) => post<DebateSetup>('/api/debate/setup', args),
-  debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }) =>
-    post<{ utterance: string }>('/api/debate/turn', args),
-  debateEvaluate: (args: { provider: ProviderId; company: string; role: string; setup: DebateSetup; history: { speaker: string; text: string }[] }) =>
-    post<DebateFeedback>('/api/debate/evaluate', args),
-  questCard: (args: { provider: ProviderId; questTitle: string; questWhy: string; target: string; result: string; company: string; role: string }) =>
-    post<CardDraft>('/api/quest-card', args),
+    post<RoadmapPlan>('/api/roadmap', args, signal, LONG_TIMEOUT_MS),
+  reverseQuestions: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight; postingText: string }, signal?: AbortSignal) =>
+    post<{ items: { question: string; why: string }[] }>('/api/reverse-questions', args, signal),
+  answerVersion: (args: { provider: ProviderId; company: string; role: string; kind: string; seconds: number; question: string; insight: CompanyInsight; profileDigest: string; styleSample: string }, signal?: AbortSignal) =>
+    post<{ text: string; keywords: string[]; usedCards: string[] }>('/api/answer-version', args, signal),
+  docFollowUps: (args: { provider: ProviderId; company: string; role: string; docText: string }, signal?: AbortSignal) =>
+    post<{ items: { sentence: string; question: string; prepare: string }[] }>('/api/doc-followups', args, signal),
+  debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }, signal?: AbortSignal) =>
+    post<DebateSetup>('/api/debate/setup', args, signal),
+  debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }, signal?: AbortSignal) =>
+    post<{ utterance: string }>('/api/debate/turn', args, signal),
+  debateEvaluate: (args: { provider: ProviderId; company: string; role: string; setup: DebateSetup; history: { speaker: string; text: string }[] }, signal?: AbortSignal) =>
+    post<DebateFeedback>('/api/debate/evaluate', args, signal),
+  questCard: (args: { provider: ProviderId; questTitle: string; questWhy: string; target: string; result: string; company: string; role: string }, signal?: AbortSignal) =>
+    post<CardDraft>('/api/quest-card', args, signal),
   evaluate: (args: {
     provider: ProviderId;
     target: InterviewTarget;
@@ -98,7 +132,7 @@ export const api = {
     typed?: boolean;
     /** 이 면접에서 아직 남은 질문 문구. 꼬리질문이 겹치지 않게 */
     upcoming?: string[];
-  }) => post<AnswerFeedback>('/api/evaluate', args),
-  summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct') =>
-    post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }),
+  }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
+  summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
+    post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
 };

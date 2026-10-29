@@ -12,13 +12,20 @@ export interface VoiceStatus {
 
 let statusPromise: Promise<VoiceStatus> | null = null;
 export function voiceStatus(): Promise<VoiceStatus> {
-  statusPromise ??= fetch('/api/voice/status')
-    .then((r) => (r.ok ? r.json() : { tts: 'browser', stt: 'browser' }))
-    .catch(() => ({ tts: 'browser', stt: 'browser' }));
-  return statusPromise;
+  const fallback = (): VoiceStatus => {
+    // 실패한 결과는 기억하지 않는다. 다음에 다시 물어본다
+    statusPromise = null;
+    return { tts: 'browser', stt: 'browser' };
+  };
+  const p = (statusPromise ??= fetch('/api/voice/status')
+    .then((r) => (r.ok ? (r.json() as Promise<VoiceStatus>) : fallback()))
+    .catch(fallback));
+  return p;
 }
 
-let current: HTMLAudioElement | null = null;
+let current: { audio: HTMLAudioElement; finish: () => void } | null = null;
+/** stopSpeaking을 부를 때마다 올린다. 준비하는 사이 멈췄으면 읽지 않는다 */
+let generation = 0;
 
 /** 브라우저 음성 중 가장 자연스러운 한국어 목소리 고르기 */
 function bestKoreanVoice(): SpeechSynthesisVoice | undefined {
@@ -49,31 +56,49 @@ function speakBrowser(text: string, voice = 0): Promise<void> {
 
 export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<void> {
   stopSpeaking();
+  const mine = generation;
+  const stale = () => mine !== generation;
   const status = await voiceStatus();
+  if (stale()) return;
   if (status.tts === 'browser') return speakBrowser(text, voice);
+  let blob: Blob;
   try {
     const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice }) });
     if (!res.ok) throw new Error(String(res.status));
-    const url = URL.createObjectURL(await res.blob());
-    const audio = new Audio(url);
-    current = audio;
-    await new Promise<void>((resolve) => {
-      audio.onended = () => resolve();
-      audio.onerror = () => resolve();
-      // stopSpeaking()으로 멈추면 끝난 것으로 본다 (건너뛰기)
-      audio.onpause = () => resolve();
-      audio.play().catch(() => resolve());
-    });
-    URL.revokeObjectURL(url);
+    blob = await res.blob();
   } catch {
     // 서버 음성이 실패하면 브라우저 음성으로라도 읽는다
-    await speakBrowser(text, voice);
+    if (!stale()) await speakBrowser(text, voice);
+    return;
   }
+  if (stale()) return;
+  const url = URL.createObjectURL(blob);
+  const audio = new Audio(url);
+  await new Promise<void>((resolve) => {
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      URL.revokeObjectURL(url);
+      if (current?.audio === audio) current = null;
+      resolve();
+    };
+    current = { audio, finish };
+    audio.onended = finish;
+    audio.onerror = finish;
+    audio.play().catch(finish);
+  });
 }
 
+/** 읽기를 멈춘다. 기다리던 speak()는 바로 끝난다 */
 export function stopSpeaking() {
-  current?.pause();
+  generation += 1;
+  const c = current;
   current = null;
+  if (c) {
+    c.audio.pause();
+    c.finish();
+  }
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 

@@ -8,7 +8,7 @@ import { go } from '../lib/router.ts';
 import { useJourney, statDelta, goalStatusLine } from '../lib/journey.ts';
 import { bgSrc, Character, DEFAULT_AVATAR, itemSrc, STAGE_NAMES } from '../components/Character.tsx';
 import { Gift } from 'lucide-react';
-import { createPortal } from 'react-dom';
+import { Dialog } from '../components/Dialog.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { useCelebrationFree } from '../components/Overlays.tsx';
 import type { WardrobeItem } from '@cc/core';
@@ -195,7 +195,7 @@ export function TodayPage() {
               {rest.slice(0, 2).map((t) => {
                 return (
                   <a key={`${t.kind}-${t.title}`} href={t.href} className="task">
-                    <img className="sticker" src={itemSrc(TASK_STICKER[t.kind] ?? 'coffee')} alt="" aria-hidden />
+                    <img className="sticker" src={itemSrc(TASK_STICKER[t.kind] ?? 'coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
                     <span className="task-body">
                       <strong>{t.title}</strong>
                       <span className="muted small">{t.detail}</span>
@@ -248,47 +248,44 @@ export function TodayPage() {
 function GiftModal({ item, onWear, onLater }: { item: WardrobeItem; onWear: () => void; onLater: () => void }) {
   const [open, setOpen] = useState(false);
   // 무대 위 말풍선이나 애니메이션 층에 가리지 않도록 화면 맨 위에 띄운다
-  return createPortal(
-    <div className="gift-backdrop" role="dialog" aria-modal="true" aria-label="선물이 도착했어요">
-      <div className="gift-card">
-        {!open ? (
-          <>
-            <p className="gift-title">선물이 도착했어요!</p>
-            <button
-              className="gift-box"
-              onClick={() => {
-                setOpen(true);
-                confetti(60);
-              }}
-              aria-label="선물 열기"
-            >
-              <Gift size={88} strokeWidth={1.6} />
+  return (
+    <Dialog backdrop="gift-backdrop" className="gift-card" label="선물이 도착했어요" onClose={onLater}>
+      {!open ? (
+        <>
+          <p className="gift-title">선물이 도착했어요!</p>
+          <button
+            className="gift-box"
+            onClick={() => {
+              setOpen(true);
+              confetti(60);
+            }}
+            aria-label="선물 열기"
+          >
+            <Gift size={88} strokeWidth={1.6} />
+          </button>
+          <p className="muted small">눌러서 열어 보세요</p>
+        </>
+      ) : (
+        <>
+          <div className="gift-burst" aria-hidden>
+            {Array.from({ length: 12 }).map((_, i) => (
+              <i key={i} style={{ transform: `rotate(${i * 30}deg)` }} />
+            ))}
+          </div>
+          <img className={`gift-item ${item.slot === 'bg' ? 'gift-item-bg' : ''}`} src={item.slot === 'bg' ? bgSrc(item.id) : itemSrc(item.id)} alt="" />
+          <p className="gift-title">{item.name}</p>
+          <p className="gift-story">{item.story}</p>
+          <div className="row center">
+            <button className="btn btn--primary" onClick={onWear}>
+              {item.slot === 'bg' ? '배경 바꾸기' : '바로 입어 보기'}
             </button>
-            <p className="muted small">눌러서 열어 보세요</p>
-          </>
-        ) : (
-          <>
-            <div className="gift-burst" aria-hidden>
-              {Array.from({ length: 12 }).map((_, i) => (
-                <i key={i} style={{ transform: `rotate(${i * 30}deg)` }} />
-              ))}
-            </div>
-            <img className={`gift-item ${item.slot === 'bg' ? 'gift-item-bg' : ''}`} src={item.slot === 'bg' ? bgSrc(item.id) : itemSrc(item.id)} alt="" />
-            <p className="gift-title">{item.name}</p>
-            <p className="gift-story">{item.story}</p>
-            <div className="row center">
-              <button className="btn btn--primary" onClick={onWear}>
-                {item.slot === 'bg' ? '배경 바꾸기' : '바로 입어 보기'}
-              </button>
-              <button className="btn btn--ghost" onClick={onLater}>
-                나중에
-              </button>
-            </div>
-          </>
-        )}
-      </div>
-    </div>,
-    document.body,
+            <button className="btn btn--ghost" onClick={onLater}>
+              나중에
+            </button>
+          </div>
+        </>
+      )}
+    </Dialog>
   );
 }
 
