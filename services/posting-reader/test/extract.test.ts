@@ -55,7 +55,7 @@ test('원티드: 페이지 데이터에서 칸별로 꺼낸다', () => {
 
 test('그림으로만 올린 공고는 쓸 수 없다고 본다', () => {
   const site = SITES.find((s) => s.id === 'saramin')!;
-  const p = postingFromHtml('u', site, '<div><img src="a.jpg"><img src="b.jpg"><p>채용공고 상세</p></div>');
+  const p = postingFromHtml('https://www.saramin.co.kr/zf_user/jobs/relay/view?rec_idx=1', site, '<div><img src="/upload/a.jpg"><img src="/upload/b.jpg"><p>채용공고 상세</p></div>');
   assert.equal(isUsable(p), false);
   assert.equal(p.images, 2);
 });
@@ -63,4 +63,25 @@ test('그림으로만 올린 공고는 쓸 수 없다고 본다', () => {
 test('toPostingText: 구역이 둘 이상이면 머리표를 붙여 정리한다', () => {
   const t = toPostingText({ url: '', source: '', title: '', images: 0, text: '', sections: { requirements: '- Java', duties: '- API' } });
   assert.equal(t, '[주요 업무]\n- API\n\n[자격요건]\n- Java');
+});
+
+test('홈페이지 찾기: 사람인 "홈페이지" 표기, 잡코리아 홈 버튼, 채용 사이트와 SNS는 제외', async () => {
+  const { findHomepage } = await import('../src/homepage.ts');
+  assert.equal(findHomepage('<dt>홈페이지</dt><dd><a href="http://www.aladin.co.kr" target="_blank">www.aladin.co.kr</a></dd>'), 'http://www.aladin.co.kr');
+  assert.equal(findHomepage('<a href="http://www.gimgane.co.kr" class="button button-home" target="_blank">'), 'http://www.gimgane.co.kr');
+  assert.equal(findHomepage('<a href="https://www.instagram.com/x">홈페이지</a>'), null);
+  assert.equal(findHomepage('<p>홈페이지 www.saramin.co.kr</p>'), null);
+});
+
+test('공고 그림: 내용 그림만 고르고 로고와 아이콘은 뺀다', async () => {
+  const { contentImages } = await import('../src/extract.ts');
+  const html = '<img src="https://file1.jobkorea.co.kr/Mng/2026/10/ktis100_1015_1(1).jpg"><img src="https://file1.jobkorea.co.kr/Mng/2026/10/ktis100_1015_1(1).jpg"><img src="/images/logo.png"><img src="https://x.com/ico_star.png"><img width="16" src="https://x.com/dot.gif"><img src="data:image/png;base64,AAA">';
+  assert.deepEqual(contentImages(html, 'https://www.jobkorea.co.kr/Recruit/GI_Read_Comt_Ifrm?Gno=1'), ['https://file1.jobkorea.co.kr/Mng/2026/10/ktis100_1015_1(1).jpg']);
+});
+
+test('회사 규모: 기업구분이 있으면 그대로, 없으면 사원 수로 짐작', async () => {
+  const { findCompanySize } = await import('../src/homepage.ts');
+  assert.deepEqual(findCompanySize('<dt>사원수</dt><dd>80명</dd><dt>기업구분</dt><dd>중소기업</dd>'), { size: '중소기업', employees: 80 });
+  assert.deepEqual(findCompanySize('<span>사원수 1,520명</span>'), { size: '대기업', employees: 1520 });
+  assert.deepEqual(findCompanySize('<p>회사 소개</p>'), { size: null, employees: null });
 });
