@@ -1,6 +1,6 @@
 import { ArrowLeft, Mic, RotateCcw, Square, Timer } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { analyzeSpeech, digestProfile, observeAnswer, practiceQuestFor, updateWeaknessMap, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { analyzeSpeech, digestProfile, markWritingHabits, observeAnswer, practiceQuestFor, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, uid, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -34,6 +34,11 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const avg = (f: (m: SpeechMetrics) => number) => Math.round((first.reduce((s, a) => s + f(a.metrics), 0) / Math.max(1, first.length)) * 10) / 10;
   const fillerTop = new Map<string, number>();
   first.forEach((a) => a.metrics.fillers.forEach((f) => fillerTop.set(f.word, (fillerTop.get(f.word) ?? 0) + f.count)));
+  // 글로 답한 문항에서도 보이는 군말과 흐린 말끝
+  const written = allFirst.filter((a) => a.typed).map((a) => writingHabits(a.transcript));
+  const writtenTop = new Map<string, number>();
+  written.forEach((h) => h.fillers.forEach((f) => writtenTop.set(f.word, (writtenTop.get(f.word) ?? 0) + f.count)));
+  const writtenHedges = written.reduce((x, h) => x + h.hedgeCount, 0);
   const s = session.summary;
 
   const resummarize = async () => {
@@ -137,6 +142,19 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
                 ))}
               </div>
             )}
+            {typedCount > 0 && (writtenTop.size > 0 || writtenHedges > 0) && (
+              <>
+                <h4>글에서도 보인 습관</h4>
+                <div className="chips">
+                  {[...writtenTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([w, c]) => (
+                    <span key={w} className="chip static">
+                      “{w}” {c}번
+                    </span>
+                  ))}
+                  {writtenHedges > 0 && <span className="chip static">흐린 말끝 {writtenHedges}번</span>}
+                </div>
+              </>
+            )}
             <h3>다음에 연습할 것</h3>
             <ul>
               {s.nextPracticePlan.map((p) => (
@@ -236,6 +254,23 @@ function NextStep({ session, answers }: { session: InterviewSession; answers: An
   );
 }
 
+/** 글 답변은 글에서 센 군말과 흐린 말끝만 칠한다 */
+function highlightWritten(text: string) {
+  return markWritingHabits(text).map((s, i) => (s.kind === 'filler' ? <mark key={i}>{s.text}</mark> : s.kind === 'hedge' ? <mark key={i} className="hedge">{s.text}</mark> : s.text));
+}
+
+function WrittenChips({ text }: { text: string }) {
+  const h = writingHabits(text);
+  return (
+    <div className="chips">
+      <span className="chip static">글로 답했어요</span>
+      <span className={`chip static ${h.fillerTotal >= 2 ? 'warn' : ''}`}>군말 {h.fillerTotal}번</span>
+      <span className={`chip static ${h.hedgeCount >= 2 ? 'warn' : ''}`}>흐린 말끝 {h.hedgeCount}번</span>
+      <span className={`chip static ${h.hasResult ? '' : 'warn'}`}>{h.hasResult ? '결과 문장 있어요' : '결과 문장 없어요'}</span>
+    </div>
+  );
+}
+
 function highlight(text: string, m: SpeechMetrics) {
   const words = new Set(m.fillers.map((f) => f.word));
   return text.split(/(\s+)/).map((tok, i) => (words.has(tok.replace(/[.,]$/, '')) || /^(으*음+|어+|아{2,})$/.test(tok) ? <mark key={i}>{tok}</mark> : tok));
@@ -273,10 +308,10 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
       <h3 className="q-text-sm">{a.question.text}</h3>
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
-      {a.typed ? <p className="muted small">글로 답한 문항이에요.</p> : <MetricChips m={a.metrics} />}
+      {a.typed ? <WrittenChips text={a.transcript} /> : <MetricChips m={a.metrics} />}
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
       <blockquote className="transcript">
-        {a.transcript ? highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics) : <span className="muted">(인식된 답변 없음)</span>}
+        {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}
       </blockquote>
       {!a.typed && a.metrics.notes.length > 0 && (
         <ul className="notes">
@@ -290,7 +325,8 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
         <div className="feedback">
           <div className="mini-scores">
             <span>내용 {fb.contentScore}</span>
-            <span>전달 {fb.deliveryScore}</span>
+            {/* 글 답변에는 소리가 없어 전달 점수를 보여 주지 않는다 */}
+            {!a.typed && <span>전달 {fb.deliveryScore}</span>}
             <span>적합도 {fb.fitScore}</span>
           </div>
           <p>{fb.summary}</p>
@@ -408,9 +444,9 @@ function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempt
 }
 
 function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
-  // 둘 다 말로 답했을 때만 말하기 지표를 견준다
+  // 둘 다 말로 답했을 때만 말하기 지표를 견주고, 둘 다 글로 답했으면 글에서도 보이는 습관을 견준다
   const spoken = !before.typed && !after.typed;
-  const rows: [string, number, number, boolean][] = spoken
+  const rows: [string, number | string, number | string, boolean | null][] = spoken
     ? [
         ['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true],
         ['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false],
@@ -418,6 +454,13 @@ function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord 
         ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, false],
       ]
     : [];
+  if (before.typed && after.typed) {
+    const b = writingHabits(before.transcript);
+    const a = writingHabits(after.transcript);
+    rows.push(['군말', b.fillerTotal, a.fillerTotal, false], ['흐린 말끝', b.hedgeCount, a.hedgeCount, false]);
+    const result = (h: typeof a) => (h.hasResult ? '있어요' : '없어요');
+    rows.push(['결과 문장', result(b), result(a), b.hasResult === a.hasResult ? null : a.hasResult]);
+  }
   if (before.feedback && after.feedback) rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, true]);
   if (!rows.length) return null;
   return (
@@ -431,7 +474,8 @@ function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord 
       </thead>
       <tbody>
         {rows.map(([label, b, a, higherBetter]) => {
-          const better = higherBetter ? a > b : a < b;
+          // 결과 문장처럼 글자로 견주는 줄은 생겼으면 나아진 것으로 본다
+          const better = typeof higherBetter !== 'boolean' ? false : typeof a === 'string' || typeof b === 'string' ? higherBetter : higherBetter ? a > b : a < b;
           return (
             <tr key={label}>
               <td>{label}</td>

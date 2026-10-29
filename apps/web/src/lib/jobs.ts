@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { companyName, hasInterest, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
+import { companyName, hasInterest, isGoalJob, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
 import { readInbox, writeInbox, type InboxItem } from './store.ts';
 import { toast } from './celebrate.ts';
 
@@ -74,6 +74,8 @@ async function recommendCached(interest: JobInterest, fresh = false) {
   return jobs;
 }
 
+const goalKey = (goals: Goal[]) => goals.map((g) => g.posting?.url ?? `${g.company}|${g.role}`).join('\n');
+
 /** 나에게 맞는 공고 목록 */
 export function useRecommended(profile: Profile, goals: Goal[]) {
   const interest = jobInterest(profile, goals);
@@ -84,12 +86,13 @@ export function useRecommended(profile: Profile, goals: Goal[]) {
     let alive = true;
     setState((s) => ({ ...s, loading: true, error: '' }));
     recommendCached(interest)
-      .then((jobs) => alive && setState({ jobs: jobs.map((j) => withExperienceReason(j, profile.experiences)), error: '', loading: false }))
+      // 이미 목표로 만든 공고는 다시 추천하지 않는다
+      .then((jobs) => alive && setState({ jobs: jobs.filter((j) => !isGoalJob(j, goals)).map((j) => withExperienceReason(j, profile.experiences)), error: '', loading: false }))
       .catch((e: Error) => alive && setState({ jobs: null, error: e.message, loading: false }));
     return () => {
       alive = false;
     };
-  }, [key]);
+  }, [key, goalKey(goals)]);
   return { ...state, interest };
 }
 
@@ -116,6 +119,37 @@ function writeWatch(w: Watch) {
   }
 }
 
+// "나에게 맞는 공고를 찾았어요"는 하나만 두고 개수와 시각을 바꿔 넣는다
+const START_ID = 'jobs-start';
+function putStartNote(count: number, at: string) {
+  const list = readInbox();
+  const prev = list.find((i) => i.id === START_ID || i.id.startsWith(`${START_ID}-`));
+  const title = `나에게 맞는 공고 ${count}개를 찾았어요`;
+  const note: InboxItem = {
+    id: START_ID,
+    kind: 'info',
+    at,
+    title,
+    body: '앞으로 맞는 공고가 새로 올라오면 여기로 알려 드릴게요.',
+    url: '#/jobs',
+    // 이미 읽은 알림은 개수가 바뀔 때만 다시 안 읽음으로 둔다
+    ...(prev?.read && prev.title === title ? { read: true } : {}),
+  };
+  writeInbox([note, ...list.filter((i) => i.id !== START_ID && !i.id.startsWith(`${START_ID}-`))]);
+}
+
+/** 예전에 관심사가 바뀔 때마다 쌓인 "공고를 찾았어요" 알림을 가장 최근 것 하나로 줄인다 */
+function tidyStartNotes() {
+  const list = readInbox();
+  const old = list.filter((i) => i.id.startsWith(`${START_ID}-`));
+  if (!old.length) return;
+  const latest = list.filter((i) => i.id === START_ID || old.includes(i)).sort((a, b) => b.at.localeCompare(a.at))[0];
+  const rest = list.filter((i) => i.id !== START_ID && !old.includes(i));
+  // 그중 하나라도 읽었으면 읽은 것으로 둔다
+  const read = list.some((i) => (i.id === START_ID || old.includes(i)) && i.read);
+  writeInbox([...rest, { ...latest, id: START_ID, ...(read ? { read: true } : {}) }].sort((a, b) => b.at.localeCompare(a.at)));
+}
+
 function addInbox(items: InboxItem[]) {
   if (!items.length) return;
   const list = readInbox();
@@ -124,6 +158,7 @@ function addInbox(items: InboxItem[]) {
 }
 
 let running = false;
+let deferred: (() => void) | null = null;
 /**
  * 앱을 열 때와 켜 둔 동안 30분마다 부른다.
  * - 지난 확인 뒤에 새로 모인, 나와 맞는 공고를 알림함에 넣는다
@@ -132,6 +167,22 @@ let running = false;
  */
 export async function checkInbox(profile: Profile, goals: Goal[], dailyTime?: string | null, jobsOn = true) {
   if (running) return;
+  tidyStartNotes();
+  // 시작 흐름에서 칩을 고르는 동안은 관심사가 계속 바뀌니, 흐름을 마치고 나서 확인한다
+  // (앱은 관심사가 바뀔 때마다 부르니, 마지막으로 받은 값으로 확인하면 된다)
+  if (location.hash.startsWith('#/start')) {
+    const first = !deferred;
+    deferred = () => void checkInbox(profile, goals, dailyTime, jobsOn);
+    if (first)
+      window.addEventListener('hashchange', function later() {
+        if (location.hash.startsWith('#/start')) return;
+        window.removeEventListener('hashchange', later);
+        const run = deferred;
+        deferred = null;
+        run?.();
+      });
+    return;
+  }
   running = true;
   try {
     const now = new Date();
@@ -152,19 +203,10 @@ export async function checkInbox(profile: Profile, goals: Goal[], dailyTime?: st
     const seen = new Set(watch?.seen ?? []);
 
     if (!watch || watch.interestKey !== key) {
-      if (jobs.length)
-        addInbox([
-          {
-            id: `jobs-start-${key.length}-${now.getTime()}`,
-            kind: 'info',
-            at: now.toISOString(),
-            title: `나에게 맞는 공고 ${jobs.length}개를 찾았어요`,
-            body: '앞으로 맞는 공고가 새로 올라오면 여기로 알려 드릴게요.',
-            url: '#/jobs',
-          },
-        ]);
+      const mine = jobs.filter((j) => !isGoalJob(j, goals));
+      if (mine.length) putStartNote(mine.length, now.toISOString());
     } else {
-      const fresh = jobs.filter((j) => j.score >= 30 && !seen.has(j.id) && Date.parse(j.collectedAt) > since.getTime()).slice(0, 10);
+      const fresh = jobs.filter((j) => j.score >= 30 && !isGoalJob(j, goals) && !seen.has(j.id) && Date.parse(j.collectedAt) > since.getTime()).slice(0, 10);
       addInbox(
         fresh.map((j) => ({
           id: `job-${j.id}`,

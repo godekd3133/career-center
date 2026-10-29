@@ -13,6 +13,7 @@ import type {
   ProviderStatus,
   SessionSummary,
   SpeechMetrics,
+  PostingFromImage,
 } from '@cc/core';
 
 import { deviceHeader, rememberTrial } from './trial.ts';
@@ -60,6 +61,9 @@ export const api = {
     if (!res.ok) throw new Error(OFFLINE);
     return res.json();
   },
+  /** 그림으로 올린 채용공고를 AI가 글로 옮긴다 */
+  postingImage: (provider: ProviderId, company: string, role: string, images: string[], signal?: AbortSignal) =>
+    post<PostingFromImage>('/api/posting-image', { provider, company, role, images: images.slice(0, 6) }, signal),
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal) =>
     post<CompanyInsight>('/api/research', { provider, target, profileDigest }, signal),
   questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal) =>

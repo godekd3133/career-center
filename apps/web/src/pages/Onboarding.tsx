@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
-import { applyOnboardingAnswer, ONBOARDING_STEPS, profileCompleteness, resumeLines, type OnboardingStep, type Profile } from '@cc/core';
+import { applyOnboardingAnswer, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
@@ -59,6 +59,10 @@ export function StepInput({ step, profile, setProfile, onPicked }: { step: Onboa
     if (parts.length) set(Array.from(new Set([...list, ...parts])));
     setDraft('');
   };
+  if (step.kind === 'roles') return <RolePicker profile={profile} setProfile={setProfile} onPicked={onPicked} />;
+  // 도구와 자격증은 고른 직무의 직군에 맞춰 추천한다
+  const options = step.field === 'skills' ? toolSuggestions(profile.desiredRoles).map((v) => ({ value: v, label: v })) : (step.options ?? []);
+  const placeholder = step.field === 'motivation' ? `예: ${motivationExample(profile.desiredRoles)}` : step.placeholder;
   return (
     <>
       {step.kind === 'single' && (
@@ -80,7 +84,7 @@ export function StepInput({ step, profile, setProfile, onPicked }: { step: Onboa
       {(step.kind === 'multi' || step.kind === 'tags') && (
         <>
           <div className="chips">
-            {[...(step.options ?? []).map((o) => o.value), ...list.filter((v) => !(step.options ?? []).some((o) => o.value === v))].map((opt) => (
+            {[...options.map((o) => o.value), ...list.filter((v) => !options.some((o) => o.value === v))].map((opt) => (
               <button key={opt} className={`chip ${list.includes(opt) ? 'selected' : ''}`} onClick={() => toggle(opt)}>
                 {opt}
               </button>
@@ -109,11 +113,87 @@ export function StepInput({ step, profile, setProfile, onPicked }: { step: Onboa
       )}
       {step.kind === 'text' &&
         (step.field === 'motivation' ? (
-          <textarea rows={3} value={String(value)} placeholder={step.placeholder} onChange={(e) => set(e.target.value)} />
+          <textarea rows={3} value={String(value)} placeholder={placeholder} onChange={(e) => set(e.target.value)} />
         ) : (
-          <input value={String(value)} placeholder={step.placeholder} onChange={(e) => set(e.target.value)} />
+          <input value={String(value)} placeholder={placeholder} onChange={(e) => set(e.target.value)} />
         ))}
     </>
+  );
+}
+
+/**
+ * 하고 싶은 일 고르기: 분야를 먼저 고르면 그 분야의 세부 직무가 열린다.
+ * 여러 분야에서 여러 직무를 골라도 되고, 직접 쓸 수도 있다.
+ */
+function RolePicker({ profile, setProfile, onPicked }: { profile: Profile; setProfile: (p: Profile) => void; onPicked?: () => void }) {
+  const roles = profile.desiredRoles;
+  const [open, setOpen] = useState<string>(() => familiesOf(roles)[0]?.id ?? '');
+  const [draft, setDraft] = useState('');
+  const set = (next: string[]) => setProfile({ ...profile, desiredRoles: next, updatedAt: new Date().toISOString() });
+  const toggle = (r: string) => set(roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r]);
+  const fam = ROLE_FAMILIES.find((f) => f.id === open);
+  const custom = roles.filter((r) => !ROLE_FAMILIES.some((f) => f.roles.includes(r)));
+  const add = () => {
+    const parts = draft.split(',').map((x) => x.trim()).filter(Boolean);
+    if (parts.length) set([...new Set([...roles, ...parts])]);
+    setDraft('');
+  };
+  return (
+    <div className="role-picker">
+      <div className="chips families">
+        {ROLE_FAMILIES.map((f) => {
+          const n = f.roles.filter((r) => roles.includes(r)).length;
+          return (
+            <button key={f.id} className={`chip ${open === f.id ? 'selected' : ''} ${n ? 'has-pick' : ''}`} onClick={() => setOpen(open === f.id ? '' : f.id)} aria-expanded={open === f.id}>
+              {f.label}
+              {n > 0 && <span className="pick-count">{n}</span>}
+            </button>
+          );
+        })}
+      </div>
+      {fam && (
+        <div className="role-sub">
+          <p className="muted small">{fam.label}에서 하고 싶은 일을 골라 주세요.</p>
+          <div className="chips">
+            {fam.roles.map((r) => (
+              <button key={r} className={`chip ${roles.includes(r) ? 'selected' : ''}`} onClick={() => toggle(r)}>
+                {r}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+      {custom.length > 0 && (
+        <div className="chips">
+          {custom.map((r) => (
+            <button key={r} className="chip selected" onClick={() => toggle(r)}>
+              {r}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="row">
+        <input
+          value={draft}
+          placeholder="찾는 직무가 없으면 직접 써 주세요"
+          onChange={(e) => setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              add();
+            }
+          }}
+        />
+        <button className="btn" onClick={add} disabled={!draft.trim()}>
+          추가
+        </button>
+      </div>
+      {onPicked && !roles.length && (
+        <button className="link-btn" onClick={onPicked}>
+          아직 잘 모르겠어요
+        </button>
+      )}
+    </div>
   );
 }
 

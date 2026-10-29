@@ -60,6 +60,8 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'wa
     await new Promise<void>((resolve) => {
       audio.onended = () => resolve();
       audio.onerror = () => resolve();
+      // stopSpeaking()으로 멈추면 끝난 것으로 본다 (건너뛰기)
+      audio.onpause = () => resolve();
       audio.play().catch(() => resolve());
     });
     URL.revokeObjectURL(url);

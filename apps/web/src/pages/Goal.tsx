@@ -4,6 +4,8 @@ import { useEffect, useRef, useState } from 'react';
 import {
   digestProfile,
   applyQuestToGaps,
+  gapChange,
+  joinWithJosa,
   inResume,
   toggleResume,
   finalizeRoadmap,
@@ -17,7 +19,7 @@ import {
 } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
-import { useJourney, currentStage, STAGES, type StageKey } from '../lib/journey.ts';
+import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { InsightView } from '../components/InsightView.tsx';
 import { Coach } from '../components/Character.tsx';
@@ -60,12 +62,13 @@ export function GoalPage({ goalId }: { goalId: string }) {
     sessionsDone: sessions.filter((s) => s.answers.length).length,
   };
   const now = currentStage(goal, counts);
+  const progress = stageProgress(goal, counts);
   const shown = open ?? now;
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
   const dday = goal.interviewDate ? Math.ceil((Date.parse(goal.interviewDate) - Date.now()) / 86400000) : null;
 
   const summary: Record<StageKey, string> = {
-    research: goal.research ? `${eul(goal.research.talentTraits.slice(0, 3).map((t) => t.trait).join(', '))} 중요하게 봐요` : '',
+    research: goal.research?.talentTraits.length ? `${joinWithJosa(goal.research.talentTraits.slice(0, 3).map((t) => t.trait), '을', '를')} 중요하게 봐요` : '',
     compare: goal.roadmap ? `채운 곳 ${goal.roadmap.gaps.filter((g) => g.coverage === 'covered').length}개, 채울 곳 ${goal.roadmap.gaps.filter((g) => g.coverage !== 'covered').length}개` : '',
     prepare: quests.length ? `과제 ${counts.questsDone}개 끝, ${counts.questsActive}개 진행 중` : '',
     practice: counts.sessionsDone ? `모의면접 ${counts.sessionsDone}번 했어요` : '',
@@ -94,8 +97,8 @@ export function GoalPage({ goalId }: { goalId: string }) {
 
       <ol className="journey">
         {STAGES.map((s, i) => {
-          const idx = STAGES.findIndex((x) => x.key === now);
-          const state = i < idx ? 'done' : i === idx ? 'now' : 'next';
+          // 끝난 단계만 초록 체크, 결과는 있지만 할 일이 남은 단계는 하는 중으로 따로 보여 준다
+          const state = s.key === now ? 'now' : progress[s.key] === 'done' ? 'done' : progress[s.key] === 'doing' ? 'doing' : 'next';
           const isOpen = shown === s.key;
           return (
             <li key={s.key} className={`stage stage--${state} ${isOpen ? 'open' : ''}`}>
@@ -103,12 +106,26 @@ export function GoalPage({ goalId }: { goalId: string }) {
                 <span className="stage-dot">{state === 'done' ? <Check size={26} strokeWidth={3.5} /> : i + 1}</span>
                 <span className="stage-title">
                   <strong>{s.title}</strong>
-                  <span className="muted small">{summary[s.key] || s.hint}</span>
+                  <span className="muted small">
+                    {state === 'doing' && <span className="stage-doing">하는 중</span>}
+                    {summary[s.key] || s.hint}
+                  </span>
                 </span>
               </button>
               {isOpen && (
                 <div className="stage-body">
-                  {s.key === 'research' && <ResearchStage goal={goal} onDone={(research) => updateGoal({ research })} onPosting={(postingText) => updateGoal({ postingText })} />}
+                  {s.key === 'research' && (
+                    <ResearchStage
+                      goal={goal}
+                      onDone={(research) => {
+                        updateGoal({ research });
+                        // 결과를 먼저 읽을 수 있게 ①을 펼친 채로 둔다
+                        setOpen('research');
+                      }}
+                      onPosting={(postingText) => updateGoal({ postingText })}
+                      onNext={() => setOpen('compare')}
+                    />
+                  )}
                   {s.key === 'compare' && <CompareStage goal={goal} cards={j.cards} onDone={(roadmap, newQuests) => {
                     updateGoal({ roadmap });
                     j.setQuests((list) => [...list.filter((q) => !(q.goalId === goal.id && q.status === 'suggested')), ...newQuests]);
@@ -162,13 +179,6 @@ function Waiting({ text, onCancel }: { text: string; onCancel: () => void }) {
   );
 }
 
-/** 받침에 맞춰 을/를을 붙인다 */
-function eul(word: string) {
-  const c = word.trim().charCodeAt(word.trim().length - 1);
-  if (c < 0xac00 || c > 0xd7a3) return `${word}을(를)`;
-  return `${word}${(c - 0xac00) % 28 ? '을' : '를'}`;
-}
-
 function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): InterviewTarget {
   // 실제 면접에서 받은 질문(복기)도 기출로 함께 넘긴다
   const debriefQs = (goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => `${q.text} (${d.round}에서 실제로 받은 질문)`));
@@ -176,7 +186,7 @@ function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): InterviewTa
   return { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes, interviewType: 'mixed', questionCount: 6, ...extra };
 }
 
-function ResearchStage({ goal, onDone, onPosting }: { goal: Goal; onDone: (r: NonNullable<Goal['research']>) => void; onPosting: (text: string) => void }) {
+function ResearchStage({ goal, onDone, onPosting, onNext }: { goal: Goal; onDone: (r: NonNullable<Goal['research']>) => void; onPosting: (text: string) => void; onNext: () => void }) {
   const [paste, setPaste] = useState('');
   const [settings] = useSettings();
   const j = useJourney();
@@ -189,9 +199,16 @@ function ResearchStage({ goal, onDone, onPosting }: { goal: Goal; onDone: (r: No
       {goal.research ? (
         <>
           <InsightView insight={goal.research} company={goal.company} />
-          <button className="btn btn--ghost btn--sm" onClick={research}>
-            다시 알아보기
-          </button>
+          <div className="row">
+            {!goal.roadmap && (
+              <button className="btn btn--primary" onClick={onNext}>
+                나와 비교하기로 넘어가기
+              </button>
+            )}
+            <button className="btn btn--ghost btn--sm" onClick={research}>
+              다시 알아보기
+            </button>
+          </div>
         </>
       ) : (
         <>
@@ -469,13 +486,24 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
   // 갭(공고 해독)도 함께 갱신
   const finish = (patch: Partial<Quest>, card?: Experience) => {
     const doneQuest = { ...q, ...patch } as Quest;
+    let change = { covered: 0, improved: 0 };
     if (goal.roadmap) {
       const roadmap = applyQuestToGaps(goal.roadmap, doneQuest, card);
+      change = gapChange(goal.roadmap, roadmap);
       j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, roadmap } : g)));
     }
     onDone(patch);
     confetti();
-    toast('과제를 끝냈어요!', card ? '경험 카드도 생겼어요' : '실행력이 올랐어요');
+    toast(
+      '과제를 끝냈어요!',
+      change.covered > 0
+        ? `나와 비교하기에서 채운 곳이 ${change.covered}개 늘었어요`
+        : change.improved > 0
+          ? '비어 있던 곳이 조금 채워졌어요'
+          : card
+            ? '경험 카드도 생겼어요'
+            : '실행력이 올랐어요',
+    );
   };
 
   if (q.category === 'practice')

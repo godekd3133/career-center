@@ -426,7 +426,7 @@ function DdayView({ goal }: { goal: Goal }) {
   return (
     <>
       <h3>{plan.daysLeft === 0 ? '오늘이 면접이에요' : `면접까지 ${plan.daysLeft}일`}</h3>
-      <ol className="dday">
+      <ol className="dday-plan">
         {plan.steps.map((s) => {
           const isToday = plan.todayStep?.offset === s.offset;
           return (
@@ -434,10 +434,12 @@ function DdayView({ goal }: { goal: Goal }) {
               <span className="dday-badge">{s.offset === 0 ? 'D-Day' : `D-${s.offset}`}</span>
               <div>
                 <strong>
-                  {s.done && <Check size={15} strokeWidth={3} className="inline-ok" />} {s.title}
+                  {s.done && <Check size={15} strokeWidth={3} className="inline-ok" />}
+                  {s.done ? ' ' : ''}
+                  {s.title}
                 </strong>
                 <div className="small muted">
-                  {s.detail} {WHERE[s.action] && !s.done ? `${WHERE[s.action]}할 수 있어요.` : ''}
+                  {s.detail} {WHERE[s.action] && !s.done ? `${WHERE[s.action]} 할 수 있어요.` : ''}
                 </div>
                 {s.action === 'warmup' && plan.daysLeft === 0 && goal.research && (
                   <button className="btn btn--primary btn--sm" onClick={startWarmup}>

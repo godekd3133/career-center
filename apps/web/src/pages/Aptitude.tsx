@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
-import { generateAptitudeSet, scoreAptitude, type AptitudeQuestion, type AptitudeResult } from '@cc/core';
-import { uid, useTests } from '../lib/store.ts';
+import { APTITUDE_LABEL, generateAptitudeSet, scoreAptitude, updateWeaknessFromAptitude, type AptitudeKind, type AptitudeQuestion, type AptitudeResult } from '@cc/core';
+import { uid, useTests, useWeakness } from '../lib/store.ts';
+import { go, useRoute } from '../lib/router.ts';
+import { ExamRunner } from './Exam.tsx';
+import { GamePage } from './Games.tsx';
 
 const TOTAL_SEC = 12 * 60;
 
+/** #/practice/aptitude/exam/gsat, /drill/figure,logic, /game/memory 는 여기서 나눈다 */
 export function AptitudePage() {
+  const [, , sub, arg = ''] = useRoute();
+  if (sub === 'exam') return <ExamRunner key={arg} formatId={arg} />;
+  if (sub === 'drill') return <ExamRunner key={arg} kinds={arg.split(',').filter((k): k is AptitudeKind => k in APTITUDE_LABEL)} />;
+  if (sub === 'game') return <GamePage key={arg} id={arg} />;
+  return <GeneralAptitude />;
+}
+
+function GeneralAptitude() {
   const [, setTests] = useTests();
+  const [, setWeakness] = useWeakness();
   const [questions, setQuestions] = useState<AptitudeQuestion[] | null>(null);
   const [i, setI] = useState(0);
   const [picks, setPicks] = useState<Record<string, { choice: number; ms: number }>>({});
@@ -17,6 +30,7 @@ export function AptitudePage() {
     if (!questions) return;
     const r = scoreAptitude(questions, p);
     setResult(r);
+    setWeakness((m) => updateWeaknessFromAptitude(m, r));
     setTests((list) => [{ id: uid(), kind: 'aptitude' as const, createdAt: new Date().toISOString(), score: Math.round((r.correct / r.total) * 100), detail: r }, ...list].slice(0, 50));
   };
 
@@ -90,7 +104,12 @@ export function AptitudePage() {
           );
         })}
         <div className="row">
-          <button className="btn btn--primary" onClick={start}>
+          {result.byKind.some((k) => k.correct < k.total) ? (
+            <button className="btn btn--primary" onClick={() => go(`practice/aptitude/drill/${result.byKind.filter((k) => k.correct < k.total).map((k) => k.kind).join(',')}`)}>
+              틀린 유형만 다시 풀기
+            </button>
+          ) : null}
+          <button className="btn" onClick={start}>
             새 문제로 다시
           </button>
           <a className="btn btn--ghost" href="#/practice">

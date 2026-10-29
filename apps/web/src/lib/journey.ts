@@ -38,6 +38,36 @@ export function currentStage(goal: Goal, args: { questsDone: number; questsActiv
   return 'interview';
 }
 
+export type StageProgress = 'done' | 'doing' | 'todo';
+
+/**
+ * 단계마다 끝났는지, 하는 중인지. 결과만 있고 할 일이 남았으면 하는 중으로 본다
+ * (비교는 했지만 채울 곳이 남음, 과제를 담았지만 아직 안 끝냄).
+ */
+export function stageProgress(goal: Goal, args: { questsDone: number; questsActive: number; sessionsDone: number }): Record<StageKey, StageProgress> {
+  const gaps = goal.roadmap?.gaps ?? [];
+  const today = new Date().toISOString().slice(0, 10);
+  const debriefs = goal.debriefs ?? [];
+  // 다음 면접 날짜가 잡혀 있으면 그 면접을 보고 복기했는지로 판단한다(지난 차수 복기만으로는 끝이 아니다)
+  const interviewed = goal.interviewDate ? goal.interviewDate < today || debriefs.some((d) => d.date >= goal.interviewDate) : debriefs.length > 0;
+  return {
+    research: goal.research ? 'done' : 'todo',
+    compare: !goal.roadmap ? 'todo' : gaps.every((g) => g.coverage === 'covered') ? 'done' : 'doing',
+    prepare: args.questsActive > 0 ? 'doing' : args.questsDone > 0 ? 'done' : 'todo',
+    practice: args.sessionsDone > 0 ? 'done' : 'todo',
+    interview: interviewed ? 'done' : goal.interviewDate ? 'doing' : 'todo',
+  };
+}
+
+/** 목표 카드에 붙이는 한 줄 상태 */
+export function goalStatusLine(goal: Goal, args: { questsDone: number; questsActive: number; sessionsDone: number }): string {
+  if (!goal.research) return '여정 시작 전';
+  const total = args.questsDone + args.questsActive;
+  if (total) return `준비 과제 ${args.questsDone}/${total}`;
+  const now = STAGES.find((s) => s.key === currentStage(goal, args))!;
+  return `${now.title} 차례예요`;
+}
+
 export function statDelta(now: GrowthStats, before: GrowthStats): Partial<Record<keyof GrowthStats, number>> {
   const out: Partial<Record<keyof GrowthStats, number>> = {};
   (Object.keys(now) as (keyof GrowthStats)[]).forEach((k) => {
