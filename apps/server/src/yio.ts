@@ -1,5 +1,6 @@
-import { careerFits, careerOf, cleanTitle, dedupeJobs, sameJob, interestQueries, rankJobs, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
+import { careerFits, careerOf, cleanTitle, filled, dedupeJobs, sameJob, interestQueries, rankJobs, type CompanySize, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
 import { ProviderError } from './providers/types.ts';
+import { companyChecked, companyKey, companySizeOf, learnCompany } from './logos.ts';
 
 /**
  * YIO 공고 읽기 (읽기 전용).
@@ -63,8 +64,8 @@ function toPosting(j: YioJob): JobPosting {
     id: j.id,
     company: j.company.trim(),
     role: cleanTitle(j.title, j.company),
-    location: j.location || '',
-    employment: j.employment || '',
+    location: filled(j.location),
+    employment: filled(j.employment),
     career: careerOf(pos?.career ?? '', j.title),
     fields: fieldsOf(j),
     skills,
@@ -142,7 +143,12 @@ setInterval(wakeReader, 10 * 60_000).unref();
 /** 원문을 읽을 수 있는 채용 사이트 (잡플래닛은 자동 읽기를 막아서 빠진다) */
 const READABLE = /(^|\.)(wanted\.co\.kr|saramin\.co\.kr|jobkorea\.co\.kr|job\.incruit\.com)$/;
 
-async function readOriginal(url: string): Promise<string | null> {
+interface Original {
+  text: string;
+  images: string[];
+}
+
+async function readOriginal(url: string): Promise<Original | null> {
   if (!READER()) return null;
   try {
     if (!READABLE.test(new URL(url).hostname)) return null;
@@ -150,22 +156,53 @@ async function readOriginal(url: string): Promise<string | null> {
     return null;
   }
   const key = `r:${url}`;
-  const text = await cached(key, 6 * 3600_000, async () => {
+  const got = await cached(key, 6 * 3600_000, async (): Promise<Original | null> => {
     try {
       const res = await fetch(`${READER()}/v1/posting?url=${encodeURIComponent(url)}`, {
         headers: process.env.READER_TOKEN ? { Authorization: `Bearer ${process.env.READER_TOKEN}` } : {},
         signal: AbortSignal.timeout(40000),
       });
       if (!res.ok) return null;
-      const d = (await res.json()) as { posting?: { postingText?: string } };
-      return d.posting?.postingText?.trim() || null;
+      const d = (await res.json()) as { posting?: { postingText?: string; imageUrls?: string[] } };
+      const text = d.posting?.postingText?.trim() ?? '';
+      const images = d.posting?.imageUrls ?? [];
+      return text || images.length ? { text, images } : null;
     } catch {
       return null;
     }
   });
   // 읽지 못한 결과(잠든 서버, 잠깐의 오류)는 기억하지 않고 다음에 다시 읽는다
-  if (!text) cache.delete(key);
-  return text;
+  if (!got) cache.delete(key);
+  return got;
+}
+
+/** 기업 규모를 붙인다 (회사 소개에서 알아낸 값, 없으면 이름으로 짐작) */
+async function withSize<T extends JobPosting>(jobs: T[]): Promise<T[]> {
+  return Promise.all(jobs.map(async (j) => ({ ...j, size: await companySizeOf(j.company) })));
+}
+
+/** 원문 읽기 서버로 이 공고를 낸 회사의 공식 홈페이지와 규모를 찾아 기억한다 */
+async function learnCompanyHomepage(job: JobPosting) {
+  if (!READER() || (await companyChecked(job.company))) return;
+  let url: string | null = READABLE.test(new URL(job.url).hostname) ? job.url : null;
+  if (!url) {
+    // 잡플래닛처럼 읽을 수 없는 사이트면 같은 회사가 다른 사이트에 낸 공고에서
+    const others = await searchJobs(job.company.replace(/\(주\)|㈜|주식회사/g, '').trim(), { limit: 30, keepTwins: true }).catch(() => null);
+    url = others?.jobs.find((o) => companyKey(o.company) === companyKey(job.company) && READABLE.test(new URL(o.url).hostname))?.url ?? null;
+  }
+  if (!url) return;
+  const info = await cached(`h:${url}`, 24 * 3600_000, async () => {
+    try {
+      const res = await fetch(`${READER()}/v1/homepage?url=${encodeURIComponent(url!)}`, {
+        headers: process.env.READER_TOKEN ? { Authorization: `Bearer ${process.env.READER_TOKEN}` } : {},
+        signal: AbortSignal.timeout(60000),
+      });
+      return res.ok ? ((await res.json()) as { homepage: string | null; size?: CompanySize | null; employees?: number | null }) : null;
+    } catch {
+      return null;
+    }
+  });
+  if (info) await learnCompany(job.company, info);
 }
 
 /** 공고 하나의 상세. 목록에 없는 자격요건이 붙어 오고, 그래도 본문이 없으면 원문을 읽어 온다 */
@@ -173,19 +210,25 @@ export async function jobDetail(id: string, readOriginals = true): Promise<JobPo
   const data = await cached(`d:${id}`, 10 * 60_000, () => get<{ job?: YioJob }>(`/api/jobs/${encodeURIComponent(id.slice(0, 180))}`));
   if (!data.job || data.job.isDemo) return null;
   const job = toPosting(data.job);
-  if (job.hasDetail || !READER() || !readOriginals) return job;
+  // 사용자가 연 공고면, 회사 로고를 보여 주려고 회사 홈페이지도 뒤에서 알아 둔다
+  if (readOriginals) void learnCompanyHomepage(job).catch(() => undefined);
+  const [sized] = await withSize([job]);
+  if (job.hasDetail || !READER() || !readOriginals) return sized;
 
   // 1) 이 공고 원문
-  let text = await readOriginal(job.url);
+  let original = await readOriginal(job.url);
   // 2) 원문을 읽을 수 없는 사이트(잡플래닛 등)면, 같은 공고가 올라온 다른 사이트에서
-  if (!text) {
+  if (!original) {
     // YIO 검색은 회사 이름만 넣어야 잘 찾는다
     const others = await searchJobs(job.company.replace(/\(주\)|㈜|주식회사/g, '').trim(), { limit: 30, keepTwins: true }).catch(() => null);
     const twin = others?.jobs.find((o) => o.id !== job.id && sameJob(o, job) && READABLE.test(new URL(o.url).hostname));
-    if (twin) text = await readOriginal(twin.url);
+    if (twin) original = await readOriginal(twin.url);
   }
-  if (!text || text.length < 80) return job;
-  return { ...job, postingText: [text, job.postingText].filter(Boolean).join('\n\n').slice(0, 30000), hasDetail: true };
+  if (!original) return sized;
+  // 본문을 그림으로만 올린 공고는 글 대신 그림을 붙인다
+  const images = original.images.length ? original.images : undefined;
+  if (original.text.length < 80) return { ...sized, images };
+  return { ...sized, images, postingText: [original.text, job.postingText].filter(Boolean).join('\n\n').slice(0, 30000), hasDetail: true };
 }
 
 export async function searchJobs(keyword: string, o: SearchOptions = {}): Promise<{ jobs: JobPosting[]; next: string | null; total: number }> {
@@ -196,11 +239,13 @@ export async function searchJobs(keyword: string, o: SearchOptions = {}): Promis
   if (o.source) q.set('source', o.source.slice(0, 30));
   const data = await cached(`s:${q}`, 3 * 60_000, () => get<YioPage>(`/api/jobs?${q}`));
   return {
-    jobs: ((list: JobPosting[]) => (o.keepTwins ? list : dedupeJobs(list)))(
-      (data.jobs ?? [])
-        .filter((j) => !j.isDemo)
-        .map(toPosting)
-        .filter((j) => careerFits(j, o.career ?? '')),
+    jobs: await withSize(
+      ((list: JobPosting[]) => (o.keepTwins ? list : dedupeJobs(list)))(
+        (data.jobs ?? [])
+          .filter((j) => !j.isDemo)
+          .map(toPosting)
+          .filter((j) => careerFits(j, o.career ?? '')),
+      ),
     ),
     next: data.page?.nextCursor ?? null,
     total: data.page?.matchingTotal ?? 0,

@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 import type { CardDraft, DiscoveryTurn, RoadmapPlan, AnswerFeedback, AnswerRecord, CompanyInsight, InterviewQuestion, InterviewTarget, ProviderStatus, SessionSummary, SpeechMetrics } from '@cc/core';
+import { isHeadcountLine, postingSectionOf, writingHabits, type WritingHabits } from '@cc/core';
 import type { AIProvider, StructuredTask } from './types.ts';
 
 /**
@@ -16,12 +17,15 @@ export class DemoProvider implements AIProvider {
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
     const input = task.input as Record<string, unknown>;
     switch (task.kind) {
+      case 'postingImage':
+        // 체험 예시에서는 그림을 읽지 않는다
+        return { text: '', positions: [] } as z.infer<S>;
       case 'research':
         return demoInsight(input.target as InterviewTarget) as z.infer<S>;
       case 'questions':
         return { questions: demoQuestions(input.target as InterviewTarget, input.insight as CompanyInsight) } as z.infer<S>;
       case 'evaluate':
-        return demoFeedback(input.question as InterviewQuestion, input.transcript as string, input.metrics as SpeechMetrics) as z.infer<S>;
+        return demoFeedback(input.question as InterviewQuestion, input.transcript as string, input.metrics as SpeechMetrics, input.typed === true) as z.infer<S>;
       case 'summary':
         return demoSummary(input.answers as AnswerRecord[], input.insight as CompanyInsight) as z.infer<S>;
       case 'discovery':
@@ -130,9 +134,18 @@ function demoQuestions(target: InterviewTarget, insight: CompanyInsight): Interv
   return list.map((q, i) => ({ ...q, id: `q${i + 1}` }));
 }
 
-function demoFeedback(q: InterviewQuestion, transcript: string, m: SpeechMetrics): AnswerFeedback {
+/** 글로 쓴 답에서 보인 군말과 흐린 말끝을 고칠 말로 바꾼다 */
+function writingNotes(h: WritingHabits): string[] {
+  const notes: string[] = [];
+  if (h.fillerTotal > 0) notes.push(`글에도 ${h.fillers.slice(0, 3).map((f) => `"${f.word}"`).join(', ')} 같은 군말이 ${h.fillerTotal}번 있어요. 소리 내어 답할 때 그대로 나오기 쉬워요.`);
+  if (h.hedgeCount > 0) notes.push(`"~것 같아요"처럼 흐리게 끝낸 곳이 ${h.hedgeCount}번이에요. "~했어요"로 끝내면 더 자신 있게 들려요.`);
+  return notes;
+}
+
+function demoFeedback(q: InterviewQuestion, transcript: string, m: SpeechMetrics, typed = false): AnswerFeedback {
+  const habits = writingHabits(transcript);
   const hasNumber = /\d/.test(transcript);
-  const hasResult = /(결과|덕분에|개선|줄였|늘렸|달성|성공|배웠)/.test(transcript);
+  const hasResult = habits.hasResult;
   const hasAction = /(제가|직접|분석|제안|도입|만들|설계|진행)/.test(transcript);
   const hasSituation = /(당시|상황|프로젝트|팀에서|때)/.test(transcript);
   const length = transcript.length;
@@ -141,11 +154,14 @@ function demoFeedback(q: InterviewQuestion, transcript: string, m: SpeechMetrics
   if (!hasResult) improvements.push('결과를 말하지 않았어요. "그래서 이렇게 바뀌었어요"로 끝내 보세요.');
   if (!hasNumber) improvements.push('숫자나 기간이 없어서 얼마나 달라졌는지 와닿지 않아요.');
   if (!hasAction) improvements.push('내가 직접 한 일이 잘 안 보여요. 팀 이야기보다 내가 한 행동을 중심으로 말해 보세요.');
-  improvements.push(...m.notes.slice(0, 2));
+  // 글로 답했으면 말하기 지표 대신 글에서 보인 습관만 짚는다
+  improvements.push(...(typed ? writingNotes(habits) : m.notes).slice(0, 2));
+  // 글 답변에는 소리가 없어 전달력을 잴 수 없다. 군말과 흐린 말끝만 덜어 낸 값을 두고, 적합도는 내용으로만 낸다
+  const delivery = typed ? Math.max(0, 100 - Math.min(40, habits.fillerTotal * 10) - Math.min(30, habits.hedgeCount * 8)) : m.deliveryScore;
   return {
     contentScore: Math.round(content),
-    deliveryScore: m.deliveryScore,
-    fitScore: Math.round((content + m.deliveryScore) / 2),
+    deliveryScore: delivery,
+    fitScore: typed ? Math.round(content) : Math.round((content + m.deliveryScore) / 2),
     summary: '체험 모드라 간단히만 봤어요. AI를 고르면 내용까지 꼼꼼히 봐 드려요.',
     structure: { hasSituation, hasAction, hasResult, comment: hasSituation && hasAction && hasResult ? '상황, 행동, 결과가 다 들어 있어요.' : '상황, 행동, 결과 중 빠진 게 있어요.' },
     traitFit: q.traitsProbed.map((trait) => ({ trait, level: hasAction ? 'partial' : 'missing', comment: '체험 모드라 간단히만 봤어요.' })),
@@ -165,21 +181,49 @@ function demoFeedback(q: InterviewQuestion, transcript: string, m: SpeechMetrics
 }
 
 function demoSummary(answers: AnswerRecord[], insight: CompanyInsight): SessionSummary {
-  const avg = (f: (a: AnswerRecord) => number) => Math.round(answers.reduce((s, a) => s + f(a), 0) / Math.max(1, answers.length));
-  const delivery = avg((a) => a.metrics.deliveryScore);
-  const content = avg((a) => a.feedback?.contentScore ?? 50);
-  const fillers = answers.reduce((s, a) => s + a.metrics.fillerTotal, 0);
-  const over = answers.filter((a) => a.metrics.timeStatus === 'over').length;
+  const avgOf = (list: AnswerRecord[], f: (a: AnswerRecord) => number) => Math.round(list.reduce((s, a) => s + f(a), 0) / Math.max(1, list.length));
+  // 말하기 지표는 말로 답한 문항에서만 낸다. 글로 답한 문항의 말버릇과 시간은 재지 않았다
+  const spoken = answers.filter((a) => !a.typed);
+  const typed = answers.filter((a) => a.typed);
+  const content = avgOf(answers, (a) => a.feedback?.contentScore ?? 50);
+  const delivery = avgOf(spoken, (a) => a.metrics.deliveryScore);
+  const fillers = spoken.reduce((s, a) => s + a.metrics.fillerTotal, 0);
+  const over = spoken.filter((a) => a.metrics.timeStatus === 'over').length;
+  const written = typed.map((a) => writingHabits(a.transcript));
+  const writtenFillers = written.reduce((s, h) => s + h.fillerTotal, 0);
+  const writtenHedges = written.reduce((s, h) => s + h.hedgeCount, 0);
+
+  // 내용에서 고칠 것: 결과를 말하지 않은 답, 숫자가 없는 답
+  const noResult = answers.filter((a) => !(a.feedback?.structure.hasResult ?? writingHabits(a.transcript).hasResult)).length;
+  const noNumber = answers.filter((a) => !/\d/.test(a.transcript)).length;
+  const contentPriorities = [
+    noResult ? `${noResult}개 답변에서 결과를 말하지 않았어요. 마지막 문장을 "그래서 이렇게 바뀌었어요"로 끝내 보세요.` : '',
+    noNumber ? `${noNumber}개 답변에 숫자나 기간이 없어요. 얼마나 달라졌는지 하나씩 넣어 보세요.` : '',
+    '경험을 말할 땐 상황, 한 일, 결과 순서로 말해 보세요.',
+  ].filter(Boolean);
+  const writingPriorities = [
+    writtenHedges >= 2 ? `"~것 같아요"로 흐리게 끝낸 곳이 ${writtenHedges}번이에요. "~했어요"로 끝내 보세요.` : '',
+    writtenFillers > 0 ? `글에도 "음", "뭐랄까" 같은 군말이 ${writtenFillers}번 있었어요. 소리 내어 답할 때 그대로 나오기 쉬워요.` : '',
+  ].filter(Boolean);
+  const speechPriorities = spoken.length
+    ? [
+        fillers > 5 ? `"음", "어"가 ${fillers}번 나왔어요. 생각할 땐 말 대신 1초 쉬어 보세요.` : '말버릇은 거의 없었어요. 지금처럼만 하면 돼요.',
+        over ? `${over}개 답변이 시간을 넘겼어요. 결론을 첫 문장에 말해 보세요.` : '시간은 잘 맞췄어요.',
+      ]
+    : [];
+  // 말로 답한 문항에 고칠 말버릇이 있으면 그것부터, 아니면 내용에서 가장 급한 것부터
+  const speechFirst = spoken.length > 0 && (fillers > 5 || over > 0);
+  const topPriorities = (speechFirst ? [...speechPriorities, ...contentPriorities, ...writingPriorities] : [...contentPriorities.slice(0, -1), ...writingPriorities, ...speechPriorities, ...contentPriorities.slice(-1)]).slice(0, 3);
+
+  const deliveryComment = spoken.length
+    ? `전달력은 평균 ${delivery}점이에요. 말버릇은 ${fillers}번, 시간을 넘긴 답은 ${over}개였어요.${typed.length ? ` 글로 답한 ${typed.length}문항은 말버릇과 시간을 재지 않았어요.` : ''}`
+    : `글로 답해서 말버릇과 시간은 재지 않았어요. 글에서 군말은 ${writtenFillers}번, 흐린 말끝은 ${writtenHedges}번 보였어요.`;
   return {
-    overallScore: Math.round((delivery + content) / 2),
-    headline: '체험 모드로 정리했어요. 말하기 기록은 실제로 잰 값이에요.',
-    topPriorities: [
-      fillers > 5 ? `"음", "어"가 ${fillers}번 나왔어요. 생각할 땐 말 대신 1초 쉬어 보세요.` : '말버릇은 거의 없었어요. 지금처럼만 하면 돼요.',
-      over ? `${over}개 답변이 시간을 넘겼어요. 결론을 첫 문장에 말해 보세요.` : '시간은 잘 맞췄어요.',
-      '경험을 말할 땐 상황, 한 일, 결과 순서로 말해 보세요.',
-    ],
+    overallScore: spoken.length ? Math.round((delivery + content) / 2) : content,
+    headline: spoken.length ? '체험 모드로 정리했어요. 말하기 기록은 실제로 잰 값이에요.' : '체험 모드로 정리했어요. 글로 답해서 내용과 글 습관만 봤어요.',
+    topPriorities,
     traitCoverage: insight.talentTraits.map((t) => ({ trait: t.trait, level: 'partial', comment: 'AI를 고르면 자세히 볼 수 있어요.' })),
-    deliveryComment: `전달력은 평균 ${delivery}점이에요. 말버릇은 ${fillers}번, 시간을 넘긴 답은 ${over}개였어요.`,
+    deliveryComment,
     nextPracticePlan: ['같은 질문에 다시 답하고 달라진 점 보기', '자주 꺼낼 경험 2개를 경험 카드로 정리하기'],
   };
 }
@@ -211,25 +255,68 @@ function demoDiscovery(messages: { role: 'coach' | 'user'; text: string }[]): Di
 
 interface DemoRoadmapInput {
   goal: { company: string; role: string; postingText: string };
-  cards: { title: string }[];
+  cards: { title: string; summary?: string }[];
   weaknesses: string[];
 }
 
+// 낱말 겹침을 볼 때 빼는 흔한 말
+const STOP = new Set(['경험', '이상', '있는', '있으신', '가능한', '관련', '능력', '업무', '대한', '통한', '위한', '보유', '사용', '해본', '분', '및', '또는']);
+const TRAIT_WORDS: Record<string, RegExp> = {
+  주도성: /먼저|제안|주도|스스로|직접|처음으로|바꿨|바꾸|개선|만들었/,
+  '협업과 소통': /팀|함께|소통|의견|협업|동료|오해|설득|조율|회의|대화/,
+};
+
+function words(text: string): Set<string> {
+  return new Set(
+    text
+      .toLowerCase()
+      .split(/[^0-9a-z가-힣#+]+/)
+      // 끝에 붙은 조사를 대충 떼어 낸다
+      .map((w) => w.replace(/(으로|에서|에게|과|와|을|를|이|가|은|는|의|로|에)$/, ''))
+      .filter((w) => w.length >= 2 && !STOP.has(w)),
+  );
+}
+
+/** 카드마다 낱말이 가장 많이 겹치는 요건 하나에만 붙인다. 겹치는 곳이 없으면 붙이지 않는다 */
+function matchCards(requirements: RoadmapPlan['requirements'], cards: DemoRoadmapInput['cards']): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  for (const c of cards) {
+    const text = `${c.title} ${c.summary ?? ''}`;
+    const cw = words(text);
+    let best: { target: string; score: number } | null = null;
+    for (const r of requirements) {
+      const score = r.kind === 'trait' ? (TRAIT_WORDS[r.text]?.test(text) ? 1 : 0) : [...words(`${r.text} ${r.sourceQuote ?? ''}`)].filter((w) => cw.has(w)).length * 2;
+      if (score > 0 && (!best || score > best.score)) best = { target: r.text, score };
+    }
+    if (best) out.set(best.target, [...(out.get(best.target) ?? []), c.title]);
+  }
+  return out;
+}
+
 function demoRoadmap({ goal, cards, weaknesses }: DemoRoadmapInput): RoadmapPlan {
-  const lines = goal.postingText
+  const candidates = goal.postingText
     .split('\n')
     .map((l) => l.replace(/^[\s\-•*·]+/, '').trim())
-    .filter((l) => l.length >= 8 && l.length <= 80)
+    .filter((l) => l.length >= 8 && l.length <= 80 && !isHeadcountLine(l));
+  // 자격요건 구역 문장을 먼저, 주요 업무나 절차 문장은 뒤로 미룬다
+  const rank = (l: string) => ({ required: 0, preferred: 1 } as Record<string, number>)[postingSectionOf(l, goal.postingText) ?? ''] ?? 2;
+  const lines = candidates
+    .map((l, i) => ({ l, i, r: rank(l) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.l)
     .slice(0, 4);
   const requirements: RoadmapPlan['requirements'] = [
     ...lines.map((l) => ({ text: l, kind: 'requirement' as const, sourceQuote: l, meaning: '이 일을 실제로 해 본 경험이 있는지 보고 싶어 해요' })),
     { text: '주도성', kind: 'trait' as const, sourceQuote: null, meaning: '시키지 않아도 먼저 문제를 찾아 움직이는 사람을 원해요' },
     { text: '협업과 소통', kind: 'trait' as const, sourceQuote: null, meaning: '다른 사람과 의견을 맞춰 가며 일할 수 있는지 봐요' },
   ];
-  const first = cards[0]?.title;
+  const matched = matchCards(requirements, cards);
   return {
     requirements,
-    gaps: requirements.map((r, i) => ({ target: r.text, coverage: first && i === requirements.length - 1 ? 'weak' : 'none', cardTitles: first && i === requirements.length - 1 ? [first] : [], comment: '' })),
+    gaps: requirements.map((r) => {
+      const cardTitles = matched.get(r.text) ?? [];
+      return { target: r.text, coverage: cardTitles.length ? 'weak' : 'none', cardTitles, comment: '' };
+    }),
     quests: [
       ...lines.slice(0, 1).map((l) => ({ title: '이 요건을 보여 줄 미니 프로젝트를 만들어 GitHub에 올리기', doneWhen: '저장소 링크와 한 줄 설명', why: '공고에 적힌 요건이라 면접에서 꼭 확인하는 부분이에요.', category: 'portfolio' as const, target: l, sourceQuote: l, links: [], effort: '2주', round: '서류' as const })),
       // 자격증 예시는 데이터베이스를 다루는 직무에만 보여 준다
