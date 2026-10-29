@@ -42,14 +42,29 @@ async function createWindow() {
     height: 820,
     minWidth: 380,
     title: '커리어센터',
-    backgroundColor: '#fff8ef',
+    backgroundColor: '#f4f3fa',
     webPreferences: { contextIsolation: true, sandbox: true },
   });
+  const appUrl = DEV ? 'http://127.0.0.1:4410' : `http://127.0.0.1:${PORT}`;
+  // 바깥 링크는 http(s)만 기본 브라우저로 연다. file:, smb: 같은 주소는 열지 않는다
+  const openOutside = (url) => {
+    try {
+      if (['http:', 'https:'].includes(new URL(url).protocol)) shell.openExternal(url);
+    } catch {
+      // 주소가 아니면 무시한다
+    }
+  };
   win.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    openOutside(url);
     return { action: 'deny' };
   });
-  await win.loadURL(DEV ? 'http://127.0.0.1:4410' : `http://127.0.0.1:${PORT}`);
+  // 앱 화면은 앱 주소 안에서만 움직인다. 다른 곳으로 가려 하면 막고 브라우저로 넘긴다
+  win.webContents.on('will-navigate', (e, url) => {
+    if (URL.canParse(url) && new URL(url).origin === new URL(appUrl).origin) return;
+    e.preventDefault();
+    openOutside(url);
+  });
+  await win.loadURL(appUrl);
 }
 
 app.whenReady().then(async () => {

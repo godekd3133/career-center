@@ -11,7 +11,17 @@ private let avatarFile = "widget-avatar.png"
 private let brand = Color(red: 0x7C / 255, green: 0x5C / 255, blue: 0xFF / 255)
 
 struct Summary: Decodable {
-    struct Task: Decodable { let title: String; let href: String }
+    struct Task: Decodable {
+        let title: String
+        let href: String
+        /// D-day 할 일이면 면접 날짜. 제목 앞 D-n은 위젯이 이 날짜로 센다
+        let date: String?
+
+        var label: String {
+            guard let date, let d = daysLeft(date), d >= 0 else { return title }
+            return "\(ddayLabel(d)) \(title)"
+        }
+    }
     struct Interview: Decodable { let company: String; let date: String; let href: String }
     let task: Task?
     let interview: Interview?
@@ -27,7 +37,7 @@ struct Summary: Decodable {
     }
 
     static let preview = Summary(
-        task: Task(title: "카카오 첫 모의면접", href: "#/today"),
+        task: Task(title: "카카오 첫 모의면접", href: "#/today", date: nil),
         interview: Interview(company: "카카오", date: "2026-10-21", href: "#/today"),
         newJobs: 3, look: "a", stage: 2, level: 8, stageName: "면접 도전자"
     )
@@ -124,7 +134,7 @@ struct SmallView: View {
                 }
                 Spacer(minLength: 0)
                 Text("오늘 할 일").font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
-                Text(s.task?.title ?? "오늘 할 일을 다 했어요")
+                Text(s.task?.label ?? "오늘 할 일을 다 했어요")
                     .font(.system(size: 14, weight: .bold))
                     .lineLimit(2)
                     .minimumScaleFactor(0.85)
@@ -149,7 +159,7 @@ struct MediumView: View {
                     Link(destination: appURL("today")) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("오늘 할 일").font(.system(size: 11, weight: .semibold)).foregroundColor(.secondary)
-                            Text(s.task?.title ?? "오늘 할 일을 다 했어요")
+                            Text(s.task?.label ?? "오늘 할 일을 다 했어요")
                                 .font(.system(size: 15, weight: .bold))
                                 .lineLimit(2)
                                 .minimumScaleFactor(0.85)
