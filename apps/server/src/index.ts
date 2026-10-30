@@ -11,7 +11,7 @@ import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './provi
 import { DemoProvider } from './providers/demo.ts';
 import { countsAsUse, inheritUsage, issueToken, trialState, useTrial, verifyToken } from './trial.ts';
 import { clientIp, hit, hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
-import { homepageFromSources, learnHomepage, logoFor } from './logos.ts';
+import { logoFor } from './logos.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
@@ -196,8 +196,6 @@ app.post(
       web: status.webResearch,
       input: b,
     });
-    // 조사 출처에 회사 공식 홈페이지가 있으면 로고를 보여 주려고 기억해 둔다
-    await learnHomepage(b.target.company, homepageFromSources(insight.sources)).catch(() => undefined);
     return insight;
   }),
 );
