@@ -3,6 +3,7 @@ import type { AnswerRecord, Experience, InterviewSession } from './types.ts';
 import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
 import { countSyllables, writingHabits } from './speech.ts';
+import { daysUntil, localDay } from './date.ts';
 
 /**
  * 성장 여정의 핵심 고리: 목표 → 갭 → 퀘스트 → 경험 카드 → 면접 → 약점 지도.
@@ -579,6 +580,10 @@ export interface TodayTask {
   title: string;
   detail: string;
   href: string;
+  /** D-day 할 일만: 면접 날짜. 제목 앞 D-n 없이 쓸 곳(위젯)이 이 날짜로 다시 센다 */
+  date?: string;
+  /** D-day 할 일만: 제목에서 D-n을 뺀 단계 이름 */
+  step?: string;
 }
 
 export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean }): TodayTask[] {
@@ -605,11 +610,11 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   for (const g of goals) {
     const plan = ddayPlan(g, sessions);
     if (plan?.todayStep && plan.daysLeft <= 7) {
-      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}` });
+      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
   }
   // 면접 날이 지났는데 복기가 없으면 먼저 권한다
-  const today = new Date().toISOString().slice(0, 10);
+  const today = localDay();
   for (const g of goals) {
     if (g.interviewDate && g.interviewDate <= today && !(g.debriefs ?? []).some((d) => d.date >= g.interviewDate)) {
       tasks.unshift({ kind: 'debrief', title: `${g.company} 면접 어땠어요?`, detail: '받은 질문을 적어 두면 다음 면접에서 똑같이 아쉬워하지 않아요.', href: `#/goal/${g.id}` });
@@ -737,7 +742,7 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null }
   }
   if (opts.dailyTime) {
     for (let k = 0; k < 7; k++) {
-      const day = new Date(now.getTime() + k * 86400000).toISOString().slice(0, 10);
+      const day = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + k));
       push(`daily-${day}`, at(day, opts.dailyTime), '오늘의 3분 면접', '딱 한 문제만 답해 봐요. 햄스터가 기다리고 있어요.', '/#/practice');
     }
   }
@@ -759,7 +764,7 @@ export interface DdayStep {
  */
 export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new Date()): { daysLeft: number; steps: DdayStep[]; todayStep: DdayStep | null } | null {
   if (!goal.interviewDate) return null;
-  const day = (iso: string) => Math.round((Date.parse(`${iso}T00:00:00`) - Date.parse(`${today.toISOString().slice(0, 10)}T00:00:00`)) / 86400000);
+  const day = (iso: string) => daysUntil(iso, today);
   const daysLeft = day(goal.interviewDate);
   if (daysLeft < 0) return { daysLeft, steps: [], todayStep: null };
   const mine = sessions.filter((s) => s.goalId === goal.id && s.answers.length);
@@ -769,7 +774,7 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
     { offset: 3, title: '꼬리를 무는 면접관과 연습', detail: '가장 깐깐한 면접관으로 한 번 해 봐요.', action: 'deep', done: mine.some((s) => s.target.interviewerStyle === 'deep') },
     { offset: 2, title: '자소서에서 나올 질문 대비', detail: '서류 문장마다 나올 꼬리질문을 확인해요.', action: 'doc', done: !!goal.docFollowUps?.length },
     { offset: 1, title: '핵심 카드와 역질문', detail: '키워드만 보고 일찍 자요.', action: 'eve', done: !!goal.reverseQuestions?.some((r) => r.picked) },
-    { offset: 0, title: '30분 워밍업', detail: '자기소개, 지원 동기, 나올 것 같은 질문 하나를 소리 내어.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(s.createdAt.slice(0, 10)) === 0) },
+    { offset: 0, title: '30분 워밍업', detail: '자기소개, 지원 동기, 나올 것 같은 질문 하나를 소리 내어.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(localDay(s.createdAt)) === 0) },
   ];
   const steps = all.filter((s) => s.offset <= Math.max(7, daysLeft));
   // 오늘 할 일: 남은 날보다 같거나 큰 단계 중 아직 안 한 가장 이른 것
@@ -804,7 +809,7 @@ export function outcomesByGoal(goals: Goal[], sessions: InterviewSession[], ques
     const last = (goal.debriefs ?? []).slice().sort((a, b) => b.date.localeCompare(a.date))[0];
     // 날짜를 비워 두면 빈 문자열이라 ??로는 기본값이 안 된다
     const until = last?.date || goal.interviewDate || '9999';
-    const before = sessions.filter((s) => s.goalId === goal.id && s.answers.length && s.createdAt.slice(0, 10) <= until);
+    const before = sessions.filter((s) => s.goalId === goal.id && s.answers.length && localDay(s.createdAt) <= until);
     const answers = before.flatMap((s) => s.answers);
     const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
     return {
@@ -816,7 +821,7 @@ export function outcomesByGoal(goals: Goal[], sessions: InterviewSession[], ques
         delivery: avg(answers.map((a) => a.metrics.deliveryScore)),
         content: avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.contentScore)),
         fit: avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.fitScore)),
-        questsDone: quests.filter((q) => q.goalId === goal.id && q.status === 'done' && (!q.doneAt || q.doneAt.slice(0, 10) <= until)).length,
+        questsDone: quests.filter((q) => q.goalId === goal.id && q.status === 'done' && (!q.doneAt || localDay(q.doneAt) <= until)).length,
       },
     };
   });

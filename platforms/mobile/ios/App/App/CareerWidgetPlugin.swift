@@ -58,7 +58,7 @@ public class CareerWidgetPlugin: CAPPlugin, CAPBridgedPlugin {
     private func copyAvatar(look: String, stage: Int, defaults: UserDefaults) {
         let name = "\(look)-\(max(0, min(4, stage)))"
         guard defaults.string(forKey: Self.avatarKey) != name,
-              let source = Bundle.main.url(forResource: name, withExtension: "png", subdirectory: "public/assets/avatar"),
+              let source = Bundle.main.url(forResource: name, withExtension: "webp", subdirectory: "public/assets/avatar"),
               let image = UIImage(contentsOfFile: source.path),
               let folder = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.appGroup) else { return }
         let height: CGFloat = 300

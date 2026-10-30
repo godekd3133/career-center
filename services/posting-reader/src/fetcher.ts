@@ -3,7 +3,11 @@
  * - 누가 읽는지 밝히는 User-Agent를 쓰고, 사이트의 robots.txt가 막은 곳은 읽지 않는다
  * - 사이트마다 요청 사이에 간격을 둔다 (기본 2초)
  * - 사이트가 막으면(403, 429) 우회하지 않고 그대로 실패로 돌려준다
+ * - 리다이렉트는 직접 받아서, 갈 곳도 https이고 허용한 채용 사이트인지 다시 확인한다
+ * - 받는 도중에 크기 한도를 넘으면 끊는다 (content-length가 없는 chunked 응답도)
  */
+
+import { siteOf } from './extract.ts';
 
 export const BOT = 'CareerCenterBot';
 export const USER_AGENT = `${BOT}/0.1 (+${process.env.READER_INFO_URL || 'personal interview prep; reads one posting when a user opens it'})`;
@@ -70,10 +74,24 @@ async function robotsFor(origin: string): Promise<Rules> {
   if (hit && Date.now() - hit.at < 24 * 3600_000) return hit.rules;
   let rules: Rules = { allow: [], disallow: [] };
   try {
-    const res = await fetch(`${origin}/robots.txt`, { headers: { 'User-Agent': USER_AGENT }, signal: AbortSignal.timeout(8000) });
-    if (res.ok) rules = parseRobots(await res.text());
-    // robots.txt가 없으면(4xx) 막은 곳이 없는 것으로 본다. 5xx면 잠깐 읽지 않는다
-    else if (res.status >= 500) rules = { allow: [], disallow: ['/'] };
+    // 리다이렉트는 허용한 채용 사이트 안에서만 따라간다. 밖으로 가면 robots.txt가 없는 것으로 본다
+    let at = new URL('/robots.txt', origin);
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      const res = await fetch(at, { headers: { 'User-Agent': USER_AGENT }, redirect: 'manual', signal: AbortSignal.timeout(8000) });
+      const loc = res.status >= 300 && res.status < 400 ? res.headers.get('location') : null;
+      if (loc) {
+        await res.body?.cancel().catch(() => undefined);
+        const next = new URL(loc, at);
+        if (!allowedTarget(next)) break;
+        at = next;
+        continue;
+      }
+      if (res.ok) rules = parseRobots(new TextDecoder().decode(await readCapped(res, 500_000)));
+      else await res.body?.cancel().catch(() => undefined);
+      // robots.txt가 없으면(4xx) 막은 곳이 없는 것으로 본다. 5xx면 잠깐 읽지 않는다
+      if (res.status >= 500) rules = { allow: [], disallow: ['/'] };
+      break;
+    }
   } catch {
     rules = { allow: [], disallow: ['/'] };
   }
@@ -94,8 +112,44 @@ async function waitTurn(host: string) {
 
 // ───────── 읽기 ─────────
 
-function decode(buf: ArrayBuffer, contentType: string | null): string {
-  const bytes = new Uint8Array(buf);
+const MAX_BYTES = 5_000_000;
+const MAX_REDIRECTS = 3;
+
+/** 읽어도 되는 주소: https, 기본 포트, 허용한 채용 사이트 */
+export function allowedTarget(u: URL): boolean {
+  return u.protocol === 'https:' && !u.username && !u.password && (!u.port || u.port === '443') && !!siteOf(u);
+}
+
+/** 본문을 읽되 max를 넘으면 바로 끊는다 */
+export async function readCapped(res: Response, max = MAX_BYTES): Promise<Uint8Array> {
+  if (Number(res.headers.get('content-length') || 0) > max) {
+    await res.body?.cancel().catch(() => undefined);
+    throw new ReadError('공고 페이지가 너무 커요.', 502);
+  }
+  if (!res.body) return new Uint8Array();
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw new ReadError('공고 페이지가 너무 커요.', 502);
+    }
+    chunks.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const c of chunks) {
+    out.set(c, at);
+    at += c.byteLength;
+  }
+  return out;
+}
+
+function decode(bytes: Uint8Array, contentType: string | null): string {
   let charset = contentType?.match(/charset=([\w-]+)/i)?.[1]?.toLowerCase();
   if (!charset) {
     const head = new TextDecoder('latin1').decode(bytes.slice(0, 4096));
@@ -110,24 +164,35 @@ function decode(buf: ArrayBuffer, contentType: string | null): string {
 }
 
 export async function politeGet(url: string): Promise<string> {
-  const u = new URL(url);
-  const rules = await robotsFor(u.origin);
-  if (!allowedBy(rules, u.pathname + u.search)) throw new ReadError('이 사이트는 자동으로 읽는 것을 허용하지 않아요.', 451);
-  await waitTurn(u.host);
-  let res: Response;
-  try {
-    res = await fetch(url, {
-      headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'ko-KR,ko;q=0.9' },
-      redirect: 'follow',
-      signal: AbortSignal.timeout(15000),
-    });
-  } catch {
-    throw new ReadError('공고 사이트에 연결하지 못했어요.', 504);
+  let u = new URL(url);
+  for (let hop = 0; ; hop++) {
+    if (!allowedTarget(u)) throw new ReadError('읽을 수 없는 주소로 이어져요.', 422);
+    const rules = await robotsFor(u.origin);
+    if (!allowedBy(rules, u.pathname + u.search)) throw new ReadError('이 사이트는 자동으로 읽는 것을 허용하지 않아요.', 451);
+    await waitTurn(u.host);
+    let res: Response;
+    try {
+      res = await fetch(u, {
+        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'ko-KR,ko;q=0.9' },
+        redirect: 'manual',
+        signal: AbortSignal.timeout(15000),
+      });
+    } catch {
+      throw new ReadError('공고 사이트에 연결하지 못했어요.', 504);
+    }
+    if (res.status >= 300 && res.status < 400 && res.headers.get('location')) {
+      await res.body?.cancel().catch(() => undefined);
+      if (hop >= MAX_REDIRECTS) throw new ReadError('공고 사이트가 너무 여러 번 다른 곳으로 보내요.', 502);
+      try {
+        u = new URL(res.headers.get('location')!, u);
+      } catch {
+        throw new ReadError('공고 사이트에서 읽지 못했어요.', 502);
+      }
+      continue;
+    }
+    if (res.status === 403 || res.status === 429) throw new ReadError('공고 사이트가 자동 읽기를 막고 있어요.', 451);
+    if (res.status === 404 || res.status === 410) throw new ReadError('공고를 찾지 못했어요. 마감됐을 수 있어요.', 404);
+    if (!res.ok) throw new ReadError('공고 사이트에서 읽지 못했어요.', 502);
+    return decode(await readCapped(res), res.headers.get('content-type'));
   }
-  if (res.status === 403 || res.status === 429) throw new ReadError('공고 사이트가 자동 읽기를 막고 있어요.', 451);
-  if (res.status === 404 || res.status === 410) throw new ReadError('공고를 찾지 못했어요. 마감됐을 수 있어요.', 404);
-  if (!res.ok) throw new ReadError('공고 사이트에서 읽지 못했어요.', 502);
-  const len = Number(res.headers.get('content-length') || 0);
-  if (len > 5_000_000) throw new ReadError('공고 페이지가 너무 커요.', 502);
-  return decode(await res.arrayBuffer(), res.headers.get('content-type'));
 }

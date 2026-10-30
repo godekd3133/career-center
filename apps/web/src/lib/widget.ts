@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { hasInterest, jobInterest, profileCompleteness, todayTasks } from '@cc/core';
+import { hasInterest, jobInterest, localDay, profileCompleteness, todayTasks } from '@cc/core';
 import { useJourney } from './journey.ts';
 import { useInbox } from './store.ts';
 
@@ -13,7 +13,7 @@ export interface WidgetSummary {
   v: 1;
   updatedAt: string;
   /** 오늘 할 일 하나 */
-  task: { title: string; href: string } | null;
+  task: { title: string; href: string; date?: string } | null;
   /** 가장 가까운 면접. 남은 날은 위젯이 날짜로 다시 센다 (날이 바뀌어도 맞게) */
   interview: { company: string; date: string; href: string } | null;
   /** 알림함의 안 읽은 공고 수 */
@@ -40,14 +40,15 @@ const bridge = (): Bridge | null => {
 export function widgetSummary(j: ReturnType<typeof useJourney>, inbox: { kind: string; read?: boolean }[], now = new Date()): WidgetSummary {
   const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: hasInterest(jobInterest(j.profile, j.goals)) });
   if (profileCompleteness(j.profile).percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '', href: '#/start' });
-  const today = now.toISOString().slice(0, 10);
+  const today = localDay(now);
   const next = j.goals
     .filter((g) => g.interviewDate && g.interviewDate >= today)
     .sort((a, b) => a.interviewDate.localeCompare(b.interviewDate))[0];
   return {
     v: 1,
     updatedAt: now.toISOString(),
-    task: tasks[0] ? { title: tasks[0].title, href: tasks[0].href } : null,
+    // D-day 할 일은 제목에 D-n을 굳히지 않고 날짜를 함께 넘긴다. 앱을 안 열어도 자정 뒤 위젯이 다시 센다
+    task: tasks[0] ? (tasks[0].date && tasks[0].step ? { title: tasks[0].step, href: tasks[0].href, date: tasks[0].date } : { title: tasks[0].title, href: tasks[0].href }) : null,
     interview: next ? { company: next.company, date: next.interviewDate, href: `#/goal/${next.id}` } : null,
     newJobs: inbox.filter((i) => i.kind === 'job' && !i.read).length,
     look: j.avatar?.look ?? 'a',

@@ -20,6 +20,8 @@ const localPlugin = () => cap()?.Plugins?.LocalNotifications;
 
 const DEVICE_KEY = 'cc.device.v1';
 const ENABLED_KEY = 'cc.notify.v1';
+/** 마지막으로 맞춘 예약 목록. 켜고 끌 때와 예약이 실패했을 때 비워서 다음에 다시 맞추게 한다 */
+let lastSent = '';
 
 export function deviceId(): string {
   try {
@@ -72,11 +74,13 @@ export async function enableNotifications(): Promise<void> {
     const r = await localPlugin()!.requestPermissions();
     if (r.display !== 'granted') throw new Error('휴대폰 설정에서 커리어센터 알림을 허용해 주세요.');
     localStorage.setItem(ENABLED_KEY, 'on');
+    lastSent = '';
     return;
   }
   if (isElectron()) {
     if ((await Notification.requestPermission()) !== 'granted') throw new Error('컴퓨터 설정에서 커리어센터 알림을 허용해 주세요.');
     localStorage.setItem(ENABLED_KEY, 'on');
+    lastSent = '';
     return;
   }
   const perm = await Notification.requestPermission();
@@ -87,11 +91,13 @@ export async function enableNotifications(): Promise<void> {
   const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource }));
   await post('/api/push/subscribe', { deviceId: deviceId(), subscription: sub.toJSON() });
   localStorage.setItem(ENABLED_KEY, 'on');
+  lastSent = '';
   lastInterest = '';
 }
 
 export async function disableNotifications(): Promise<void> {
   localStorage.removeItem(ENABLED_KEY);
+  lastSent = '';
   if (isNative()) {
     const p = await localPlugin()!.getPending();
     if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
@@ -123,7 +129,6 @@ let timers: number[] = [];
 /** 알림 id는 숫자여야 하는 기기가 있어 문자열 id를 숫자로 바꾼다 */
 const numId = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) & 0x7fffffff;
 
-let lastSent = '';
 /** 목표나 알림 시간이 바뀌면 예약 알림을 다시 맞춘다 */
 export async function syncReminders(goals: Goal[], dailyTime: string | null | undefined): Promise<void> {
   if (!notifyEnabled()) return;
@@ -132,9 +137,13 @@ export async function syncReminders(goals: Goal[], dailyTime: string | null | un
   if (key === lastSent) return;
   lastSent = key;
   if (isNative()) {
-    const p = await localPlugin()!.getPending();
-    if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
-    if (reminders.length) await localPlugin()!.schedule({ notifications: reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at) }, extra: { url: r.url } })) });
+    try {
+      const p = await localPlugin()!.getPending();
+      if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
+      if (reminders.length) await localPlugin()!.schedule({ notifications: reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at) }, extra: { url: r.url } })) });
+    } catch {
+      lastSent = '';
+    }
     return;
   }
   if (isElectron()) {

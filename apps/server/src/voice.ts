@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ProviderError } from './providers/types.ts';
 
@@ -12,7 +12,9 @@ import { ProviderError } from './providers/types.ts';
 
 const EL_KEY = () => process.env.ELEVENLABS_API_KEY;
 const OA_KEY = () => process.env.OPENAI_API_KEY;
-const CACHE_DIR = join(process.cwd(), '.cache', 'tts');
+// 다른 저장소와 같은 곳(CC_DATA_HOME)에 둔다
+const cacheDir = () => join(process.env.CC_DATA_HOME || join(process.cwd(), '.cache'), 'tts');
+const cacheLimit = () => Math.max(1, Number(process.env.TTS_CACHE_MB || 200)) * 1024 * 1024;
 
 export interface VoiceStatus {
   tts: 'elevenlabs' | 'openai' | 'browser';
@@ -32,15 +34,109 @@ export async function synthesize(text: string, style: 'warm' | 'deep' | 'poker' 
   const status = voiceStatus();
   if (status.tts === 'browser') throw new ProviderError('지금은 사람 같은 목소리를 쓸 수 없어요. 기기 기본 목소리로 들려 드릴게요.', 400);
   const key = createHash('sha1').update(`${status.tts}|${style}|${voice}|${text}`).digest('hex');
-  const file = join(CACHE_DIR, `${key}.mp3`);
-  const cached = await readFile(file).catch(() => null);
+  const cached = await ttsCache.get(key);
   if (cached) return cached;
 
   const audio = status.tts === 'elevenlabs' ? await elevenTts(text, style, voice) : await openaiTts(text, style, voice);
-  await mkdir(CACHE_DIR, { recursive: true });
-  await writeFile(file, audio).catch(() => undefined);
+  await ttsCache.put(key, audio).catch(() => undefined);
   return audio;
 }
+
+/**
+ * 읽어주기 캐시. 전체 크기 상한(TTS_CACHE_MB, 기본 200MB)을 넘으면 가장 오래 안 쓴 파일부터 지운다.
+ * 순서는 파일 수정 시각으로 기억해서 서버를 다시 켜도 이어진다 (쓸 때마다 수정 시각을 지금으로 바꾼다).
+ */
+export class TtsCache {
+  private index: Map<string, number> | null = null;
+  private loading: Promise<Map<string, number>> | null = null;
+  private total = 0;
+
+  constructor(
+    private readonly dir: () => string,
+    private readonly limit: () => number,
+  ) {}
+
+  private file(key: string) {
+    return join(this.dir(), `${key}.mp3`);
+  }
+
+  private load(): Promise<Map<string, number>> {
+    if (this.index) return Promise.resolve(this.index);
+    this.loading ??= (async () => {
+      const found: { key: string; size: number; at: number }[] = [];
+      for (const name of await readdir(this.dir()).catch(() => [] as string[])) {
+        if (!name.endsWith('.mp3')) continue;
+        const st = await stat(join(this.dir(), name)).catch(() => null);
+        if (st?.isFile()) found.push({ key: name.slice(0, -4), size: st.size, at: st.mtimeMs });
+      }
+      // 오래 안 쓴 것이 앞에 오게 (Map은 넣은 순서를 지킨다)
+      found.sort((a, b) => a.at - b.at);
+      const map = new Map<string, number>();
+      this.total = 0;
+      for (const f of found) {
+        map.set(f.key, f.size);
+        this.total += f.size;
+      }
+      this.index = map;
+      await this.evict();
+      return map;
+    })();
+    return this.loading;
+  }
+
+  async get(key: string): Promise<Buffer | null> {
+    const index = await this.load();
+    const size = index.get(key);
+    if (size === undefined) return null;
+    const data = await readFile(this.file(key)).catch(() => null);
+    if (!data) {
+      index.delete(key);
+      this.total -= size;
+      return null;
+    }
+    // 최근에 쓴 것으로 옮긴다
+    index.delete(key);
+    index.set(key, size);
+    const now = new Date();
+    await utimes(this.file(key), now, now).catch(() => undefined);
+    return data;
+  }
+
+  async put(key: string, data: Buffer): Promise<void> {
+    if (data.length > this.limit()) return;
+    const index = await this.load();
+    await mkdir(this.dir(), { recursive: true });
+    const tmp = `${this.file(key)}.${process.pid}.tmp`;
+    await writeFile(tmp, data);
+    await rename(tmp, this.file(key));
+    const old = index.get(key);
+    if (old !== undefined) {
+      index.delete(key);
+      this.total -= old;
+    }
+    index.set(key, data.length);
+    this.total += data.length;
+    await this.evict();
+  }
+
+  private async evict() {
+    const index = this.index;
+    if (!index) return;
+    for (const [key, size] of index) {
+      if (this.total <= this.limit()) break;
+      index.delete(key);
+      this.total -= size;
+      await unlink(this.file(key)).catch(() => undefined);
+    }
+  }
+
+  /** 테스트용 */
+  get bytes() {
+    return this.total;
+  }
+}
+
+const ttsCache = new TtsCache(cacheDir, cacheLimit);
 
 // 토론 참가자처럼 여러 사람이 말할 때 쓰는 목소리 목록. 0번은 면접관
 function elevenVoice(index: number): string {

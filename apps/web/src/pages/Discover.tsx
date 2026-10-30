@@ -7,6 +7,7 @@ import { uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
+import { useBusy } from '../lib/useBusy.ts';
 
 interface Msg {
   role: 'coach' | 'user';
@@ -21,32 +22,26 @@ export function DiscoverPage() {
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run, cancel } = useBusy();
   const [saved, setSaved] = useState<Set<string>>(new Set());
   const endRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
 
-  const ask = async (history: Msg[]) => {
-    setBusy(true);
-    setError('');
-    try {
-      const turn = await api.discovery({
-        provider: settings.provider,
-        messages: history.map(({ role, text }) => ({ role, text })),
-        profileDigest: digestProfile({ ...j.profile, resumeText: j.profile.resumeText.slice(0, 3000), portfolioText: '' }),
-        existingTitles: j.cards.map((c) => c.title),
-        goalHint: j.goals[0] ? `${j.goals[0].company} ${j.goals[0].role}` : '',
-      });
+  const ask = (history: Msg[]) =>
+    run(async (signal) => {
+      const turn = await api.discovery(
+        {
+          provider: settings.provider,
+          messages: history.map(({ role, text }) => ({ role, text })),
+          profileDigest: digestProfile({ ...j.profile, resumeText: j.profile.resumeText.slice(0, 3000), portfolioText: '' }),
+          existingTitles: j.cards.map((c) => c.title),
+          goalHint: j.goals[0] ? `${j.goals[0].company} ${j.goals[0].role}` : '',
+        },
+        signal,
+      );
       setMsgs([...history, { role: 'coach', text: turn.reply, cards: turn.cards }]);
       setSuggestions(turn.suggestions);
-    } catch (e) {
-      setError((e as Error).message);
-      setMsgs(history);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   useEffect(() => {
     if (started.current) return;
@@ -121,6 +116,9 @@ export function DiscoverPage() {
                 <span />
               </div>
             </div>
+            <button className="link-btn small" onClick={() => cancel('기다리지 않고 멈췄어요.')}>
+              그만두기
+            </button>
           </div>
         )}
         <div ref={endRef} />

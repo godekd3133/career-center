@@ -1,5 +1,6 @@
-import { useEffect, useState } from 'react';
-import { emptyProfile, filled, roleTitle, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
+import { useCallback, useSyncExternalStore } from 'react';
+import { BACKUP_FIELDS, emptyProfile, filled, makeBackup, mergeEntry, parseBackup, MERGE_RULES, pruneClocks, roleTitle, stampClocks, type Bundle, type Clocks, type MergeOptions, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
+import { toast } from './celebrate.ts';
 
 /**
  * 기본 저장소는 이 기기의 브라우저(localStorage). 음성 녹음은 저장하지 않는다.
@@ -64,57 +65,106 @@ function read<T>(key: string, fallback: T): T {
 }
 
 const MTIME_KEY = 'cc.mtime.v1';
+/** 목록 항목마다 마지막으로 바뀌거나 지운 시각 (동기화에서 id로 합칠 때 쓴다) */
+const CLOCK_KEY = 'cc.clock.v1';
 
-/** 항목마다 마지막으로 바뀐 시각 (기기 간 동기화에서 더 최근 쪽을 고를 때 쓴다) */
-function touch(key: string, at = new Date().toISOString()) {
+function readJson<T>(key: string, fallback: T): T {
   try {
-    const m = JSON.parse(localStorage.getItem(MTIME_KEY) || '{}') as Record<string, string>;
-    m[key] = at;
-    localStorage.setItem(MTIME_KEY, JSON.stringify(m));
+    return (JSON.parse(localStorage.getItem(key) || 'null') as T) ?? fallback;
   } catch {
-    /* noop */
+    return fallback;
   }
 }
 
-function write(key: string, value: unknown, opts: { silent?: boolean; at?: string } = {}) {
+/** 저장 공간이 차서 못 쓸 때 한 번만 알린다 (같은 일로 토스트가 쌓이지 않게) */
+let lastFullWarn = 0;
+function warnFull() {
+  if (Date.now() - lastFullWarn < 10_000) return;
+  lastFullWarn = Date.now();
+  toast('저장 공간이 부족해요', '방금 바꾼 내용은 저장하지 못했어요. 알림함이나 지난 면접 기록을 지우면 다시 저장돼요.');
+}
+
+/** 공고 본문은 앞부분만 남긴다. 열면 원문을 다시 읽어 온다 */
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max)}…` : text);
+
+/** 큰 값을 줄여서 저장한다: 단어별 시간(segments)은 평가가 끝나면 다시 쓰지 않고, 공고 본문은 다시 읽을 수 있다 */
+function compact(key: string, value: unknown): unknown {
+  if (!Array.isArray(value)) return value;
+  if (key === KEYS.sessions) {
+    return (value as InterviewSession[]).map((s) => (s.answers?.some((a) => a.segments?.length) ? { ...s, answers: s.answers.map((a) => (a.segments?.length ? { ...a, segments: [] } : a)) } : s));
+  }
+  if (key === KEYS.inbox) {
+    return (value as InboxItem[]).map((i) => (i.job && i.job.postingText?.length > 600 ? { ...i, job: { ...i.job, postingText: clip(i.job.postingText, 600) } } : i));
+  }
+  if (key === KEYS.savedJobs) {
+    return (value as JobPosting[]).map((j) => (j.postingText?.length > 3000 ? { ...j, postingText: clip(j.postingText, 3000) } : j));
+  }
+  return value;
+}
+
+/**
+ * 저장하고 바뀐 시각을 찍는다. 저장 공간이 부족하면 아무것도 바꾸지 않고 false를 돌려준다.
+ * (시각만 새로 찍히면 동기화가 옛 값을 최신으로 알고 다른 기기에 퍼뜨린다)
+ */
+function write(key: string, value: unknown, opts: { silent?: boolean; at?: string; items?: Clocks } = {}): boolean {
+  const at = opts.at ?? new Date().toISOString();
+  const next = compact(key, value);
+  const rule = MERGE_RULES[key];
+  let prevRaw: string | null = null;
+  let prevClockRaw: string | null = null;
   try {
-    localStorage.setItem(key, JSON.stringify(value));
+    prevRaw = localStorage.getItem(key);
+    prevClockRaw = localStorage.getItem(CLOCK_KEY);
+    const allClocks = readJson<Record<string, Clocks>>(CLOCK_KEY, {});
+    const clocks = opts.items ?? (rule ? stampClocks(rule, read<unknown>(key, null), next, allClocks[key] ?? {}, at) : null);
+    localStorage.setItem(key, JSON.stringify(next));
+    if (clocks) localStorage.setItem(CLOCK_KEY, JSON.stringify({ ...allClocks, [key]: pruneClocks(clocks) }));
+    const m = readJson<Record<string, string>>(MTIME_KEY, {});
+    localStorage.setItem(MTIME_KEY, JSON.stringify({ ...m, [key]: at }));
   } catch (e) {
     console.warn('저장 실패', e);
+    try {
+      if (prevRaw === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, prevRaw);
+      if (prevClockRaw === null) localStorage.removeItem(CLOCK_KEY);
+      else localStorage.setItem(CLOCK_KEY, prevClockRaw);
+    } catch {
+      /* noop */
+    }
+    warnFull();
+    return false;
   }
-  touch(key, opts.at);
   window.dispatchEvent(new CustomEvent('cc-store', { detail: key }));
   if (!opts.silent) window.dispatchEvent(new CustomEvent('cc-changed', { detail: key }));
+  return true;
 }
 
-/** 동기화할 항목 전체와 바뀐 시각 */
-export function exportBundle(): Record<string, { value: unknown; at: string }> {
-  const m = (() => {
-    try {
-      return JSON.parse(localStorage.getItem(MTIME_KEY) || '{}') as Record<string, string>;
-    } catch {
-      return {};
-    }
-  })();
-  const out: Record<string, { value: unknown; at: string }> = {};
+/** 동기화할 항목 전체와 바뀐 시각, 목록 항목별 시계 */
+export function exportBundle(): Bundle {
+  const m = readJson<Record<string, string>>(MTIME_KEY, {});
+  const clocks = readJson<Record<string, Clocks>>(CLOCK_KEY, {});
+  const out: Bundle = {};
   for (const key of Object.values(KEYS)) {
     const value = read<unknown>(key, null);
-    if (value !== null) out[key] = { value, at: m[key] ?? new Date(0).toISOString() };
+    if (value !== null) out[key] = { value, at: m[key] ?? new Date(0).toISOString(), ...(clocks[key] ? { items: clocks[key] } : {}) };
   }
   return out;
 }
 
-/** 다른 기기의 묶음과 합친다: 항목마다 더 최근에 바뀐 쪽을 남긴다. 바뀐 항목 수를 돌려준다 */
-export function mergeBundle(remote: Record<string, { value: unknown; at: string }>): number {
+/**
+ * 다른 기기의 묶음과 합친다. 목록은 id로 합치고, 나머지는 더 최근에 바뀐 쪽을 남긴다.
+ * preferRemote: 새 기기를 코드로 이을 때 금고 쪽을 따른다. 값이 바뀐 항목 수를 돌려준다
+ */
+export function mergeBundle(remote: Bundle, opts: MergeOptions = {}): number {
   const local = exportBundle();
+  const keys: string[] = Object.values(KEYS);
   let changed = 0;
   for (const [key, r] of Object.entries(remote)) {
-    if (!Object.values(KEYS).includes(key)) continue;
-    const l = local[key];
-    if (!l || r.at > l.at) {
-      write(key, r.value, { silent: true, at: r.at });
-      changed++;
-    }
+    if (!keys.includes(key) || !r || typeof r.at !== 'string') continue;
+    const merged = mergeEntry(key, local[key], r, opts);
+    if (!merged) continue;
+    const valueChanged = JSON.stringify(merged.value) !== JSON.stringify(local[key]?.value);
+    if (write(key, merged.value, { silent: true, at: merged.at, items: merged.items }) && valueChanged) changed++;
   }
   // 다른 기기에서 예전 모양의 목표가 올 수 있다
   if (changed) tidyGoals();
@@ -148,20 +198,45 @@ export function tidyGoals() {
   write(KEYS.goals, next, { silent: true, at: at ?? new Date(0).toISOString() });
 }
 
+/**
+ * 키별 캐시. 같은 키를 쓰는 화면들이 한 번 읽은 값을 나눠 쓰고, 그 키가 바뀔 때만 다시 읽는다.
+ * 값이 그대로면 같은 객체를 돌려줘서 구독한 화면이 다시 그려지지 않는다. 받은 값은 고치지 말고 새 값을 써야 한다.
+ */
+const cache = new Map<string, { value: unknown }>();
+const subscribers = new Map<string, Set<() => void>>();
+const notify = (key: string) => {
+  cache.delete(key);
+  subscribers.get(key)?.forEach((fn) => fn());
+};
+window.addEventListener('cc-store', (e) => notify((e as CustomEvent<string>).detail));
+// 다른 탭에서 바꾼 값도 따라간다
+window.addEventListener('storage', (e) => {
+  if (e.key === null) [...subscribers.keys()].forEach(notify);
+  else if (e.key.startsWith('cc.')) notify(e.key);
+});
+
 function useStored<T>(key: string, fallback: () => T): [T, (v: T | ((prev: T) => T)) => void] {
-  const [value, setValue] = useState<T>(() => read(key, fallback()));
-  useEffect(() => {
-    const onChange = (e: Event) => {
-      if ((e as CustomEvent).detail === key) setValue(read(key, fallback()));
-    };
-    window.addEventListener('cc-store', onChange);
-    return () => window.removeEventListener('cc-store', onChange);
-  }, [key]);
-  const set = (v: T | ((prev: T) => T)) => {
+  const subscribe = useCallback(
+    (fn: () => void) => {
+      if (!subscribers.has(key)) subscribers.set(key, new Set());
+      subscribers.get(key)!.add(fn);
+      return () => void subscribers.get(key)!.delete(fn);
+    },
+    [key],
+  );
+  const value = useSyncExternalStore(subscribe, () => {
+    let c = cache.get(key);
+    if (!c) {
+      c = { value: read<T | null>(key, null) ?? fallback() };
+      cache.set(key, c);
+    }
+    return c.value as T;
+  });
+  // 고치는 함수에는 캐시가 아닌 새로 읽은 값을 넘긴다 (함수가 받은 값을 고쳐도 다른 화면에 번지지 않게)
+  const set = useCallback((v: T | ((prev: T) => T)) => {
     const next = typeof v === 'function' ? (v as (p: T) => T)(read(key, fallback())) : v;
     write(key, next);
-    setValue(next);
-  };
+  }, [key]);
   return [value, set];
 }
 
@@ -211,7 +286,7 @@ export function writeWeakness(map: WeaknessMap) {
   write(KEYS.weakness, map);
 }
 
-export function saveSession(session: InterviewSession) {
+export function saveSession(session: InterviewSession): boolean {
   const list = read<InterviewSession[]>(KEYS.sessions, []);
   const idx = list.findIndex((s) => s.id === session.id);
   if (idx >= 0) list[idx] = session;
@@ -220,7 +295,7 @@ export function saveSession(session: InterviewSession) {
     for (let i = list.length - 1; i >= 0; i--) if (list[i].status === 'in-progress' && !list[i].answers.length) list.splice(i, 1);
     list.unshift(session);
   }
-  write(KEYS.sessions, list.slice(0, 50));
+  return write(KEYS.sessions, list.slice(0, 50));
 }
 
 export function getSession(id: string): InterviewSession | undefined {
@@ -228,15 +303,49 @@ export function getSession(id: string): InterviewSession | undefined {
 }
 
 export function exportAll(): string {
-  return JSON.stringify(
-    Object.fromEntries(Object.entries(KEYS).map(([k, key]) => [k, read(key, null)])),
-    null,
-    2,
-  );
+  return JSON.stringify(makeBackup(Object.fromEntries(Object.entries(KEYS).map(([k, key]) => [k, read(key, null)]))), null, 2);
 }
 
-export function deleteAll() {
-  Object.values(KEYS).forEach((k) => localStorage.removeItem(k));
+/**
+ * 백업 파일로 바꾼다. 파일을 먼저 모두 검사하고, 쓰다가 하나라도 실패하면 바꾼 항목을 모두 되돌린다.
+ * 바뀐 항목 이름들을 돌려준다
+ */
+export function importAll(text: string): { labels: string[] } {
+  const { entries } = parseBackup(text);
+  const targets = entries.map(([name, value]) => [KEYS[name as keyof typeof KEYS], value] as const);
+  const before = targets.map(([key]) => [key, localStorage.getItem(key)] as const);
+  const done: string[] = [];
+  for (const [key, value] of targets) {
+    if (!write(key, value)) {
+      for (const [k, raw] of before) {
+        if (!done.includes(k)) continue;
+        if (raw !== null) write(k, JSON.parse(raw));
+        else {
+          localStorage.removeItem(k);
+          window.dispatchEvent(new CustomEvent('cc-store', { detail: k }));
+        }
+      }
+      throw new Error('저장 공간이 부족해서 가져오지 못했어요. 지금 기록은 그대로예요.');
+    }
+    done.push(key);
+  }
+  return { labels: entries.map(([name]) => BACKUP_FIELDS[name].label) };
+}
+
+/** 이 기기에서 이 앱이 쓰는 값(cc.로 시작하는 키)을 모두 지운다. 동기화와 금고는 sync.ts의 deleteEverything이 함께 처리한다 */
+export function clearLocalData() {
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      const keys: string[] = [];
+      for (let i = 0; i < store.length; i++) {
+        const k = store.key(i);
+        if (k?.startsWith('cc.')) keys.push(k);
+      }
+      keys.forEach((k) => store.removeItem(k));
+    } catch {
+      /* noop */
+    }
+  }
   Object.values(KEYS).forEach((k) => window.dispatchEvent(new CustomEvent('cc-store', { detail: k })));
 }
 

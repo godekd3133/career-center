@@ -5,7 +5,7 @@ import { analyzeSpeech, digestProfile, updateWeaknessMap, type AnswerRecord, typ
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
-import { AnswerRecorder, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
+import { AnswerRecorder, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
@@ -65,12 +65,21 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const recorder = useRef<AnswerRecorder | null>(null);
   const sessionRef = useRef(session);
   const pendingEval = useRef(0);
+  // 면접 마무리: 무엇을 기다리는지, 그만두기, 화면을 떠났는지
+  const [finishStep, setFinishStep] = useState<'evals' | 'summary'>('evals');
+  const finishCtrl = useRef<AbortController | null>(null);
+  const alive = useRef(true);
   const supported = speechRecognitionSupported();
 
   sessionRef.current = session;
-  useEffect(() => () => {
-    recorder.current?.cancel();
-    stopSpeaking();
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      finishCtrl.current?.abort();
+      recorder.current?.cancel();
+      stopSpeaking();
+    };
   }, []);
 
   const commit = (next: InterviewSession) => {
@@ -93,12 +102,15 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     if (settings.speakQuestions) {
       setPhase('asking');
       await speak(question.text, session.target.interviewerStyle);
+      // 읽는 동안 화면을 떠났으면 녹음을 시작하지 않는다
+      if (!alive.current) return;
     }
     if (!textMode && (settings.handsFree || !settings.speakQuestions)) await startAnswer();
     else setPhase('ready');
   };
 
   const startAnswer = async () => {
+    if (!alive.current) return;
     setError('');
     stopSpeaking();
     const rec = new AnswerRecorder(setLive, setError);
@@ -106,11 +118,12 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     try {
       await rec.start();
       setPhase('recording');
-    } catch {
+    } catch (e) {
       // 마이크를 쓸 수 없으면 멈추지 않고 글로 답하도록 바꾼다
       recorder.current = null;
+      if (!alive.current) return;
       setTextMode(true);
-      setNotice('마이크를 쓸 수 없어서 글로 답하도록 바꿨어요. 브라우저에서 마이크를 허용하면 다시 말로 답할 수 있어요.');
+      setNotice(`${micErrorMessage(e)} 그동안은 글로 답하도록 바꿨어요.`);
       setPhase('ready');
     }
   };
@@ -203,28 +216,70 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     }
   };
 
+  // 녹음 중이거나 평가를 기다리는 동안은 나가기와 새로고침 전에 한 번 더 묻는다
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const isBusy = () => phaseRef.current === 'recording' || phaseRef.current === 'thinking' || phaseRef.current === 'finishing' || pendingEval.current > 0;
+  useEffect(() => {
+    const onUnload = (e: BeforeUnloadEvent) => {
+      if (!isBusy()) return;
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => window.removeEventListener('beforeunload', onUnload);
+  }, []);
+  const leave = () => {
+    if (isBusy() && !confirm(phase === 'recording' ? '지금 말하던 답은 저장되지 않아요. 나갈까요?' : '아직 답변을 평가하고 있어요. 나가면 이 답은 다음에 다시 열 때 평가해요. 나갈까요?')) return;
+    go(session.goalId ? `goal/${session.goalId}` : 'today');
+  };
+
+  // 평가를 기다리다 나갔거나 새로고침한 답은 다시 열 때 평가한다
+  const reEvaluated = useRef(false);
+  useEffect(() => {
+    if (initial.status !== 'in-progress' || reEvaluated.current) return;
+    reEvaluated.current = true;
+    initial.answers.forEach((a) => {
+      if (a.feedback || a.feedbackError) return;
+      const at = initial.questions.findIndex((q) => q.id === a.questionId);
+      if (at >= 0) void evaluate(a, at);
+    });
+  }, []);
+
   const skipWait = () => {
     setPhase('ready');
     setIndex((i) => i + 1);
   };
 
   const finish = async () => {
+    const ctrl = new AbortController();
+    finishCtrl.current = ctrl;
     setPhase('finishing');
-    // 진행 중인 평가가 끝날 때까지 잠깐 기다린다
-    for (let i = 0; i < 120 && pendingEval.current > 0; i++) await new Promise((r) => setTimeout(r, 500));
-    const s = sessionRef.current!;
+    setFinishStep('evals');
+    // 진행 중인 평가가 끝날 때까지 잠깐 기다린다 (최대 60초)
+    for (let i = 0; i < 120 && pendingEval.current > 0 && !ctrl.signal.aborted; i++) await new Promise((r) => setTimeout(r, 500));
+    const s0 = sessionRef.current!;
     // 이번 면접 결과로 약점 지도 갱신 (질문마다 첫 시도만)
-    const firsts = s.answers.filter((a, i, arr) => arr.findIndex((b) => b.questionId === a.questionId) === i);
+    const firsts = s0.answers.filter((a, i, arr) => arr.findIndex((b) => b.questionId === a.questionId) === i);
     writeWeakness(updateWeaknessMap(readWeakness(), firsts));
-    try {
-      const summary = await api.summary(s.provider, s.target, s.insight, s.answers, settings.coachTone);
-      commit({ ...s, summary, status: 'completed' });
-    } catch (e) {
-      commit({ ...s, status: 'completed' });
-      console.warn(e);
+    let summarized = false;
+    if (!ctrl.signal.aborted) {
+      setFinishStep('summary');
+      try {
+        const summary = await api.summary(s0.provider, s0.target, s0.insight, s0.answers, settings.coachTone, ctrl.signal);
+        commit({ ...sessionRef.current!, summary, status: 'completed' });
+        summarized = true;
+      } catch (e) {
+        if ((e as Error).name !== 'AbortError') console.warn(e);
+      }
     }
-    toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
-    go(`report/${s.id}`);
+    if (!summarized) commit({ ...sessionRef.current!, status: 'completed' });
+    // 다른 화면으로 떠났으면 보고서로 끌고 가지 않는다
+    if (!alive.current) return;
+    if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
+    else if (ctrl.signal.aborted) toast('모의면접 끝! 수고했어요', '전체 정리는 보고서에서 다시 할 수 있어요');
+    else toast('전체 정리를 하지 못했어요', '보고서에서 "전체 정리하기"를 눌러 주세요');
+    go(`report/${s0.id}`);
   };
 
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
@@ -246,7 +301,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   return (
     <div className="room">
       <div className="room-top">
-        <button className="btn btn--ghost btn--sm" onClick={() => go(session.goalId ? `goal/${session.goalId}` : 'today')}>
+        <button className="btn btn--ghost btn--sm" onClick={leave}>
           <X size={16} /> 나가기
         </button>
         <div className="room-title">
@@ -263,7 +318,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         <div className="room-center">
           <div className="loader" />
           <h2>결과를 정리하고 있어요</h2>
-          <p className="muted">마지막 답변까지 살펴보고 있어요.</p>
+          <p className="muted">{finishStep === 'evals' ? '마지막 답변 평가를 기다리고 있어요. 1분 안에 끝나요.' : '답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요.'}</p>
+          <button className="btn btn--ghost btn--sm" onClick={() => finishCtrl.current?.abort()}>
+            기다리지 않고 보고서 보기
+          </button>
         </div>
       ) : !question ? (
         <div className="room-center">

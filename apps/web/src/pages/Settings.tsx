@@ -1,14 +1,14 @@
 import { readTheme, setTheme, type Theme } from '../lib/theme.ts';
-import { joinSync, startSync, stopSync, syncNow, syncState } from '../lib/sync.ts';
+import { deleteEverything, joinSync, STALL_AFTER, startSync, stopSync, syncNow, syncState } from '../lib/sync.ts';
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft } from 'lucide-react';
-import { exportAll, deleteAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
-import { ANSWER_KIND, type AnswerKind } from '@cc/core';
+import { exportAll, importAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
+import { ANSWER_KIND, localDay, parseBackup, type AnswerKind } from '@cc/core';
 import { ProviderPicker } from '../components/ProviderPicker.tsx';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
 import { useEffect, useState } from 'react';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
-import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, testNotification } from '../lib/notify.ts';
+import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 
 export function SettingsPage() {
   const [settings, setSettings] = useSettings();
@@ -36,7 +36,7 @@ export function SettingsPage() {
       lines.push(`## ${g.company} ${g.role} 답변`);
       for (const [k, v] of answers) lines.push(`### ${ANSWER_KIND[k as AnswerKind].label}`, v!.text, '');
     }
-    downloadText(`내-경험-카드-${new Date().toISOString().slice(0, 10)}.md`, lines.join('\n'), 'text/markdown');
+    downloadText(`내-경험-카드-${localDay()}.md`, lines.join('\n'), 'text/markdown');
   };
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled());
@@ -52,6 +52,8 @@ export function SettingsPage() {
         await enableNotifications();
         setNotifyOn(true);
         if (settings.dailyTime === undefined) setSettings({ ...settings, dailyTime: '20:00' });
+        // 연습 시간이 이미 있으면 설정이 바뀌지 않아 App이 다시 맞추지 않으니 바로 예약한다
+        await syncReminders(goals, settings.dailyTime ?? '20:00');
       }
     } catch (e) {
       setNotifyMsg((e as Error).message);
@@ -66,8 +68,37 @@ export function SettingsPage() {
     const blob = new Blob([exportAll()], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `career-center-${new Date().toISOString().slice(0, 10)}.json`;
+    a.download = `career-center-${localDay()}.json`;
     a.click();
+  };
+  const [restoreMsg, setRestoreMsg] = useState('');
+  const restore = async (input: HTMLInputElement) => {
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+    setRestoreMsg('');
+    try {
+      const text = await file.text();
+      parseBackup(text);
+      const ask = syncState()
+        ? '백업 파일의 내용으로 바꿀까요? 지금 기록은 백업 내용으로 바뀌고, 동기화한 다른 기기에도 그대로 퍼져요.'
+        : '백업 파일의 내용으로 바꿀까요? 지금 이 기기의 기록은 백업 내용으로 바뀌어요.';
+      if (!confirm(ask)) return;
+      const { labels } = importAll(text);
+      toast('백업 파일로 되돌렸어요', labels.join(', '));
+    } catch (e) {
+      setRestoreMsg((e as Error).message);
+    }
+  };
+  // 브라우저가 저장 공간을 정리할 때 이 앱의 기록을 지우지 않게 요청한다 (사용자가 눌렀을 때만 묻는다)
+  const [persist, setPersist] = useState<'unknown' | 'ask' | 'kept'>('unknown');
+  useEffect(() => {
+    void navigator.storage?.persisted?.().then((p) => setPersist(p ? 'kept' : 'ask'));
+  }, []);
+  const askPersist = async () => {
+    const ok = await navigator.storage.persist().catch(() => false);
+    setPersist(ok ? 'kept' : 'ask');
+    if (!ok) toast('브라우저가 허락하지 않았어요', '홈 화면에 추가하면 허락받기 쉬워요');
   };
   return (
     <div className="page">
@@ -182,15 +213,37 @@ export function SettingsPage() {
           <button className="btn btn--ghost" onClick={download}>
             전체 백업 파일 받기
           </button>
+          <label className="btn btn--ghost">
+            백업 파일로 되돌리기
+            <input type="file" accept="application/json,.json" hidden onChange={(e) => void restore(e.currentTarget)} />
+          </label>
           <button
             className="btn btn--danger"
-            onClick={() => {
-              if (confirm('이 기기에 저장된 내 정보와 기록을 모두 지울까요? 되돌릴 수 없어요.')) deleteAll();
+            onClick={async () => {
+              const synced = !!syncState();
+              const ask = synced
+                ? '내 정보와 기록을 모두 지울까요? 동기화한 다른 기기와 금고에서도 지워져요. 되돌릴 수 없어요.'
+                : '이 기기에 저장된 내 정보와 기록을 모두 지울까요? 되돌릴 수 없어요.';
+              if (!confirm(ask)) return;
+              const { vaultCleared } = await deleteEverything();
+              if (synced && !vaultCleared) alert('이 기기의 기록은 지웠어요. 금고는 서버에 연결하지 못해 지우지 못했어요. 다른 기기에서 동기화를 끄고 모두 삭제해 주세요.');
+              location.hash = '#/';
+              location.reload();
             }}
           >
             모두 삭제
           </button>
         </div>
+        {restoreMsg && <div className="alert" role="alert">{restoreMsg}</div>}
+        {persist === 'ask' && (
+          <p className="muted small">
+            브라우저는 저장 공간이 모자라거나 오래 쓰지 않으면 기록을 지울 수 있어요.{' '}
+            <button className="link-btn" onClick={() => void askPersist()}>
+              이 기기에서 지우지 않게 하기
+            </button>
+          </p>
+        )}
+        {persist === 'kept' && <p className="muted small">이 브라우저가 기록을 함부로 지우지 않게 해 뒀어요.</p>}
       </section>
     </div>
   );
@@ -243,6 +296,13 @@ function SyncSection() {
               </button>
             </div>
           </div>
+          {(state.failures ?? 0) >= STALL_AFTER && (
+            <div className="alert" role="alert">
+              <strong>동기화가 멈췄어요</strong>
+              <br />
+              {state.failures}번 연속으로 맞추지 못했어요. {state.lastError} 지금 맞추기로 다시 해 볼 수 있어요.
+            </div>
+          )}
           <p className="small">{state.lastSyncedAt ? `마지막으로 ${new Date(state.lastSyncedAt).toLocaleString('ko-KR')}에 맞췄어요.` : '아직 맞추지 않았어요.'}</p>
           <div className="row">
             <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => run(async () => { const n = await syncNow(); toast('기기를 맞췄어요', n ? `${n}개 항목을 가져왔어요` : '이미 최신이에요'); })}>
@@ -267,7 +327,7 @@ function SyncSection() {
           </div>
         </>
       )}
-      {msg && <div className="alert">{msg}</div>}
+      {msg && !(state && (state.failures ?? 0) >= STALL_AFTER && state.lastError === msg) && <div className="alert">{msg}</div>}
     </section>
   );
 }

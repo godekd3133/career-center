@@ -1,11 +1,14 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
+import { BlockedUrlError, checkUrl, safeFetch } from './safeFetch.ts';
 import { sizeHint, type CompanySize } from '@cc/core';
 
 /**
  * 회사 로고: 회사 공식 홈페이지의 아이콘을 가져와 보여 준다.
- * - 회사 홈페이지는 공고 원문을 읽을 때(원문 읽기 서버), 회사를 알아볼 때(AI 조사 출처) 알게 된다.
+ * - 회사 홈페이지는 공고 원문을 읽을 때(원문 읽기 서버) 채용 사이트에 적힌 것으로만 알게 된다.
+ *   AI 조사 출처는 누가 무엇을 넣었는지 알 수 없어서, 모두가 보는 이 목록에는 넣지 않는다.
+ * - 바깥 주소는 safeFetch로만 가져온다 (https만, 내부 주소 막기, 리다이렉트마다 확인, 3MB에서 끊기).
  * - 홈페이지를 모르거나 쓸 만한 아이콘이 없으면 404를 돌려주고, 화면은 첫 글자 동그라미로 보여 준다.
  * - 가져온 그림은 서버에 저장해 두고 다시 쓴다.
  */
@@ -44,48 +47,40 @@ export async function companySizeOf(company: string): Promise<CompanySize | null
   return (await loadMap())[companyKey(company)]?.size ?? sizeHint(company);
 }
 
+/** 홈페이지 주소를 https origin으로 맞춘다. 막힌 주소(내부 IP, 다른 포트 등)면 null */
+export function homepageOrigin(homepage: string): string | null {
+  try {
+    const u = new URL(homepage);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    // http로 적혀 있어도 https로만 가져온다
+    return checkUrl(`https://${u.hostname}`).origin;
+  } catch (e) {
+    if (e instanceof BlockedUrlError || e instanceof TypeError) return null;
+    throw e;
+  }
+}
+
+const MAX_COMPANIES = 20_000;
+
 /** 회사 정보(홈페이지, 규모)를 알게 되면 기억한다. 못 찾은 것도 알아봤다고 남긴다 */
 export async function learnCompany(company: string, info: { homepage?: string | null; size?: CompanySize | null; employees?: number | null }) {
   if (!company) return;
   const m = await loadMap();
   const key = companyKey(company);
+  if (!key) return;
+  if (!m[key] && Object.keys(m).length >= MAX_COMPANIES) return;
   let homepage = m[key]?.homepage ?? null;
-  if (info.homepage) {
-    try {
-      const u = new URL(info.homepage);
-      if (/^https?:$/.test(u.protocol)) homepage = `${u.protocol}//${u.hostname}`;
-    } catch {
-      /* 그대로 */
-    }
-  }
+  if (info.homepage) homepage = homepageOrigin(info.homepage) ?? homepage;
   m[key] = { homepage, size: info.size ?? m[key]?.size ?? null, employees: info.employees ?? m[key]?.employees ?? null, at: new Date().toISOString() };
   await mkdir(DIR, { recursive: true });
   await writeFile(MAP, JSON.stringify(m));
 }
 
-/** 회사 홈페이지를 알게 되면 기억한다 (AI 조사 출처 등) */
+/** 원문 읽기 서버가 채용 사이트에서 찾은 회사 홈페이지를 기억한다 (AI 조사 출처는 넣지 않는다) */
 export async function learnHomepage(company: string, homepage: string | null | undefined) {
   if (!company || !homepage) return;
-  if ((await homepageFor(company)) === homepage) return;
+  if ((await homepageFor(company)) === homepageOrigin(homepage)) return;
   await learnCompany(company, { homepage });
-}
-
-// 회사 홈페이지가 아닌 주소 (AI 조사 출처에서 고를 때 거른다)
-const NOT_HOME = /(saramin|jobkorea|wanted|jumpit|incruit|jobplanet|rocketpunch|catch\.co|linkareer|google|naver|daum|kakao|facebook|instagram|youtube|twitter|linkedin|blog|tistory|wikipedia|namu\.wiki|news|press|chosun|joongang|donga|hankyung|mk\.co|etnews|zdnet|bloter|thevc|innoforest|dart\.fss|nicebizinfo)/i;
-
-/** AI 회사 조사의 출처 중 공식 홈페이지로 보이는 것을 고른다 */
-export function homepageFromSources(sources: { title?: string; url: string | null }[] | undefined): string | null {
-  for (const s of sources ?? []) {
-    if (!s.url) continue;
-    try {
-      const u = new URL(s.url);
-      if (NOT_HOME.test(u.hostname)) continue;
-      if (/공식|홈페이지|회사 소개|official/i.test(s.title ?? '') || u.pathname === '/' || u.pathname === '') return `${u.protocol}//${u.hostname}`;
-    } catch {
-      /* 다음 출처 */
-    }
-  }
-  return null;
 }
 
 // ───────── 로고 그림 ─────────
@@ -97,14 +92,13 @@ interface Logo {
 const memo = new Map<string, { at: number; logo: Logo | null }>();
 const fileOf = (homepage: string) => join(DIR, createHash('sha1').update(homepage).digest('hex').slice(0, 16));
 
-async function get(url: string, accept: string, max: number): Promise<{ type: string; body: Buffer; finalUrl: string } | null> {
+async function get(url: string, accept: string, maxBytes: number): Promise<{ type: string; body: Buffer; finalUrl: string } | null> {
   try {
-    const res = await fetch(url, { headers: { 'User-Agent': UA, Accept: accept }, redirect: 'follow', signal: AbortSignal.timeout(8000) });
-    if (!res.ok) return null;
-    const body = Buffer.from(await res.arrayBuffer());
-    if (body.length > max) return null;
-    return { type: res.headers.get('content-type') ?? '', body, finalUrl: res.url };
+    const res = await safeFetch(url, { accept, maxBytes, userAgent: UA, timeoutMs: 8000 });
+    if (res.status < 200 || res.status >= 300) return null;
+    return res;
   } catch {
+    // 막힌 주소, 너무 큰 응답, 연결 실패 모두 "없음"으로 본다
     return null;
   }
 }
@@ -160,7 +154,9 @@ async function fetchLogo(homepage: string): Promise<Logo | null> {
 
 /** 회사 로고. 없으면 null (화면은 첫 글자로) */
 export async function logoFor(company: string): Promise<Logo | null> {
-  const homepage = await homepageFor(company);
+  const stored = await homepageFor(company);
+  // 예전에 기억한 http 주소나 막힌 주소는 여기서 다시 거른다
+  const homepage = stored ? homepageOrigin(stored) : null;
   if (!homepage) return null;
   const hit = memo.get(homepage);
   if (hit && Date.now() - hit.at < (hit.logo ? 7 : 1) * 86400_000) return hit.logo;

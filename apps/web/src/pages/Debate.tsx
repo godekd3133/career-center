@@ -4,10 +4,12 @@ import { analyzeSpeech, updateWeaknessMap, type AnswerRecord, type DebateFeedbac
 import { api } from '../lib/api.ts';
 import { readWeakness, useGoals, useSettings, writeWeakness, useAvatar } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
-import { AnswerRecorder, type RecorderUpdate } from '../lib/recorder.ts';
+import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../lib/recorder.ts';
 import { speak, stopSpeaking, transcribeAnswer } from '../lib/voice.ts';
 import { avatarSrc, Coach, DEFAULT_AVATAR } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
+import { Waiting } from '../components/Waiting.tsx';
+import { useBusy } from '../lib/useBusy.ts';
 
 /**
  * 토론 면접: 사회자(부엉이 코치)와 AI 참가자 셋, 그리고 나.
@@ -48,6 +50,10 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
   const linesRef = useRef<Line[]>([]);
   const myAnswers = useRef<AnswerRecord[]>([]);
   const endRef = useRef<HTMLDivElement>(null);
+  const prep = useBusy();
+  const turn = useBusy();
+  const review = useBusy();
+  const started = useRef(false);
 
   useEffect(() => () => {
     rec.current?.cancel();
@@ -63,27 +69,28 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
   };
 
   // 준비: 주제와 참가자 만들기
-  const prepare = () => {
-    setError('');
-    api
-      .debateSetup({ provider: settings.provider, company: goal.company, role: goal.role, insight: goal.research! })
-      .then(setSetup)
-      .catch((e) => setError(e.message));
-  };
-  useEffect(prepare, []);
+  const prepare = () =>
+    prep.run(async (signal) => {
+      setSetup(await api.debateSetup({ provider: settings.provider, company: goal.company, role: goal.role, insight: goal.research! }, signal));
+    });
+  useEffect(() => {
+    // StrictMode에서 두 번 부르지 않게
+    if (started.current) return;
+    started.current = true;
+    void prepare();
+  }, []);
 
   const voiceOf = (name: string) => (name === '지원자 A' ? 1 : name === '지원자 B' ? 2 : 3);
 
   const runAi = async (k: number, s: DebateSetup) => {
     const speaker = ORDER[k];
     setSpeaking(speaker);
-    try {
-      const { utterance } = await api.debateTurn({ provider: settings.provider, setup: s, history: linesRef.current, speaker, round: Math.floor(k / 2) });
+    // 실패하면 그 참가자는 건너뛰고 이어 간다
+    await turn.run(async (signal) => {
+      const { utterance } = await api.debateTurn({ provider: settings.provider, setup: s, history: linesRef.current, speaker, round: Math.floor(k / 2) }, signal);
       add({ speaker, text: utterance });
       await speak(utterance, 'warm', voiceOf(speaker));
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    });
     setSpeaking(null);
     setStep(k + 1);
   };
@@ -119,9 +126,10 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
       await r.start();
       setRecording(true);
       setSpeaking('나');
-    } catch {
+    } catch (e) {
+      rec.current = null;
       // 마이크가 없어도 토론을 이어 갈 수 있게 글로 답하기를 연다
-      setError('마이크를 켜지 못했어요. 이번 차례는 글로 답해도 돼요.');
+      setError(`${micErrorMessage(e)} 이번 차례는 글로 답해도 돼요.`);
       setTyping(true);
     }
   };
@@ -157,16 +165,17 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     await afterMine({ questionId: `debate-${step}`, question: debateQuestion(step), transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics });
   };
 
+  const evaluate = () =>
+    review.run(async (signal) => {
+      const fb = await api.debateEvaluate({ provider: settings.provider, company: goal.company, role: goal.role, setup: setup!, history: linesRef.current }, signal);
+      setFeedback(fb);
+      onSave({ debates: [{ id: crypto.randomUUID(), date: new Date().toISOString(), topic: setup!.topic, score: fb.score }, ...(goal.debates ?? [])].slice(0, 20) });
+    });
+
   const finish = async () => {
     setStep(ORDER.length);
     writeWeakness(updateWeaknessMap(readWeakness(), myAnswers.current));
-    try {
-      const fb = await api.debateEvaluate({ provider: settings.provider, company: goal.company, role: goal.role, setup: setup!, history: linesRef.current });
-      setFeedback(fb);
-      onSave({ debates: [{ id: crypto.randomUUID(), date: new Date().toISOString(), topic: setup!.topic, score: fb.score }, ...(goal.debates ?? [])].slice(0, 20) });
-    } catch (e) {
-      setError((e as Error).message);
-    }
+    await evaluate();
   };
 
   const people = setup
@@ -190,14 +199,16 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
 
       {!setup ? (
         <div className="room-center">
-          {error ? (
-            <>
-              <div className="alert">{error}</div>
-              <button className="btn btn--primary" onClick={prepare}>
-                다시 시도하기
+          {!prep.error ? (
+            <Waiting text="토론 주제와 함께할 참가자를 준비하고 있어요. 1분쯤 걸려요." size={90} onCancel={() => prep.cancel('토론 준비를 멈췄어요.')} />
+          ) : (
+            <div className="stack center">
+              <div className="alert">{prep.error}</div>
+              <button className="btn btn--primary btn--sm" onClick={prepare}>
+                다시 하기
               </button>
-            </>
-          ) : <><Coach pose="think" size={90} /><div className="loader small" /><p className="muted">토론 주제와 함께할 참가자를 준비하고 있어요.</p></>}
+            </div>
+          )}
         </div>
       ) : (
         <>
@@ -257,13 +268,18 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
               </div>
             )}
             {feedback && <DebateResult fb={feedback} />}
-            {step === ORDER.length && !feedback && !error && (
-              <div className="waiting">
-                <Coach pose="think" size={70} />
-                <p className="muted">토론을 돌아보고 있어요.</p>
+            {step === ORDER.length && !feedback && review.busy && (
+              <Waiting text="토론을 돌아보고 있어요. 1분쯤 걸려요." size={70} onCancel={() => review.cancel('토론 돌아보기를 멈췄어요.')} />
+            )}
+            {step === ORDER.length && !feedback && !review.busy && review.error && (
+              <div className="stack center">
+                <div className="alert">{review.error}</div>
+                <button className="btn btn--primary btn--sm" onClick={evaluate}>
+                  다시 하기
+                </button>
               </div>
             )}
-            {error && <div className="alert">{error}</div>}
+            {(error || turn.error) && <div className="alert">{error || turn.error}</div>}
             <div ref={endRef} />
           </div>
 

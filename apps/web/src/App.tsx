@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { lazy, Suspense, useEffect } from 'react';
 import { useRoute } from './lib/router.ts';
 import { useGoals, useInbox, useProfile, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
@@ -10,23 +10,27 @@ import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
 import { GoalNewPage, GoalsPage } from './pages/Goals.tsx';
 import { GoalPage } from './pages/Goal.tsx';
-import { InterviewPage } from './pages/Interview.tsx';
-import { ReportPage } from './pages/Report.tsx';
-import { PersonalityPage } from './pages/Personality.tsx';
-import { AptitudePage } from './pages/Aptitude.tsx';
 import { SettingsPage } from './pages/Settings.tsx';
 import { OnboardingPage } from './pages/Onboarding.tsx';
 import { DiscoverPage } from './pages/Discover.tsx';
 import { AvatarPage, CardsPage, MePage, WeaknessPage } from './pages/Me.tsx';
 import { PacePage, PracticeHub } from './pages/Practice.tsx';
-import { DebatePage } from './pages/Debate.tsx';
 import { ResultsPage } from './pages/Results.tsx';
 import { Bell, Flag, Menu, PenLine, Sun, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { SideMenu } from './components/SideMenu.tsx';
+import { Missing } from './components/Missing.tsx';
 import { autoPickProvider } from './lib/ai.ts';
 import { LevelUp, Toaster } from './components/Overlays.tsx';
 import { useHomeWidget } from './lib/widget.ts';
+import { RouteBoundary } from './components/RouteBoundary.tsx';
+
+// 자주 열지 않는 큰 화면은 열 때 받는다 (첫 화면을 가볍게)
+const InterviewPage = lazy(() => import('./pages/Interview.tsx').then((m) => ({ default: m.InterviewPage })));
+const DebatePage = lazy(() => import('./pages/Debate.tsx').then((m) => ({ default: m.DebatePage })));
+const ReportPage = lazy(() => import('./pages/Report.tsx').then((m) => ({ default: m.ReportPage })));
+const AptitudePage = lazy(() => import('./pages/Aptitude.tsx').then((m) => ({ default: m.AptitudePage })));
+const PersonalityPage = lazy(() => import('./pages/Personality.tsx').then((m) => ({ default: m.PersonalityPage })));
 
 /** 최상위 탭은 4개로 고정한다 (docs/UX.md) */
 const TABS = [
@@ -79,7 +83,12 @@ export function App() {
     void autoPickProvider();
   }, []);
   useEffect(() => {
-    void syncReminders(goals, settings.dailyTime);
+    const sync = () => void syncReminders(goals, settings.dailyTime);
+    sync();
+    // 예약이 실패했으면 앱으로 돌아올 때 다시 맞춘다 (같은 목록이면 아무것도 하지 않는다)
+    const onVis = () => document.visibilityState === 'visible' && sync();
+    document.addEventListener('visibilitychange', onVis);
+    return () => document.removeEventListener('visibilitychange', onVis);
   }, [goals, settings.dailyTime]);
   const inRoom = page === 'interview' || page === 'debate' || page === 'start';
   const [profile] = useProfile();
@@ -145,8 +154,12 @@ export function App() {
         params[0] === 'settings' ? <SettingsPage /> :
         <MePage />;
       break;
-    default:
+    case 'home':
+    case 'today':
       body = <TodayPage />;
+      break;
+    default:
+      body = <Missing title="없는 화면이에요" detail="주소가 바뀌었거나 잘못 들어왔어요." />;
   }
 
   const active = tabOf(page);
@@ -172,7 +185,7 @@ export function App() {
       {!inRoom && <SideMenu open={menu} onClose={() => setMenu(false)} active={active} path={path} />}
       {!inRoom && (
         <header className="topbar">
-          <button className="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴 열기">
+          <button className="menu-btn" onClick={() => setMenu(true)} aria-label="메뉴 열기" aria-expanded={menu} aria-controls="side-menu">
             <Menu size={24} />
           </button>
           <span className={`top-title ${barTitle ? '' : 'hidden'}`}>{title}</span>
@@ -184,7 +197,9 @@ export function App() {
       )}
       <main className="main">
         <div key={`${page}/${params[0] ?? ''}`} className="route">
-          {body}
+          <RouteBoundary>
+            <Suspense fallback={null}>{body}</Suspense>
+          </RouteBoundary>
         </div>
       </main>
       {!inRoom && (

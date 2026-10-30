@@ -1,6 +1,106 @@
-// 커리어센터 서비스 워커: 앱 밖 알림(웹 푸시)을 받아 보여 준다.
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+// 커리어센터 서비스 워커: 앱을 오프라인에서도 열리게 하고, 앱 밖 알림(웹 푸시)을 보여 준다.
+
+// 운영 빌드가 버전과 미리 받을 파일 목록을 채운다(vite.config.ts). 개발 서버에서는 null이라 캐시하지 않는다.
+const BUILD = /*__CC_BUILD__*/ null;
+const SHELL = BUILD ? `cc-shell-${BUILD.version}` : null;
+// 그림, 글꼴처럼 쓰면서 모으는 파일. 버전이 바뀌어도 남겨 두고 받을 때마다 새로 맞춘다.
+const RUNTIME = 'cc-runtime-v1';
+
+// 새 버전은 기다렸다가 앱을 모두 닫고 다음에 열 때 반영된다(skipWaiting 하지 않음).
+self.addEventListener('install', (event) => {
+  if (!BUILD) return self.skipWaiting();
+  event.waitUntil(caches.open(SHELL).then((c) => c.addAll(BUILD.precache)));
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('cc-') && k !== SHELL && k !== RUNTIME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+const sameOrigin = (url) => url.origin === self.location.origin;
+
+self.addEventListener('fetch', (event) => {
+  if (!BUILD) return;
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (!sameOrigin(url) || url.pathname.startsWith('/api/')) return;
+
+  // 앱 첫 화면: 새 버전을 먼저 받아 보고, 연결이 없으면 저장해 둔 화면을 연다
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            caches.open(SHELL).then((c) => c.put('/index.html', copy));
+          }
+          return res;
+        })
+        .catch(() => caches.match('/index.html', { ignoreVary: true }).then((r) => r || Response.error())),
+    );
+    return;
+  }
+
+  // 빌드 산출물(이름에 해시가 붙어 바뀌지 않음), 그림, 글꼴, 아이콘: 저장본을 먼저 쓴다
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname === '/icon.svg' || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(cacheFirst(req, !/\/assets\/[^/]+-[\w-]{8}\.\w+$/.test(url.pathname)));
+  }
+});
+
+/** 저장본이 있으면 바로 쓰고, 이름이 같은 채로 바뀔 수 있는 파일(revalidate)은 뒤에서 새로 받아 둔다 */
+async function cacheFirst(req, revalidate) {
+  // 모듈 스크립트는 Origin 헤더가 붙어 Vary로 어긋날 수 있어 무시한다
+  const hit = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
+  if (hit && !revalidate) return hit;
+  const update = fetch(req).then(async (res) => {
+    if (res.ok && res.type === 'basic') await (await caches.open(RUNTIME)).put(req, res.clone());
+    return res;
+  });
+  if (hit) {
+    update.catch(() => undefined);
+    return hit;
+  }
+  return update;
+}
+
+// 앱이 서비스 워커가 붙기 전에 받은 그림과 글꼴을 알려 주면 저장해 둔다
+self.addEventListener('message', (event) => {
+  if (!BUILD || event.data?.type !== 'cache-urls' || !Array.isArray(event.data.urls)) return;
+  const urls = event.data.urls
+    .map((u) => {
+      try {
+        return new URL(u, self.location.origin);
+      } catch {
+        return null;
+      }
+    })
+    .filter((u) => u && sameOrigin(u) && u.pathname.startsWith('/assets/'))
+    .slice(0, 300);
+  event.waitUntil(
+    caches.open(RUNTIME).then(async (c) => {
+      for (const u of urls) {
+        if (await caches.match(u.href, { ignoreVary: true })) continue;
+        await c.add(u.href).catch(() => undefined);
+      }
+    }),
+  );
+});
+
+/** 이동 주소는 이 앱 안의 경로만 받는다. 아니면 오늘 화면으로 */
+function appPath(raw) {
+  try {
+    const u = new URL(raw || '/#/today', self.location.origin);
+    if (sameOrigin(u)) return u.pathname + u.search + u.hash;
+  } catch {
+    /* 잘못된 주소 */
+  }
+  return '/#/today';
+}
 
 self.addEventListener('push', (event) => {
   let data = { title: '커리어센터', body: '', url: '/#/today' };
@@ -9,29 +109,29 @@ self.addEventListener('push', (event) => {
   } catch {
     /* 텍스트 알림 */
   }
+  const url = appPath(data.url);
   event.waitUntil(
     self.registration.showNotification(data.title, {
       body: data.body,
-      icon: '/icon.svg',
-      badge: '/icon.svg',
-      data: { url: data.url },
-      tag: data.url,
+      icon: '/icons/any-192.png',
+      badge: '/icons/maskable-192.png',
+      data: { url },
+      // 같은 알림만 서로 바꿔 끼운다. id가 없으면 겹치지 않게 시각으로
+      tag: String(data.id || `cc-${Date.now()}`),
     }),
   );
 });
 
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
-  const url = event.notification.data?.url || '/#/today';
+  const url = appPath(event.notification.data?.url);
   event.waitUntil(
-    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((list) => {
-      for (const c of list) {
-        if ('focus' in c) {
-          c.navigate(url);
-          return c.focus();
-        }
-      }
-      return self.clients.openWindow(url);
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async (list) => {
+      const win = list.find((c) => sameOrigin(new URL(c.url)) && 'focus' in c);
+      if (!win) return self.clients.openWindow(url);
+      // 창을 먼저 앞으로 가져온 뒤, 화면 이동은 앱에 맡긴다(제어하지 않는 창은 navigate가 실패한다)
+      const focused = await win.focus().catch(() => win);
+      (focused || win).postMessage({ type: 'navigate', url });
     }),
   );
 });

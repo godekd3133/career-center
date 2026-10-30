@@ -25,37 +25,37 @@ export function MePage() {
       </section>
       <div className="me-links">
         <a className="card card--link" href="#/me/cards">
-          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden />
+          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>경험 카드</strong>
           <span className="big-num">{j.cards.length}</span>
           <span className="muted small">면접에서 꺼낼 내 이야기</span>
         </a>
         <a className="card card--link" href="#/me/avatar">
-          <img className="sticker" src={itemSrc('beret')} alt="" aria-hidden />
+          <img className="sticker" src={itemSrc('beret')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>햄스터 꾸미기</strong>
           <span className="big-num">{j.unlocked.length - 1}</span>
           <span className="muted small">성장할 때마다 생기는 아이템</span>
         </a>
         <a className="card card--link" href="#/me/weakness">
-          <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden />
+          <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>약점 지도</strong>
           <span className="big-num">{weak.length}</span>
           <span className="muted small">{weak[0] ? `${weak[0].label}부터 고쳐 봐요` : '모의면접을 하면 채워져요'}</span>
         </a>
         <a className="card card--link" href="#/me/results">
-          <img className="sticker" src={itemSrc('gradcap')} alt="" aria-hidden />
+          <img className="sticker" src={itemSrc('gradcap')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>지원 기록</strong>
           <span className="big-num">{j.goals.filter((g) => (g.debriefs ?? []).length).length}</span>
           <span className="muted small">결과와 그 전까지 한 연습</span>
         </a>
         <a className="card card--link" href="#/me/profile">
-          <img className="sticker" src={itemSrc('laptop')} alt="" aria-hidden />
+          <img className="sticker" src={itemSrc('laptop')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>내 정보와 서류</strong>
           <span className="big-num">{comp.percent}%</span>
           <span className="muted small">{comp.missing.length ? `${comp.missing.length}개만 더 채우면 돼요` : '다 채웠어요'}</span>
         </a>
         <a className="card card--link" href="#/me/settings">
-          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden />
+          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>설정</strong>
           <span className="muted small">AI 고르기, 면접 진행, 내 데이터</span>
         </a>
@@ -92,7 +92,7 @@ export function CardsPage() {
         </button>
       </div>
       <a href="#/me/discover" className="card card--link discover-cta">
-        <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden />
+        <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
         <span>
           <strong>대화로 경험 찾기</strong>
           <span className="muted small"> 이력서에 쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요.</span>
@@ -270,7 +270,7 @@ export function AvatarPage() {
           <div className="looks" role="radiogroup" aria-label="햄스터 털 색">
             {LOOKS.map((l) => (
               <button key={l.id} role="radio" aria-checked={a.look === l.id} className={`look ${a.look === l.id ? 'on' : ''}`} onClick={() => j.setAvatar({ ...a, look: l.id })}>
-                <img src={avatarSrc(l.id, 0)} alt="" width={64} height={96} />
+                <img src={avatarSrc(l.id, 0)} alt="" width={64} height={96} loading="lazy" decoding="async" />
                 <span className="small">{l.label}</span>
               </button>
             ))}
@@ -302,7 +302,7 @@ export function AvatarPage() {
               return (
                 <button key={w.id} className={`item ${owned ? '' : 'locked'} ${on ? 'on' : ''}`} disabled={!owned} onClick={() => toggle(w.id, w.slot)}>
                   <span className={`item-img ${w.slot === 'bg' ? 'item-bg' : ''}`}>
-                    <img src={w.slot === 'bg' ? bgSrc(w.id) : itemSrc(w.id)} alt="" />
+                    <img src={w.slot === 'bg' ? bgSrc(w.id) : itemSrc(w.id)} alt="" loading="lazy" decoding="async" />
                     {!owned && <Lock size={20} className="item-lock" />}
                   </span>
                   <strong className="small">{w.name}</strong>

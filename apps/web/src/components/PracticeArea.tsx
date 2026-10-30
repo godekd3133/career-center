@@ -5,7 +5,8 @@ import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
-import { Coach } from './Character.tsx';
+import { InlineWaiting, Waiting } from './Waiting.tsx';
+import { useBusy } from '../lib/useBusy.ts';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
@@ -60,34 +61,23 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>('warm');
   const [type, setType] = useState<InterviewTarget['interviewType']>('mixed');
   const [count, setCount] = useState(5);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run, cancel } = useBusy();
   // 시작만 하고 한 문항도 답하지 않은 면접은 지난 연습에 보이지 않는다
   const sessions = j.sessions.filter((s) => s.goalId === goal.id && s.answers.length > 0);
 
   const start = async () => {
     if (format === 'debate') return go(`debate/${goal.id}`);
-    setBusy(true);
-    setError('');
-    try {
+    await run(async (signal) => {
       const target = makeTarget({ interviewType: type, questionCount: count, format, interviewerStyle: style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
-      const { questions } = await api.questions(settings.provider, target, goal.research!, digestProfile(j.profile), weak);
+      const { questions } = await api.questions(settings.provider, target, goal.research!, digestProfile(j.profile), weak, signal);
+      // 그만뒀거나 화면을 떠났으면 면접 화면으로 넘어가지 않는다
+      if (signal.aborted) return;
       startSession(goal, target, questions, settings.provider);
-    } catch (e) {
-      setError((e as Error).message);
-      setBusy(false);
-    }
+    });
   };
 
-  if (busy)
-    return (
-      <div className="waiting">
-        <Coach pose="think" size={80} />
-        <div className="loader small" />
-        <p>{goal.company} 면접관이 물어볼 질문을 고르고 있어요.</p>
-      </div>
-    );
+  if (busy) return <Waiting text={`${goal.company} 면접관이 물어볼 질문을 고르고 있어요. 1~2분 걸려요.`} onCancel={() => cancel()} />;
   return (
     <>
       {error && <div className="alert">{error}</div>}
@@ -158,8 +148,9 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
 function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
-  const [busy, setBusy] = useState<AnswerKind | null>(null);
-  const [error, setError] = useState('');
+  const [making, setMaking] = useState<AnswerKind | null>(null);
+  const { busy: running, error, run, cancel } = useBusy();
+  const busy = running ? making : null;
   const answers = goal.answers ?? {};
   // 내가 실제로 말한 답변 일부를 말투 참고로 넘긴다
   const styleSample = j.sessions
@@ -169,18 +160,13 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
     .slice(-3)
     .join('\n');
 
-  const make = async (kind: AnswerKind) => {
-    setBusy(kind);
-    setError('');
-    try {
+  const make = (kind: AnswerKind) => {
+    setMaking(kind);
+    return run(async (signal) => {
       const k = ANSWER_KIND[kind];
-      const r = await api.answerVersion({ provider: settings.provider, company: goal.company, role: goal.role, kind: k.label, seconds: k.seconds, question: k.question, insight: goal.research!, profileDigest: digestProfile(j.profile), styleSample });
+      const r = await api.answerVersion({ provider: settings.provider, company: goal.company, role: goal.role, kind: k.label, seconds: k.seconds, question: k.question, insight: goal.research!, profileDigest: digestProfile(j.profile), styleSample }, signal);
       update({ answers: { ...answers, [kind]: { text: r.text, keywords: r.keywords, updatedAt: new Date().toISOString() } } });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(null);
-    }
+    });
   };
 
   const practice = (kind: AnswerKind) => {
@@ -200,12 +186,13 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
             <div key={kind} className="version">
               <div className="row spread">
                 <strong>{ANSWER_KIND[kind].label}</strong>
-                {a && (
+                {a && busy !== kind && (
                   <button className="link-btn small" disabled={!!busy} onClick={() => make(kind)}>
                     <RotateCcw size={13} /> 다시 만들기
                   </button>
                 )}
               </div>
+              {busy === kind && <InlineWaiting text="내 경험 카드로 답변을 쓰고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />}
               {a ? (
                 <>
                   <div className="chips">
@@ -223,13 +210,9 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
                     <Mic size={15} /> {ANSWER_KIND[kind].seconds}초 안에 말해 보기
                   </button>
                 </>
-              ) : (
+              ) : busy === kind ? null : (
                 <button className="btn btn--sm" disabled={!!busy} onClick={() => make(kind)}>
-                  {busy === kind ? '만들고 있어요…' : (
-                    <>
-                      <Sparkles size={15} /> 만들기
-                    </>
-                  )}
+                  <Sparkles size={15} /> 만들기
                 </button>
               )}
             </div>
@@ -243,23 +226,15 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
 function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const { busy, error, run, cancel } = useBusy();
   const doc = [j.profile.resumeText, j.profile.portfolioText].filter(Boolean).join('\n\n');
   const list = goal.docFollowUps ?? [];
 
-  const make = async () => {
-    setBusy(true);
-    setError('');
-    try {
-      const r = await api.docFollowUps({ provider: settings.provider, company: goal.company, role: goal.role, docText: doc });
+  const make = () =>
+    run(async (signal) => {
+      const r = await api.docFollowUps({ provider: settings.provider, company: goal.company, role: goal.role, docText: doc }, signal);
       update({ docFollowUps: r.items });
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
+    });
 
   const practice = () => {
     const qs: InterviewQuestion[] = list.slice(0, 6).map((x, i) => ({
@@ -292,9 +267,13 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
       {list.length === 0 ? (
         <>
           <p className="muted small">면접관은 서류에 쓴 숫자와 "주도했다" 같은 말부터 파고들어요. 미리 확인해 볼까요?</p>
-          <button className="btn btn--primary btn--sm" disabled={busy} onClick={make}>
-            {busy ? '서류를 읽고 있어요…' : '나올 질문 보기'}
-          </button>
+          {busy ? (
+            <InlineWaiting text="서류를 문장마다 읽고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
+          ) : (
+            <button className="btn btn--primary btn--sm" onClick={make}>
+              나올 질문 보기
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -311,9 +290,13 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
             <button className="btn btn--primary btn--sm" onClick={practice}>
               <Mic size={15} /> 이 질문들로 연습하기
             </button>
-            <button className="btn btn--ghost btn--sm" disabled={busy} onClick={make}>
-              {busy ? '다시 읽고 있어요…' : '서류를 고쳤다면 다시 보기'}
-            </button>
+            {busy ? (
+              <InlineWaiting text="서류를 다시 읽고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
+            ) : (
+              <button className="btn btn--ghost btn--sm" onClick={make}>
+                서류를 고쳤다면 다시 보기
+              </button>
+            )}
           </div>
         </>
       )}

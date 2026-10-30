@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import { companyName, type JobInterest } from '@cc/core';
 import { recommendJobs } from './yio.ts';
+import { ProviderError } from './providers/types.ts';
 
 /**
  * 앱 밖 알림(웹 푸시).
@@ -14,6 +15,31 @@ import { recommendJobs } from './yio.ts';
 
 const DIR = join(process.env.CC_DATA_HOME || join(process.cwd(), '.cache'), 'push');
 const FILE = join(DIR, 'store.json');
+
+// 알려진 푸시 서비스 (FCM/Chrome, Apple, Mozilla, Windows). 이 밖의 주소로는 서버가 요청을 보내지 않는다
+const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/];
+
+/** 웹 푸시 구독 주소로 받아도 되는가: https, 기본 포트, 알려진 푸시 서비스 */
+export function isPushEndpoint(endpoint: string): boolean {
+  try {
+    const u = new URL(endpoint);
+    if (u.protocol !== 'https:' || u.username || u.password || (u.port && u.port !== '443')) return false;
+    return PUSH_HOSTS.some((re) => re.test(u.hostname.toLowerCase()));
+  } catch {
+    return false;
+  }
+}
+
+export const PushSubscriptionSchema = z.object({
+  endpoint: z.string().max(1000).url().refine(isPushEndpoint, '알려진 푸시 서비스 주소가 아니에요.'),
+  keys: z.object({ p256dh: z.string().max(200), auth: z.string().max(100) }),
+});
+
+/** 등록할 수 있는 기기 수, 한 시간에 새 공고를 확인하는 기기 수, 시험 알림 간격 */
+const MAX_DEVICES = Number(process.env.PUSH_MAX_DEVICES || 2000);
+const JOB_CHECKS_PER_HOUR = Number(process.env.PUSH_JOB_CHECKS_PER_HOUR || 100);
+const TEST_GAP_MS = 60_000;
+const TEST_PER_DAY = 10;
 
 export const Reminder = z.object({
   id: z.string().max(80),
@@ -35,6 +61,8 @@ interface Store {
       /** 새 공고를 마지막으로 확인한 시각과 이미 알린 공고 */
       jobsCheckedAt?: string;
       seenJobs?: string[];
+      /** 시험 알림을 보낸 시각 (최근 하루) */
+      tests?: number[];
     }
   >;
 }
@@ -66,7 +94,9 @@ export async function publicKey(): Promise<string> {
 }
 
 export async function subscribe(deviceId: string, subscription: PushSubscription) {
+  if (!isPushEndpoint(subscription.endpoint)) throw new ProviderError('알려진 푸시 서비스 주소가 아니에요.', 400);
   const s = await load();
+  if (!s.devices[deviceId] && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
   s.devices[deviceId] = { ...s.devices[deviceId], subscription, reminders: s.devices[deviceId]?.reminders ?? [] };
   await save();
 }
@@ -103,7 +133,12 @@ export async function setInterest(deviceId: string, interest: JobInterest | null
 async function checkNewJobs() {
   const s = await load();
   let changed = false;
-  for (const [id, d] of Object.entries(s.devices)) {
+  // 한 번에 확인할 기기 수를 묶는다. 가장 오래 확인하지 않은 기기부터
+  const due = Object.entries(s.devices)
+    .filter(([, d]) => d.interest && isPushEndpoint(d.subscription.endpoint))
+    .sort(([, a], [, b]) => Date.parse(a.jobsCheckedAt ?? '1970-01-01T00:00:00Z') - Date.parse(b.jobsCheckedAt ?? '1970-01-01T00:00:00Z'))
+    .slice(0, JOB_CHECKS_PER_HOUR);
+  for (const [id, d] of due) {
     if (!d.interest) continue;
     const since = Date.parse(d.jobsCheckedAt ?? new Date(0).toISOString());
     let jobs;
@@ -121,7 +156,7 @@ async function checkNewJobs() {
     const top = fresh[0];
     const title = fresh.length === 1 ? '나와 맞는 새 공고가 올라왔어요' : `나와 맞는 새 공고 ${fresh.length}개가 올라왔어요`;
     try {
-      await webpush.sendNotification(d.subscription, JSON.stringify({ title, body: `${companyName(top.company)}, ${top.role}`, url: '/#/inbox' }));
+      await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body: `${companyName(top.company)}, ${top.role}`, url: '/#/inbox' }));
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode;
       if (code === 404 || code === 410) delete s.devices[id];
@@ -134,7 +169,15 @@ export async function sendTest(deviceId: string) {
   const s = await load();
   const d = s.devices[deviceId];
   if (!d) return false;
-  await webpush.sendNotification(d.subscription, JSON.stringify({ title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', url: '/#/today' }));
+  if (!isPushEndpoint(d.subscription.endpoint)) return false;
+  const now = Date.now();
+  const recent = (d.tests ?? []).filter((t) => now - t < 86400_000);
+  if (recent.length >= TEST_PER_DAY || (recent.length && now - Math.max(...recent) < TEST_GAP_MS)) {
+    throw new ProviderError('시험 알림은 잠시 뒤에 다시 보내 주세요.', 429);
+  }
+  d.tests = [...recent, now];
+  await save();
+  await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'test', title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', url: '/#/today' }));
   return true;
 }
 
@@ -145,6 +188,12 @@ export function startScheduler() {
     const now = Date.now();
     let changed = false;
     for (const [id, d] of Object.entries(s.devices)) {
+      // 예전에 받아 둔 알 수 없는 주소에는 보내지 않고 지운다
+      if (!isPushEndpoint(d.subscription.endpoint)) {
+        delete s.devices[id];
+        changed = true;
+        continue;
+      }
       for (const r of d.reminders) {
         if (r.sent || Date.parse(r.at) > now) continue;
         r.sent = true;
@@ -152,7 +201,7 @@ export function startScheduler() {
         // 너무 오래 지난 알림(하루 이상)은 보내지 않는다
         if (now - Date.parse(r.at) > 86400000) continue;
         try {
-          await webpush.sendNotification(d.subscription, JSON.stringify({ title: r.title, body: r.body, url: r.url }));
+          await webpush.sendNotification(d.subscription, JSON.stringify({ id: r.id, title: r.title, body: r.body, url: r.url }));
         } catch (err) {
           const code = (err as { statusCode?: number }).statusCode;
           // 구독이 만료됐으면 지운다

@@ -1,20 +1,22 @@
 import 'dotenv/config';
+import sharp from 'sharp';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, PostingFromImage, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { DemoProvider } from './providers/demo.ts';
-import { countsAsUse, trialState, useTrial } from './trial.ts';
-import { homepageFromSources, learnHomepage, logoFor } from './logos.ts';
+import { countsAsUse, inheritUsage, issueToken, trialState, useTrial, verifyToken } from './trial.ts';
+import { clientIp, hit, hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
+import { logoFor } from './logos.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { jobDetail, recommendJobs, searchJobs, yioStatus } from './yio.ts';
-import { publicKey, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
+import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
 const providers: Record<ProviderId, AIProvider> = {
@@ -44,7 +46,11 @@ const Target = z.object({
   format: z.enum(['one', 'pt', 'panel']).optional(),
 });
 
-const app = express();
+export const app = express();
+// 리버스 프록시 뒤에 둘 때 실제 IP를 읽으려면 CC_TRUST_PROXY를 설정한다 (예: 1, loopback)
+if (process.env.CC_TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.CC_TRUST_PROXY) ? Number(process.env.CC_TRUST_PROXY) : process.env.CC_TRUST_PROXY);
+// DNS 리바인딩 대비: 루프백 이름과 CC_ALLOWED_HOSTS에 적은 이름으로 온 요청만 받는다
+app.use(hostGuard);
 app.use('/api/sync', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '2mb' }));
 
@@ -53,11 +59,28 @@ const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim())
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin && CORS.includes(origin)) {
-    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device').set('access-control-expose-headers', 'x-cc-trial').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device, x-cc-trial-token, x-cc-trial-session').set('access-control-expose-headers', 'x-cc-trial, x-cc-trial-token, x-cc-trial-session').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
 });
+
+/**
+ * 체험 횟수를 셀 기기. 서버가 서명한 토큰(x-cc-trial-token)이 있으면 그것으로 센다.
+ * 없으면 새 토큰을 만들어 x-cc-trial-token 머리말로 내려 주고, 예전 기기 id(x-cc-device)로 쓴 횟수를 넘겨받는다.
+ * 공개 모드에서는 IP마다 하루에 만들 수 있는 토큰 수를 제한한다.
+ */
+async function trialDevice(req: Request, res: Response): Promise<string | undefined> {
+  const signed = await verifyToken(req.header('x-cc-trial-token') || undefined);
+  if (signed) return signed;
+  const legacy = req.header('x-cc-device') || undefined;
+  if (isPublic() && !hit(`trial-token:${clientIp(req)}`, 20, 24 * 60 * 60_000)) return undefined;
+  const token = await issueToken();
+  const device = (await verifyToken(token))!;
+  await inheritUsage(legacy && `${legacy}`.slice(0, 80), device);
+  res.setHeader('x-cc-trial-token', token);
+  return device;
+}
 
 const route =
   <T extends z.ZodType>(schema: T, handler: (body: z.infer<T>, provider: AIProvider) => Promise<unknown>) =>
@@ -65,12 +88,17 @@ const route =
     try {
       const body = schema.parse(req.body);
       let provider = providers[(body as { provider: ProviderId }).provider];
+      // 공개 모드에서는 제공자를 서버가 정한다: 사용자가 무엇을 골랐든 서버 키로 쓰는 AI는 체험 횟수를 거친다
+      if (isPublic()) provider = providers.demo;
       // 체험 모드: 커리어센터 AI가 있으면 기기마다 정해진 횟수까지 실제 AI로 처리한다
       if (provider.id === 'demo') {
         const inApp = await inAppAvailable();
-        const device = req.header('x-cc-device') || undefined;
-        const t = inApp ? await useTrial(device, countsAsUse(req.path, body)) : { ai: false, state: await trialState(device) };
+        const device = await trialDevice(req, res);
+        const t = inApp
+          ? await useTrial({ device, ip: clientIp(req), counted: countsAsUse(req.path, body), session: req.header('x-cc-trial-session') || undefined, legacyFollowUps: !isPublic() })
+          : { ai: false, state: await trialState(device), session: undefined };
         if (t.ai) provider = providers['anthropic-api'];
+        if (t.session) res.setHeader('x-cc-trial-session', t.session);
         res.setHeader('x-cc-trial', JSON.stringify({ engine: t.ai ? 'ai' : 'sample', inApp, ...t.state }));
       }
       res.json(await handler(body, provider));
@@ -85,18 +113,75 @@ app.get('/api/providers', async (req, res) => {
   const list = await Promise.all(Object.values(providers).map((p) => p.status()));
   // 체험 모드 설명은 이 기기에 남은 횟수에 맞춘다
   const inApp = list.find((p) => p.id === 'anthropic-api')?.available ?? false;
-  const t = await trialState(req.header('x-cc-device') || undefined);
+  const t = await trialState(await trialDevice(req, res));
+  // 공개 모드에서는 체험만 고를 수 있다 (구독 CLI는 꺼져 있고, 서버 키 AI는 체험 횟수로만 쓴다)
+  const pub = isPublic();
   res.json(
     list.map((p) =>
       p.id !== 'demo'
-        ? p
+        ? pub && p.id === 'anthropic-api'
+          ? { ...p, available: false, detail: '체험으로 써 볼 수 있어요' }
+          : p
         : { ...p, label: '체험', detail: inApp ? (t.left ? `이번 달 ${t.left}번 더 커리어센터 AI로 써 볼 수 있어요` : '이번 달 체험을 다 썼어요. 다음 달에 다시 채워져요') : '예시 화면으로 흐름을 둘러봐요. 말하기는 실제로 재요.' },
     ),
   );
 });
 // 체험 모드로 이번 달 남은 횟수
 app.get('/api/trial', async (req, res) => {
-  res.json({ inApp: await inAppAvailable(), ...(await trialState(req.header('x-cc-device') || undefined)) });
+  res.json({ inApp: await inAppAvailable(), ...(await trialState(await trialDevice(req, res))) });
+});
+
+// ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
+app.use('/api/research', rateLimit('research', LIMITS.research));
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate'])
+  app.use(path, rateLimit('ai', LIMITS.ai));
+app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
+app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
+app.get('/api/sync/:id', rateLimit('syncRead', LIMITS.syncRead));
+app.put('/api/sync/:id', rateLimit('syncWrite', LIMITS.syncWrite));
+app.use('/api/push', rateLimit('push', LIMITS.push));
+
+// 프롬프트에 들어가는 질문, 말하기 지표, 답변 기록. 필요한 필드만 길이를 정해 받는다
+const num = (max = 1e6) => z.number().finite().min(-max).max(max).default(0);
+const QuestionInput = z.object({
+  id: z.string().max(80),
+  text: z.string().min(1).max(1000),
+  category: QuestionCategory.catch('experience'),
+  intent: z.string().max(1000).default(''),
+  traitsProbed: z.array(z.string().max(200)).max(20).default([]),
+  timeLimitSec: z.number().finite().min(0).max(1200).default(90),
+  fromPastQuestion: z.boolean().default(false),
+  basis: z.string().max(1000).nullable().default(null),
+  askedBy: z.string().max(200).nullable().default(null),
+});
+const MetricsInput = z.object({
+  durationSec: num(),
+  timeLimitSec: num(),
+  timeStatus: z.enum(['too-short', 'ok', 'over']).catch('ok'),
+  overBySec: num(),
+  charCount: num(),
+  syllablesPerMin: num(),
+  paceStatus: z.enum(['slow', 'ok', 'fast']).catch('ok'),
+  fillers: z.array(z.object({ word: z.string().max(40), count: num() })).max(40).default([]),
+  fillerTotal: num(),
+  fillerPerMin: num(),
+  repetitions: z.array(z.string().max(200)).max(50).default([]),
+  longPauses: num(),
+  shortPauses: num(),
+  longestPauseSec: num(),
+  startLatencySec: num(),
+  hedgeCount: num(),
+  deliveryScore: num(),
+  notes: z.array(z.string().max(500)).max(20).default([]),
+});
+const AnswerInput = z.object({
+  question: QuestionInput,
+  transcript: z.string().max(20000),
+  typed: z.boolean().optional(),
+  metrics: MetricsInput,
+  feedback: z
+    .object({ contentScore: num(1000), deliveryScore: num(1000), fitScore: num(1000), improvements: z.array(z.string().max(1000)).max(20).default([]) })
+    .optional(),
 });
 
 app.post(
@@ -111,8 +196,6 @@ app.post(
       web: status.webResearch,
       input: b,
     });
-    // 조사 출처에 회사 공식 홈페이지가 있으면 로고를 보여 주려고 기억해 둔다
-    await learnHomepage(b.target.company, homepageFromSources(insight.sources)).catch(() => undefined);
     return insight;
   }),
 );
@@ -139,9 +222,9 @@ app.post(
       provider: ProviderIdSchema,
       target: Target,
       insight: CompanyInsight,
-      question: z.any(),
+      question: QuestionInput,
       transcript: z.string().max(20000),
-      metrics: z.any(),
+      metrics: MetricsInput,
       profileDigest: z.string().max(60000).default(''),
       tone: z.enum(['cheer', 'plain', 'direct']).optional(),
       typed: z.boolean().optional(),
@@ -160,7 +243,7 @@ app.post(
 
 app.post(
   '/api/summary',
-  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, answers: z.array(z.any()).max(30), tone: z.enum(['cheer', 'plain', 'direct']).optional() }), (b, p) =>
+  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, answers: z.array(AnswerInput).max(30), tone: z.enum(['cheer', 'plain', 'direct']).optional() }), (b, p) =>
     p.run({
       kind: 'summary',
       system: SYSTEM_COACH,
@@ -284,8 +367,8 @@ app.post('/api/voice/tts', async (req, res, next) => {
   }
 });
 
-// 답변 녹음은 받아쓴 뒤 바로 버린다 (저장하지 않음)
-app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '30mb' }), async (req, res, next) => {
+// 답변 녹음은 받아쓴 뒤 바로 버린다 (저장하지 않음). 4분 답변도 5MB 안쪽이다
+app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '5mb' }), async (req, res, next) => {
   try {
     if (!Buffer.isBuffer(req.body) || req.body.length < 1000) throw new ProviderError('녹음이 너무 짧아요. 다시 답해 주세요.', 400);
     res.json(await transcribe(req.body, String(req.headers['content-type'] ?? 'audio/webm')));
@@ -323,10 +406,31 @@ async function downloadPostingImage(url: string): Promise<{ data: Buffer; mediaT
     return null;
   }
 }
+async function sliceTall(img: { data: Buffer; mediaType: string }): Promise<{ data: Buffer; mediaType: string }[]> {
+  try {
+    const meta = await sharp(img.data).metadata();
+    const w = meta.width ?? 0;
+    const h = meta.height ?? 0;
+    if (!w || !h || h <= w * 1.6) return [img];
+    const step = Math.round(w * 1.3);
+    const overlap = 60;
+    const out: { data: Buffer; mediaType: string }[] = [];
+    for (let top = 0; top < h && out.length < 10; top += step - overlap) {
+      const height = Math.min(step, h - top);
+      if (height < 40) break;
+      out.push({ data: await sharp(img.data).extract({ left: 0, top, width: w, height }).jpeg({ quality: 88 }).toBuffer(), mediaType: 'image/jpeg' });
+    }
+    return out;
+  } catch {
+    return [img];
+  }
+}
 app.post(
   '/api/posting-image',
   route(z.object({ provider: ProviderIdSchema, company: z.string().max(200), role: z.string().max(200), images: z.array(z.string().url().max(600)).min(1).max(6) }), async (b, p) => {
-    const images = (await Promise.all(b.images.map(downloadPostingImage))).filter((x): x is { data: Buffer; mediaType: string } => !!x).slice(0, 4);
+    const downloaded = (await Promise.all(b.images.map(downloadPostingImage))).filter((x): x is { data: Buffer; mediaType: string } => !!x);
+    // 세로로 아주 긴 공고 그림은 AI가 줄여 보느라 글씨를 못 읽어서, 읽을 수 있는 크기로 잘라 넘긴다
+    const images = (await Promise.all(downloaded.map(sliceTall))).flat().slice(0, 10);
     if (!images.length) throw new ProviderError('공고 그림을 받지 못했어요. 원문에서 직접 확인해 주세요.', 422);
     return p.run({
       kind: 'postingImage',
@@ -388,7 +492,7 @@ app.get('/api/sync/:id', async (req, res, next) => {
 });
 app.put('/api/sync/:id', async (req, res, next) => {
   try {
-    await putVault(VaultId.parse(req.params.id), VaultBody.parse(req.body));
+    await putVault(VaultId.parse(req.params.id), VaultBody.parse(req.body), req.ip);
     res.json({ ok: true });
   } catch (err) {
     next(err);
@@ -406,7 +510,7 @@ app.get('/api/push/key', async (_req, res, next) => {
 });
 app.post('/api/push/subscribe', async (req, res, next) => {
   try {
-    const b = z.object({ deviceId: DeviceId, subscription: z.object({ endpoint: z.string().url(), keys: z.object({ p256dh: z.string(), auth: z.string() }) }) }).parse(req.body);
+    const b = z.object({ deviceId: DeviceId, subscription: PushSubscriptionSchema }).parse(req.body);
     await subscribe(b.deviceId, b.subscription);
     res.json({ ok: true });
   } catch (err) {
@@ -445,8 +549,6 @@ app.post('/api/push/test', async (req, res, next) => {
     next(err);
   }
 });
-startScheduler();
-
 // 빌드된 웹 앱 제공 (npm start)
 const webDist = join(dirname(fileURLToPath(import.meta.url)), '../../web/dist');
 if (existsSync(webDist)) {
@@ -455,12 +557,21 @@ if (existsSync(webDist)) {
 }
 
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+  if ((err as { type?: string }).type === 'entity.too.large') return res.status(413).json({ error: '보낸 내용이 너무 커요. 조금 줄여서 다시 해 주세요.' });
   if (err instanceof z.ZodError) return res.status(400).json({ error: '보낸 내용을 다시 확인해 주세요.', issues: err.issues.slice(0, 5) });
   if (err instanceof ProviderError) return res.status(err.status).json({ error: err.message });
   console.error(err);
   res.status(500).json({ error: '잠깐 문제가 생겼어요. 다시 해 주세요.' });
 });
 
-const host = process.env.CC_API_HOST || '127.0.0.1';
-const port = Number(process.env.CC_API_PORT || 4411);
-app.listen(port, host, () => console.log(`career-center API http://${host}:${port}`));
+// 테스트처럼 다른 파일에서 불러올 때는 서버를 띄우지 않는다
+const isMain = !!process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
+  startScheduler();
+  const host = process.env.CC_API_HOST || '127.0.0.1';
+  const port = Number(process.env.CC_API_PORT || 4411);
+  app.listen(port, host, () => {
+    console.log(`career-center API http://${host}:${port}`);
+    if (isPublic()) console.log(`공개 모드: 구독 CLI 끔, 제공자는 서버가 정함, 속도 제한 ${rateLimitEnabled() ? '켬' : '끔'}. 받는 Host: 루프백, ${process.env.CC_ALLOWED_HOSTS || '(CC_ALLOWED_HOSTS 없음)'}`);
+  });
+}

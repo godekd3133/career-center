@@ -49,6 +49,31 @@ export interface RecorderResult {
 }
 
 const SAMPLE_MS = 100;
+/** 한 번 녹음하는 동안 음성 인식을 다시 시작하는 최대 횟수 */
+const MAX_RESTARTS = 30;
+/** 이 오류 뒤에는 다시 시작해도 같은 오류가 나므로 멈춘다 */
+const FATAL_RECOGNITION: Record<string, string> = {
+  'not-allowed': '음성 인식 권한이 꺼져 있어요. 브라우저 설정에서 마이크를 허용해 주세요.',
+  'service-not-allowed': '음성 인식을 쓸 수 없어요. iPhone이면 설정에서 받아쓰기를 켜 주세요.',
+  network: '인터넷이 끊겨서 음성 인식을 멈췄어요. 연결을 확인하고 다시 답해 주세요.',
+  'audio-capture': '마이크 소리가 들어오지 않아 음성 인식을 멈췄어요. 마이크 연결을 확인해 주세요.',
+};
+
+/** 마이크를 켜지 못한 이유를 사용자에게 보여 줄 말로 바꾼다 */
+export function micErrorMessage(err: unknown): string {
+  const name = (err as { name?: string } | null)?.name ?? '';
+  if (name === 'NotAllowedError' || name === 'SecurityError') return '마이크 권한이 꺼져 있어요. 주소창 옆 설정에서 마이크를 허용하고 다시 눌러 주세요.';
+  if (name === 'NotFoundError' || name === 'OverconstrainedError') return '마이크를 찾지 못했어요. 이어폰이나 마이크를 연결하고 다시 눌러 주세요.';
+  if (name === 'NotReadableError') return '다른 앱이 마이크를 쓰고 있어요. 통화나 녹음 앱을 끄고 다시 눌러 주세요.';
+  if (name === 'NoMediaDevices') return '이 브라우저에서는 마이크를 쓸 수 없어요. 글로 답해 주세요.';
+  return '마이크를 켜지 못했어요. 잠시 후 다시 눌러 주세요.';
+}
+
+function named(name: string, message = name): Error {
+  const e = new Error(message);
+  e.name = name;
+  return e;
+}
 
 export class AnswerRecorder {
   private recognition: SpeechRecognitionLike | null = null;
@@ -69,8 +94,21 @@ export class AnswerRecorder {
 
   constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void) {}
 
+  /** 실패하면 켠 것을 모두 끄고 다시 던진다. 오류 문구는 micErrorMessage로 만든다 */
   async start(): Promise<void> {
+    try {
+      await this.open();
+    } catch (err) {
+      this.cancel();
+      throw err;
+    }
+  }
+
+  private async open(): Promise<void> {
+    if (!navigator.mediaDevices?.getUserMedia) throw named('NoMediaDevices');
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    // 권한을 묻는 동안 화면을 떠났으면 여기서 멈춘다
+    if (this.stopped) throw named('AbortError', '녹음을 멈췄어요.');
     // 받아쓰기 모델로 보낼 녹음 (분석 후 바로 버린다)
     if (typeof MediaRecorder !== 'undefined') {
       const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
@@ -79,6 +117,9 @@ export class AnswerRecorder {
       this.media.start(1000);
     }
     this.audioCtx = new AudioContext();
+    // iOS Safari는 사용자 동작 밖에서 만든 AudioContext를 멈춘 채로 시작할 수 있다
+    await this.audioCtx.resume().catch(() => undefined);
+    if (this.stopped) throw named('AbortError', '녹음을 멈췄어요.');
     const src = this.audioCtx.createMediaStreamSource(this.stream);
     const analyser = this.audioCtx.createAnalyser();
     analyser.fftSize = 1024;
@@ -107,18 +148,22 @@ export class AnswerRecorder {
       rec.continuous = true;
       rec.interimResults = true;
       rec.onresult = (e) => this.handleResult(e);
+      let restarts = 0;
+      let fatal = false;
       rec.onerror = (e) => {
         if (e.error === 'no-speech' || e.error === 'aborted') return;
-        this.onError(e.error === 'not-allowed' ? '마이크 권한이 필요합니다.' : `음성 인식 오류: ${e.error}`);
+        fatal = e.error in FATAL_RECOGNITION;
+        // 녹음과 침묵 측정은 계속한다. 받아쓰기는 서버 모델이 있으면 그쪽 결과를 쓴다
+        this.onError(FATAL_RECOGNITION[e.error] ?? '음성 인식이 잠깐 멈췄어요. 계속 말하면 다시 받아 적어요.');
       };
-      // 브라우저가 일정 시간 뒤 인식을 끊으면 다시 시작
+      // 브라우저가 일정 시간 뒤 인식을 끊으면 다시 시작 (치명적 오류 뒤나 상한을 넘으면 멈춘다)
       rec.onend = () => {
-        if (!this.stopped) {
-          try {
-            rec.start();
-          } catch {
-            /* 이미 시작됨 */
-          }
+        if (this.stopped || fatal || restarts >= MAX_RESTARTS) return;
+        restarts += 1;
+        try {
+          rec.start();
+        } catch {
+          /* 이미 시작됨 */
         }
       };
       rec.start();

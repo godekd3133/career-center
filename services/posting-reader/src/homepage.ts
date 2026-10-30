@@ -1,5 +1,5 @@
 import { siteOf } from './extract.ts';
-import { politeGet } from './fetcher.ts';
+import { allowedTarget, politeGet, ReadError } from './fetcher.ts';
 
 /**
  * 공고를 낸 회사의 공식 홈페이지 주소를 찾는다 (회사 로고를 홈페이지에서 가져오려고).
@@ -14,8 +14,10 @@ function normalize(raw: string): string | null {
   if (!/^https?:\/\//i.test(s)) s = `https://${s.replace(/^\/\//, '')}`;
   try {
     const u = new URL(s);
-    if (!/\./.test(u.hostname) || NOT_HOME.test(u.hostname)) return null;
-    return `${u.protocol}//${u.hostname}`;
+    // IP 주소, 사용자 정보, 다른 포트가 붙은 주소는 홈페이지로 보지 않는다
+    if (!/\./.test(u.hostname) || /^[\d.]+$|^\[/.test(u.hostname) || u.username || u.port || NOT_HOME.test(u.hostname)) return null;
+    // 로고는 https로만 가져오므로 https origin으로 맞춘다
+    return `https://${u.hostname}`;
   } catch {
     return null;
   }
@@ -75,7 +77,14 @@ export interface CompanyInfo {
 }
 
 export async function companyOf(postingUrl: string): Promise<CompanyInfo> {
-  const u = new URL(postingUrl);
+  let u: URL;
+  try {
+    u = new URL(postingUrl);
+  } catch {
+    throw new ReadError('공고 주소를 다시 확인해 주세요.', 400);
+  }
+  if (u.protocol !== 'https:') throw new ReadError('https 주소만 읽어요.', 400);
+  if (!allowedTarget(u)) throw new ReadError('아직 읽을 수 없는 채용 사이트예요.', 422);
   const info: CompanyInfo = { homepage: null, size: null, employees: null };
   for (const p of await pagesFor(u)) {
     const html = await politeGet(p);

@@ -1,5 +1,5 @@
 import { ArrowLeft, Mic, RotateCcw, Square, Timer } from 'lucide-react';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { analyzeSpeech, digestProfile, markWritingHabits, observeAnswer, practiceQuestFor, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, uid, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
@@ -7,18 +7,21 @@ import { useJourney } from '../lib/journey.ts';
 import { readTrial } from '../lib/trial.ts';
 import { toast } from '../lib/celebrate.ts';
 import { go } from '../lib/router.ts';
-import { AnswerRecorder, type RecorderUpdate } from '../lib/recorder.ts';
+import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { transcribeAnswer } from '../lib/voice.ts';
 import { InsightView } from '../components/InsightView.tsx';
+import { InlineWaiting } from '../components/Waiting.tsx';
+import { useBusy } from '../lib/useBusy.ts';
+import { Missing } from '../components/Missing.tsx';
 
 const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
 
 export function ReportPage({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
-  const [summarizing, setSummarizing] = useState(false);
+  const summarizing = useBusy();
   const [settings] = useSettings();
-  if (!session) return <div className="page"><p>결과를 찾을 수 없어요.</p></div>;
+  if (!session) return <Missing title="결과를 찾을 수 없어요" detail="기록이 지워졌거나 다른 기기에서 한 연습이에요." href="#/practice" label="연습으로 가기" />;
 
   const update = (s: InterviewSession) => {
     saveSession(s);
@@ -41,14 +44,12 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const writtenHedges = written.reduce((x, h) => x + h.hedgeCount, 0);
   const s = session.summary;
 
-  const resummarize = async () => {
-    setSummarizing(true);
-    try {
-      update({ ...session, summary: await api.summary(session.provider, session.target, session.insight, session.answers, settings.coachTone) });
-    } finally {
-      setSummarizing(false);
-    }
-  };
+  const resummarize = () =>
+    summarizing.run(async (signal) => {
+      const summary = await api.summary(session.provider, session.target, session.insight, session.answers, settings.coachTone, signal);
+      // 기다리는 사이 다른 답을 다시 했을 수 있으니 저장된 최신 기록에 붙인다
+      update({ ...(getSession(session.id) ?? session), summary });
+    });
 
   return (
     <div className="page report">
@@ -165,10 +166,15 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
         </>
       ) : (
         <div className="card">
-          <p>아직 전체 정리를 하지 않았어요.</p>
-          <button className="btn" disabled={summarizing} onClick={resummarize}>
-            {summarizing ? '정리하는 중…' : '전체 정리하기'}
-          </button>
+          <p>아직 전체 정리를 하지 않았어요. 정리하면 다음 연습에서 고칠 점을 모아 드려요.</p>
+          {summarizing.error && <div className="alert">{summarizing.error}</div>}
+          {summarizing.busy ? (
+            <InlineWaiting text="답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요." onCancel={() => summarizing.cancel()} />
+          ) : (
+            <button className="btn" onClick={resummarize}>
+              <RotateCcw size={15} /> {summarizing.error ? '다시 정리하기' : '전체 정리하기'}
+            </button>
+          )}
         </div>
       )}
 
@@ -496,6 +502,8 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
   const [state, setState] = useState<'idle' | 'rec' | 'typing' | 'eval'>('idle');
   const [err, setErr] = useState('');
   const rec = useRef<AnswerRecorder | null>(null);
+  // 패널을 닫거나 화면을 떠나면 마이크와 음성 인식을 끈다
+  useEffect(() => () => rec.current?.cancel(), []);
 
   const start = async () => {
     const r = new AnswerRecorder(setLive, setErr);
@@ -503,9 +511,10 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
     try {
       await r.start();
       setState('rec');
-    } catch {
+    } catch (e) {
       // 마이크를 쓸 수 없으면 글로 다시 답한다
-      setErr('');
+      rec.current = null;
+      setErr(`${micErrorMessage(e)} 지금은 글로 답해 주세요.`);
       setState('typing');
     }
   };

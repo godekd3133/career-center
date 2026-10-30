@@ -1,4 +1,5 @@
 import type { Goal, Quest } from './journey.ts';
+import { localDay } from './date.ts';
 import type { InterviewSession, Profile } from './types.ts';
 
 /**
@@ -78,7 +79,7 @@ export const WARDROBE: WardrobeItem[] = [
   { id: 'scarf', name: '꾸준함 목도리', slot: 'neck', how: '준비 과제를 다섯 개 끝내면 받아요', story: '과제를 다섯 개나 끝냈어요. 꾸준함이 제일 큰 무기예요.', unlocked: (i) => i.quests.filter((q) => q.status === 'done' && q.submission).length >= 5 },
   { id: 'ribbon', name: '토론왕 리본', slot: 'neck', how: '토론 면접을 한 번 끝까지 하면 받아요', story: '여럿이 이야기하는 자리에서도 내 목소리를 냈어요.', unlocked: (i) => i.goals.some((g) => (g.debates ?? []).length > 0) },
   { id: 'badge', name: '면접 다녀온 배지', slot: 'pin', how: '실제 면접을 보고 복기하면 받아요', story: '진짜 면접을 보고 왔어요. 그것만으로도 대단해요.', unlocked: (i) => i.goals.some((g) => (g.debriefs ?? []).length > 0) },
-  { id: 'flowercrown', name: '다시 일어선 꽃관', slot: 'hat', how: '아쉬웠던 면접 뒤에 다시 연습하면 받아요', story: '아쉬움을 딛고 다시 연습했어요. 이게 진짜 성장이에요.', unlocked: (i) => i.goals.some((g) => (g.debriefs ?? []).some((d) => d.outcome === 'fail' && finished(i).some((s) => s.createdAt.slice(0, 10) > d.date))) },
+  { id: 'flowercrown', name: '다시 일어선 꽃관', slot: 'hat', how: '아쉬웠던 면접 뒤에 다시 연습하면 받아요', story: '아쉬움을 딛고 다시 연습했어요. 이게 진짜 성장이에요.', unlocked: (i) => i.goals.some((g) => (g.debriefs ?? []).some((d) => d.outcome === 'fail' && finished(i).some((s) => localDay(s.createdAt) > d.date))) },
   { id: 'gradcap', name: '합격 학사모', slot: 'hat', how: '면접에 붙으면 받아요', story: '붙었어요! 여기까지 함께 와서 정말 기뻐요.', unlocked: (i) => i.goals.some((g) => (g.debriefs ?? []).some((d) => d.outcome === 'pass')) },
   { id: 'room', name: '내 공부방', slot: 'bg', how: '처음부터 있어요', story: '', unlocked: () => true },
   { id: 'park', name: '산책 공원', slot: 'bg', how: '목표 회사를 정하면 받아요', story: '목표가 생겼어요. 바람 쐬며 천천히 가 봐요.', unlocked: (i) => i.goals.length >= 1 },

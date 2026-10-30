@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
 import { companyName, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
+import { Dialog } from './Dialog.tsx';
 import { jobDetail, searchJobs, useRecommended, type SearchFilters } from '../lib/jobs.ts';
 
 type AnyJob = JobPosting & { reasons?: string[] };
@@ -112,113 +112,105 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
   }, [base.id]);
   const isSaved = saved.some((s) => s.id === job.id);
   const toggle = () => setSaved((list) => (isSaved ? list.filter((s) => s.id !== job.id) : [{ ...job, reasons: undefined } as JobPosting, ...list].slice(0, 100)));
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
   const meta = shown([job.career, job.employment, job.location]);
-  return createPortal(
-    <div className="sheet-wrap" onClick={onClose}>
-      <div className="sheet" role="dialog" aria-label={`${job.company} ${job.role}`} onClick={(e) => e.stopPropagation()}>
-        <span className="sheet-grip" aria-hidden />
-        <button className="sheet-x" onClick={onClose} aria-label="닫기">
-          <X size={22} />
-        </button>
-        <div className="sheet-head">
-          <CompanyMark company={job.company} color={job.color} size={56} />
-          <div>
-            <div className="job-co">{companyName(job.company)}</div>
-            <h2>{job.role}</h2>
-          </div>
+  return (
+    <Dialog backdrop="sheet-wrap" className="sheet" label={`${job.company} ${job.role}`} onClose={onClose} closeOnBackdrop>
+      <span className="sheet-grip" aria-hidden />
+      <button className="sheet-x" onClick={onClose} aria-label="닫기">
+        <X size={22} />
+      </button>
+      <div className="sheet-head">
+        <CompanyMark company={job.company} color={job.color} size={56} />
+        <div>
+          <div className="job-co">{companyName(job.company)}</div>
+          <h2>{job.role}</h2>
         </div>
-        <div className="sheet-tags">
-          <DDay deadline={job.deadline} />
-          {job.size && <span className="tag tag-size">{job.size}</span>}
-          {meta.map((m) => (
-            <span key={m} className="tag">
-              {m === job.location && <MapPin size={13} />} {m}
-            </span>
+      </div>
+      <div className="sheet-tags">
+        <DDay deadline={job.deadline} />
+        {job.size && <span className="tag tag-size">{job.size}</span>}
+        {meta.map((m) => (
+          <span key={m} className="tag">
+            {m === job.location && <MapPin size={13} />} {m}
+          </span>
+        ))}
+      </div>
+      {!!job.reasons?.length && (
+        <ul className="why-list">
+          {job.reasons.map((r) => (
+            <li key={r}>
+              <Sparkles size={15} /> {r}
+            </li>
           ))}
-        </div>
-        {!!job.reasons?.length && (
-          <ul className="why-list">
-            {job.reasons.map((r) => (
-              <li key={r}>
-                <Sparkles size={15} /> {r}
+        </ul>
+      )}
+      {!!job.fields.length && <p className="muted small">{job.fields.join(', ')} 분야예요.</p>}
+      {postingPeriod(job) && <p className="small period-line">공고 기간 {postingPeriod(job)}</p>}
+      {ocr.positions.length > 1 && (
+        <section className="positions">
+          <h3>함께 뽑는 직무 {ocr.positions.length}개</h3>
+          <ul>
+            {ocr.positions.map((p) => (
+              <li key={`${p.title}-${p.department}`}>
+                <span>
+                  <strong>{p.title}</strong>
+                  <span className="muted small">{[p.department, p.career, p.location].filter(Boolean).join(', ')}</span>
+                </span>
+                {action && (
+                  <button className="btn btn--sm" onClick={() => action.run({ ...job, role: p.title })}>
+                    이 직무로
+                  </button>
+                )}
               </li>
             ))}
           </ul>
-        )}
-        {!!job.fields.length && <p className="muted small">{job.fields.join(', ')} 분야예요.</p>}
-        {postingPeriod(job) && <p className="small period-line">공고 기간 {postingPeriod(job)}</p>}
-        {ocr.positions.length > 1 && (
-          <section className="positions">
-            <h3>함께 뽑는 직무 {ocr.positions.length}개</h3>
-            <ul>
-              {ocr.positions.map((p) => (
-                <li key={`${p.title}-${p.department}`}>
-                  <span>
-                    <strong>{p.title}</strong>
-                    <span className="muted small">{[p.department, p.career, p.location].filter(Boolean).join(', ')}</span>
-                  </span>
-                  {action && (
-                    <button className="btn btn--sm" onClick={() => action.run({ ...job, role: p.title })}>
-                      이 직무로
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-        {!!job.postingText && <pre className="posting-text">{job.postingText}</pre>}
-        {!!job.images?.length && (
-          <section className="posting-images" aria-label="공고 그림">
-            {!job.postingText && (
-              <div className="ocr-box">
-                <p className="small">이 공고는 내용을 그림으로 올렸어요. AI가 그림을 글로 옮기면 자격요건으로 준비 과제와 질문을 만들 수 있어요.</p>
-                <button className="btn btn--primary btn--sm" disabled={ocr.busy} onClick={readImages}>
-                  {ocr.busy ? '그림을 읽고 있어요' : '그림 내용 읽기'}
-                </button>
-                {ocr.error && <p className="muted small">{ocr.error}</p>}
-              </div>
-            )}
-            {job.images.map((src) => (
-              <a key={src} href={src} target="_blank" rel="noreferrer">
-                <img src={src} alt={`${companyName(job.company)} 채용공고 그림`} loading="lazy" referrerPolicy="no-referrer" />
-              </a>
-            ))}
-          </section>
-        )}
-        {reading ? (
-          <div className="posting-text reading" role="status" aria-live="polite">
-            <span className="sk-line" />
-            <span className="sk-line short" />
-            <span className="muted small">{slow ? '원문을 처음 읽을 때는 조금 걸려요. 잠시만 기다려 주세요.' : '원문을 읽고 있어요'}</span>
-          </div>
-        ) : (
-          !job.hasDetail && !job.images?.length && <p className="muted small">이 공고는 본문을 가져오지 못했어요. 원문에서 자세한 요건을 볼 수 있어요.</p>
-        )}
-        <p className="muted small">
-          {job.source}에 올라온 공고예요.
-        </p>
-        <div className="sheet-actions">
-          <button className="btn btn--ghost icon-btn" onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
-            {isSaved ? <BookmarkCheck size={22} /> : <Bookmark size={22} />}
-          </button>
-          <a className="btn btn--ghost" href={job.url} target="_blank" rel="noreferrer">
-            원문 보기 <ExternalLink size={16} />
-          </a>
-          {action && (
-            <button className="btn btn--primary grow" onClick={() => action.run(job)}>
-              {action.label}
-            </button>
+        </section>
+      )}
+      {!!job.postingText && <pre className="posting-text">{job.postingText}</pre>}
+      {!!job.images?.length && (
+        <section className="posting-images" aria-label="공고 그림">
+          {!job.postingText && (
+            <div className="ocr-box">
+              <p className="small">이 공고는 내용을 그림으로 올렸어요. AI가 그림을 글로 옮기면 자격요건으로 준비 과제와 질문을 만들 수 있어요.</p>
+              <button className="btn btn--primary btn--sm" disabled={ocr.busy} onClick={readImages}>
+                {ocr.busy ? '그림을 읽고 있어요' : '그림 내용 읽기'}
+              </button>
+              {ocr.error && <p className="muted small">{ocr.error}</p>}
+            </div>
           )}
+          {job.images.map((src) => (
+            <a key={src} href={src} target="_blank" rel="noreferrer">
+              <img src={src} alt={`${companyName(job.company)} 채용공고 그림`} loading="lazy" referrerPolicy="no-referrer" />
+            </a>
+          ))}
+        </section>
+      )}
+      {reading ? (
+        <div className="posting-text reading" role="status" aria-live="polite">
+          <span className="sk-line" />
+          <span className="sk-line short" />
+          <span className="muted small">{slow ? '원문을 처음 읽을 때는 조금 걸려요. 잠시만 기다려 주세요.' : '원문을 읽고 있어요'}</span>
         </div>
+      ) : (
+        !job.hasDetail && !job.images?.length && <p className="muted small">이 공고는 본문을 가져오지 못했어요. 원문에서 자세한 요건을 볼 수 있어요.</p>
+      )}
+      <p className="muted small">
+        {job.source}에 올라온 공고예요.
+      </p>
+      <div className="sheet-actions">
+        <button className="btn btn--ghost icon-btn" onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
+          {isSaved ? <BookmarkCheck size={22} /> : <Bookmark size={22} />}
+        </button>
+        <a className="btn btn--ghost" href={job.url} target="_blank" rel="noreferrer">
+          원문 보기 <ExternalLink size={16} />
+        </a>
+        {action && (
+          <button className="btn btn--primary grow" onClick={() => action.run(job)}>
+            {action.label}
+          </button>
+        )}
       </div>
-    </div>,
-    document.body,
+    </Dialog>
   );
 }
 

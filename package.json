@@ -14,7 +14,7 @@
     "build": "npm run build -w @cc/web",
     "start": "npm run start -w @cc/server",
     "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
-    "test": "tsx --test packages/core/test/*.test.ts services/posting-reader/test/*.test.ts"
+    "test": "tsx --test packages/core/test/*.test.ts services/posting-reader/test/*.test.ts apps/server/test/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.5",
