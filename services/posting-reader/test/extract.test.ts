@@ -67,10 +67,11 @@ test('toPostingText: 구역이 둘 이상이면 머리표를 붙여 정리한다
 
 test('홈페이지 찾기: 사람인 "홈페이지" 표기, 잡코리아 홈 버튼, 채용 사이트와 SNS는 제외', async () => {
   const { findHomepage } = await import('../src/homepage.ts');
-  assert.equal(findHomepage('<dt>홈페이지</dt><dd><a href="http://www.aladin.co.kr" target="_blank">www.aladin.co.kr</a></dd>'), 'http://www.aladin.co.kr');
-  assert.equal(findHomepage('<a href="http://www.gimgane.co.kr" class="button button-home" target="_blank">'), 'http://www.gimgane.co.kr');
+  assert.equal(findHomepage('<dt>홈페이지</dt><dd><a href="http://www.aladin.co.kr" target="_blank">www.aladin.co.kr</a></dd>'), 'https://www.aladin.co.kr');
+  assert.equal(findHomepage('<a href="http://www.gimgane.co.kr" class="button button-home" target="_blank">'), 'https://www.gimgane.co.kr');
   assert.equal(findHomepage('<a href="https://www.instagram.com/x">홈페이지</a>'), null);
   assert.equal(findHomepage('<p>홈페이지 www.saramin.co.kr</p>'), null);
+  assert.equal(findHomepage('<dt>홈페이지</dt><dd><a href="http://10.0.0.1:8080">내부</a></dd>'), null);
 });
 
 test('공고 그림: 내용 그림만 고르고 로고와 아이콘은 뺀다', async () => {
