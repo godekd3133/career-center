@@ -87,7 +87,9 @@ export function postingPeriod(j: Pick<JobPosting, 'postedAt' | 'collectedAt' | '
   const end = dday(j.deadline, now) === '상시' ? '' : j.deadline ? fmt(j.deadline) : '';
   if (start && end) return `${start} ~ ${end}`;
   if (start) return `${start}부터 상시`;
-  return end ? `${end}까지` : '';
+  if (end) return `${end}까지`;
+  // 올린 날을 모르는 상시 공고 (회사 채용 사이트)
+  return dday(j.deadline, now) === '상시' ? '상시 채용' : '';
 }
 
 export interface ScoredJob extends JobPosting {
@@ -191,12 +193,16 @@ export function dday(deadline: string | null, now = new Date()): string {
 }
 
 const GENERIC = new Set(['개발자', '개발', '담당', '담당자', '채용', '모집', '직원', '신입', '경력', '사원', '정규직', '엔지니어', '매니저', '및', '분야']);
-const tokens = (s: string) =>
-  s
+const tokens = (s: string) => {
+  const words = s
     .toLowerCase()
     .split(/[\s/,()[\]·.\-_]+/)
     .map((t) => t.trim())
     .filter((t) => t.length >= 2 && !GENERIC.has(t));
+  // 붙여 쓴 한글 직무(영업관리, 해외영업)는 앞 두 글자도 본다 (영업관리 → 영업)
+  const heads = words.filter((w) => /^[가-힣]{4,}$/.test(w)).map((w) => w.slice(0, 2)).filter((h) => !GENERIC.has(h));
+  return [...new Set([...words, ...heads])];
+};
 
 /** 경력 표기에서 최소 연차. 신입이나 무관이면 0, 그냥 "경력"이면 1, 모르면 null */
 export function minYears(career: string): number | null {
@@ -312,6 +318,19 @@ export function rankJobs(jobs: JobPosting[], i: JobInterest, now = new Date(), m
 
 const normCompany = (c: string) => c.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\s/g, '').toLowerCase();
 const normRole = (r: string) => r.replace(/[\s[\]()·,/-]/g, '').toLowerCase();
+
+/**
+ * 마지막으로 확인한 때(since) 뒤에 새로 올라온 공고인지.
+ * 회사 채용 사이트 공고(career-)는 올린 날짜만 알아서 날짜 단위로 보고, 올린 날을 모르면 새 공고로 치지 않는다.
+ */
+export function isNewSince(j: Pick<JobPosting, 'id' | 'postedAt' | 'collectedAt'>, since: number): boolean {
+  if (j.id.startsWith('career-')) {
+    if (!j.postedAt) return false;
+    const day = new Date(since + 9 * 3600_000).toISOString().slice(0, 10);
+    return j.postedAt.slice(0, 10) >= day;
+  }
+  return Date.parse(j.collectedAt) > since;
+}
 
 /** 회사와 직무 이름이 같은 공고인지 (채용 사이트만 다른 경우) */
 export function sameJob(a: Pick<JobPosting, 'company' | 'role'>, b: Pick<JobPosting, 'company' | 'role'>): boolean {
