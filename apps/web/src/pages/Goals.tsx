@@ -73,7 +73,7 @@ export function GoalsPage() {
             const dday = g.interviewDate ? daysUntil(g.interviewDate) : null;
             return (
               <a key={g.id} href={`#/goal/${g.id}`} className="card card--link goal-row">
-                <CompanyMark company={g.company} size={48} />
+                <CompanyMark company={g.company} size={48} url={g.posting?.url} />
                 <div className="grow">
                   <strong className="goal-name">{g.company}</strong>
                   <div className="muted">{g.role}</div>
