@@ -170,3 +170,12 @@ test('공고 기간과 규모 짐작', () => {
   assert.equal(sizeHint('삼성전자'), '대기업');
   assert.equal(sizeHint('아람북스'), null);
 });
+
+test('isNewSince: 회사 채용 사이트 공고는 올린 날짜 단위로, 날짜를 모르면 새 공고가 아니다', async () => {
+  const { isNewSince } = await import('../src/jobs.ts');
+  const since = Date.parse('2026-10-19T03:00:00+09:00');
+  assert.ok(isNewSince({ id: 'career-samsung-1', postedAt: '2026-10-19T00:00:00+09:00', collectedAt: '2026-10-19T00:00:00+09:00' }, since));
+  assert.ok(!isNewSince({ id: 'career-samsung-2', postedAt: '2026-10-18T00:00:00+09:00', collectedAt: '' }, since));
+  assert.ok(!isNewSince({ id: 'career-wd-kla-1', postedAt: '', collectedAt: '' }, since));
+  assert.ok(isNewSince({ id: 'saramin-1', postedAt: '', collectedAt: '2026-10-19T04:00:00+09:00' }, since));
+});

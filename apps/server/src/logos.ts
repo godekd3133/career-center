@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { BlockedUrlError, checkUrl, safeFetch } from './safeFetch.ts';
 import { sizeHint, type CompanySize } from '@cc/core';
+import { knownHomepage } from './knownCompanies.ts';
 
 /**
  * 회사 로고: 회사 공식 홈페이지의 아이콘을 가져와 보여 준다.
@@ -33,13 +34,16 @@ async function loadMap(): Promise<HomeMap> {
   return map;
 }
 
+/** 회사 홈페이지: 잘 알려진 회사면 정해 둔 공식 홈페이지, 아니면 공고에서 알아낸 것 */
 export async function homepageFor(company: string): Promise<string | null> {
-  return (await loadMap())[companyKey(company)]?.homepage ?? null;
+  const key = companyKey(company);
+  return knownHomepage(key) ?? (await loadMap())[key]?.homepage ?? null;
 }
 
 /** 이미 회사 정보를 알아본 적이 있는지 (못 찾았어도 한 번 알아봤으면 true) */
 export async function companyChecked(company: string): Promise<boolean> {
-  return !!(await loadMap())[companyKey(company)];
+  const key = companyKey(company);
+  return !!knownHomepage(key) || !!(await loadMap())[key];
 }
 
 /** 기업 규모: 회사 소개 페이지에서 알아낸 값, 없으면 이름으로 짐작 */
@@ -134,22 +138,38 @@ function iconCandidates(html: string, base: string): string[] {
   return [...links.sort((a, b) => b.score - a.score).map((l) => l.href), new URL('/apple-touch-icon.png', base).toString(), new URL('/favicon.ico', base).toString()];
 }
 
+/** 그림 하나를 받아 로고로 쓸 수 있으면 { 로고, 가로 크기 } */
+async function tryIcon(url: string): Promise<{ logo: Logo; width: number } | null> {
+  const img = await get(url, 'image/*', 400_000);
+  if (!img || !img.body.length) return null;
+  const isSvg = /svg/.test(img.type) || url.endsWith('.svg');
+  const type = isSvg ? 'image/svg+xml' : /^image\//.test(img.type) ? img.type.split(';')[0] : url.endsWith('.ico') ? 'image/x-icon' : '';
+  if (!type) return null;
+  // 크기를 모르는 그림(JPEG 등)은 충분히 큰 것으로 본다
+  const width = isSvg ? 999 : (iconWidth(type, img.body) ?? 999);
+  return { logo: { type, data: img.body }, width };
+}
+
+/**
+ * 홈페이지 아이콘 중 48px 이상을 먼저 찾고, 없으면 아이콘 모음 서비스의 큰 그림,
+ * 그래도 없으면 32px 이상 작은 아이콘을 쓴다 (16px은 흐릿해서 쓰지 않는다).
+ */
 async function fetchLogo(homepage: string): Promise<Logo | null> {
   const page = await get(homepage, 'text/html', 3_000_000);
   const base = page?.finalUrl || homepage;
   const candidates = page ? iconCandidates(page.body.toString('utf8'), base) : [new URL('/apple-touch-icon.png', homepage).toString(), new URL('/favicon.ico', homepage).toString()];
-  for (const url of [...new Set(candidates)].slice(0, 6)) {
-    const img = await get(url, 'image/*', 400_000);
-    if (!img || !img.body.length) continue;
-    const isSvg = /svg/.test(img.type) || url.endsWith('.svg');
-    const type = isSvg ? 'image/svg+xml' : /^image\//.test(img.type) ? img.type.split(';')[0] : url.endsWith('.ico') ? 'image/x-icon' : '';
-    if (!type) continue;
-    const w = isSvg ? 999 : iconWidth(type, img.body);
-    // 크기를 모르는 그림(JPEG 등)은 그대로 쓰고, 48px보다 작은 아이콘은 쓰지 않는다
-    if (w !== null && w < 48) continue;
-    return { type, data: img.body };
+  let small: Logo | null = null;
+  for (const url of [...new Set(candidates)].filter((u) => u !== base && u !== homepage).slice(0, 6)) {
+    const got = await tryIcon(url);
+    if (!got) continue;
+    if (got.width >= 48) return got.logo;
+    if (got.width >= 32 && !small) small = got.logo;
   }
-  return null;
+  // 회사 도메인만 보내 큰 아이콘을 받아 본다
+  const domain = new URL(homepage).hostname.replace(/^www\./, '');
+  const big = await tryIcon(`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=128`);
+  if (big && big.width >= 48) return big.logo;
+  return small;
 }
 
 /** 회사 로고. 없으면 null (화면은 첫 글자로) */

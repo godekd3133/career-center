@@ -3,6 +3,8 @@ import { timingSafeEqual } from 'node:crypto';
 import { isUsable, postingFromHtml, siteOf, toPostingText, type Posting } from './extract.ts';
 import { politeGet, ReadError, USER_AGENT } from './fetcher.ts';
 import { companyOf } from './homepage.ts';
+import { companyCareerDetail, companyCareerJobs, groupCareerJobs, type SiteGroup } from './careers/index.ts';
+import './careers/sites.ts';
 
 /**
  * 공고 원문 읽기 서버 (posting-reader).
@@ -11,6 +13,9 @@ import { companyOf } from './homepage.ts';
  *
  *   GET /health
  *   GET /v1/posting?url=<공고 주소>   (Authorization: Bearer <READER_TOKEN>)
+ *   GET /v1/company-jobs?company=<회사 이름>  그 그룹 채용 사이트에 지금 열린 공고
+ *   GET /v1/company-job?id=<사이트id-원래id>  그 공고 한 건의 본문 { detail: { text, images } }
+ *   GET /v1/career-jobs?group=<대기업|공공기관|외국계|스타트업>&q=<검색어>  여러 채용 사이트의 열린 공고를 한꺼번에
  *   GET /v1/homepage?url=<공고 주소>  공고를 낸 회사의 공식 홈페이지와 규모 { homepage, size, employees }
  */
 
@@ -72,8 +77,46 @@ async function read(url: string): Promise<Posting & { postingText: string }> {
 const server = createServer(async (req, res) => {
   const u = new URL(req.url ?? '/', 'http://local');
   if (req.method === 'GET' && u.pathname === '/health') return send(res, 200, { ok: true, agent: USER_AGENT });
-  if (req.method !== 'GET' || (u.pathname !== '/v1/posting' && u.pathname !== '/v1/homepage')) return send(res, 404, { error: '없는 주소예요.' });
+  if (req.method !== 'GET' || (u.pathname !== '/v1/posting' && u.pathname !== '/v1/homepage' && u.pathname !== '/v1/company-jobs' && u.pathname !== '/v1/company-job' && u.pathname !== '/v1/career-jobs')) return send(res, 404, { error: '없는 주소예요.' });
   if (!authorized(req)) return send(res, 401, { error: '인증이 필요해요.' });
+  if (u.pathname === '/v1/career-jobs') {
+    const g = u.searchParams.get('group') ?? '';
+    const group = (['대기업', '공공기관', '외국계', '스타트업'] as const).includes(g as SiteGroup) ? (g as SiteGroup) : '';
+    try {
+      return send(res, 200, await groupCareerJobs(group, (u.searchParams.get('q') ?? '').slice(0, 60)));
+    } catch (e) {
+      console.error(e);
+      return send(res, 500, { error: '잠깐 문제가 생겼어요.' });
+    }
+  }
+  if (u.pathname === '/v1/company-jobs') {
+    const company = (u.searchParams.get('company') ?? '').slice(0, 60);
+    try {
+      return send(res, 200, { results: await companyCareerJobs(company) });
+    } catch (e) {
+      const status = e instanceof ReadError ? e.status : 500;
+      return send(res, status, { error: e instanceof ReadError ? e.message : '잠깐 문제가 생겼어요.' });
+    }
+  }
+  if (u.pathname === '/v1/company-job') {
+    const id = (u.searchParams.get('id') ?? '').slice(0, 60);
+    const key = `job:${id}`;
+    const hit = cache.get(key);
+    if (hit && Date.now() - hit.at < CACHE_MS) return send(res, hit.status, hit.value);
+    try {
+      const detail = await companyCareerDetail(id);
+      const [status, body] = detail ? [200, { detail }] : [404, { error: '공고 본문을 찾지 못했어요.' }];
+      cache.set(key, { at: Date.now(), value: body, status });
+      return send(res, status, body);
+    } catch (e) {
+      const status = e instanceof ReadError ? e.status : 500;
+      const body = { error: e instanceof ReadError ? e.message : '잠깐 문제가 생겼어요.' };
+      if (!(e instanceof ReadError)) console.error(e);
+      // 막힌 곳은 하루 동안 다시 두드리지 않는다
+      if (status === 451 || status === 422 || status === 404) cache.set(key, { at: Date.now(), value: body, status });
+      return send(res, status, body);
+    }
+  }
   if (u.pathname === '/v1/homepage') {
     const url = (u.searchParams.get('url') ?? '').slice(0, 600);
     const key = `home:${url}`;

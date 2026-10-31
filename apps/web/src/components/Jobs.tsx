@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react';
 import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { companyName, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
+import { careerFits, companyName, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
 import { Dialog } from './Dialog.tsx';
-import { jobDetail, searchJobs, useRecommended, type SearchFilters } from '../lib/jobs.ts';
+import { careerJobs, jobDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 
 type AnyJob = JobPosting & { reasons?: string[] };
 
@@ -15,9 +15,9 @@ const noLogo = new Set<string>();
 
 /**
  * 회사 동그라미: 회사 공식 홈페이지 로고가 있으면 로고, 없으면 회사 이름 첫 글자.
- * 로고는 서버가 회사 홈페이지를 알게 된 회사만 있다 (공고 원문을 열거나 회사를 알아본 뒤).
+ * 로고는 서버가 회사 홈페이지를 아는 회사만 있다. 잘 알려진 회사는 바로, 나머지는 공고 주소(url)로 서버가 홈페이지를 알아본 뒤.
  */
-export function CompanyMark({ company, color, size = 44 }: { company: string; color?: string; size?: number }) {
+export function CompanyMark({ company, color, size = 44, url }: { company: string; color?: string; size?: number; url?: string }) {
   const name = company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').trim();
   const [logo, setLogo] = useState<'loading' | 'ok' | 'none'>(noLogo.has(name) ? 'none' : 'loading');
   return (
@@ -25,7 +25,7 @@ export function CompanyMark({ company, color, size = 44 }: { company: string; co
       {logo !== 'ok' && (name.slice(0, 1) || '?')}
       {logo !== 'none' && name && (
         <img
-          src={`/api/logo?company=${encodeURIComponent(name)}`}
+          src={`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}`}
           alt=""
           loading="lazy"
           onLoad={() => setLogo('ok')}
@@ -52,7 +52,7 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
   const meta = shown([job.career, job.location, job.employment]);
   return (
     <button className="job-row" onClick={() => onOpen(job)}>
-      <CompanyMark company={job.company} color={job.color} />
+      <CompanyMark company={job.company} color={job.color} url={job.url} />
       <span className="job-main">
         <span className="job-co">{companyName(job.company)}</span>
         <strong className="job-role">{job.role}</strong>
@@ -88,7 +88,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
     setOcr({ busy: true, error: '', positions: [] });
     try {
       const r = await api.postingImage(settings.provider, companyName(job.company), job.role, job.images);
-      if (!r.text.trim()) throw new Error(settings.provider === 'demo' ? '체험 예시로는 그림을 읽지 않아요. AI를 고르면 그림 속 공고를 글로 옮겨 드려요.' : '그림에서 글을 찾지 못했어요. 원문에서 직접 확인해 주세요.');
+      if (!r.text.trim()) throw new Error('그림에서 글을 찾지 못했어요. 원문에서 직접 확인해 주세요.');
       setJob((j) => ({ ...j, postingText: r.text, hasDetail: true }));
       setOcr({ busy: false, error: '', positions: r.positions.filter((p) => p.title.trim()) });
     } catch (e) {
@@ -102,7 +102,11 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
     const slowTimer = window.setTimeout(() => alive && setSlow(true), 6000);
     void jobDetail(base.id).then((d) => {
       if (!alive) return;
-      if (d && d.postingText.length > base.postingText.length) setJob({ ...base, ...d, reasons: base.reasons });
+      if (!d) return setReading(false);
+      // 회사 채용 사이트 공고(career-)는 목록에서 받은 정보가 더 정확해서 본문(글, 그림)만 합친다
+      if (base.id.startsWith('career-')) {
+        if (d.postingText || d.images?.length) setJob({ ...base, postingText: d.postingText || base.postingText, images: d.images ?? base.images, hasDetail: d.hasDetail });
+      } else if (d.postingText.length > base.postingText.length) setJob({ ...base, ...d, reasons: base.reasons });
       setReading(false);
     });
     return () => {
@@ -120,7 +124,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         <X size={22} />
       </button>
       <div className="sheet-head">
-        <CompanyMark company={job.company} color={job.color} size={56} />
+        <CompanyMark company={job.company} color={job.color} size={56} url={job.url} />
         <div>
           <div className="job-co">{companyName(job.company)}</div>
           <h2>{job.role}</h2>
@@ -229,7 +233,11 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
   const [saved] = useSavedJobs();
   const [q, setQ] = useState(initialQuery);
   const [filters, setFilters] = useState<SearchFilters>({ career: j.profile.careerStage === 'student' || j.profile.careerStage === 'new-grad' ? '신입' : '' });
-  const [res, setRes] = useState<{ jobs: JobPosting[]; next: string | null; total: number; q: string } | null>(null);
+  const [res, setRes] = useState<{ jobs: JobPosting[]; next: string | null; total: number; q: string; company?: JobPosting[]; careers?: JobPosting[] } | null>(null);
+  // 회사 채용 사이트 공고 둘러보기 (검색 없이)
+  const [board, setBoard] = useState<{ group: CareerGroup; jobs: JobPosting[]; pending: boolean } | null>(null);
+  const [boardBusy, setBoardBusy] = useState<CareerGroup | ''>('');
+  const [boardLimit, setBoardLimit] = useState(40);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // 정렬과 기업 규모: 탭마다 따로 기억한다
@@ -251,13 +259,27 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
     setError('');
     try {
       const r = await searchJobs(q.trim(), f, more ? (res?.next ?? undefined) : undefined);
-      setRes(more && res ? { ...r, jobs: [...res.jobs, ...r.jobs], q: q.trim() } : { ...r, q: q.trim() });
+      setRes(more && res ? { ...r, jobs: [...res.jobs, ...r.jobs], q: q.trim(), company: res.company, careers: res.careers } : { ...r, q: q.trim() });
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const openBoard = async (group: CareerGroup) => {
+    setBoardBusy(group);
+    setError('');
+    try {
+      const r = await careerJobs(group);
+      setBoard({ group, ...r });
+      setBoardLimit(40);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBoardBusy('');
+    }
+  };
+  const byCareer = (list: JobPosting[]) => list.filter((x) => careerFits(x, filters.career ?? ''));
   const setFilter = (f: SearchFilters) => {
     setFilters(f);
     if (res) void run(false, f);
@@ -335,8 +357,74 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
           </div>
           {error && <div className="alert">{error}</div>}
           {busy && !res && <JobSkeleton />}
+          {!res && !busy && (
+            <section className="career-board">
+              <h3>회사 채용 사이트에서 바로 보기</h3>
+              <p className="muted small">대기업, 공공기관, 외국계, 스타트업이 자기 채용 사이트에 올린 공고를 모았어요.</p>
+              <div className="chip-row">
+                {CAREER_GROUPS.map((g) => (
+                  <button key={g} className={`chip ${board?.group === g ? 'selected' : ''}`} disabled={!!boardBusy} onClick={() => void openBoard(g)}>
+                    {boardBusy === g ? '불러오고 있어요' : g}
+                  </button>
+                ))}
+              </div>
+              {boardBusy && <JobSkeleton />}
+              {board && !boardBusy && (
+                <>
+                  <p className="muted small">
+                    {board.group} 공고 {byCareer(board.jobs).length.toLocaleString()}개{board.pending ? '. 아직 읽고 있는 회사가 있어서, 잠시 뒤 다시 누르면 더 보여요.' : ''}
+                  </p>
+                  {byCareer(board.jobs).length === 0 && <div className="empty-card">지금 열려 있는 공고가 없어요.</div>}
+                  {byCareer(board.jobs).length > 0 && controls}
+                  <div className="job-list">
+                    {arrange(byCareer(board.jobs))
+                      .slice(0, boardLimit)
+                      .map((x) => (
+                        <JobRow key={`b-${x.id}`} job={x} onOpen={onOpen} />
+                      ))}
+                  </div>
+                  {arrange(byCareer(board.jobs)).length > boardLimit && (
+                    <button className="btn btn--ghost btn--block" onClick={() => setBoardLimit(boardLimit + 60)}>
+                      더 보기
+                    </button>
+                  )}
+                </>
+              )}
+            </section>
+          )}
           {res && (
             <>
+              {!!res.company?.length && (
+                <section className="company-hits">
+                  {new Set(res.company.map((x) => companyName(x.company))).size === 1 ? (
+                    <h3>{companyName(res.company[0].company)}에서 직접 낸 공고 {res.company.length}개</h3>
+                  ) : (
+                    <>
+                      <h3>{res.q} 그룹 공고 {res.company.length}개</h3>
+                      <p className="muted small">그룹 채용 사이트에 지금 열려 있는 공고도 함께 모았어요.</p>
+                    </>
+                  )}
+                  <div className="job-list">
+                    {arrange(res.company).map((x) => (
+                      <JobRow key={`c-${x.id}`} job={x} onOpen={onOpen} />
+                    ))}
+                  </div>
+                  <h3>{res.q} 이야기가 나오는 다른 공고</h3>
+                </section>
+              )}
+              {!!res.careers && byCareer(res.careers).length > 0 && (
+                <section className="company-hits">
+                  <h3>회사 채용 사이트 공고 {byCareer(res.careers).length}개</h3>
+                  <div className="job-list">
+                    {arrange(byCareer(res.careers))
+                      .slice(0, 30)
+                      .map((x) => (
+                        <JobRow key={`k-${x.id}`} job={x} onOpen={onOpen} />
+                      ))}
+                  </div>
+                  <h3>다른 채용 사이트 공고</h3>
+                </section>
+              )}
               <p className="muted small">
                 {res.q} 공고 {res.total.toLocaleString()}개{res.total > res.jobs.length ? ` 중 ${res.jobs.length}개를 불러왔어요` : '예요'}
               </p>
@@ -379,6 +467,7 @@ const SORTS: [JobSort, string][] = [
   ['deadline', '마감 임박순'],
   ['size', '기업 규모순'],
 ];
+const CAREER_GROUPS: CareerGroup[] = ['대기업', '공공기관', '외국계', '스타트업'];
 const SIZES: (CompanySize | '')[] = ['', '대기업', '공공기관', '중견기업', '중소기업', '스타트업', '외국계'];
 
 /** 정렬과 기업 규모 고르기 */

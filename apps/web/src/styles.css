@@ -1139,7 +1139,7 @@ html.dark .char-zzz { color: var(--sun); }
   .char-look, .char-act, .char-fx, .char-fx i, .char-zzz i { animation: none !important; transition: none !important; }
 }
 
-/* 체험 모드 안내 */
+/* AI 고르기 안내 */
 .demo-note { display: flex; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--sun-soft); color: var(--ink); text-decoration: none; font-size: 0.9rem; line-height: 1.5; margin: 8px 0; }
 .demo-note svg { flex: none; margin-top: 2px; color: var(--sun-deep); }
 .demo-note b { color: var(--primary); }
@@ -1256,3 +1256,4 @@ html.native { overscroll-behavior: none; }
 /* 창 본문은 초점을 받을 자리가 없을 때만 초점을 받으므로 테두리를 그리지 않는다 */
 [role='dialog'][tabindex='-1']:focus-visible { outline: none; }
 .side-me:focus-visible, .btn--primary:focus-visible { outline-color: var(--ink); }
+.company-hits h3 { margin: 6px 0 8px; font-size: 1rem; }

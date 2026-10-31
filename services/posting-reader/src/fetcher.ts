@@ -113,11 +113,16 @@ async function waitTurn(host: string) {
 // ───────── 읽기 ─────────
 
 const MAX_BYTES = 5_000_000;
+/** zstd는 받다가 끊기는 경우가 있어(Amazon) 확실히 풀 수 있는 것만 받는다 */
+const ACCEPT_ENCODING = 'gzip, deflate, br';
 const MAX_REDIRECTS = 3;
 
-/** 읽어도 되는 주소: https, 기본 포트, 허용한 채용 사이트 */
+/** 대기업 채용 사이트 (careers/ 아래 사이트 모듈이 읽는 곳) */
+export const CAREER_HOSTS = /(^|\.)(samsungcareers\.com|careers\.lg\.com|skcareers\.com|talent\.hyundai\.com|recruit\.lotte\.co\.kr|recruit\.cj\.net|hanwhain\.com|recruit\.navercorp\.com|careers\.kakao\.com|coupang\.jobs|job\.alio\.go\.kr|boards-api\.greenhouse\.io|api\.ashbyhq\.com|api\.lever\.co|myworkdayjobs\.com|amazon\.jobs|recruit\.kt\.com|recruit\.hd\.com|career\.doosan\.com|api-public\.toss\.im|careers\.smilegate\.com|career\.greetinghr\.com|careers\.hybecorp\.com|musinsacareers\.com|career\.oliveyoung\.com|careers\.kakaopay\.com|career\.spoonlabs\.com|career\.gangnamunni\.com|teamgoodoc\.co\.kr|careers\.upstage\.ai|recruit\.mathpresso\.com|scatterlab\.co\.kr|career\.bagelcode\.com|team\.backpac\.kr|career\.wrtn\.io|mediquitouscareer\.com|recruit\.modusign\.co\.kr)$/;
+
+/** 읽어도 되는 주소: https, 기본 포트, 허용한 채용 사이트나 대기업 채용 사이트 */
 export function allowedTarget(u: URL): boolean {
-  return u.protocol === 'https:' && !u.username && !u.password && (!u.port || u.port === '443') && !!siteOf(u);
+  return u.protocol === 'https:' && !u.username && !u.password && (!u.port || u.port === '443') && (!!siteOf(u) || CAREER_HOSTS.test(u.hostname));
 }
 
 /** 본문을 읽되 max를 넘으면 바로 끊는다 */
@@ -173,7 +178,7 @@ export async function politeGet(url: string): Promise<string> {
     let res: Response;
     try {
       res = await fetch(u, {
-        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'ko-KR,ko;q=0.9' },
+        headers: { 'User-Agent': USER_AGENT, Accept: 'text/html,application/xhtml+xml', 'Accept-Language': 'ko-KR,ko;q=0.9', 'Accept-Encoding': ACCEPT_ENCODING },
         redirect: 'manual',
         signal: AbortSignal.timeout(15000),
       });
@@ -195,4 +200,32 @@ export async function politeGet(url: string): Promise<string> {
     if (!res.ok) throw new ReadError('공고 사이트에서 읽지 못했어요.', 502);
     return decode(await readCapped(res), res.headers.get('content-type'));
   }
+}
+
+/**
+ * 대기업 채용 사이트의 목록 API처럼 POST나 JSON이 필요한 요청.
+ * politeGet과 같은 규칙(허용한 사이트만, robots.txt, 사이트마다 간격, 크기 제한, 우회 없음)을 지킨다.
+ */
+export async function politeRequest(url: string, init: { method?: 'GET' | 'POST'; body?: string; headers?: Record<string, string>; accept?: string; maxBytes?: number } = {}): Promise<string> {
+  const u = new URL(url);
+  if (!allowedTarget(u)) throw new ReadError('읽을 수 없는 주소예요.', 422);
+  const rules = await robotsFor(u.origin);
+  if (!allowedBy(rules, u.pathname + u.search)) throw new ReadError('이 사이트는 자동으로 읽는 것을 허용하지 않아요.', 451);
+  await waitTurn(u.host);
+  let res: Response;
+  try {
+    res = await fetch(u, {
+      method: init.method ?? 'GET',
+      body: init.body,
+      headers: { 'User-Agent': USER_AGENT, Accept: init.accept ?? 'application/json, text/html;q=0.8', 'Accept-Language': 'ko-KR,ko;q=0.9', 'Accept-Encoding': ACCEPT_ENCODING, ...init.headers },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000),
+    });
+  } catch {
+    throw new ReadError('채용 사이트에 연결하지 못했어요.', 504);
+  }
+  if (!allowedTarget(new URL(res.url || url))) throw new ReadError('읽을 수 없는 주소로 이어져요.', 422);
+  if (res.status === 403 || res.status === 429) throw new ReadError('채용 사이트가 자동 읽기를 막고 있어요.', 451);
+  if (!res.ok) throw new ReadError('채용 사이트에서 읽지 못했어요.', 502);
+  return decode(await readCapped(res, init.maxBytes), res.headers.get('content-type'));
 }

@@ -11,11 +11,11 @@ import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './provi
 import { DemoProvider } from './providers/demo.ts';
 import { countsAsUse, inheritUsage, issueToken, trialState, useTrial, verifyToken } from './trial.ts';
 import { clientIp, hit, hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
-import { logoFor } from './logos.ts';
+import { companyChecked, logoFor } from './logos.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
-import { jobDetail, recommendJobs, searchJobs, yioStatus } from './yio.ts';
+import { careerBoardJobs, companyJobs, jobDetail, learnLogo, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
@@ -384,7 +384,24 @@ app.get('/api/jobs/search', async (req, res, next) => {
     const q = z
       .object({ q: z.string().max(100).default(''), career: z.string().max(20).optional(), location: z.string().max(20).optional(), cursor: z.string().max(600).optional() })
       .parse(req.query);
-    res.json(await searchJobs(q.q, { career: q.career, location: q.location, cursor: q.cursor }));
+    // 첫 쪽이면, 검색어와 이름이 같은 회사가 직접 낸 공고도 따로 모아 준다
+    const [result, company, careers] = await Promise.all([
+      searchJobs(q.q, { career: q.career, location: q.location, cursor: q.cursor }),
+      q.cursor ? Promise.resolve([]) : companyJobs(q.q),
+      // 회사 이름이 아니면(예: 영업관리), 회사 채용 사이트 공고 중 검색어가 들어간 것도 함께
+      q.cursor ? Promise.resolve({ jobs: [], pending: false }) : careerBoardJobs('', q.q),
+    ]);
+    const known = new Set(company.map((j) => j.id));
+    res.json({ ...result, company, careers: careers.jobs.filter((j) => !known.has(j.id)) });
+  } catch (err) {
+    next(err);
+  }
+});
+// 회사 채용 사이트(대기업, 공공기관, 외국계, 스타트업)에 지금 열린 공고를 한꺼번에
+app.get('/api/jobs/careers', async (req, res, next) => {
+  try {
+    const q = z.object({ group: z.enum(['대기업', '공공기관', '외국계', '스타트업', '']).default(''), q: z.string().max(60).default('') }).parse(req.query);
+    res.json(await careerBoardJobs(q.group, q.q));
   } catch (err) {
     next(err);
   }
@@ -447,9 +464,16 @@ app.post(
 app.get('/api/logo', async (req, res, next) => {
   try {
     const company = z.string().min(1).max(120).parse(req.query.company);
-    const logo = await logoFor(company);
+    const postingUrl = z.string().max(600).optional().parse(req.query.url);
+    let logo = await logoFor(company);
+    // 홈페이지를 아직 모르는 회사면, 화면에 보인 공고에서 홈페이지를 알아본다 (잠깐만 기다리고 나머지는 뒤에서)
+    if (!logo && postingUrl && !(await companyChecked(company))) {
+      await Promise.race([learnLogo(company, postingUrl), new Promise((r) => setTimeout(r, 8000))]);
+      logo = await logoFor(company);
+    }
     if (!logo) {
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      // 알아보는 중일 수 있어서 오래 기억하지 않게 한다
+      res.setHeader('Cache-Control', (await companyChecked(company)) ? 'public, max-age=3600' : 'no-store');
       return res.status(404).end();
     }
     res.setHeader('Content-Type', logo.type);

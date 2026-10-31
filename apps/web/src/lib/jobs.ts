@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { companyName, hasInterest, isGoalJob, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
+import { companyName, hasInterest, isNewSince, isGoalJob, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
 import { readInbox, writeInbox, type InboxItem } from './store.ts';
 import { toast } from './celebrate.ts';
 
@@ -35,7 +35,14 @@ export async function searchJobs(q: string, f: SearchFilters = {}, cursor?: stri
   if (f.career) p.set('career', f.career);
   if (f.location) p.set('location', f.location);
   if (cursor) p.set('cursor', cursor);
-  return json<{ jobs: JobPosting[]; next: string | null; total: number }>(await fetch(`/api/jobs/search?${p}`));
+  return json<{ jobs: JobPosting[]; next: string | null; total: number; company?: JobPosting[]; careers?: JobPosting[] }>(await fetch(`/api/jobs/search?${p}`));
+}
+
+export type CareerGroup = '대기업' | '공공기관' | '외국계' | '스타트업';
+
+/** 회사 채용 사이트(대기업, 공공기관, 외국계, 스타트업)에 지금 열린 공고. pending이면 아직 읽는 중인 회사가 있다 */
+export async function careerJobs(group: CareerGroup | '', q = '') {
+  return json<{ jobs: JobPosting[]; pending: boolean }>(await fetch(`/api/jobs/careers?${new URLSearchParams({ group, q })}`));
 }
 
 async function detailOnce(id: string, ms: number): Promise<JobPosting | null> {
@@ -220,7 +227,7 @@ export async function checkInbox(profile: Profile, goals: Goal[], dailyTime?: st
       const mine = jobs.filter((j) => !isGoalJob(j, goals));
       if (mine.length) putStartNote(mine.length, now.toISOString());
     } else {
-      const fresh = jobs.filter((j) => j.score >= 30 && !isGoalJob(j, goals) && !seen.has(j.id) && Date.parse(j.collectedAt) > since.getTime()).slice(0, 10);
+      const fresh = jobs.filter((j) => j.score >= 30 && !isGoalJob(j, goals) && !seen.has(j.id) && isNewSince(j, since.getTime())).slice(0, 10);
       addInbox(
         fresh.map((j) => ({
           id: `job-${j.id}`,

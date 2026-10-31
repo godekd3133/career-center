@@ -2,7 +2,7 @@ import webpush, { type PushSubscription } from 'web-push';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { companyName, type JobInterest } from '@cc/core';
+import { companyName, isNewSince, type JobInterest } from '@cc/core';
 import { recommendJobs } from './yio.ts';
 import { ProviderError } from './providers/types.ts';
 
@@ -148,7 +148,7 @@ async function checkNewJobs() {
       continue;
     }
     const seen = new Set(d.seenJobs ?? []);
-    const fresh = jobs.filter((j) => j.score >= 30 && !seen.has(j.id) && Date.parse(j.collectedAt) > since);
+    const fresh = jobs.filter((j) => j.score >= 30 && !seen.has(j.id) && isNewSince(j, since));
     d.jobsCheckedAt = new Date().toISOString();
     d.seenJobs = [...fresh.map((j) => j.id), ...(d.seenJobs ?? [])].slice(0, 500);
     changed = true;
