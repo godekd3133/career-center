@@ -2,14 +2,11 @@ import type { ProviderId } from '@cc/core';
 import { api } from './api.ts';
 import { readSettings, writeSettings } from './store.ts';
 
-/**
- * 쓸 수 있으면 먼저 고르는 순서: 회사 채용 페이지까지 찾아볼 수 있는 내 구독.
- * 커리어센터 AI는 체험(정해진 횟수)으로 먼저 써 보게 하고, 대신 고르지 않는다.
- */
+/** 쓸 수 있으면 먼저 고르는 순서: 회사 채용 페이지까지 찾아볼 수 있는 내 구독 */
 const PREFER: ProviderId[] = ['claude-subscription', 'chatgpt-subscription'];
 
 /**
- * 처음 쓰는 사람이 체험 모드에 머물지 않게, 연결된 AI가 있으면 대신 골라 둔다.
+ * AI를 아직 고르지 않았는데 이 기기에 연결된 구독이 있으면 대신 골라 둔다.
  * 사용자가 설정에서 직접 고른 뒤에는 건드리지 않는다.
  */
 export async function autoPickProvider(): Promise<void> {

@@ -190,3 +190,4 @@
 .exam-bars .bar-row { grid-template-columns: 76px 1fr auto; }
 .exam-bars .bar-row .num { white-space: nowrap; font-size: 0.88rem; }
 .card.prep-weak { display: flex; align-items: center; gap: 12px; border: 2px solid var(--pink); background: var(--pink-soft); }
+.game-history { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; text-align: center; }

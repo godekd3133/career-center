@@ -1257,3 +1257,71 @@ html.native { overscroll-behavior: none; }
 [role='dialog'][tabindex='-1']:focus-visible { outline: none; }
 .side-me:focus-visible, .btn--primary:focus-visible { outline-color: var(--ink); }
 .company-hits h3 { margin: 6px 0 8px; font-size: 1rem; }
+
+/* ───────── 움직임 (lib/motion.ts와 함께) ───────── */
+/* 화면 바뀜: 살짝 떠오르며 나타난다 */
+.route { animation: routeIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+@keyframes routeIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* 탭: 고른 칸 뒤의 판이 미끄러져 옮겨 간다 */
+.seg.has-thumb { position: relative; isolation: isolate; }
+.seg-thumb { position: absolute; top: 0; left: 0; z-index: -1; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); pointer-events: none; transition: transform 0.38s cubic-bezier(0.3, 1.25, 0.5, 1), width 0.38s cubic-bezier(0.3, 1.25, 0.5, 1), opacity 0.2s; }
+.seg.has-thumb button.on, .seg.has-thumb button[aria-selected='true'] { background: transparent; box-shadow: none; }
+.seg button { transition: color 0.25s; }
+
+/* 목록: 위에서부터 차례로 나타난다 */
+.job-list > *, .inbox-list > *, .goal-list > * { animation: fadeUp 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.job-list > :nth-child(2), .inbox-list > :nth-child(2), .goal-list > :nth-child(2) { animation-delay: 0.04s; }
+.job-list > :nth-child(3), .inbox-list > :nth-child(3), .goal-list > :nth-child(3) { animation-delay: 0.08s; }
+.job-list > :nth-child(4), .inbox-list > :nth-child(4), .goal-list > :nth-child(4) { animation-delay: 0.12s; }
+.job-list > :nth-child(5), .inbox-list > :nth-child(5), .goal-list > :nth-child(5) { animation-delay: 0.16s; }
+.job-list > :nth-child(6), .inbox-list > :nth-child(6), .goal-list > :nth-child(6) { animation-delay: 0.2s; }
+.job-list > :nth-child(n + 7), .inbox-list > :nth-child(n + 7), .goal-list > :nth-child(n + 7) { animation-delay: 0.24s; }
+
+/* 스크롤하면 떠오르는 카드 */
+.will-reveal { opacity: 0; transform: translateY(18px) scale(0.98); }
+.will-reveal.revealed { opacity: 1; transform: none; transition: opacity 0.45s ease-out, transform 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.1); }
+
+/* 누르면 눌린다 */
+.job-row, .goal-row, .inbox-item { transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.2s; }
+.job-row:active, .goal-row:active, .inbox-item:active { transform: scale(0.975); }
+.icon-only, .sheet-x { transition: transform 0.15s cubic-bezier(0.3, 1.8, 0.5, 1), background 0.15s; }
+.icon-only:active, .sheet-x:active { transform: scale(0.88); }
+
+/* 막대: 왼쪽에서 차오른다 */
+.bar-fill, .meter-fill, .start-progress > div { transform-origin: left center; animation: barGrow 0.9s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; transition: width 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes barGrow { from { transform: scaleX(0); } to { transform: none; } }
+
+/* 창 닫기: 덮개는 옅어지고 창은 내려간다 */
+.closing { animation: fadeOut 0.2s ease-in forwards !important; pointer-events: none; }
+.closing > .sheet, .closing > .picker { animation: sheetDown 0.2s ease-in forwards; }
+.closing > .gift-card, .closing > .levelup { animation: shrinkOut 0.2s ease-in forwards; }
+@keyframes sheetDown { to { transform: translateY(70px); opacity: 0.6; } }
+@keyframes shrinkOut { to { transform: scale(0.92); opacity: 0; } }
+
+/* 로고: 첫 글자에서 로고로 부드럽게 */
+.co-mark img { transition: opacity 0.35s ease-out, transform 0.35s cubic-bezier(0.3, 1.5, 0.5, 1); transform: scale(0.85); }
+.co-mark.has-logo img { transform: none; }
+
+/* 저장, 고르기 같은 켜짐: 톡 튄다 */
+[aria-pressed='true'] svg, .is-saved svg { animation: popIn 0.32s cubic-bezier(0.3, 1.8, 0.5, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .route, .job-list > *, .inbox-list > *, .goal-list > *, .bar-fill, .meter-fill, .start-progress > div, .closing, .closing > * { animation: none !important; }
+  .seg-thumb, .will-reveal, .co-mark img { transition: none !important; }
+  .will-reveal { opacity: 1; transform: none; }
+}
+/* 끌어서 닫는 창: 손잡이를 잡을 수 있어 보이게 */
+.sheet-grip { cursor: grab; padding: 6px 0; background-clip: content-box; height: 17px; }
+.sheet-head, .picker-head { cursor: grab; }
+.sheet-head :is(a, button), .picker-head :is(a, button) { cursor: pointer; }
+/* 화면 방향: 탭끼리는 옆으로, 안으로 들어가면 오른쪽에서, 나오면 왼쪽에서 */
+html[data-nav='tab-right'] .route { animation-name: navFromRight; animation-duration: 0.3s; }
+html[data-nav='tab-left'] .route { animation-name: navFromLeft; animation-duration: 0.3s; }
+html[data-nav='forward'] .route { animation-name: navIn; animation-duration: 0.36s; }
+html[data-nav='back'] .route { animation-name: navBack; animation-duration: 0.32s; }
+@keyframes navFromRight { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes navFromLeft { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+@keyframes navIn { from { opacity: 0; transform: translateX(48px) scale(0.99); } to { opacity: 1; transform: none; } }
+@keyframes navBack { from { opacity: 0; transform: translateX(-40px); } to { opacity: 1; transform: none; } }
+.app-main, main { overflow-x: clip; }

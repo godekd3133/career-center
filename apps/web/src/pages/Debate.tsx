@@ -161,7 +161,7 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     const r = await r0.stop();
     const server = await transcribeAnswer(r.audio);
     const text = (server?.text || r.transcript).trim() || '(말이 잘 들리지 않았어요)';
-    const metrics = analyzeSpeech({ transcript: text, rawTranscript: server?.text || r.rawTranscript, durationMs: r.durationMs, timeLimitSec: MY_TURN_SEC, pauses: server?.segments.length ? server.pauses : r.pauses });
+    const metrics = analyzeSpeech({ transcript: text, rawTranscript: server?.text || r.rawTranscript, durationMs: r.durationMs, timeLimitSec: MY_TURN_SEC, pauses: server?.segments.length ? server.pauses : r.pauses, verbatim: !!server?.text });
     await afterMine({ questionId: `debate-${step}`, question: debateQuestion(step), transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics });
   };
 

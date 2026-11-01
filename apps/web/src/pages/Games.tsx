@@ -30,6 +30,7 @@ import {
 import { Coach } from '../components/Character.tsx';
 import { FaceSvg } from '../components/ExamVisual.tsx';
 import { confetti } from '../lib/celebrate.ts';
+import { uid, useTests } from '../lib/store.ts';
 import '../exam.css';
 
 const BEST_KEY = 'cc.games.best.v1';
@@ -65,6 +66,9 @@ export function GamePage({ id }: { id: string }) {
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [newBest, setNewBest] = useState(false);
   const [seed, setSeed] = useState(() => Date.now() % 1_000_000);
+  const [tests, setTests] = useTests();
+  // 이 게임의 지난 기록 (방금 한 판은 빼고)
+  const past = tests.filter((t) => t.kind === 'game' && (t.detail as { game?: string } | null)?.game === info?.id);
 
   if (!info)
     return (
@@ -79,6 +83,8 @@ export function GamePage({ id }: { id: string }) {
   const done = (o: Outcome) => {
     setOutcome(o);
     setNewBest(saveBest(info.id, o.score));
+    // 기록으로 남겨 지난번과 비교할 수 있게 한다
+    setTests((list) => [{ id: uid(), kind: 'game' as const, createdAt: new Date().toISOString(), score: o.score, detail: { game: info.id } }, ...list].slice(0, 100));
     setPhase('done');
     if (o.score >= 80) confetti();
   };
@@ -123,6 +129,16 @@ export function GamePage({ id }: { id: string }) {
             <span>점</span>
           </div>
           {newBest && <div className="game-best">최고 점수를 새로 세웠어요</div>}
+          {past.length > 1 && (
+            <p className="game-history">
+              {past[0].score - past[1].score > 0 ? `지난번보다 ${past[0].score - past[1].score}점 올랐어요. ` : past[0].score === past[1].score ? '지난번과 같은 점수예요. ' : ''}
+              지금까지 {past.length}번 했고, 최근 기록은 {past
+                .slice(0, 5)
+                .map((t) => t.score)
+                .join(', ')}
+              점이에요.
+            </p>
+          )}
           <ul className="game-lines">
             {outcome.lines.map((l) => (
               <li key={l}>{l}</li>

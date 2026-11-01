@@ -7,7 +7,7 @@ import { uid, useProfile } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { Coach } from '../components/Character.tsx';
-import { Dialog } from '../components/Dialog.tsx';
+import { Dialog, DialogCloseButton } from '../components/Dialog.tsx';
 
 /** 목표 화면 아래: 나에게 맞는 공고 몇 개 */
 function JobPeek() {
@@ -154,9 +154,9 @@ export function GoalNewPage() {
         <Dialog backdrop="picker-wrap" className="picker" label="채용공고 고르기" onClose={() => setPicking(false)}>
           <div className="picker-head">
             <h2>채용공고 고르기</h2>
-            <button className="sheet-x" onClick={() => setPicking(false)} aria-label="닫기">
+            <DialogCloseButton className="sheet-x">
               <X size={22} />
-            </button>
+            </DialogCloseButton>
           </div>
           <JobBrowser onOpen={setOpen} initialQuery={profile.desiredRoles[0] ?? ''} />
         </Dialog>

@@ -21,7 +21,7 @@ export function itemSrc(id: string) {
 }
 
 export function bgSrc(id: string) {
-  return `/assets/bg/${id}.jpg`;
+  return `/assets/bg/${id}.webp`;
 }
 
 export function avatarSrc(look: string, stage: number) {

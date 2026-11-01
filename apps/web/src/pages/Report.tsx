@@ -1,10 +1,9 @@
 import { ArrowLeft, Mic, RotateCcw, Square, Timer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { analyzeSpeech, digestProfile, markWritingHabits, observeAnswer, practiceQuestFor, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { analyzeSpeech, deliveryCounts, digestProfile, fillersCount, markWritingHabits, observeAnswer, practiceQuestFor, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, uid, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
-import { readTrial } from '../lib/trial.ts';
 import { toast } from '../lib/celebrate.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../lib/recorder.ts';
@@ -34,7 +33,11 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   // 말하기 점수는 말로 답한 문항만으로 낸다 (글로 답한 문항은 시간과 말버릇을 재지 않는다)
   const first = allFirst.filter((a) => !a.typed);
   const typedCount = allFirst.length - first.length;
-  const avg = (f: (m: SpeechMetrics) => number) => Math.round((first.reduce((s, a) => s + f(a.metrics), 0) / Math.max(1, first.length)) * 10) / 10;
+  // 점수는 매길 만큼 말한 답변만, 말버릇은 말한 그대로 받아 적은 답변만 평균 낸다
+  const scored = first.filter(deliveryCounts);
+  const wordy = first.filter(fillersCount);
+  const avgOf = (xs: AnswerRecord[], f: (m: SpeechMetrics) => number) => (xs.length ? Math.round((xs.reduce((s, a) => s + f(a.metrics), 0) / xs.length) * 10) / 10 : '-');
+  const avg = (f: (m: SpeechMetrics) => number) => avgOf(scored, f);
   const fillerTop = new Map<string, number>();
   first.forEach((a) => a.metrics.fillers.forEach((f) => fillerTop.set(f.word, (fillerTop.get(f.word) ?? 0) + f.count)));
   // 글로 답한 문항에서도 보이는 군말과 흐린 말끝
@@ -67,7 +70,7 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
           {first.length ? `글로 답한 ${typedCount}문항은 말버릇과 시간을 재지 않았어요.` : '글로 답해서 말버릇과 시간은 재지 않았어요. 다음엔 소리 내어 답해 보세요.'}
         </p>
       )}
-      {session.provider === 'demo' && readTrial()?.engine !== 'ai' && <div className="note">체험 모드로 본 결과예요. 말하기 기록은 실제로 잰 값이고, 내용 평가는 AI를 연결하면 더 정확해져요.</div>}
+      {session.provider === 'demo' && <div className="note">AI 없이 본 예전 결과예요. 말하기 기록은 실제로 잰 값이에요.</div>}
 
       <section className="score-row">
         <div className="score-card big">
@@ -83,8 +86,8 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
           <div className="score-card">
             <span>말버릇</span>
             <strong>
-              {avg((m) => m.fillerPerMin)}
-              <small>번/분</small>
+              {avgOf(wordy, (m) => m.fillerPerMin)}
+              {wordy.length > 0 && <small>번/분</small>}
             </strong>
           </div>
           <div className="score-card">
@@ -106,8 +109,9 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
         <>
           <section className="card one-thing">
             <div className="eyebrow">다음 연습에서 이것 하나만</div>
-            <h2>{s.topPriorities[0] ?? s.headline}</h2>
-            <p className="muted">{s.headline}</p>
+            {/* 예전 보고서에는 nextOne이 없어서 첫 우선순위의 첫 문장으로 */}
+            <h2>{s.nextOne || (s.topPriorities[0] ?? s.headline).split(/(?<=[.!?])\s/)[0]}</h2>
+            <p className="muted">{s.nextOne && s.topPriorities[0] ? s.topPriorities[0] : s.headline}</p>
           </section>
           <details className="card">
             <summary>더 자세히 보기</summary>
@@ -278,8 +282,15 @@ function WrittenChips({ text }: { text: string }) {
 }
 
 function highlight(text: string, m: SpeechMetrics) {
+  // 말한 그대로 받아 적은 답변만 칠한다. 지시어 "그, 저"는 뒤에 끊김(쉼표, 말줄임)이 있을 때만
+  if (m.wordsMeasured === false) return text;
   const words = new Set(m.fillers.map((f) => f.word));
-  return text.split(/(\s+)/).map((tok, i) => (words.has(tok.replace(/[.,]$/, '')) || /^(으*음+|어+|아{2,})$/.test(tok) ? <mark key={i}>{tok}</mark> : tok));
+  const isFiller = (tok: string) => {
+    const w = tok.replace(/[.,…]+$/, '');
+    if (w === '그' || w === '저') return words.has(w) && /[,…]$/.test(tok);
+    return words.has(w) || /^(으*음+|어+|아{2,})$/.test(tok);
+  };
+  return text.split(/(\s+)/).map((tok, i) => (isFiller(tok) ? <mark key={i}>{tok}</mark> : tok));
 }
 
 function MetricChips({ m }: { m: SpeechMetrics }) {
@@ -288,13 +299,21 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
       <span className={`chip static ${m.timeStatus !== 'ok' ? 'warn' : ''}`}>
         <Timer size={13} /> {m.durationSec}초 / {m.timeLimitSec}초{m.timeStatus === 'over' ? ` (+${m.overBySec})` : m.timeStatus === 'too-short' ? ' (짧음)' : ''}
       </span>
-      <span className={`chip static ${m.fillerPerMin >= 3 ? 'warn' : ''}`}>필러 {m.fillerTotal}회</span>
+      {m.wordsMeasured === false ? (
+        <span className="chip static" title="기기 받아쓰기는 '음, 어'와 더듬은 말을 지워서, 말버릇과 되풀이는 세지 않았어요">
+          말버릇은 세지 않았어요
+        </span>
+      ) : (
+        <>
+          <span className={`chip static ${m.fillerPerMin >= 3 ? 'warn' : ''}`}>필러 {m.fillerTotal}회</span>
+          <span className={`chip static ${m.repetitions.length ? 'warn' : ''}`}>반복 {m.repetitions.length}</span>
+        </>
+      )}
       <span className={`chip static ${m.longPauses ? 'warn' : ''}`}>끊김 {m.longPauses}</span>
-      <span className={`chip static ${m.repetitions.length ? 'warn' : ''}`}>반복 {m.repetitions.length}</span>
       <span className={`chip static ${m.paceStatus !== 'ok' ? 'warn' : ''}`}>
         속도 {m.syllablesPerMin}음절/분{m.paceStatus === 'fast' ? ' 빠름' : m.paceStatus === 'slow' ? ' 느림' : ''}
       </span>
-      <span className="chip static">전달력 {m.deliveryScore}</span>
+      <span className="chip static">전달력 {m.measured === false ? '-' : m.deliveryScore}</span>
     </div>
   );
 }
@@ -454,10 +473,12 @@ function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord 
   const spoken = !before.typed && !after.typed;
   const rows: [string, number | string, number | string, boolean | null][] = spoken
     ? [
-        ['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true],
-        ['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false],
+        ...(deliveryCounts(before) && deliveryCounts(after) ? [['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true] as [string, number, number, boolean]] : []),
+        // 말버릇은 둘 다 말한 그대로 받아 적었을 때만 견준다
+        ...(fillersCount(before) && fillersCount(after) ? [['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false] as [string, number, number, boolean]] : []),
         ['끊김', before.metrics.longPauses, after.metrics.longPauses, false],
-        ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, false],
+        // 짧다고 좋은 답은 아니라서 좋고 나쁨을 표시하지 않는다
+        ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, null],
       ]
     : [];
   if (before.typed && after.typed) {
@@ -536,7 +557,7 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
     const rawTranscript = server?.text || r.rawTranscript;
     const segments = server?.segments.length ? server.segments : r.segments;
     const pauses = server?.segments.length ? server.pauses : r.pauses;
-    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses, segments });
+    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses, segments, verbatim: !!server?.text });
     // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
     const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined };
     try {

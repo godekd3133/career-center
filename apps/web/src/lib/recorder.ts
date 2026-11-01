@@ -45,6 +45,9 @@ export interface RecorderResult {
   pauses: PauseSpan[];
   durationMs: number;
   levels: number[];
+  /** 소리가 처음과 마지막으로 난 때 (말이 없었으면 둘 다 -1). 다 말한 뒤 멈추기까지 걸린 시간을 빼고 재는 데 쓴다 */
+  speechStartMs: number;
+  speechEndMs: number;
   audio: Blob | null;
 }
 
@@ -245,7 +248,16 @@ export class AnswerRecorder {
     if (this.currentInterim) {
       this.finals.push({ text: this.currentInterim, raw: this.longestInterim || this.currentInterim, startMs: Math.max(0, this.interimStartMs), endMs: durationMs });
     }
+    // 처음 0.6초에 바로 말하기 시작했으면 배경소음을 너무 높게 잡는다. 녹음 전체에서 조용한 쪽(하위 10%)으로 다시 잡는다
+    if (this.levels.length >= 20) {
+      const sorted = [...this.levels].sort((a, b) => a - b);
+      const quiet = sorted[Math.floor(sorted.length * 0.1)] * 2.2;
+      this.noiseFloor = Math.max(0.006, Math.min(this.noiseFloor, quiet));
+    }
     const pauses = detectPauses(this.levels, SAMPLE_MS, this.threshold());
+    const loud = (l: number) => l > this.threshold() * 1.5;
+    const firstLoud = this.levels.findIndex(loud);
+    const lastLoud = this.levels.length - 1 - [...this.levels].reverse().findIndex(loud);
     // 녹음 시작 직후부터 말하기 전까지의 침묵은 startMs=0 구간으로 표시
     const firstSound = this.levels.findIndex((l) => l > this.threshold());
     if (firstSound > 0 && (pauses[0]?.startMs ?? 1) !== 0) pauses.unshift({ startMs: 0, durationMs: firstSound * SAMPLE_MS });
@@ -257,6 +269,8 @@ export class AnswerRecorder {
       pauses,
       durationMs: Math.round(durationMs),
       levels: this.levels,
+      speechStartMs: firstLoud >= 0 ? firstLoud * SAMPLE_MS : -1,
+      speechEndMs: firstLoud >= 0 ? (lastLoud + 1) * SAMPLE_MS : -1,
       audio,
     };
   }
