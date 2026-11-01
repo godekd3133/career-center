@@ -1,6 +1,7 @@
 import type { Goal, Quest } from './journey.ts';
 import { localDay } from './date.ts';
 import type { InterviewSession, Profile } from './types.ts';
+import { deliveryCounts, fillersCount } from './speech.ts';
 
 /**
  * 햄스터 꾸미기. 아이템은 실제 성장에서만 얻는다(접속이나 클릭만으로는 얻지 않는다).
@@ -49,22 +50,27 @@ function fillerHalved(i: WardrobeInput): boolean {
   const list = spokenSessions(i);
   if (list.length < 2) return false;
   const rate = (s: InterviewSession) => {
-    const xs = spokenAttempts(s);
-    return xs.reduce((sum, a) => sum + a.metrics.fillerPerMin, 0) / Math.max(1, xs.length);
+    const xs = spokenAttempts(s).filter(fillersCount);
+    return xs.length ? xs.reduce((sum, a) => sum + a.metrics.fillerPerMin, 0) / xs.length : null;
   };
-  const first = rate(list[0]);
-  return first >= 2 && rate(list[list.length - 1]) <= first / 2;
+  // 말한 그대로 받아 적은 답변끼리만 비교한다 (브라우저 받아쓰기는 말버릇을 지워 비교할 수 없다)
+  const measured = list.filter((s) => rate(s) !== null);
+  if (measured.length < 2) return false;
+  const first = rate(measured[0])!;
+  const last = rate(measured[measured.length - 1])!;
+  return first >= 2 && last <= first / 2;
 }
-
 /** 첫 모의면접보다 전달력이 15점 이상 올랐는지 */
 function deliveryUp(i: WardrobeInput): boolean {
   const list = spokenSessions(i);
   if (list.length < 2) return false;
   const avg = (s: InterviewSession) => {
-    const xs = spokenAttempts(s);
+    const xs = spokenAttempts(s).filter(deliveryCounts);
     return xs.reduce((sum, a) => sum + a.metrics.deliveryScore, 0) / Math.max(1, xs.length);
   };
-  return avg(list[list.length - 1]) - avg(list[0]) >= 15;
+  const scored = list.filter((s) => spokenAttempts(s).some(deliveryCounts));
+  if (scored.length < 2) return false;
+  return avg(scored[scored.length - 1]) - avg(scored[0]) >= 15;
 }
 
 export const WARDROBE: WardrobeItem[] = [

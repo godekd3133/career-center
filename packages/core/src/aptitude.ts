@@ -181,14 +181,28 @@ function int(r: () => number, min: number, max: number): number {
   return Math.floor(r() * (max - min + 1)) + min;
 }
 
-function shuffleChoices(r: () => number, correct: number | string, distractors: (number | string)[]): { choices: string[]; answerIndex: number } {
+/**
+ * 숫자 보기를 정답과 같은 자릿수로 맞춘다. "42.300000000000004%"처럼 계산 찌꺼기가 남으면
+ * 그 보기만 모양이 달라서 오답이라는 게 바로 보인다.
+ */
+function tidyChoice(v: number | string, decimals: number): string {
+  const m = String(v).match(/^(-?\d+(?:\.\d+)?)(.*)$/);
+  if (!m) return String(v);
+  // 보기끼리 자릿수를 맞춘다 (12.5%와 13%가 섞이면 모양으로 고를 수 있다)
+  return `${Number(m[1]).toFixed(decimals)}${m[2]}`;
+}
+
+function shuffleChoices(r: () => number, rawCorrect: number | string, rawDistractors: (number | string)[]): { choices: string[]; answerIndex: number } {
+  const decimals = Math.min(2, (String(rawCorrect).match(/^-?\d+\.(\d+)/)?.[1].length ?? 0));
+  const correct = tidyChoice(rawCorrect, decimals);
+  const distractors = rawDistractors.map((d) => tidyChoice(d, decimals));
   const uniq = Array.from(new Set(distractors.map(String).filter((d) => d !== String(correct)))).slice(0, 4);
   // 보기가 모자라면 정답 숫자에서 떨어진 값으로 채운다 ("12.5%" 같은 접미사 유지)
   const m = String(correct).match(/^(-?\d+(?:\.\d+)?)(.*)$/);
   const base = m ? Number(m[1]) : 0;
   const suffix = m ? m[2] : '';
   for (let step = 1; uniq.length < 4; step++) {
-    const candidate = `${Math.round((base + step * 3.7) * 10) / 10}${suffix}`;
+    const candidate = tidyChoice(`${base + step * (decimals ? 3.7 : 4)}${suffix}`, decimals);
     if (candidate !== String(correct) && !uniq.includes(candidate)) uniq.push(candidate);
   }
   const all = [String(correct), ...uniq];
