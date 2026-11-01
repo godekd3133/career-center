@@ -179,3 +179,22 @@ test('isNewSince: 회사 채용 사이트 공고는 올린 날짜 단위로, 날
   assert.ok(!isNewSince({ id: 'career-wd-kla-1', postedAt: '', collectedAt: '' }, since));
   assert.ok(isNewSince({ id: 'saramin-1', postedAt: '', collectedAt: '2026-10-19T04:00:00+09:00' }, since));
 });
+
+test('경력 조건: 사이트 값과 제목 중 엄격한 쪽, 직무가 안 맞으면 기술 하나로는 추천하지 않는다', () => {
+  assert.equal(careerOf('신입/경력', '[하이엠솔루텍] 기술영업 담당자 모집(경력)'), '경력');
+  assert.equal(careerOf('신입/경력', '백엔드 개발 리더 (5년 이상)'), '5년↑');
+  assert.equal(careerOf('경력', '신입 환영'), '경력');
+  const job = (role: string, extra: Partial<JobPosting> = {}): JobPosting => ({ id: role, company: 'A', role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false, ...extra });
+  const da = { roles: ['데이터 분석'], skills: ['SQL'], careerStage: 'new-grad' } as JobInterest;
+  assert.equal(scoreJob(job('셀러 세일즈 매니저', { postingText: 'SQL 활용' }), da).score, 0, '기술 하나만 맞음');
+  assert.ok(scoreJob(job('데이터 분석가 신입'), da).score >= 20);
+  assert.ok(scoreJob(job('물류 데이터 관리'), da).score < 20, '낱말 하나만 맞으면 낮게');
+  assert.equal(scoreJob(job('국방전문분석관(박사)'), da).score, 0);
+  const jr = { roles: ['백엔드'], skills: ['Java'], careerStage: 'junior' } as JobInterest;
+  assert.equal(scoreJob(job('백엔드 개발 전환형 인턴'), jr).score, 0);
+  assert.equal(scoreJob(job('백엔드 개발 리더 (5년 이상)', { career: '신입/경력' }), jr).score, 0);
+  const sales = { roles: ['영업관리'], skills: ['커뮤니케이션'], careerStage: 'new-grad' } as JobInterest;
+  assert.ok(scoreJob(job('브랜드커뮤니케이션팀 인바운드 영업'), sales).score < 20, '팀 이름의 커뮤니케이션은 기술로 치지 않는다');
+  assert.equal(dedupeJobs([job('[버즈빌] Analytics Engineer (경력 5년 이상)', { id: 'a', company: 'Buzzvil' }), job('Analytics Engineer', { id: 'b', company: '버즈빌' })]).length, 1);
+  assert.equal(dedupeJobs([job('백엔드(결제)', { id: 'a' }), job('백엔드(정산)', { id: 'b' })]).length, 2);
+});

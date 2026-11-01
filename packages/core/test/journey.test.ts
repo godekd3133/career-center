@@ -90,12 +90,30 @@ test('우대사항 구역의 인용은 필수가 아니라 권장', () => {
   assert.equal(quests[1].tier, 'recommended');
 
   const noHeads = finalizeRoadmap(plan, { id: 'g', postingText: javaPosting.replace(/\[.+\]\n/g, '') }, [], () => 'x');
-  assert.ok(noHeads.quests.every((q) => q.tier === 'required'), '머리글이 없으면 지금처럼 필수');
+  assert.ok(noHeads.quests.every((q) => q.tier === 'recommended'), '머리글이 없으면 무엇이 필수인지 몰라 모두 권장');
+  assert.ok(noHeads.roadmap.gaps.every((g) => g.tier === 'recommended'));
+
+  // 연습 과제는 자격요건 문장을 인용해도 필수가 아니다
+  const practice = finalizeRoadmap(
+    { ...plan, quests: [{ title: '답변 두 개 녹음해 보기', doneWhen: '', why: '', category: 'practice', target: '관련 교육 이수', sourceQuote: '관련 교육 이수', links: [], effort: '1일', round: '면접' }] },
+    { id: 'g', postingText: javaPosting },
+    [],
+    () => 'p',
+  );
+  assert.equal(practice.quests[0].tier, 'recommended');
+  // 필수 빈 곳을 겨냥하지 않은 과제도 필수가 아니다
+  const offTarget = finalizeRoadmap(
+    { ...plan, quests: [{ title: '가게 검수 시트 만들기', doneWhen: '', why: '', category: 'portfolio', target: '엉뚱한 목표', sourceQuote: '관련 교육 이수 아님', links: [], effort: '1일', round: '서류' }] },
+    { id: 'g', postingText: javaPosting },
+    [],
+    () => 'p',
+  );
+  assert.equal(offTarget.quests[0].tier, 'recommended');
 });
 
 function answer(fillers: boolean, over: boolean): AnswerRecord {
-  const transcript = fillers ? '음 어 음 어 음 어 음 어 저는 개발자입니다' : '저는 개발자입니다';
-  const metrics = analyzeSpeech({ transcript, durationMs: over ? 150_000 : 60_000, timeLimitSec: 90 });
+  const transcript = fillers ? '음 어 음 어 음 어 음 어 저는 결제 시스템을 만드는 개발자입니다' : '저는 결제 시스템을 만드는 개발자입니다';
+  const metrics = analyzeSpeech({ transcript, durationMs: over ? 150_000 : 60_000, timeLimitSec: 90, verbatim: true });
   return { questionId: 'q', question: {} as never, transcript, rawTranscript: transcript, segments: [], pauses: [], durationMs: 0, metrics };
 }
 
@@ -112,12 +130,14 @@ test('성장 능력치: 기록에서만 계산되고 과거 시점과 비교 가
   const empty = computeGrowth({ sessions: [], cards: [], quests: [] });
   assert.deepEqual(empty, { speaking: 0, fit: 0, experience: 0, execution: 0 });
   const cards: Experience[] = [
-    { id: 'a', title: 'A', org: '', period: '', situation: 's', action: 'a', result: '30% 개선', skills: [], createdAt: '2026-10-01T00:00:00Z' },
-    { id: 'b', title: 'B', org: '', period: '', situation: '', action: '', result: '', skills: [], createdAt: '2026-10-05T00:00:00Z' },
+    { id: 'a', title: 'A', org: '', period: '', situation: '동아리 회계 장부가 매달 맞지 않던 상황이었어요', action: '영수증을 매주 모아 엑셀로 대조하는 규칙을 만들었어요', result: '장부 오차가 30% 줄었어요', skills: [], createdAt: '2026-10-01T00:00:00Z' },
+    { id: 'b', title: 'B', org: '', period: '', situation: '동아리 행사 준비를 처음 맡았던 상황이었어요', action: '', result: '', skills: [], createdAt: '2026-10-05T00:00:00Z' },
+    // 한 글자씩만 채운 카드는 세지 않는다
+    { id: 'c', title: 'a', org: '', period: '', situation: 'a', action: 'a', result: '1', skills: [], createdAt: '2026-10-05T00:00:00Z' },
   ];
   const now = computeGrowth({ sessions: [], cards, quests: [] });
   const past = computeGrowth({ sessions: [], cards, quests: [] }, '2026-10-02T00:00:00Z');
-  assert.equal(now.experience, 16 + 6);
+  assert.equal(now.experience, 16 + 8);
   assert.equal(past.experience, 16);
   assert.equal(growthLevel({ speaking: 70, fit: 60, experience: 30, execution: 0 }).stageName, '면접 도전자');
 });
@@ -365,4 +385,47 @@ test('조사: 괄호 설명은 빼고 받침에 맞춰 붙인다', async () => {
   assert.equal(joinWithJosa(['주도성'], '을', '를'), '주도성을');
   assert.equal(joinWithJosa(['소통'], '을', '를'), '소통을');
   assert.equal(joinWithJosa(['배려'], '을', '를'), '배려를');
+});
+
+test('실행력: 한 글자 제출은 인정하지 않고, 하루에 세 개까지만 센다', async () => {
+  const { submissionOk } = await import('../src/index.ts');
+  assert.equal(submissionOk({ kind: 'study', learned: 'a', url: '' }), false);
+  assert.equal(submissionOk({ kind: 'cert', name: 'a', date: '2026-10' }), false);
+  assert.equal(submissionOk({ kind: 'cert', name: '정보처리기사', date: '2026-10' }), true);
+  const learned = 'SQL 조인 종류와 인덱스가 조회 속도에 미치는 영향을 정리하고 예제 쿼리 열 개를 직접 풀어 봤어요';
+  const quest = (i: number, day: string) => ({ id: `q${i}`, goalId: 'g', title: 't', why: '', doneWhen: '', round: '면접', tier: 'recommended', category: 'study', target: '', sourceQuote: null, links: [], effort: '', status: 'done', createdAt: day, doneAt: day, submission: { kind: 'study', learned, url: '' } }) as never;
+  const sameDay = Array.from({ length: 5 }, (_, i) => quest(i, '2026-10-10T03:00:00Z'));
+  assert.equal(computeGrowth({ sessions: [], cards: [], quests: sameDay }).execution, 36);
+  const junk = [{ ...(quest(9, '2026-10-11T03:00:00Z') as object), submission: { kind: 'study', learned: 'a', url: '' } }] as never[];
+  assert.equal(computeGrowth({ sessions: [], cards: [], quests: junk }).execution, 0);
+});
+
+test('오늘의 3분 면접: 아쉬운 질문을 달력 날짜로 1, 3, 7일 뒤 다시 묻고, 놓친 차례는 따라잡고, 좋아지면 그만 묻는다', async () => {
+  const { dailyQuestion } = await import('../src/index.ts');
+  const q = { id: 'q1', text: '갈등을 해결한 경험을 말해 주세요', category: 'experience', intent: '', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: false, basis: null, askedBy: null } as never;
+  const tried = (score: number) => ({ ...answer(false, false), question: q, feedback: { contentScore: score } as never });
+  const at = (iso: string, score: number) => session(iso, iso, [tried(score)]);
+  const local = (y: number, m: number, d: number, h: number) => new Date(y, m - 1, d, h);
+  const weak = [at(local(2026, 10, 18, 23).toISOString(), 50)];
+  const isReview = (r: { reason: string }) => r.reason.includes('아쉬웠던');
+  assert.ok(isReview(dailyQuestion(weak, {}, local(2026, 10, 19, 9))), '다음 날 아침에도 묻는다');
+  assert.ok(isReview(dailyQuestion(weak, {}, local(2026, 10, 23, 9))), '그날 안 열었어도 나중에 묻는다');
+  const again = [...weak, at(local(2026, 10, 19, 10).toISOString(), 55)];
+  assert.ok(!isReview(dailyQuestion(again, {}, local(2026, 10, 21, 9))), '두 번째는 3일 뒤');
+  assert.ok(isReview(dailyQuestion(again, {}, local(2026, 10, 22, 9))));
+  const better = [...weak, at(local(2026, 10, 19, 10).toISOString(), 80)];
+  assert.ok(!isReview(dailyQuestion(better, {}, local(2026, 10, 25, 9))), '좋아지면 그만');
+});
+
+test('면접 당일: 맨 위는 워밍업, 복기는 뒤에. 다음 날부터 복기가 맨 앞', async () => {
+  const { localDay } = await import('../src/index.ts');
+  const today = localDay();
+  const yesterday = localDay(new Date(Date.now() - 86400000));
+  const goal = (date: string) => ({ id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: date, createdAt: '' }) as never;
+  const day0 = todayTasks({ goals: [goal(today)], cards: [], quests: [], sessions: [], weakness: {} });
+  assert.equal(day0[0].kind, 'dday');
+  assert.match(day0[0].title, /워밍업/);
+  assert.ok(day0.findIndex((t) => t.kind === 'debrief') > 0);
+  const after = todayTasks({ goals: [goal(yesterday)], cards: [], quests: [], sessions: [], weakness: {} });
+  assert.equal(after[0].kind, 'debrief');
 });
