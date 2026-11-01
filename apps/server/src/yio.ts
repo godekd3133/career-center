@@ -284,13 +284,15 @@ export async function searchJobs(keyword: string, o: SearchOptions = {}): Promis
 const NOT_SAME = /(대리점|지점|영업소|가맹|상사|센터|매장|협력|대행|에이전시|전시|교육|학원|사무소|건축|부동산|정비|공업사|판매|렌탈|렌트|인테리어|컨설팅|의원|병원|치과|피부과|한의원|코스메틱|뷰티|카페|식당|어린이집|유치원|약국)/;
 
 /** 공고의 회사가 찾는 회사(이름 key) 자신이거나 계열사인지 */
-export function sameCompany(company: string, key: string): boolean {
+export function sameCompany(company: string, key: string, strict = false): boolean {
   const k = companyKey(company);
   if (k === key) return true;
   if (!k.startsWith(key)) return false;
   // 구글(google)처럼 괄호로 붙은 영어 이름
   const rest = k.slice(key.length).replace(/^\(.*\)$/, '');
   if (!rest) return true;
+  // 외국계는 한국 법인 이름만 (테슬라마그네틱스, BMW 딜러사 같은 다른 회사가 많다)
+  if (strict) return /^(코리아|korea|한국|헬시니어스|헬스케어)?(\(.*\)|유한회사|유한책임회사|\(유\))*$/.test(rest);
   // 기아, 메타처럼 짧은 이름은 흔한 말이라 정해 둔 꼴만
   if (key.length <= 2) return /^(자동차|코리아|korea|전자|그룹|\(.*\))$/.test(rest);
   return !NOT_SAME.test(rest);
@@ -436,7 +438,7 @@ async function loadExtras(group: CareerGroup): Promise<JobPosting[]> {
     for (let name = names.shift(); name; name = names.shift()) {
       const key = companyKey(name);
       const r = await searchJobs(name, { limit: 100, keepTwins: true }).catch(() => null);
-      for (const j of r?.jobs ?? []) if (sameCompany(j.company, key) && dday(j.deadline) !== '마감') out.push({ ...j, size });
+      for (const j of r?.jobs ?? []) if (sameCompany(j.company, key, group === '외국계') && dday(j.deadline) !== '마감') out.push({ ...j, size });
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);

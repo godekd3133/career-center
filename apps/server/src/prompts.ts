@@ -21,6 +21,8 @@ ${
     : '웹 검색을 사용할 수 없습니다. 공고 원문과 사용자 메모, 그리고 일반적으로 알려진 사실만 사용하세요. 공식 자료로 확인하지 못한 인재상은 verified=false로 두세요.'
 }
 - 기출 질문(pastQuestions)은 실제 출처가 있는 것만 넣고, 사용자 메모에 있는 질문은 source="사용자 입력"으로 넣으세요. 지어내지 마세요.
+- 인재상(talentTraits)의 verified=true는 회사 공식 인재상이나 그 직무(또는 회사 전체) 채용 자료에서 확인했을 때만. 같은 회사의 다른 직무 인터뷰에서 끌어온 것은 verified=false.
+- 공고의 자격요건과 우대사항 문장은 인재상(talentTraits)이 아니라 직무 기대역량(roleExpectations)에 넣으세요.
 - caveats에는 정보가 오래되었거나 추정인 부분을 적으세요.`;
 }
 
@@ -34,6 +36,7 @@ ${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지
 
 규칙:
 - 첫 질문은 자기소개(category=intro, timeLimitSec 60~90).
+- 한 질문에는 하나만 물으세요. "~했나요? 그리고 ~는요?"처럼 두 가지를 묶지 마세요.
 - 기출 질문이 있으면 최소 ${Math.min(2, insight.pastQuestions.length)}개는 그것을 바탕으로 하고 fromPastQuestion=true.
 - 인재상 키워드마다 그것을 확인하는 질문이 하나 이상 있게 하고 traitsProbed에 적으세요.
 - 지원자 정보가 있으면 구체적인 경험을 짚어 묻는 질문을 넣으세요 (예: "OO 프로젝트에서 ~하셨는데").
@@ -91,10 +94,18 @@ export function evaluatePrompt(args: {
 지원자가 말 대신 글로 답했어요. 말속도, 답변 시간, 끊김은 평가하지 말고 언급도 하지 마세요. 내용과 문장 구성을 봅니다.
 - 글에 쓴 군말 ${written.fillerTotal}회 ${written.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
 - "~것 같아요" 같은 흐린 말끝 ${written.hedgeCount}회`
-    : `[자동 측정한 말하기 지표]
+    : metrics.measured === false
+      ? `[자동 측정한 말하기 지표]
+답변이 거의 받아 적히지 않았어요. 말하기 지표로 평가하지 말고, 받아 적힌 내용만 보세요.`
+      : `[자동 측정한 말하기 지표]
 - 답변 시간 ${metrics.durationSec}초 (권장 ${metrics.timeLimitSec}초, 상태 ${metrics.timeStatus})
-- "음", "어" 같은 말버릇 ${metrics.fillerTotal}회 (분당 ${metrics.fillerPerMin}) ${metrics.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
-- 반복/말 고침 ${metrics.repetitions.length}회, 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})
+${
+  metrics.wordsMeasured === false
+    ? '- "음", "어" 같은 말버릇과 되풀이는 재지 못했어요(기기 받아쓰기가 지워요). 받아쓴 글에 말버릇이 없어 보여도 말버릇이 없다고 칭찬하거나 지적하지 마세요.'
+    : `- "음", "어" 같은 말버릇 ${metrics.fillerTotal}회 (분당 ${metrics.fillerPerMin}) ${metrics.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
+- 반복/말 고침 ${metrics.repetitions.length}회`
+}
+- 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})
 - 자동 전달력 점수 ${metrics.deliveryScore}`;
   return `모의면접 답변을 평가하세요.
 
@@ -117,7 +128,7 @@ ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\
 - contentScore: 질문 의도에 답했는지, 구체성(상황·행동·결과), 논리, 결론 먼저 말하기.
 - deliveryScore: ${typed ? '글로 쓴 답변이라 말하기 지표는 없습니다. 문장이 읽기 쉽고 결론이 분명한지만 보고 매기세요.' : '위 자동 지표를 출발점으로, 문장 구성의 명료함을 반영해 조정.'}
 - fitScore: 인재상·직무 기대역량과 맞는지. 인재상과 충돌하는 발언(예: 협업 중시 회사에서 "혼자 하는 게 편하다")은 level=conflict.
-- awkwardExpressions: 구어로 어색하거나 부정확한 표현, 면접에서 불리한 표현을 원문 그대로 인용하고 고친 문장 제시. ${typed ? '오타는 제외.' : '음성 인식 오류로 보이는 것은 제외.'}
+- awkwardExpressions: 틀린 말(문법, 맞춤법, 높임법 오류)이나 면접에서 분명히 불리한 말투(반말, 비속어, 남 탓)만. 원문을 답변에서 글자 그대로 인용하고 고친 말을 제시. 구어로 자연스러운 말("~해 보시고", "~던 날")은 고치지 마세요. 문장 구조나 순서를 바꾸자는 제안은 여기가 아니라 improvements에 넣으세요. 서류와 다른 내용은 consistencyIssues에만 넣으세요. 고칠 게 없으면 빈 배열. ${typed ? '오타는 제외.' : '음성 인식 오류로 보이는 것은 제외.'}
 - consistencyIssues: 답변 내용이 제출 서류(이력서·자소서·포트폴리오)와 다르거나 과장된 곳.
 - spokenStyle: 서류 문장을 외워서 읽는 듯한 문어체인지.
 - improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간(${question.timeLimitSec}초) 안에 말할 수 있게. 새 사실을 더하거나 문어체로 바꾸지 마세요.
@@ -146,7 +157,8 @@ export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, 
       : {
           sec: a.metrics.durationSec,
           limit: a.metrics.timeLimitSec,
-          fillersPerMin: a.metrics.fillerPerMin,
+          // 기기 받아쓰기면 말버릇을 재지 못했다 (null)
+          fillersPerMin: a.metrics.wordsMeasured === false ? null : a.metrics.fillerPerMin,
           pauses: a.metrics.longPauses,
           pace: a.metrics.paceStatus,
         },
@@ -163,6 +175,7 @@ export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, 
 ${JSON.stringify(rows)}
 
 - topPriorities는 다음 연습 전까지 고칠 3가지를 구체적 행동으로 (예: "결론을 첫 문장에 말하기 — 3번 답변처럼 배경 설명이 40초를 넘지 않게").
+- nextOne은 topPriorities 중 가장 효과가 큰 행동 딱 하나를 40자 안팎 한 문장으로 (예: "첫 문장에 결론부터 말하기"). 여러 행동을 묶지 마세요.
 - traitCoverage는 인재상마다 이번 답변들로 얼마나 보여줬는지.
 - nextPracticePlan은 다음 세션에서 연습할 질문 유형이나 보완할 경험.
 - answeredBy가 "글"인 문항은 지원자가 글로 답한 것이라 말버릇, 말속도, 답변 시간, 끊김을 언급하지 마세요. 말하기 이야기는 "말"로 답한 문항에서만 하세요.${answers.length > 0 && answers.every((a) => a.typed) ? ' 이번에는 모든 문항을 글로 답했으니 말하기 이야기는 아예 하지 마세요. "말버릇이 거의 없었다"처럼 재지 않은 것을 칭찬하지도 마세요. topPriorities 첫 줄은 내용(결과를 말했는지, 내가 한 일, 숫자)에서 고르세요.' : ''}
@@ -304,4 +317,19 @@ export function debateEvaluatePrompt(args: { company: string; role: string; setu
 ${args.history.map((h) => `${h.speaker}: ${h.text}`).join('\n')}
 
 토론 면접 평가는 이기는 것보다 경청, 근거 있는 주장, 협력, 흐름 정리를 봅니다. 다른 참가자(AI)는 평가하지 마세요. 음성 인식 결과라 오타가 있을 수 있어요.`;
+}
+
+/** 답변 직후 바로 묻는 꼬리질문. 평가 전체보다 훨씬 짧게 */
+export function followUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[] }): string {
+  const { target, question, transcript, upcoming = [] } = args;
+  return `${target.company} ${target.role} 면접관으로서, 지원자 답변을 듣고 바로 이어서 물을 꼬리질문을 정하세요.
+
+[질문] ${question.text}
+[질문 의도] ${question.intent}
+[지원자 답변] ${transcript.slice(0, 4000) || '(답변이 거의 없음)'}
+${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
+규칙:
+- 이번 답변에 나온 내용(숫자, 행동, 결정, 결과) 중 가장 모호하거나 확인이 필요한 한 곳만 파고드세요. 한 질문에 하나만 묻습니다.
+- 실제 면접관 말투로 짧은 한두 문장 ("~하셨나요?", "~였나요?"처럼 정중하게).
+- 답변이 이미 충분히 구체적이거나, 위 "이어서 물을 질문"과 겹치거나, 답변이 거의 없으면 null.`;
 }

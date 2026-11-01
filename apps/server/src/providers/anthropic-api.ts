@@ -5,6 +5,8 @@ import type { ProviderStatus } from '@cc/core';
 import { ProviderError, type AIProvider, type StructuredTask } from './types.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
+/** 짧고 빨라야 하는 일 (꼬리질문) */
+const FAST_MODEL = process.env.CLAUDE_FAST_MODEL || 'claude-haiku-5-5';
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /**
@@ -41,8 +43,8 @@ export class AnthropicApiProvider implements AIProvider {
     }
     try {
       const res = await this.api.beta.messages.parse({
-        model: MODEL,
-        max_tokens: 16000,
+        model: task.fast ? FAST_MODEL : MODEL,
+        max_tokens: task.fast ? 1000 : 16000,
         system: task.system,
         messages: [
           {

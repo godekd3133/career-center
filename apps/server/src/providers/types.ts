@@ -3,12 +3,14 @@ import type { ProviderId, ProviderStatus } from '@cc/core';
 
 export interface StructuredTask<S extends z.ZodType> {
   /** 데모 제공자가 어떤 고정 응답을 줄지 고르는 키 */
-  kind: 'research' | 'questions' | 'evaluate' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate' | 'postingImage';
+  kind: 'research' | 'questions' | 'evaluate' | 'followUp' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate' | 'postingImage';
   system: string;
   prompt: string;
   schema: S;
   /** 웹 검색 허용 (회사 조사) */
   web?: boolean;
+  /** 짧고 빨리 끝나야 하는 일 (꼬리질문). 제공자가 더 빠른 모델을 쓴다 */
+  fast?: boolean;
   /** 함께 볼 그림 (채용공고 그림 등). 제공자마다 그림을 넘기는 방법이 다르다 */
   images?: { data: Buffer; mediaType: string }[];
   /** 데모 제공자용 원본 입력 */
