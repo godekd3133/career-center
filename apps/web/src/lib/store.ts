@@ -49,7 +49,8 @@ export interface Settings {
 
 export interface TestRecord {
   id: string;
-  kind: 'personality' | 'aptitude';
+  /** game이면 detail.game에 게임 id (memory, switch, emotion, reward) */
+  kind: 'personality' | 'aptitude' | 'game';
   createdAt: string;
   score: number;
   detail: unknown;

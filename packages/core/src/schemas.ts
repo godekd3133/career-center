@@ -114,10 +114,17 @@ export const AnswerFeedback = z.object({
 });
 export type AnswerFeedback = z.infer<typeof AnswerFeedback>;
 
+/** 답변 직후 바로 묻는 꼬리질문 (평가 전체를 기다리지 않게 따로, 빠르게) */
+export const FollowUp = z.object({
+  followUpQuestion: z.string().nullable().describe('실제 면접관이 이어서 물을 꼬리질문 하나. 필요 없으면 null'),
+});
+export type FollowUp = z.infer<typeof FollowUp>;
+
 export const SessionSummary = z.object({
   overallScore: z.number().describe('0~100'),
   headline: z.string().describe('한 줄 총평'),
   topPriorities: z.array(z.string()).describe('다음 연습까지 고칠 3가지, 구체적으로'),
+  nextOne: z.string().describe('다음 연습에서 할 행동 딱 하나. 40자 안팎의 한 문장 (예: "첫 문장에 결론부터 말하기")'),
   traitCoverage: z.array(
     z.object({
       trait: z.string(),

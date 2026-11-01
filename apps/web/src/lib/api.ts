@@ -16,7 +16,9 @@ import type {
   PostingFromImage,
 } from '@cc/core';
 
-import { deviceHeader, rememberTrial, rememberTrialHeaders } from './trial.ts';
+
+/** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
+export const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
 
 const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
 
@@ -31,18 +33,7 @@ function statusMessage(status: number): string {
 /** fetch가 연결 단계에서 실패하면 TypeError를 던진다. 취소(AbortError)는 그대로 둔다 */
 async function send(path: string, init?: RequestInit): Promise<Response> {
   try {
-    const res = await fetch(path, { ...init, headers: { ...(init?.headers as Record<string, string>), ...deviceHeader() } });
-    rememberTrialHeaders(res);
-    // 체험 모드 요청이면 남은 횟수를 기억해 둔다
-    const trial = res.headers.get('x-cc-trial');
-    if (trial) {
-      try {
-        rememberTrial(JSON.parse(trial));
-      } catch {
-        /* noop */
-      }
-    }
-    return res;
+    return await fetch(path, init);
   } catch (err) {
     if (err instanceof TypeError) throw new Error(OFFLINE);
     throw err;
@@ -63,6 +54,8 @@ function timeoutMessage(ms: number): string {
  * signal로 취소하면 AbortError를 그대로 던지고, 제한 시간이 지나면 한국어 안내로 바꿔 던진다.
  */
 async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeoutMs = DEFAULT_TIMEOUT_MS): Promise<T> {
+  // AI 구독을 고르기 전에는 서버에 묻지 않는다
+  if ((body as { provider?: ProviderId })?.provider === 'demo') throw new Error(NEED_AI);
   const ctrl = new AbortController();
   let timedOut = false;
   const timer = setTimeout(() => {
@@ -133,6 +126,9 @@ export const api = {
     /** 이 면접에서 아직 남은 질문 문구. 꼬리질문이 겹치지 않게 */
     upcoming?: string[];
   }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
+  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로) */
+  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[] }, signal?: AbortSignal) =>
+    post<{ followUpQuestion: string | null }>('/api/follow-up', args, signal),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
 };

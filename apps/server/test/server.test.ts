@@ -92,22 +92,22 @@ test('Host 머리말: 루프백 이름만 받고 다른 이름은 막는다 (DNS
   assert.equal((await call('GET', '/api/health', { host: 'cc.example.com' })).status, 200);
 });
 
-test('루프백에서는 고른 제공자와 체험이 예전처럼 동작한다', async () => {
+test('AI를 고르기 전에는 AI 기능을 쓸 수 없다', async () => {
   const r = await call('POST', '/api/reverse-questions', { json: { provider: 'demo', company: 'A', role: 'B', insight } });
-  assert.equal(r.status, 200);
-  assert.ok(Array.isArray(r.body.items));
-  assert.equal(JSON.parse(String(r.headers['x-cc-trial'])).engine, 'sample');
-  assert.ok(r.headers['x-cc-trial-token'], '처음 온 기기에는 서명한 토큰을 준다');
+  assert.equal(r.status, 403);
+  assert.match(r.body.error, /AI 구독을 먼저 골라/);
+  assert.equal(r.headers['x-cc-trial'], undefined);
+  const list = (await call('GET', '/api/providers')).body as { id: string }[];
+  assert.ok(!list.some((p) => p.id === 'demo'), '목록에 체험이 없다');
   // 속도 제한은 루프백에서 기본으로 꺼져 있다
   for (let i = 0; i < 25; i++) assert.equal((await call('POST', '/api/push/unsubscribe', { json: {} })).status, 400);
 });
 
-test('공개 모드: 요청 본문의 provider와 상관없이 서버가 정하고 체험 횟수를 거친다', async () => {
+test('공개 모드: 서버 키 AI와 구독 AI 모두 받지 않는다', async () => {
   goPublic();
   for (const provider of ['anthropic-api', 'claude-subscription', 'chatgpt-subscription']) {
     const r = await call('POST', '/api/reverse-questions', { host: 'cc.example.com', json: { provider, company: 'A', role: 'B', insight } });
-    assert.equal(r.status, 200, provider);
-    assert.ok(r.headers['x-cc-trial'], `${provider}도 체험으로 처리`);
+    assert.equal(r.status, 403, provider);
   }
 });
 
@@ -118,7 +118,7 @@ test('공개 모드: 구독 CLI 제공자는 꺼지고 목록에서도 고를 �
     await assert.rejects(p.run({ kind: 'research', system: '', prompt: '', schema: {} as never }), (e: { status?: number }) => e.status === 403);
   }
   const list = (await call('GET', '/api/providers', { host: 'cc.example.com' })).body as { id: string; available: boolean }[];
-  for (const p of list.filter((p) => p.id !== 'demo')) assert.equal(p.available, false, p.id);
+  for (const p of list) assert.equal(p.available, false, p.id);
 });
 
 test('공개 모드: 경로별 속도 제한이 걸린다', async () => {
@@ -145,15 +145,14 @@ test('받아쓰기는 5MB를 넘으면 받지 않는다', async () => {
 
 test('평가와 요약은 질문, 지표, 답변의 구조와 길이를 확인한다', async () => {
   const ok = await call('POST', '/api/evaluate', { json: { provider: 'demo', target, insight, question, transcript: '제가 직접 분석해서 결과를 개선했어요', metrics } });
-  assert.equal(ok.status, 200);
-  assert.equal(typeof ok.body.contentScore, 'number');
+  assert.equal(ok.status, 403, '구조는 맞지만 AI를 고르지 않았다');
   const long = await call('POST', '/api/evaluate', { json: { provider: 'demo', target, insight, question: { ...question, text: '가'.repeat(1001) }, transcript: '답', metrics } });
   assert.equal(long.status, 400);
   const notObject = await call('POST', '/api/evaluate', { json: { provider: 'demo', target, insight, question: '문자열', transcript: '답', metrics: 'x' } });
   assert.equal(notObject.status, 400);
 
   const answer = { questionId: 'q1', question, transcript: '답변', rawTranscript: '답변', segments: [], pauses: [], durationMs: 1000, metrics, feedback: { contentScore: 70, deliveryScore: 80, fitScore: 75, improvements: ['결론 먼저'], summary: '...' } };
-  assert.equal((await call('POST', '/api/summary', { json: { provider: 'demo', target, insight, answers: [answer] } })).status, 200);
+  assert.equal((await call('POST', '/api/summary', { json: { provider: 'demo', target, insight, answers: [answer] } })).status, 403);
   assert.equal((await call('POST', '/api/summary', { json: { provider: 'demo', target, insight, answers: [{ ...answer, transcript: '가'.repeat(20001) }] } })).status, 400);
   assert.equal((await call('POST', '/api/summary', { json: { provider: 'demo', target, insight, answers: [{ nothing: true }] } })).status, 400);
 });

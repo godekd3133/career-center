@@ -12,7 +12,7 @@ test('필러워드: 음/어와 반복된 약한 필러만 센다', () => {
 });
 
 test('반복/말 고침 감지', () => {
-  const reps = detectRepetitions('제가 제가 맡은 역할은 개발을 개발자로서');
+  const reps = detectRepetitions('제가 제가 맡은 역할은 개발을, 개발자로서');
   assert.ok(reps.includes('제가 제가'));
   assert.ok(reps.some((r) => r.includes('→')));
 });
@@ -30,6 +30,7 @@ test('analyzeSpeech: 시간 초과와 중간결과 필러 반영', () => {
     durationMs: 130_000,
     timeLimitSec: 90,
     pauses: [{ startMs: 20_000, durationMs: 4000 }],
+    verbatim: true,
   });
   assert.equal(m.timeStatus, 'over');
   assert.equal(m.overBySec, 40);

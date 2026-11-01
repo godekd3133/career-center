@@ -1,21 +1,12 @@
-import { lazy, Suspense, useEffect } from 'react';
+import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { useRoute } from './lib/router.ts';
 import { useGoals, useInbox, useProfile, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
 import { jobInterest, profileCompleteness } from '@cc/core';
 import { go } from './lib/router.ts';
-import { InboxPage, JobsPage } from './pages/Jobs.tsx';
 import { StartPage } from './pages/Start.tsx';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
-import { GoalNewPage, GoalsPage } from './pages/Goals.tsx';
-import { GoalPage } from './pages/Goal.tsx';
-import { SettingsPage } from './pages/Settings.tsx';
-import { OnboardingPage } from './pages/Onboarding.tsx';
-import { DiscoverPage } from './pages/Discover.tsx';
-import { AvatarPage, CardsPage, MePage, WeaknessPage } from './pages/Me.tsx';
-import { PacePage, PracticeHub } from './pages/Practice.tsx';
-import { ResultsPage } from './pages/Results.tsx';
 import { Bell, Flag, Menu, PenLine, Sun, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { SideMenu } from './components/SideMenu.tsx';
@@ -25,12 +16,39 @@ import { LevelUp, Toaster } from './components/Overlays.tsx';
 import { useHomeWidget } from './lib/widget.ts';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
 
-// 자주 열지 않는 큰 화면은 열 때 받는다 (첫 화면을 가볍게)
-const InterviewPage = lazy(() => import('./pages/Interview.tsx').then((m) => ({ default: m.InterviewPage })));
-const DebatePage = lazy(() => import('./pages/Debate.tsx').then((m) => ({ default: m.DebatePage })));
-const ReportPage = lazy(() => import('./pages/Report.tsx').then((m) => ({ default: m.ReportPage })));
-const AptitudePage = lazy(() => import('./pages/Aptitude.tsx').then((m) => ({ default: m.AptitudePage })));
-const PersonalityPage = lazy(() => import('./pages/Personality.tsx').then((m) => ({ default: m.PersonalityPage })));
+// 첫 화면(오늘, 시작)만 먼저 받고, 나머지 화면은 열 때 받는다.
+// 첫 화면을 그린 뒤 한가할 때 미리 받아 두어서, 옮겨 갈 때는 기다리지 않는다.
+const prefetchers: (() => Promise<unknown>)[] = [];
+function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
+  prefetchers.push(load);
+  return lazy(() => load().then((m) => ({ default: m[name] as ComponentType<any> })));
+}
+function prefetchPages() {
+  const run = () => prefetchers.forEach((load) => void load().catch(() => undefined));
+  const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (idle) idle(run, { timeout: 3000 });
+  else setTimeout(run, 1200);
+}
+const JobsPage = page(() => import('./pages/Jobs.tsx'), 'JobsPage');
+const InboxPage = page(() => import('./pages/Jobs.tsx'), 'InboxPage');
+const GoalsPage = page(() => import('./pages/Goals.tsx'), 'GoalsPage');
+const GoalNewPage = page(() => import('./pages/Goals.tsx'), 'GoalNewPage');
+const GoalPage = page(() => import('./pages/Goal.tsx'), 'GoalPage');
+const SettingsPage = page(() => import('./pages/Settings.tsx'), 'SettingsPage');
+const OnboardingPage = page(() => import('./pages/Onboarding.tsx'), 'OnboardingPage');
+const DiscoverPage = page(() => import('./pages/Discover.tsx'), 'DiscoverPage');
+const MePage = page(() => import('./pages/Me.tsx'), 'MePage');
+const CardsPage = page(() => import('./pages/Me.tsx'), 'CardsPage');
+const WeaknessPage = page(() => import('./pages/Me.tsx'), 'WeaknessPage');
+const AvatarPage = page(() => import('./pages/Me.tsx'), 'AvatarPage');
+const PracticeHub = page(() => import('./pages/Practice.tsx'), 'PracticeHub');
+const PacePage = page(() => import('./pages/Practice.tsx'), 'PacePage');
+const ResultsPage = page(() => import('./pages/Results.tsx'), 'ResultsPage');
+const InterviewPage = page(() => import('./pages/Interview.tsx'), 'InterviewPage');
+const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
+const ReportPage = page(() => import('./pages/Report.tsx'), 'ReportPage');
+const AptitudePage = page(() => import('./pages/Aptitude.tsx'), 'AptitudePage');
+const PersonalityPage = page(() => import('./pages/Personality.tsx'), 'PersonalityPage');
 
 /** 최상위 탭은 4개로 고정한다 (docs/UX.md) */
 const TABS = [
@@ -74,11 +92,12 @@ function tabOf(page: string): string {
 
 export function App() {
   const [page, ...params] = useRoute();
+  useEffect(prefetchPages, []);
   const [goals] = useGoals();
   const [settings] = useSettings();
   useHomeWidget();
   // 면접 일정이나 연습 시간이 바뀌면 앱 밖 알림 예약을 다시 맞춘다
-  // 처음 쓰는 사람이 체험 모드에 머물지 않게, 연결된 AI가 있으면 대신 고른다
+  // AI를 아직 고르지 않았는데 연결된 구독이 있으면 대신 고른다
   useEffect(() => {
     void autoPickProvider();
   }, []);

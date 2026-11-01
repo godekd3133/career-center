@@ -1,11 +1,12 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
 import { careerFits, companyName, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
-import { Dialog } from './Dialog.tsx';
+import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import { careerJobs, jobDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
+import { playFlight, rememberFlight } from '../lib/flight.ts';
 
 type AnyJob = JobPosting & { reasons?: string[] };
 
@@ -51,7 +52,13 @@ const shown = (list: string[]) => [...new Set(list.map(filled).filter(Boolean))]
 export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => void }) {
   const meta = shown([job.career, job.location, job.employment]);
   return (
-    <button className="job-row" onClick={() => onOpen(job)}>
+    <button
+      className="job-row"
+      onClick={(e) => {
+        rememberFlight(e.currentTarget);
+        onOpen(job);
+      }}
+    >
       <CompanyMark company={job.company} color={job.color} url={job.url} />
       <span className="job-main">
         <span className="job-co">{companyName(job.company)}</span>
@@ -114,16 +121,23 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
       window.clearTimeout(slowTimer);
     };
   }, [base.id]);
+  // 목록에서 눌러 열었으면, 로고와 직무 이름이 줄에서 시트 제목 자리로 날아온다
+  const headRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const head = headRef.current;
+    const sheet = head?.closest<HTMLElement>('.sheet');
+    if (head && sheet) playFlight(sheet, head.querySelector<HTMLElement>('.co-mark'), head.querySelector<HTMLElement>('h2'));
+  }, []);
   const isSaved = saved.some((s) => s.id === job.id);
   const toggle = () => setSaved((list) => (isSaved ? list.filter((s) => s.id !== job.id) : [{ ...job, reasons: undefined } as JobPosting, ...list].slice(0, 100)));
   const meta = shown([job.career, job.employment, job.location]);
   return (
     <Dialog backdrop="sheet-wrap" className="sheet" label={`${job.company} ${job.role}`} onClose={onClose} closeOnBackdrop>
       <span className="sheet-grip" aria-hidden />
-      <button className="sheet-x" onClick={onClose} aria-label="닫기">
+      <DialogCloseButton className="sheet-x">
         <X size={22} />
-      </button>
-      <div className="sheet-head">
+      </DialogCloseButton>
+      <div className="sheet-head" ref={headRef}>
         <CompanyMark company={job.company} color={job.color} size={56} url={job.url} />
         <div>
           <div className="job-co">{companyName(job.company)}</div>
@@ -202,7 +216,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         {job.source}에 올라온 공고예요.
       </p>
       <div className="sheet-actions">
-        <button className="btn btn--ghost icon-btn" onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
+        <button className={`btn btn--ghost icon-btn ${isSaved ? 'is-saved' : ''}`} onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
           {isSaved ? <BookmarkCheck size={22} /> : <Bookmark size={22} />}
         </button>
         <a className="btn btn--ghost" href={job.url} target="_blank" rel="noreferrer">

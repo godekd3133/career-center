@@ -49,14 +49,37 @@ test('흐린 말끝은 말버릇과 따로 센다', () => {
 });
 
 test('교정 고리: 더듬음과 머뭇거림이 약점 지도에 쌓이고 연습 과제로 이어진다', () => {
-  const m = analyzeSpeech({ transcript: '저 저 저는 그 그 그러니까 데, 데이터를 맡았습니다', durationMs: 60_000, timeLimitSec: 90, pauses: [1500, 1600, 1400, 1800].map((d, i) => ({ startMs: 3000 + i * 9000, durationMs: d })) });
+  const m = analyzeSpeech({ transcript: '저 저 저는 그 그 그러니까 데, 데이터를 맡았습니다', durationMs: 60_000, timeLimitSec: 90, verbatim: true, pauses: [1500, 1600, 1400, 1800].map((d, i) => ({ startMs: 3000 + i * 9000, durationMs: d })) });
   const a = { questionId: 'q', question: {} as never, transcript: '', rawTranscript: '', segments: [], pauses: [], durationMs: 60_000, metrics: m };
   const map = updateWeaknessMap({}, [a], '2026-10-01T00:00:00Z');
   assert.equal(map['speech:stutter'].severity, 100);
   assert.equal(map['speech:hesitate'].severity, 100);
   assert.match(practiceQuestFor(map['speech:stutter']).title, /한 박자/);
   // 다음 면접에서 매끄럽게 말하면 약해진다
-  const smooth = analyzeSpeech({ transcript: '저는 데이터 정합성 문제를 맡아 해결했습니다', durationMs: 60_000, timeLimitSec: 90 });
+  const smooth = analyzeSpeech({ transcript: '저는 데이터 정합성 문제를 맡아 해결했습니다', durationMs: 60_000, timeLimitSec: 90, verbatim: true });
   const next = updateWeaknessMap(map, [{ ...a, metrics: smooth }], '2026-10-02T00:00:00Z');
   assert.equal(next['speech:stutter'].severity, 50);
+});
+
+test('브라우저 받아쓰기는 말버릇과 되풀이를 세지 않고, 거의 말하지 않은 답변은 점수를 매기지 않는다', () => {
+  const text = '음 어 그러니까 그, 그 부분은 음 제가 맡았는데요 결과적으로 매출이 늘었습니다';
+  const browser = analyzeSpeech({ transcript: text, durationMs: 20_000, timeLimitSec: 60 });
+  assert.equal(browser.wordsMeasured, false);
+  assert.equal(browser.fillerTotal, 0);
+  assert.deepEqual(browser.repetitions, []);
+  const verbatim = analyzeSpeech({ transcript: text, durationMs: 20_000, timeLimitSec: 60, verbatim: true });
+  assert.ok(verbatim.fillerTotal >= 4);
+  assert.ok(verbatim.deliveryScore < browser.deliveryScore);
+  const empty = analyzeSpeech({ transcript: '', durationMs: 20_000, timeLimitSec: 60 });
+  assert.equal(empty.measured, false);
+  assert.equal(empty.deliveryScore, 0);
+});
+
+test('지시어, 강조 반복, 정상 합성어는 말버릇이나 더듬음으로 세지 않는다', () => {
+  assert.deepEqual(detectFillers('그 프로젝트에서 그 문제를 해결하려고 그 과정을 정리했습니다'), []);
+  assert.deepEqual(detectFillers('그런 게임을 그런 거래처와 사실상 같은 경우에는'), []);
+  for (const t of ['다시 다시 확인했고 네 네 맞습니다', '매일 매일 가끔 가끔 각각 각각의 기록을', '학생회 학생들과 회의 회의록을 문제 문제점을', '고객 고객사', '불이 꺼졌습니다. 아니 땐 굴뚝에']) {
+    assert.deepEqual(detectRepetitions(t), [], t);
+  }
+  assert.deepEqual(detectRepetitions('제 제가 데, 데이터베이스를 맡았고 작년에, 아니 재작년에 개발을, 개발자로서'), ['제 → 제가', '데 → 데이터베이스를', '작년에 → 아니 재작년에', '개발을 → 개발자로서']);
 });

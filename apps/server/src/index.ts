@@ -5,34 +5,26 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
-import { DemoProvider } from './providers/demo.ts';
-import { countsAsUse, inheritUsage, issueToken, trialState, useTrial, verifyToken } from './trial.ts';
-import { clientIp, hit, hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
+import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
 import { companyChecked, logoFor } from './logos.ts';
+import { cleanFeedback, cleanSummary } from './postprocess.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
-import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
+import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
-const providers: Record<ProviderId, AIProvider> = {
+const providers: Record<Exclude<ProviderId, 'demo'>, AIProvider> = {
   'claude-subscription': new ClaudeSubscriptionProvider(),
   'chatgpt-subscription': new ChatGPTSubscriptionProvider(),
   'anthropic-api': new AnthropicApiProvider(),
-  demo: new DemoProvider(),
 };
 
-// 커리어센터 AI(서버 키로 쓰는 AI)가 켜져 있는지. 자주 묻지 않도록 1분 기억한다
-let inAppCache = { at: 0, ok: false };
-async function inAppAvailable(): Promise<boolean> {
-  if (Date.now() - inAppCache.at < 60_000) return inAppCache.ok;
-  inAppCache = { at: Date.now(), ok: (await providers['anthropic-api'].status()).available };
-  return inAppCache.ok;
-}
+const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
 const Target = z.object({
@@ -59,48 +51,22 @@ const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim())
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin && CORS.includes(origin)) {
-    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device, x-cc-trial-token, x-cc-trial-session').set('access-control-expose-headers', 'x-cc-trial, x-cc-trial-token, x-cc-trial-session').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
 });
-
-/**
- * 체험 횟수를 셀 기기. 서버가 서명한 토큰(x-cc-trial-token)이 있으면 그것으로 센다.
- * 없으면 새 토큰을 만들어 x-cc-trial-token 머리말로 내려 주고, 예전 기기 id(x-cc-device)로 쓴 횟수를 넘겨받는다.
- * 공개 모드에서는 IP마다 하루에 만들 수 있는 토큰 수를 제한한다.
- */
-async function trialDevice(req: Request, res: Response): Promise<string | undefined> {
-  const signed = await verifyToken(req.header('x-cc-trial-token') || undefined);
-  if (signed) return signed;
-  const legacy = req.header('x-cc-device') || undefined;
-  if (isPublic() && !hit(`trial-token:${clientIp(req)}`, 20, 24 * 60 * 60_000)) return undefined;
-  const token = await issueToken();
-  const device = (await verifyToken(token))!;
-  await inheritUsage(legacy && `${legacy}`.slice(0, 80), device);
-  res.setHeader('x-cc-trial-token', token);
-  return device;
-}
 
 const route =
   <T extends z.ZodType>(schema: T, handler: (body: z.infer<T>, provider: AIProvider) => Promise<unknown>) =>
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const body = schema.parse(req.body);
-      let provider = providers[(body as { provider: ProviderId }).provider];
-      // 공개 모드에서는 제공자를 서버가 정한다: 사용자가 무엇을 골랐든 서버 키로 쓰는 AI는 체험 횟수를 거친다
-      if (isPublic()) provider = providers.demo;
-      // 체험 모드: 커리어센터 AI가 있으면 기기마다 정해진 횟수까지 실제 AI로 처리한다
-      if (provider.id === 'demo') {
-        const inApp = await inAppAvailable();
-        const device = await trialDevice(req, res);
-        const t = inApp
-          ? await useTrial({ device, ip: clientIp(req), counted: countsAsUse(req.path, body), session: req.header('x-cc-trial-session') || undefined, legacyFollowUps: !isPublic() })
-          : { ai: false, state: await trialState(device), session: undefined };
-        if (t.ai) provider = providers['anthropic-api'];
-        if (t.session) res.setHeader('x-cc-trial-session', t.session);
-        res.setHeader('x-cc-trial', JSON.stringify({ engine: t.ai ? 'ai' : 'sample', inApp, ...t.state }));
-      }
+      const id = (body as { provider: ProviderId }).provider;
+      // AI는 구독을 고른 뒤에만 쓴다. 고르기 전(demo)이거나, 공개 모드에서 서버 키 AI를 고르면 받지 않는다
+      if (id === 'demo') throw new ProviderError(NEED_AI, 403);
+      const provider = providers[id];
+      if (isPublic() && provider.id === 'anthropic-api') throw new ProviderError('이 서버에서는 이 AI를 쓸 수 없어요. 설정에서 AI 구독을 골라 주세요.', 403);
       res.json(await handler(body, provider));
     } catch (err) {
       next(err);
@@ -109,31 +75,15 @@ const route =
 
 app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
-app.get('/api/providers', async (req, res) => {
+app.get('/api/providers', async (_req, res) => {
   const list = await Promise.all(Object.values(providers).map((p) => p.status()));
-  // 체험 모드 설명은 이 기기에 남은 횟수에 맞춘다
-  const inApp = list.find((p) => p.id === 'anthropic-api')?.available ?? false;
-  const t = await trialState(await trialDevice(req, res));
-  // 공개 모드에서는 체험만 고를 수 있다 (구독 CLI는 꺼져 있고, 서버 키 AI는 체험 횟수로만 쓴다)
-  const pub = isPublic();
-  res.json(
-    list.map((p) =>
-      p.id !== 'demo'
-        ? pub && p.id === 'anthropic-api'
-          ? { ...p, available: false, detail: '체험으로 써 볼 수 있어요' }
-          : p
-        : { ...p, label: '체험', detail: inApp ? (t.left ? `이번 달 ${t.left}번 더 커리어센터 AI로 써 볼 수 있어요` : '이번 달 체험을 다 썼어요. 다음 달에 다시 채워져요') : '예시 화면으로 흐름을 둘러봐요. 말하기는 실제로 재요.' },
-    ),
-  );
-});
-// 체험 모드로 이번 달 남은 횟수
-app.get('/api/trial', async (req, res) => {
-  res.json({ inApp: await inAppAvailable(), ...(await trialState(await trialDevice(req, res))) });
+  // 공개 모드에서는 서버 키로 쓰는 AI를 고를 수 없다
+  res.json(isPublic() ? list.map((p) => (p.id === 'anthropic-api' ? { ...p, available: false } : p)) : list);
 });
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -155,6 +105,8 @@ const QuestionInput = z.object({
   askedBy: z.string().max(200).nullable().default(null),
 });
 const MetricsInput = z.object({
+  wordsMeasured: z.boolean().optional(),
+  measured: z.boolean().optional(),
   durationSec: num(),
   timeLimitSec: num(),
   timeStatus: z.enum(['too-short', 'ok', 'over']).catch('ok'),
@@ -230,12 +182,38 @@ app.post(
       typed: z.boolean().optional(),
       upcoming: z.array(z.string().max(500)).max(30).default([]),
     }),
+    async (b, p) =>
+      cleanFeedback(
+        await p.run({
+          kind: 'evaluate',
+          system: SYSTEM_COACH,
+          prompt: evaluatePrompt(b),
+          schema: AnswerFeedback,
+          input: b,
+        }),
+        b.transcript,
+      ),
+  ),
+);
+
+// 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로 뒤에서)
+app.post(
+  '/api/follow-up',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      target: Target,
+      question: QuestionInput,
+      transcript: z.string().max(20000),
+      upcoming: z.array(z.string().max(500)).max(30).default([]),
+    }),
     (b, p) =>
       p.run({
-        kind: 'evaluate',
+        kind: 'followUp',
         system: SYSTEM_COACH,
-        prompt: evaluatePrompt(b),
-        schema: AnswerFeedback,
+        prompt: followUpPrompt(b),
+        schema: FollowUp,
+        fast: true,
         input: b,
       }),
   ),
@@ -243,14 +221,16 @@ app.post(
 
 app.post(
   '/api/summary',
-  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, answers: z.array(AnswerInput).max(30), tone: z.enum(['cheer', 'plain', 'direct']).optional() }), (b, p) =>
-    p.run({
-      kind: 'summary',
-      system: SYSTEM_COACH,
-      prompt: summaryPrompt(b.target, b.insight, b.answers, b.tone),
-      schema: SessionSummary,
-      input: b,
-    }),
+  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, answers: z.array(AnswerInput).max(30), tone: z.enum(['cheer', 'plain', 'direct']).optional() }), async (b, p) =>
+    cleanSummary(
+      await p.run({
+        kind: 'summary',
+        system: SYSTEM_COACH,
+        prompt: summaryPrompt(b.target, b.insight, b.answers, b.tone),
+        schema: SessionSummary,
+        input: b,
+      }),
+    ),
   ),
 );
 

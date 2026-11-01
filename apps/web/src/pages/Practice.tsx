@@ -153,9 +153,18 @@ export function PacePage() {
     const r = await rec.current.stop();
     rec.current = null;
     const server = await transcribeAnswer(r.audio);
-    // 말하기 시작부터 끝까지만 잰다
-    const lead = r.pauses.find((p) => p.startMs === 0)?.durationMs ?? 0;
-    const speakingMs = Math.max(800, (server?.segments.at(-1)?.endMs ?? r.durationMs) - (server?.segments[0]?.startMs ?? lead));
+    // 목소리가 들리지 않았으면 결과를 내지 않는다 (아무것도 읽지 않아도 숫자가 나오지 않게)
+    const heard = (server?.text || r.transcript).trim();
+    if (r.speechStartMs < 0 || (!heard && !server)) {
+      setState('idle');
+      setError('목소리가 잘 들리지 않았어요. 마이크 가까이에서 다시 읽어 주세요.');
+      return;
+    }
+    setError('');
+    // 말하기 시작부터 마지막 소리까지만 잰다 (다 읽고 멈춤 버튼을 누르기까지의 시간은 빼고)
+    const startMs = server?.segments[0]?.startMs ?? r.speechStartMs;
+    const endMs = server?.segments.at(-1)?.endMs ?? r.speechEndMs;
+    const speakingMs = Math.max(800, endMs - startMs);
     const spm = Math.round(countSyllables(sentence) / (speakingMs / 60000));
     setResults([...results, spm]);
     setState('done');

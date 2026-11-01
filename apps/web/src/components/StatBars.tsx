@@ -1,4 +1,5 @@
 import { STAT_LABEL, type GrowthStats } from '@cc/core';
+import { CountUp } from './CountUp.tsx';
 
 const HINT: Record<keyof GrowthStats, string> = {
   speaking: '모의면접 전달력',
@@ -15,7 +16,7 @@ export function StatBars({ stats, delta }: { stats: GrowthStats; delta?: Partial
           <div className="stat-head">
             <span>{STAT_LABEL[k]}</span>
             <strong>
-              {stats[k]}
+              <CountUp value={stats[k]} />
               {delta?.[k] ? <em className={delta[k]! > 0 ? 'up' : 'down'}>{delta[k]! > 0 ? `+${delta[k]}` : delta[k]}</em> : null}
             </strong>
           </div>

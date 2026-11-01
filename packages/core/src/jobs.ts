@@ -193,16 +193,40 @@ export function dday(deadline: string | null, now = new Date()): string {
 }
 
 const GENERIC = new Set(['개발자', '개발', '담당', '담당자', '채용', '모집', '직원', '신입', '경력', '사원', '정규직', '엔지니어', '매니저', '및', '분야']);
-const tokens = (s: string) => {
-  const words = s
+const roleWords = (s: string) =>
+  s
     .toLowerCase()
     .split(/[\s/,()[\]·.\-_]+/)
     .map((t) => t.trim())
     .filter((t) => t.length >= 2 && !GENERIC.has(t));
-  // 붙여 쓴 한글 직무(영업관리, 해외영업)는 앞 두 글자도 본다 (영업관리 → 영업)
-  const heads = words.filter((w) => /^[가-힣]{4,}$/.test(w)).map((w) => w.slice(0, 2)).filter((h) => !GENERIC.has(h));
-  return [...new Set([...words, ...heads])];
-};
+/** 붙여 쓴 한글 직무(영업관리, 해외영업)의 앞 두 글자 (영업관리 → 영업). 이것만 맞으면 "가까운 일"로만 본다 */
+const roleHeads = (s: string) =>
+  roleWords(s)
+    .filter((w) => /^[가-힣]{4,}$/.test(w))
+    .map((w) => w.slice(0, 2))
+    .filter((h) => !GENERIC.has(h));
+
+/** 공고와 맞춰 보지 않는 말: 팀 이름이나 소개 글에 흔히 들어 있어 기술이 맞은 것처럼 보이게 한다 */
+const SOFT_SKILLS = new Set(['커뮤니케이션', '소통', '협업', '리더십', '문제해결', '문제 해결', '책임감', '성실', '꼼꼼함', '적극성', '열정']);
+
+/** 기술 이름이 글에 있는지. 짧은 영어 이름(ai, go, r)은 낱말 경계에서만 */
+function hasSkill(hay: string, skill: string): boolean {
+  const k = skill.toLowerCase().trim();
+  if (k.length < 2 || SOFT_SKILLS.has(k)) return false;
+  if (/^[a-z0-9+#.]{1,3}$/.test(k)) return new RegExp(`(^|[^a-z0-9])${k.replace(/[+#.]/g, '\\$&')}($|[^a-z0-9])`).test(hay);
+  return hay.includes(k);
+}
+
+/** 제목에서 읽은 경력 조건 ("6년 이상", "(경력)", "신입") */
+function careerFromTitle(title: string): string {
+  const y = title.match(/(\d+)\s*년\s*(이상|↑)/);
+  if (y) return `${y[1]}년↑`;
+  if (/신입/.test(title)) return /경력/.test(title) ? '신입, 경력' : '신입';
+  if (/경력|시니어|senior|\bsr\.?(\s|$)|리드|lead\b|팀장/i.test(title)) return '경력';
+  if (/주니어|junior|\bjr\.?(\s|$)/i.test(title)) return '주니어';
+  if (/인턴/.test(title)) return '인턴';
+  return '';
+}
 
 /** 경력 표기에서 최소 연차. 신입이나 무관이면 0, 그냥 "경력"이면 1, 모르면 null */
 export function minYears(career: string): number | null {
@@ -213,16 +237,17 @@ export function minYears(career: string): number | null {
   return /경력/.test(career) ? 1 : null;
 }
 
-/** 채용 사이트가 경력을 비워 두면 제목에서 찾는다 ("6년 이상", "(경력)", "신입") */
+/**
+ * 경력 조건: 채용 사이트 값과 제목을 둘 다 보고 더 엄격한 쪽을 쓴다.
+ * 사이트가 "신입/경력"이라 해도 제목이 "(경력)", "5년 이상"이면 제목을 따른다.
+ */
 export function careerOf(career: string, title: string): string {
-  if (career) return career;
-  const y = title.match(/(\d+)\s*년\s*(이상|↑)/);
-  if (y) return `${y[1]}년↑`;
-  if (/신입/.test(title)) return /경력/.test(title) ? '신입, 경력' : '신입';
-  if (/경력|시니어|senior|\bsr\.?(\s|$)|리드|lead\b|팀장/i.test(title)) return '경력';
-  if (/주니어|junior|\bjr\.?(\s|$)/i.test(title)) return '주니어';
-  if (/인턴/.test(title)) return '인턴';
-  return '';
+  const fromTitle = careerFromTitle(title);
+  if (!career) return fromTitle;
+  if (!fromTitle) return career;
+  const a = minYears(career);
+  const b = minYears(fromTitle);
+  return b !== null && (a === null || b > a) ? fromTitle : career;
 }
 
 const STAGE_YEARS: Record<JobInterest['careerStage'], [number, number]> = {
@@ -259,32 +284,41 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
       break;
     }
   }
+  // 여러 낱말 직무("데이터 분석")는 낱말이 모두 맞아야 가까운 일로 본다. 일부만 맞거나 앞 두 글자만 맞으면 조금만 더한다
+  let partial = false;
   if (!roleHit) {
     for (const role of i.roles) {
-      const hit = tokens(role).find((t) => title.includes(t) || fields.includes(t));
-      if (hit) {
-        score += title.includes(hit) ? 25 : 15;
+      const ws = roleWords(role);
+      const has = (t: string) => title.includes(t) || fields.includes(t);
+      if (ws.length && ws.every(has)) {
+        score += ws.some((t) => title.includes(t)) ? 25 : 15;
         // 영문으로 끝나는 직무(AI/ML)도 있어서 조사가 붙지 않는 문장으로 쓴다
         reasons.push(`찾고 있는 ${role} 일과 가까워요`);
         roleHit = true;
         break;
       }
+      if (ws.some(has) || roleHeads(role).some(has)) partial = true;
     }
+    if (!roleHit && partial) score += 10;
   }
 
   const hay = `${job.role} ${job.skills.join(' ')} ${job.postingText}`.toLowerCase();
-  const skillHits = i.skills.filter((s) => {
-    const k = s.toLowerCase();
-    return k.length >= 2 ? hay.includes(k) : false;
-  });
+  const skillHits = i.skills.filter((s) => hasSkill(hay, s));
   if (skillHits.length) {
     score += Math.min(3, skillHits.length) * 9;
     reasons.push(`${skillHits.slice(0, 3).join(', ')} 경험을 살릴 수 있어요`);
   }
-  // 직무도 기술도 안 맞으면 추천하지 않는다
+  // 직무가 맞지 않으면 기술이 하나 맞는 것만으로는 추천하지 않는다 (SQL 하나로 세일즈 공고가 섞이지 않게)
+  if (!roleHit && !partial && skillHits.length < 2) return { ...job, score: 0, reasons: [] };
   if (!roleHit && !skillHits.length) return { ...job, score: 0, reasons: [] };
 
-  const need = minYears(job.career);
+  // 경력 조건은 사이트 값과 제목 중 엄격한 쪽 ("신입/경력"이라 해도 제목이 "5년 이상"이면 5년)
+  const career = careerOf(job.career, job.role);
+  const need = minYears(career);
+  const early = i.careerStage === 'student' || i.careerStage === 'new-grad';
+  // 경력자에게 인턴 자리, 신입에게 박사 자리는 추천하지 않는다
+  if (i.careerStage && !early && /인턴/.test(`${career} ${job.role}`)) return { ...job, score: 0, reasons: [] };
+  if (early && /박사/.test(job.role)) return { ...job, score: 0, reasons: [] };
   const [lo, hi] = STAGE_YEARS[i.careerStage];
   // 경력 단계보다 높은 연차를 바라거나, 시니어 직함인 공고는 추천하지 않는다
   if (need !== null && i.careerStage && need > hi) return { ...job, score: 0, reasons: [] };
@@ -316,8 +350,19 @@ export function rankJobs(jobs: JobPosting[], i: JobInterest, now = new Date(), m
     .sort((a, b) => b.score - a.score || Number(b.hasDetail) - Number(a.hasDetail) || Date.parse(b.collectedAt || b.postedAt) - Date.parse(a.collectedAt || a.postedAt));
 }
 
-const normCompany = (c: string) => c.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\s/g, '').toLowerCase();
-const normRole = (r: string) => r.replace(/[\s[\]()·,/-]/g, '').toLowerCase();
+/** 영어 이름과 한글 이름이 섞여 같은 회사가 두 번 나오지 않게 (Coupang = 쿠팡) */
+const COMPANY_ALIAS: Record<string, string> = { coupang: '쿠팡', naver: '네이버', kakao: '카카오', toss: '토스', vivarepublica: '비바리퍼블리카', krafton: '크래프톤', hybe: '하이브', musinsa: '무신사', buzzvil: '버즈빌', moloco: '몰로코', samsung: '삼성', lg: '엘지' };
+const normCompany = (c: string) => {
+  const k = c.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\s/g, '').toLowerCase();
+  return COMPANY_ALIAS[k] ?? k;
+};
+// 직무 이름은 앞뒤 꼬리표([경력], (계약직))와 띄어쓰기를 빼고 견준다
+const normRole = (r: string) =>
+  r
+    .replace(/^\s*\[[^\]]*\]/, '')
+    .replace(/[([]\s*(신입|경력|신입\/경력|경력무관|정규직|계약직|인턴|채용연계형|전환형|\d+\s*년\s*이상)[^)\]]*[)\]]/g, '')
+    .replace(/[\s·,/\-]/g, '')
+    .toLowerCase();
 
 /**
  * 마지막으로 확인한 때(since) 뒤에 새로 올라온 공고인지.

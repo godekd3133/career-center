@@ -93,10 +93,12 @@ export class ClaudeSubscriptionProvider implements AIProvider {
     assertLocal();
     if (!this.bin) throw new ProviderError('이 컴퓨터에서는 Claude 구독을 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     const schema = JSON.stringify(jsonSchemaOf(task.schema));
+    // 짧은 일은 형식 강제(--json-schema)를 쓰지 않는다. 강제하면 한 번 더 주고받아 시간이 두 배가 된다.
+    // 대신 JSON 한 줄로 답하게 하고 받아서 검사한다
     const args = [
       '-p',
       '--output-format', 'json',
-      '--json-schema', schema,
+      ...(task.fast ? [] : ['--json-schema', schema]),
       '--no-session-persistence',
       '--append-system-prompt', task.system,
       '--tools', task.web ? 'WebSearch,WebFetch' : '',
@@ -107,10 +109,12 @@ export class ClaudeSubscriptionProvider implements AIProvider {
       args[args.indexOf('--tools') + 1] = 'Read';
       args.push('--allowedTools', 'Read');
     }
-    if (process.env.CLAUDE_SUBSCRIPTION_MODEL) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_MODEL);
+    if (task.fast) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_FAST_MODEL || 'haiku');
+    else if (process.env.CLAUDE_SUBSCRIPTION_MODEL) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_MODEL);
     const res = await withTempDir(async (cwd) => {
       const files = await writeImages(cwd, task.images);
-      const prompt = files.length ? `${task.prompt}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : task.prompt;
+      let prompt = files.length ? `${task.prompt}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : task.prompt;
+      if (task.fast) prompt += `\n\n설명 없이 아래 JSON 스키마에 맞는 JSON 객체 하나만 출력하세요.\n${schema}`;
       return run(this.bin!, args, { stdin: prompt, cwd });
     });
     let parsed: { structured_output?: unknown; result?: string; is_error?: boolean };
@@ -155,6 +159,8 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
         '--output-schema', schemaPath, '-o', outPath,
       ];
       if (process.env.CODEX_MODEL) args.push('-m', process.env.CODEX_MODEL);
+      // 짧은 일은 생각을 줄여 빨리 끝낸다
+      if (task.fast) args.push('-c', 'model_reasoning_effort="low"');
       for (const f of await writeImages(cwd, task.images)) args.push('-i', f);
       args.push('-');
       const res = await run(this.bin!, args, { stdin: `${task.system}\n\n${task.prompt}`, cwd });

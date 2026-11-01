@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Keyboard, Mic, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { analyzeSpeech, digestProfile, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { analyzeSpeech, countSyllables, digestProfile, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -18,6 +18,8 @@ const fmt = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
+/** 답을 마친 뒤 꼬리질문을 기다리는 최대 시간. 늦으면 꼬리질문 없이 다음 질문으로 */
+const FOLLOW_UP_WAIT_MS = 15_000;
 // 질문끼리 비교할 때 빼는 흔한 말. 이것만 겹쳐서는 같은 질문으로 보지 않는다
 const COMMON_WORDS = new Set(['어떻게', '어떤', '무엇', '무엇인가요', '무엇이었나요', '있나요', '있으신가요', '있었나요', '말씀해', '말씀해주세요', '주세요', '해주세요', '해', '본인', '지원자', '지원자님', '경험', '그때', '그', '이', '저', '좀', '조금', '더', '구체적으로', '하셨나요', '했나요', '생각하시나요', '생각하나요', '이유', '이유는', '왜']);
 
@@ -135,7 +137,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const record = typedRecord(question, text, writingMs);
     const base = sessionRef.current!;
     commit({ ...base, answers: [...base.answers, record] });
-    await evaluate(record, index);
+    await afterAnswer(record, index);
   };
 
   const stopAnswer = async () => {
@@ -150,7 +152,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const rawTranscript = server?.text || r.rawTranscript;
     const segments = server?.segments.length ? server.segments : r.segments;
     const pauses = server?.segments.length ? server.pauses : r.pauses;
-    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: question.timeLimitSec, pauses, segments });
+    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: question.timeLimitSec, pauses, segments, verbatim: !!server?.text });
     const record: AnswerRecord = {
       questionId: question.id,
       question,
@@ -165,7 +167,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setLive(null);
     const base = sessionRef.current!;
     commit({ ...base, answers: [...base.answers, record] });
-    await evaluate(record, index);
+    await afterAnswer(record, index);
   };
 
   const evaluate = async (record: AnswerRecord, atIndex: number) => {
@@ -186,34 +188,57 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       });
       const s = sessionRef.current!;
       const answers = s.answers.map((a) => (a === record || (a.questionId === record.questionId && a.durationMs === record.durationMs) ? { ...a, feedback: fb } : a));
-      let questions = s.questions;
-      // 꼬리질문은 원 질문당 한 번만, 아직 다음 질문으로 넘어가기 전일 때 끼워 넣는다
-      const isFollowUp = record.question.id.includes('-f');
-      // 뒤에 예정된 질문과 비슷하면 넣지 않는다 (곧 같은 걸 다시 묻게 되므로)
-      const upcoming = questions.slice(atIndex + 1).map((q) => q.text);
-      if (fb.followUpQuestion && !isFollowUp && !questions.some((q) => q.id === `${record.question.id}-f`) && !overlapsUpcoming(fb.followUpQuestion, upcoming)) {
-        const fq: InterviewQuestion = {
-          id: `${record.question.id}-f`,
-          text: fb.followUpQuestion,
-          category: record.question.category,
-          intent: `꼬리질문: ${record.question.intent}`,
-          traitsProbed: record.question.traitsProbed,
-          timeLimitSec: 60,
-          fromPastQuestion: false,
-          basis: null,
-          askedBy: null,
-        };
-        questions = [...questions.slice(0, atIndex + 1), fq, ...questions.slice(atIndex + 1)];
-      }
-      commit({ ...s, answers, questions });
+      commit({ ...s, answers });
     } catch (e) {
       const s = sessionRef.current!;
       commit({ ...s, answers: s.answers.map((a) => (a.questionId === record.questionId && a.durationMs === record.durationMs ? { ...a, feedbackError: (e as Error).message } : a)) });
     } finally {
       pendingEval.current -= 1;
-      setPhase((p) => (p === 'thinking' ? 'ready' : p));
-      setIndex((i) => Math.max(i, atIndex + 1));
     }
+  };
+
+  // 답을 마치면: 평가 전체는 뒤에서 돌리고, 꼬리질문만 잠깐(최대 15초) 기다린다.
+  // 늦으면 꼬리질문 없이 다음 질문으로 넘어간다 (답할 때마다 1분씩 기다리지 않게)
+  const waitingFor = useRef(-1);
+  const afterAnswer = async (record: AnswerRecord, atIndex: number) => {
+    void evaluate(record, atIndex);
+    waitingFor.current = atIndex;
+    const s0 = sessionRef.current!;
+    const isFollowUp = record.question.id.includes('-f');
+    let text: string | null = null;
+    if (!isFollowUp && countSyllables(record.transcript) >= 10) {
+      const ctrl = new AbortController();
+      const timer = window.setTimeout(() => ctrl.abort(), FOLLOW_UP_WAIT_MS);
+      try {
+        const upcoming = s0.questions.slice(atIndex + 1).map((q) => q.text);
+        text = (await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming }, ctrl.signal)).followUpQuestion;
+      } catch {
+        text = null;
+      } finally {
+        window.clearTimeout(timer);
+      }
+    }
+    // "기다리지 않고 다음 질문"을 눌렀으면 늦게 온 꼬리질문은 버린다
+    if (waitingFor.current !== atIndex) return;
+    waitingFor.current = -1;
+    const s = sessionRef.current!;
+    const upcoming = s.questions.slice(atIndex + 1).map((q) => q.text);
+    if (text && !s.questions.some((q) => q.id === `${record.question.id}-f`) && !overlapsUpcoming(text, upcoming)) {
+      const fq: InterviewQuestion = {
+        id: `${record.question.id}-f`,
+        text,
+        category: record.question.category,
+        intent: `꼬리질문: ${record.question.intent}`,
+        traitsProbed: record.question.traitsProbed,
+        timeLimitSec: 60,
+        fromPastQuestion: false,
+        basis: null,
+        askedBy: null,
+      };
+      commit({ ...s, questions: [...s.questions.slice(0, atIndex + 1), fq, ...s.questions.slice(atIndex + 1)] });
+    }
+    setPhase((p) => (p === 'thinking' ? 'ready' : p));
+    setIndex((i) => Math.max(i, atIndex + 1));
   };
 
   // 녹음 중이거나 평가를 기다리는 동안은 나가기와 새로고침 전에 한 번 더 묻는다
@@ -247,6 +272,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   }, []);
 
   const skipWait = () => {
+    waitingFor.current = -1;
     setPhase('ready');
     setIndex((i) => i + 1);
   };
@@ -377,7 +403,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {phase === 'thinking' && (
             <div className="stack center">
               <div className="loader small" />
-              <p className="muted">면접관이 답변을 듣고 메모하고 있어요. 꼬리질문이 이어질 수 있어요.</p>
+              <p className="muted">면접관이 답변을 듣고 있어요. 꼬리질문이 이어질 수 있어요.</p>
               <button className="btn btn--ghost btn--sm" onClick={skipWait}>
                 기다리지 않고 다음 질문
               </button>

@@ -9,7 +9,9 @@ import {
   inResume,
   toggleResume,
   finalizeRoadmap,
+  practiceDoneBy,
   practiceQuestFor,
+  submissionOk,
   QUEST_CATEGORY_LABEL,
   topWeaknesses,
   daysUntil,
@@ -17,6 +19,7 @@ import {
   type Goal,
   type InterviewTarget,
   type Quest,
+  type QuestSubmission,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
@@ -35,13 +38,11 @@ export function GoalPage({ goalId }: { goalId: string }) {
   const [open, setOpen] = useState<StageKey | null>(null);
   const quests = j.quests.filter((q) => q.goalId === goalId);
   const sessions = j.sessions.filter((s) => s.goalId === goalId);
-  // 연습 과제는 담은 뒤 이 회사 모의면접을 하면 자동으로 끝난다
+  // 연습 과제는 담은 뒤 이 회사 모의면접에서 세 문항 이상 답하고, 겨냥한 약점이 다시 나오지 않으면 끝난다
   useEffect(() => {
     const pending = quests.filter((q) => q.category === 'practice' && q.status === 'accepted');
     if (!pending.length) return;
-    const done = pending
-      .map((q) => ({ q, s: sessions.find((x) => x.answers.length > 0 && Date.parse(x.createdAt) >= Date.parse(q.createdAt)) }))
-      .filter((x) => x.s);
+    const done = pending.map((q) => ({ q, s: sessions.find((x) => practiceDoneBy(q, x)) })).filter((x) => x.s);
     if (!done.length) return;
     j.setQuests((list) =>
       list.map((q) => {
@@ -532,8 +533,19 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
       </div>
     );
 
-  const valid =
-    q.category === 'cert' ? !!f.name.trim() : q.category === 'portfolio' ? /^https?:\/\//.test(f.url.trim()) && !!f.summary.trim() : q.category === 'study' ? !!f.learned.trim() : !!(f.text.trim() || f.url.trim());
+  // 성장(실행력) 계산과 같은 기준: 한두 글자나 빈 링크로는 끝나지 않는다
+  const proof: QuestSubmission =
+    q.category === 'cert'
+      ? { kind: 'cert', name: f.name, date: f.date }
+      : q.category === 'portfolio'
+        ? { kind: 'portfolio', url: f.url, summary: f.summary, role: '', period: '' }
+        : q.category === 'study'
+          ? { kind: 'study', learned: f.learned, url: f.url }
+          : { kind: 'experience', text: f.text, url: f.url };
+  const valid = submissionOk(proof);
+  const typedSomething = !!(f.name || f.url || f.summary || f.learned || f.text).trim();
+  const need =
+    q.category === 'cert' ? '자격증 이름과 합격한 달을 적어 주세요.' : q.category === 'portfolio' ? '링크와 함께, 무엇을 만들었는지 한두 문장(20자 이상) 적어 주세요.' : q.category === 'study' ? '배운 것을 두세 문장(40자 이상)으로 적어 주세요. 정리한 글 링크가 있으면 20자면 돼요.' : '한 일을 두세 문장(40자 이상)으로 적거나 링크를 넣어 주세요.';
 
   return (
     <div className="card-draft">
@@ -567,6 +579,7 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
         </>
       )}
       {error && <div className="alert">{error}</div>}
+      {typedSomething && !valid && <p className="muted small">{need}</p>}
       <div className="row">
         {q.category === 'cert' ? (
           <button className="btn btn--primary btn--sm" disabled={!valid} onClick={submitCert}>

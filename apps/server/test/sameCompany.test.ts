@@ -20,3 +20,12 @@ test('회사 채용 사이트 검색어: 직무 이름을 조금 넓힌다', asy
   assert.deepEqual(careerTerms(['영업관리']), ['영업관리', '영업']);
   assert.deepEqual(careerTerms(['백엔드 개발자']), ['백엔드 개발자', '백엔드']);
 });
+
+test('외국계는 한국 법인 이름만 같은 회사로 본다', () => {
+  const strict = (c: string, q: string) => sameCompany(c, companyKey(q), true);
+  assert.ok(strict('구글코리아(유)', '구글'));
+  assert.ok(strict('네슬레코리아유한책임회사', '네슬레'));
+  assert.ok(strict('지멘스헬시니어스(주)', '지멘스'));
+  assert.ok(!strict('테슬라마그네틱스', '테슬라'));
+  assert.ok(!strict('BMW 바바리안모터스', 'BMW'));
+});
