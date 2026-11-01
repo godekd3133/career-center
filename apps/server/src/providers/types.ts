@@ -27,6 +27,8 @@ export class ProviderError extends Error {
   constructor(
     message: string,
     readonly status = 502,
+    /** 화면이 따로 다루는 오류 (need-plan: 구독 필요, tired: 주간 한도 다 씀) */
+    readonly code?: 'need-plan' | 'tired',
   ) {
     super(message);
   }

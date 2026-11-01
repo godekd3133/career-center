@@ -1,4 +1,4 @@
-import { careerFits, careerOf, cleanTitle, dday, filled, dedupeJobs, sameJob, interestQueries, rankJobs, type CompanySize, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
+import { careerFits, careerOf, cleanTitle, roleSynonyms, dday, filled, dedupeJobs, sameJob, interestQueries, rankJobs, type CompanySize, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
 import { ProviderError } from './providers/types.ts';
 import { companyChecked, companyKey, companySizeOf, learnCompany } from './logos.ts';
 
@@ -81,6 +81,8 @@ function toPosting(j: YioJob): JobPosting {
   };
 }
 
+export const CURSOR_EXPIRED = '공고 목록이 새로 바뀌었어요. 처음부터 다시 불러올게요.';
+
 async function get<T>(path: string): Promise<T> {
   let res: Response;
   try {
@@ -89,6 +91,8 @@ async function get<T>(path: string): Promise<T> {
     throw new ProviderError('공고를 불러오지 못했어요. 잠시 후 다시 해 주세요.', 503);
   }
   if (res.status === 401 || res.status === 403) throw new ProviderError('지금은 공고를 불러올 수 없어요. 잠시 후 다시 해 주세요.', 502);
+  // 이어 보기 위치(cursor)는 몇 분 지나면 만료된다. 화면이 처음부터 다시 불러오게 알린다
+  if (res.status === 409) throw new ProviderError(CURSOR_EXPIRED, 409);
   if (!res.ok) throw new ProviderError('공고를 불러오지 못했어요. 잠시 후 다시 해 주세요.', 502);
   return (await res.json()) as T;
 }
@@ -182,49 +186,68 @@ async function withSize<T extends JobPosting>(jobs: T[]): Promise<T[]> {
   return Promise.all(jobs.map(async (j) => ({ ...j, size: await companySizeOf(j.company) })));
 }
 
-/** 원문 읽기 서버로 이 공고를 낸 회사의 공식 홈페이지와 규모를 찾아 기억한다 */
-async function learnCompanyHomepage(job: JobPosting) {
-  if (!READER() || (await companyChecked(job.company))) return;
-  let url: string | null = READABLE.test(new URL(job.url).hostname) ? job.url : null;
-  if (!url) {
-    // 잡플래닛처럼 읽을 수 없는 사이트면 같은 회사가 다른 사이트에 낸 공고에서
-    const others = await searchJobs(job.company.replace(/\(주\)|㈜|주식회사/g, '').trim(), { limit: 30, keepTwins: true }).catch(() => null);
-    url = others?.jobs.find((o) => companyKey(o.company) === companyKey(job.company) && READABLE.test(new URL(o.url).hostname))?.url ?? null;
+type CompanyInfo = { homepage: string | null; logo?: string | null; size?: CompanySize | null; employees?: number | null };
+
+/** 원문 읽기 서버에 회사 정보를 묻는다. 채용 사이트가 막았거나 바빠서 못 읽으면 'failed' (나중에 다시 알아본다) */
+async function askReader(path: string): Promise<CompanyInfo | 'failed'> {
+  const hit = cache.get(`h:${path}`);
+  if (hit && Date.now() - hit.at < 24 * 3600_000) return hit.value as CompanyInfo;
+  try {
+    const res = await fetch(`${READER()}${path}`, {
+      headers: process.env.READER_TOKEN ? { Authorization: `Bearer ${process.env.READER_TOKEN}` } : {},
+      signal: AbortSignal.timeout(60000),
+    });
+    // 읽을 수 없는 사이트(422)는 "못 찾음"으로 본다. 404는 마감된 공고일 수도, 예전 원문 읽기 서버일 수도 있어 다시 알아본다
+    if (res.status === 422) return { homepage: null };
+    if (!res.ok) return 'failed';
+    const info = (await res.json()) as CompanyInfo;
+    cache.set(`h:${path}`, { at: Date.now(), value: info });
+    return info;
+  } catch {
+    return 'failed';
   }
-  // 읽을 수 있는 공고가 없으면 알아봤다고만 남겨 같은 검색을 되풀이하지 않는다
-  if (!url) return learnCompany(job.company, {});
-  const info = await cached(`h:${url}`, 24 * 3600_000, async () => {
-    try {
-      const res = await fetch(`${READER()}/v1/homepage?url=${encodeURIComponent(url!)}`, {
-        headers: process.env.READER_TOKEN ? { Authorization: `Bearer ${process.env.READER_TOKEN}` } : {},
-        signal: AbortSignal.timeout(60000),
-      });
-      return res.ok ? ((await res.json()) as { homepage: string | null; size?: CompanySize | null; employees?: number | null }) : null;
-    } catch {
-      return null;
-    }
+}
+
+/**
+ * 원문 읽기 서버로 이 공고를 낸 회사의 공식 홈페이지, 로고, 규모를 찾아 기억한다.
+ * 공고 주소로 먼저 알아보고, 읽을 수 없는 사이트(잡플래닛)거나 빠진 게 있으면 회사 이름으로 잡코리아 기업 검색을 한다.
+ */
+async function learnCompanyHomepage(job: Pick<JobPosting, 'company' | 'url'>) {
+  if (!READER() || (await companyChecked(job.company))) return;
+  let readable = false;
+  try {
+    // 잡코리아 공고는 원문 읽기 서버도 회사 이름으로 찾으므로 바로 이름으로 묻는다
+    readable = !!job.url && READABLE.test(new URL(job.url).hostname) && !/jobkorea\.co\.kr$/.test(new URL(job.url).hostname);
+  } catch {
+    /* 공고 주소 없음 */
+  }
+  const posting = readable ? await askReader(`/v1/homepage?url=${encodeURIComponent(job.url)}`) : null;
+  const fromPosting = posting === 'failed' ? null : posting;
+  const named = fromPosting?.homepage && fromPosting.logo ? null : await askReader(`/v1/company?name=${encodeURIComponent(job.company.slice(0, 80))}`);
+  const fromName = named === 'failed' ? null : named;
+  // 이름으로 알아보기까지 못 했으면(원문 읽기 서버가 바쁘거나 예전 것) 기록하지 않고 다음에 다시 알아본다
+  if (named === 'failed' && !fromPosting?.homepage && !fromPosting?.logo) return;
+  // 찾지 못했어도 알아봤다고 남겨 같은 검색을 되풀이하지 않는다
+  await learnCompany(job.company, {
+    homepage: fromPosting?.homepage ?? fromName?.homepage ?? null,
+    logo: fromPosting?.logo ?? fromName?.logo ?? null,
+    size: fromPosting?.size ?? fromName?.size ?? null,
+    employees: fromPosting?.employees ?? fromName?.employees ?? null,
   });
-  if (info) await learnCompany(job.company, info);
 }
 
 // 목록에 보인 회사의 홈페이지를 뒤에서 알아 둔다 (로고). 한 회사에 한 번, 동시에 너무 많이 쌓지 않는다
 const learning = new Map<string, Promise<void>>();
 const MAX_LEARNING = 40;
 
-/** 공고 주소로 그 회사 홈페이지를 알아낸다. 이미 알거나 이미 알아보는 중이면 그 결과를 기다린다 */
-export function learnLogo(company: string, url: string): Promise<void> {
+/** 공고 주소(없으면 회사 이름)로 그 회사 홈페이지와 로고를 알아낸다. 이미 알아보는 중이면 그 결과를 기다린다 */
+export function learnLogo(company: string, url = ''): Promise<void> {
   const key = companyKey(company);
   if (!key || !READER()) return Promise.resolve();
   let p = learning.get(key);
   if (p) return p;
   if (learning.size >= MAX_LEARNING) return Promise.resolve();
-  // 읽을 수 없는 사이트(잡플래닛 등) 공고면 learnCompanyHomepage가 같은 회사의 다른 사이트 공고를 찾는다
-  try {
-    new URL(url);
-  } catch {
-    return Promise.resolve();
-  }
-  p = learnCompanyHomepage({ company, url } as JobPosting)
+  p = learnCompanyHomepage({ company, url })
     .catch(() => undefined)
     .finally(() => setTimeout(() => learning.delete(key), 60_000));
   learning.set(key, p);
@@ -261,11 +284,13 @@ export async function jobDetail(id: string, readOriginals = true): Promise<JobPo
 
 export async function searchJobs(keyword: string, o: SearchOptions = {}): Promise<{ jobs: JobPosting[]; next: string | null; total: number }> {
   const q = new URLSearchParams({ keyword: keyword.slice(0, 100), limit: String(Math.min(100, o.limit ?? 20)), sortOrder: 'newest' });
-  if (o.career) q.set('career', o.career.slice(0, 20));
+  // YIO의 신입 조건은 "경력무관" 공고까지 빼 버려서, 신입은 넘기지 않고 받아 온 뒤 여기서 거른다
+  if (o.career && o.career !== '신입') q.set('career', o.career.slice(0, 20));
   if (o.location) q.set('location', o.location.slice(0, 20));
   if (o.cursor) q.set('cursor', o.cursor.slice(0, 600));
   if (o.source) q.set('source', o.source.slice(0, 30));
-  const data = await cached(`s:${q}`, 3 * 60_000, () => get<YioPage>(`/api/jobs?${q}`));
+  // 이어 보기 위치가 만료되기 전에 쓰도록 1분만 저장한다
+  const data = await cached(`s:${q}`, 60_000, () => get<YioPage>(`/api/jobs?${q}`));
   return {
     jobs: await withSize(
       ((list: JobPosting[]) => (o.keepTwins ? list : dedupeJobs(list)))(
@@ -500,17 +525,35 @@ export function careerTerms(queries: string[]): string[] {
     const bare = t.replace(/\s*(개발자|담당자|매니저|엔지니어|직무|직)$/, '').trim();
     out.push(t, bare);
     if (/^[가-힣]{4,}$/.test(bare)) out.push(bare.slice(0, 2));
+    // 회사 채용 사이트는 영어 직무 이름을 많이 쓴다 (Backend, Data Analyst)
+    out.push(...roleSynonyms(bare).filter((w) => /^[a-z][a-z\s-]{3,}$/i.test(w)).slice(0, 2));
   }
-  return [...new Set(out.filter((x) => x.length >= 2))].slice(0, 6);
+  return [...new Set(out.filter((x) => x.length >= 2))].slice(0, 8);
 }
 
-export async function recommendJobs(interest: JobInterest, limit = 30): Promise<ScoredJob[]> {
+/** 같은 검색을 몇 쪽 이어서 받는다 (최신 몇십 개만 보면 며칠 전 공고가 다 빠진다) */
+async function searchPages(keyword: string, o: SearchOptions, pages: number): Promise<{ jobs: JobPosting[]; next: string | null; total: number }> {
+  const out: JobPosting[] = [];
+  let cursor: string | undefined;
+  let total = 0;
+  for (let i = 0; i < pages; i++) {
+    const r = await searchJobs(keyword, { ...o, cursor });
+    out.push(...r.jobs);
+    total = r.total;
+    if (!r.next) break;
+    cursor = r.next;
+  }
+  return { jobs: out, next: null, total };
+}
+
+export async function recommendJobs(interest: JobInterest, limit = 50): Promise<ScoredJob[]> {
   const queries = interestQueries(interest);
   if (!queries.length) return [];
   // 최신순은 본문 없는 공고가 대부분이라, 요건까지 주는 사이트(점핏, 회사 채용페이지)도 함께 찾는다
   const loc = interest.location || undefined;
   const calls = [
-    ...queries.map((k) => searchJobs(k, { limit: 40, location: loc })),
+    // 직무마다 100개씩 두 쪽 (최근 며칠 치)
+    ...queries.map((k) => searchPages(k, { limit: 100, location: loc }, 2)),
     ...queries.slice(0, 2).flatMap((k) => ['jumpit', 'greenhouse'].map((source) => searchJobs(k, { limit: 20, location: loc, source }))),
   ];
   // 대기업, 공공기관, 외국계가 자기 채용 사이트에 올린 공고도 같은 말로 찾는다

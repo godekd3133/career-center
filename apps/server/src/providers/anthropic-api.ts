@@ -3,6 +3,7 @@ import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 import type { ProviderStatus } from '@cc/core';
 import { ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+import { addUsage } from '../plan.ts';
 
 const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 /** 짧고 빨라야 하는 일 (꼬리질문) */
@@ -61,6 +62,8 @@ export class AnthropicApiProvider implements AIProvider {
         betas: [FALLBACK_BETA],
         fallbacks: 'default',
       });
+      // 커리어센터 구독의 주간 사용량에 더한다
+      addUsage(res.model, res.usage);
       if (res.stop_reason === 'refusal') throw new ProviderError('AI가 이 내용에는 답하지 않았어요. 내용을 조금 바꿔 다시 해 주세요.');
       if (!res.parsed_output) throw new ProviderError('AI 답을 읽지 못했어요. 다시 해 주세요.');
       return res.parsed_output as z.infer<S>;
@@ -82,6 +85,7 @@ export class AnthropicApiProvider implements AIProvider {
         fallbacks: 'default',
       });
       const msg = await stream.finalMessage();
+      addUsage(msg.model, msg.usage);
       const parts: string[] = [];
       for (const block of msg.content) {
         if (block.type === 'text') {
