@@ -37,9 +37,14 @@ export interface ResumeItem {
   addedAt: string;
 }
 
+/** 지금 상황: 면접이 잡힘, 지원할 곳을 찾는 중, 아직 막막함 */
+export type Situation = 'interview' | 'searching' | 'unsure' | '';
+
 export interface Profile {
   name: string;
   careerStage: 'student' | 'new-grad' | 'junior' | 'mid' | 'senior' | '';
+  /** 시작 흐름에서 고른 지금 상황. 첫 할 일을 정하는 데 쓴다. 예전 기록에는 없다 */
+  situation?: Situation;
   desiredRoles: string[];
   strengths: string[];
   workStyle: string[];
@@ -113,12 +118,15 @@ export interface ProfileDigest {
   text: string;
 }
 
+const SITUATION_TEXT: Record<Situation, string> = { interview: '면접 일정이 잡혀 있음', searching: '지원할 곳을 찾는 중', unsure: '무엇부터 할지 정하지 못함', '': '' };
+
 /** 프롬프트에 넣을 프로필 요약. 비어 있으면 빈 문자열 — 이력서 없이도 면접은 가능해야 한다. */
 export function digestProfile(p: Profile | null | undefined): string {
   if (!p) return '';
   const lines: string[] = [];
   if (p.name) lines.push(`이름: ${p.name}`);
   if (p.careerStage) lines.push(`경력 단계: ${p.careerStage}`);
+  if (p.situation) lines.push(`지금 상황: ${SITUATION_TEXT[p.situation]}`);
   if (p.desiredRoles.length) lines.push(`희망 직무: ${p.desiredRoles.join(', ')}`);
   if (p.strengths.length) lines.push(`스스로 꼽은 강점: ${p.strengths.join(', ')}`);
   if (p.workStyle.length) lines.push(`일하는 방식: ${p.workStyle.join(', ')}`);
