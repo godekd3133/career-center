@@ -1,28 +1,28 @@
 import { confetti, toast } from '../lib/celebrate.ts';
-import { ArrowLeft, Check, ExternalLink, Mic } from 'lucide-react';
+import { Archive, ArrowLeft, Check, ChevronDown, ExternalLink, MoreHorizontal, Sparkles, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
-  digestProfile,
   applyQuestToGaps,
   gapChange,
   joinWithJosa,
   inResume,
   toggleResume,
-  finalizeRoadmap,
   practiceDoneBy,
   practiceQuestFor,
   submissionOk,
   QUEST_CATEGORY_LABEL,
   topWeaknesses,
   daysUntil,
+  deadlineGuide,
+  experienceFor,
   type Experience,
   type Goal,
-  type InterviewTarget,
   type Quest,
   type QuestSubmission,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { saveSession, uid, useSettings } from '../lib/store.ts';
+import { clearReturnGoal, readReturnGoal, removeGoal, restoreGoal, setGoalArchived, setReturnGoal, uid, useSettings } from '../lib/store.ts';
+import { Dialog, DialogCloseButton } from '../components/Dialog.tsx';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { InsightView } from '../components/InsightView.tsx';
@@ -30,6 +30,7 @@ import { InterviewDay } from '../components/InterviewDay.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { InlineWaiting, Waiting } from '../components/Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
+import { autoPrep, cancelPrep, runPrep, targetOf, usePrep } from '../lib/goalPrep.ts';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 
 export function GoalPage({ goalId }: { goalId: string }) {
@@ -37,6 +38,12 @@ export function GoalPage({ goalId }: { goalId: string }) {
   const goal = j.goals.find((g) => g.id === goalId);
   const [open, setOpen] = useState<StageKey | null>(null);
   const quests = j.quests.filter((q) => q.goalId === goalId);
+  // 목표를 처음 열면 회사 알아보기와 나와 비교하기를 알아서 시작한다 (버튼을 누르지 않아도)
+  useEffect(() => {
+    if (goal) autoPrep(goal);
+    // 경험 찾기에서 이 목표로 돌아왔으면 돌아가기 버튼을 거둔다
+    if (readReturnGoal()?.goalId === goalId) clearReturnGoal();
+  }, [goalId]);
   const sessions = j.sessions.filter((s) => s.goalId === goalId);
   // 연습 과제는 담은 뒤 이 회사 모의면접에서 세 문항 이상 답하고, 겨냥한 약점이 다시 나오지 않으면 끝난다
   useEffect(() => {
@@ -44,12 +51,14 @@ export function GoalPage({ goalId }: { goalId: string }) {
     if (!pending.length) return;
     const done = pending.map((q) => ({ q, s: sessions.find((x) => practiceDoneBy(q, x)) })).filter((x) => x.s);
     if (!done.length) return;
-    j.setQuests((list) =>
-      list.map((q) => {
-        const hit = done.find((d) => d.q.id === q.id);
-        return hit ? { ...q, status: 'done', doneAt: new Date().toISOString(), submission: { kind: 'practice', sessionId: hit.s!.id } } : q;
-      }),
-    );
+    const at = new Date().toISOString();
+    const finished = done.map(({ q, s }) => ({ ...q, status: 'done' as const, doneAt: at, submission: { kind: 'practice' as const, sessionId: s!.id } }));
+    j.setQuests((list) => list.map((q) => finished.find((f) => f.id === q.id) ?? q));
+    // 연습으로 채운 빈 곳도 공고 비교에 반영한다
+    if (goal?.roadmap) {
+      const roadmap = finished.reduce((r, q) => applyQuestToGaps(r, q), goal.roadmap);
+      j.setGoals((list) => list.map((g) => (g.id === goalId ? { ...g, roadmap } : g)));
+    }
   }, [quests.length, sessions.length]);
   if (!goal)
     return (
@@ -69,6 +78,7 @@ export function GoalPage({ goalId }: { goalId: string }) {
   const shown = open ?? now;
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
+  const deadline = deadlineGuide(goal);
 
   const summary: Record<StageKey, string> = {
     research: goal.research?.talentTraits.length ? `${joinWithJosa(goal.research.talentTraits.slice(0, 3).map((t) => t.trait), '을', '를')} 중요하게 봐요` : '',
@@ -87,14 +97,42 @@ export function GoalPage({ goalId }: { goalId: string }) {
         <h1>{goal.company}</h1>
         <span className="muted">{goal.role}</span>
         {dday !== null && dday >= 0 && <span className="dday">{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
+        <GoalMenu goal={goal} />
       </div>
+      {goal.archivedAt && (
+        <div className="archived-note">
+          <span className="small">보관한 목표예요. 오늘 할 일에 나오지 않아요.</span>
+          <button className="btn btn--sm" onClick={() => setGoalArchived(goal.id, false)}>
+            다시 꺼내기
+          </button>
+        </div>
+      )}
       {goal.posting && (
         <p className="small muted goal-posting">
           {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline} 마감` : ''}.{' '}
           <a href={goal.posting.url} target="_blank" rel="noreferrer">
             원문 보기
           </a>
+          {goal.application?.status === 'applied' && <span className="applied-tag">지원했어요</span>}
         </p>
+      )}
+      {deadline && (
+        <div className={`deadline-card ${deadline.daysLeft <= 2 ? 'urgent' : ''}`}>
+          <div>
+            <strong>{deadline.daysLeft < 0 ? '서류 마감이 지났어요' : deadline.daysLeft === 0 ? '오늘 서류 마감이에요' : `서류 마감까지 ${deadline.daysLeft}일`}</strong>
+            <p className="small muted">{deadline.daysLeft < 0 ? '지원했나요? 표시해 두면 면접 준비로 넘어가요.' : deadline.detail}</p>
+          </div>
+          <div className="row">
+            <button className="btn btn--primary btn--sm" onClick={() => updateGoal({ application: { status: 'applied', at: new Date().toISOString() } })}>
+              지원했어요
+            </button>
+            {deadline.daysLeft < 0 && (
+              <button className="btn btn--ghost btn--sm" onClick={() => updateGoal({ application: { status: 'skipped', at: new Date().toISOString() } })}>
+                못 했어요
+              </button>
+            )}
+          </div>
+        </div>
       )}
       <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
 
@@ -118,23 +156,11 @@ export function GoalPage({ goalId }: { goalId: string }) {
               {isOpen && (
                 <div className="stage-body">
                   {s.key === 'research' && (
-                    <ResearchStage
-                      goal={goal}
-                      onDone={(research) => {
-                        updateGoal({ research });
-                        // 결과를 먼저 읽을 수 있게 ①을 펼친 채로 둔다
-                        setOpen('research');
-                      }}
-                      onPosting={(postingText) => updateGoal({ postingText })}
-                      onNext={() => setOpen('compare')}
-                    />
+                    <ResearchStage goal={goal} onPosting={(postingText) => updateGoal({ postingText })} onNext={() => setOpen('compare')} />
                   )}
-                  {s.key === 'compare' && <CompareStage goal={goal} cards={j.cards} onDone={(roadmap, newQuests) => {
-                    updateGoal({ roadmap });
-                    j.setQuests((list) => [...list.filter((q) => !(q.goalId === goal.id && q.status === 'suggested')), ...newQuests]);
-                    setOpen('prepare');
-                  }} />}
+                  {s.key === 'compare' && <CompareStage goal={goal} cards={j.cards} />}
                   {s.key === 'prepare' && <PrepareStage goal={goal} quests={quests} />}
+                  {s.key === 'practice' && <KnownQuestions goal={goal} onSave={(extraNotes) => updateGoal({ extraNotes })} />}
                   {s.key === 'practice' && <PracticeArea goal={goal} update={updateGoal} makeTarget={(extra) => targetOf(goal, extra)} />}
                   {s.key === 'interview' && <InterviewDay goal={goal} update={updateGoal} />}
                 </div>
@@ -147,25 +173,162 @@ export function GoalPage({ goalId }: { goalId: string }) {
   );
 }
 
-// ───────── ① 회사 알아보기 ─────────
+// ───────── 목표 메뉴: 보관하기, 지우기 ─────────
 
-function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): InterviewTarget {
-  // 실제 면접에서 받은 질문(복기)도 기출로 함께 넘긴다
-  const debriefQs = (goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => `${q.text} (${d.round}에서 실제로 받은 질문)`));
-  const extraNotes = [goal.extraNotes, ...debriefQs].filter(Boolean).join('\n');
-  return { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes, interviewType: 'mixed', questionCount: 6, ...extra };
+function GoalMenu({ goal }: { goal: Goal }) {
+  const [open, setOpen] = useState(false);
+  const [asking, setAsking] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.goal-menu')) setOpen(false);
+    };
+    document.addEventListener('click', close);
+    return () => document.removeEventListener('click', close);
+  }, [open]);
+  const archive = () => {
+    setOpen(false);
+    const on = !goal.archivedAt;
+    setGoalArchived(goal.id, on);
+    if (on) {
+      toast('목표를 보관했어요', '목표 목록 아래에서 다시 꺼낼 수 있어요', { ms: 5000, action: { label: '되돌리기', run: () => setGoalArchived(goal.id, false) } });
+      go('goals');
+    }
+  };
+  const remove = () => {
+    setAsking(false);
+    cancelPrep(goal.id);
+    const removed = removeGoal(goal.id);
+    go('goals');
+    if (removed) toast('목표를 지웠어요', `${goal.company} ${goal.role}`, { ms: 6000, action: { label: '되돌리기', run: () => restoreGoal(removed) } });
+  };
+  return (
+    <div className="goal-menu">
+      <button className="icon-btn btn btn--ghost btn--sm" aria-label="목표 메뉴" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <MoreHorizontal size={20} />
+      </button>
+      {open && (
+        <div className="goal-menu-list" role="menu">
+          <button role="menuitem" onClick={archive}>
+            <Archive size={17} /> {goal.archivedAt ? '보관 풀기' : '보관하기'}
+          </button>
+          <button
+            role="menuitem"
+            className="danger"
+            onClick={() => {
+              setOpen(false);
+              setAsking(true);
+            }}
+          >
+            <Trash2 size={17} /> 목표 지우기
+          </button>
+        </div>
+      )}
+      {asking && (
+        <Dialog backdrop="sheet-wrap" className="sheet confirm-sheet" label="목표 지우기" onClose={() => setAsking(false)} closeOnBackdrop>
+          <span className="sheet-grip" aria-hidden />
+          <h2>{goal.company} 목표를 지울까요?</h2>
+          <p className="muted">회사 알아본 내용, 비교 결과, 담은 과제가 함께 지워져요. 모의면접 기록은 남아요.</p>
+          <div className="sheet-actions">
+            <DialogCloseButton className="btn btn--ghost grow">그만두기</DialogCloseButton>
+            <button className="btn btn--danger grow" onClick={remove}>
+              지우기
+            </button>
+          </div>
+        </Dialog>
+      )}
+    </div>
+  );
 }
 
-function ResearchStage({ goal, onDone, onPosting, onNext }: { goal: Goal; onDone: (r: NonNullable<Goal['research']>) => void; onPosting: (text: string) => void; onNext: () => void }) {
+// ───────── ① 회사 알아보기 ─────────
+
+/** 목표에 담긴 공고 본문. 펼쳐서 보고, 여러 직무가 섞였으면 고친다 */
+function PostingBox({ goal, onPosting }: { goal: Goal; onPosting: (text: string) => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(goal.postingText);
+  const [changed, setChanged] = useState(false);
+  const prep = usePrep(goal.id);
+  const save = () => {
+    onPosting(text.trim());
+    setEditing(false);
+    setChanged(text.trim() !== goal.postingText.trim());
+  };
+  return (
+    <details className="posting-box">
+      <summary>
+        <span>가져온 공고</span>
+        <span className="muted small">{goal.postingText.length.toLocaleString()}자</span>
+        <ChevronDown size={18} className="posting-chev" />
+      </summary>
+      {editing ? (
+        <>
+          <p className="small muted">다른 직무 내용이 섞였으면 지우고, 빠진 요건이 있으면 넣어 주세요.</p>
+          <textarea rows={10} value={text} onChange={(e) => setText(e.target.value)} />
+          <div className="row">
+            <button className="btn btn--primary btn--sm" disabled={!text.trim()} onClick={save}>
+              저장하기
+            </button>
+            <button
+              className="btn btn--ghost btn--sm"
+              onClick={() => {
+                setText(goal.postingText);
+                setEditing(false);
+              }}
+            >
+              그만두기
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <pre className="posting-text">{goal.postingText}</pre>
+          <button
+            className="btn btn--sm"
+            onClick={() => {
+              setText(goal.postingText);
+              setEditing(true);
+            }}
+          >
+            고치기
+          </button>
+        </>
+      )}
+      {changed && goal.roadmap && !prep.step && (
+        <div className="note small">
+          공고를 고쳤어요. 다시 비교하면 바뀐 요건으로 맞춰 봐요.{' '}
+          <button
+            className="link-btn"
+            onClick={() => {
+              setChanged(false);
+              void runPrep(goal.id, 'compare');
+            }}
+          >
+            다시 비교하기
+          </button>
+        </div>
+      )}
+    </details>
+  );
+}
+
+
+function ResearchStage({ goal, onPosting, onNext }: { goal: Goal; onPosting: (text: string) => void; onNext: () => void }) {
   const [paste, setPaste] = useState('');
-  const [settings] = useSettings();
-  const j = useJourney();
-  const { busy, error, run, cancel } = useBusy();
-  const research = () => run(async (signal) => onDone(await api.research(settings.provider, targetOf(goal), digestProfile(j.profile), signal)));
-  if (busy) return <Waiting text={`${goal.company}의 채용 페이지와 공고를 살펴보고 있어요. 1~2분 걸려요.`} onCancel={() => cancel()} />;
+  // 조사는 화면과 따로 돈다 (단계를 접거나 다른 화면에 가도 이어진다)
+  const prep = usePrep(goal.id);
+  const error = prep.error;
+  const research = () => {
+    // 붙여 넣은 공고가 있으면 함께 저장하고 알아본다
+    if (!goal.postingText.trim() && paste.trim().length > 20) onPosting(paste.trim());
+    void runPrep(goal.id, goal.research ? 'research' : undefined);
+  };
+  if (prep.step === 'research')
+    return <Waiting text={`${goal.company}의 채용 페이지와 공고를 살펴보고 있어요. 1~2분 걸려요. 끝나면 내 경험과 비교까지 이어서 해 둘게요. 다른 화면에 가 있어도 괜찮아요.`} onCancel={() => cancelPrep(goal.id)} />;
   return (
     <>
       {error && <div className="alert">{error}</div>}
+      {!!goal.postingText.trim() && <PostingBox goal={goal} onPosting={onPosting} />}
       {goal.research ? (
         <>
           <InsightView insight={goal.research} company={goal.company} />
@@ -197,11 +360,6 @@ function ResearchStage({ goal, onDone, onPosting, onNext }: { goal: Goal; onDone
                 )}
               </p>
               <textarea rows={4} value={paste} placeholder="공고 본문을 붙여 넣어 주세요" onChange={(e) => setPaste(e.target.value)} />
-              {paste.trim().length > 20 && (
-                <button className="btn btn--sm" onClick={() => onPosting(paste.trim())}>
-                  공고 저장하기
-                </button>
-              )}
             </div>
           )}
           <button className="btn btn--primary" onClick={research}>
@@ -221,28 +379,19 @@ function cardSummary(c: Experience) {
   return [c.situation, c.action, c.result].filter(Boolean).join(' / ').slice(0, 300);
 }
 
-function CompareStage({ goal, cards, onDone }: { goal: Goal; cards: Experience[]; onDone: (roadmap: NonNullable<Goal['roadmap']>, quests: Quest[]) => void }) {
-  const [settings] = useSettings();
-  const j = useJourney();
-  const { busy, error, run, cancel } = useBusy();
+function CompareStage({ goal, cards }: { goal: Goal; cards: Experience[] }) {
+  const prep = usePrep(goal.id);
+  const error = prep.error;
   if (!goal.research) return <p className="muted">회사부터 알아보면 비교할 수 있어요.</p>;
-  const compare = () =>
-    run(async (signal) => {
-      const plan = await api.roadmap(
-        {
-          provider: settings.provider,
-          goal: { company: goal.company, role: goal.role, postingText: goal.postingText },
-          insight: goal.research!,
-          cards: cards.map((c) => ({ title: c.title, summary: cardSummary(c) })),
-          weaknesses: topWeaknesses(j.weakness, 3).map((w) => w.label),
-        },
-        signal,
-      );
-      const { roadmap, quests } = finalizeRoadmap(plan, goal, cards, uid);
-      onDone(roadmap, quests);
-    });
-  if (busy) return <Waiting text="공고 요건과 내 경험 카드를 하나씩 맞춰 보고 있어요. 1~2분 걸려요." onCancel={() => cancel()} />;
+  const compare = () => void runPrep(goal.id, 'compare');
+  if (prep.step === 'compare') return <Waiting text="공고 요건과 내 경험 카드를 하나씩 맞춰 보고 있어요. 1~2분 걸려요. 다른 화면에 가 있어도 괜찮아요." onCancel={() => cancelPrep(goal.id)} />;
   const titleOf = (id: string) => cards.find((c) => c.id === id)?.title;
+  // 공고로 만든 목표면, 공고 목록에서 보여 준 "살릴 수 있는 경험"을 여기서도 이어 보여 준다
+  const strength = goal.posting ? experienceFor({ role: goal.role, skills: goal.posting.skills ?? [], postingText: goal.postingText }, cards) : null;
+  const findFor = () => {
+    setReturnGoal(goal.id);
+    go('me/discover');
+  };
   return (
     <>
       {error && <div className="alert">{error}</div>}
@@ -253,7 +402,15 @@ function CompareStage({ goal, cards, onDone }: { goal: Goal; cards: Experience[]
       )}
       {goal.roadmap ? (
         <>
+          {strength && (
+            <p className="strength-line">
+              <Sparkles size={15} /> "{strength.title}" 경험을 살릴 수 있어요
+            </p>
+          )}
           <p className="muted small">공고 문장이 실제로 원하는 것을 풀어 보고, 내 경험과 맞춰 봤어요.</p>
+          {!goal.roadmap.gaps.some((g) => g.tier === 'required') && goal.roadmap.gaps.length > 0 && (
+            <p className="small muted">공고에 자격요건이 따로 적혀 있지 않아 모두 권장으로 보여 드려요.</p>
+          )}
           <ul className="gaps">
             {goal.roadmap.gaps.map((g) => (
               <li key={g.target} className={`gap gap--${g.coverage}`}>
@@ -266,7 +423,12 @@ function CompareStage({ goal, cards, onDone }: { goal: Goal; cards: Experience[]
                 {g.cardIds.length > 0 ? (
                   <div className="small">내 경험: {g.cardIds.map(titleOf).filter(Boolean).join(', ')}</div>
                 ) : (
-                  <div className="small muted">아직 보여 줄 경험이 없어요</div>
+                  <div className="gap-empty">
+                    <span className="small muted">아직 보여 줄 경험이 없어요</span>
+                    <button className="btn btn--sm" onClick={findFor}>
+                      이 요건에 맞는 경험 찾기
+                    </button>
+                  </div>
                 )}
               </li>
             ))}
@@ -281,6 +443,48 @@ function CompareStage({ goal, cards, onDone }: { goal: Goal; cards: Experience[]
         </button>
       )}
     </>
+  );
+}
+
+// ───────── ④ 면접 연습: 알고 있는 질문 ─────────
+
+/** 후기나 지인에게 들은 질문. 모의면접 질문에 함께 들어간다 */
+function KnownQuestions({ goal, onSave }: { goal: Goal; onSave: (text: string) => void }) {
+  const [text, setText] = useState(goal.extraNotes);
+  const [saved, setSaved] = useState(false);
+  const dirty = text.trim() !== goal.extraNotes.trim();
+  const save = () => {
+    if (!dirty) return;
+    onSave(text.trim());
+    setSaved(true);
+  };
+  const count = goal.extraNotes.split('\n').filter((l) => l.trim()).length;
+  return (
+    <details className="known-qs" open={!!goal.extraNotes.trim() || undefined}>
+      <summary>
+        <span>알고 있는 질문</span>
+        <span className="muted small">{count ? `${count}개` : '선택'}</span>
+        <ChevronDown size={18} className="posting-chev" />
+      </summary>
+      <p className="small muted">면접 후기나 들은 질문이 있으면 한 줄에 하나씩 적어 주세요. 모의면접에 함께 나와요.</p>
+      <textarea
+        rows={3}
+        value={text}
+        placeholder="우리 회사에 지원한 이유는 무엇인가요?"
+        onChange={(e) => {
+          setText(e.target.value);
+          setSaved(false);
+        }}
+        onBlur={save}
+      />
+      {dirty ? (
+        <button className="btn btn--sm" onClick={save}>
+          저장하기
+        </button>
+      ) : (
+        saved && <span className="small muted">저장했어요</span>
+      )}
+    </details>
   );
 }
 
@@ -479,7 +683,7 @@ function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDone: (pat
   if (q.category === 'practice')
     return (
       <p className="small muted">
-        담은 뒤에 이 회사 모의면접을 한 번 하면 자동으로 끝나요.
+        담은 뒤에 이 회사 모의면접에서 세 문항 이상 답하면 끝나요. 고칠 점을 겨냥한 과제는 그 점이 다시 나오지 않아야 끝나요.
       </p>
     );
 

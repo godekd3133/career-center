@@ -15,6 +15,7 @@ import type {
   SpeechMetrics,
   PostingFromImage,
 } from '@cc/core';
+import { PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 
 
 /** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
@@ -66,11 +67,20 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
   if (signal?.aborted) ctrl.abort();
   else signal?.addEventListener('abort', onAbort, { once: true });
   try {
-    const res = await send(path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), signal: ctrl.signal });
+    // 커리어센터 AI는 이 기기의 구독 이용권으로 주간 사용량을 센다
+    const ours = (body as { provider?: ProviderId })?.provider === 'anthropic-api';
+    const pass = ours ? storedPass() : null;
+    const headers: Record<string, string> = { 'content-type': 'application/json', ...(pass ? { 'x-cc-pass': pass } : {}) };
+    const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
+    if (ours) window.dispatchEvent(new Event(PLAN_EVENT));
     // 본문을 읽다 끊기면 json()이 빈 값으로 끝나므로 여기서 다시 확인한다
     if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
-    if (!res.ok) throw new Error((data as { error?: string }).error || statusMessage(res.status));
+    if (!res.ok) {
+      const { error, code } = data as { error?: string; code?: string };
+      if (code === 'tired' || code === 'need-plan') window.dispatchEvent(new CustomEvent(TIRED_EVENT, { detail: code }));
+      throw new Error(error || statusMessage(res.status));
+    }
     return data as T;
   } catch (err) {
     if (timedOut && !signal?.aborted) throw new Error(timeoutMessage(timeoutMs));
@@ -92,8 +102,8 @@ export const api = {
     post<PostingFromImage>('/api/posting-image', { provider, company, role, images: images.slice(0, 6) }, signal),
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal) =>
     post<CompanyInsight>('/api/research', { provider, target, profileDigest }, signal, LONG_TIMEOUT_MS),
-  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal) =>
-    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses }, signal),
+  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = []) =>
+    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps }, signal),
   discovery: (args: { provider: ProviderId; messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }, signal?: AbortSignal) =>
     post<DiscoveryTurn>('/api/discovery', args, signal),
   roadmap: (args: { provider: ProviderId; goal: { company: string; role: string; postingText: string }; insight: CompanyInsight; cards: { title: string; summary: string }[]; weaknesses: string[] }, signal?: AbortSignal) =>

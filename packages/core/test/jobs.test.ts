@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { careerOf, cleanTitle, dedupeJobs, postingPeriod, sizeHint, sortJobs, filled, isGoalJob, roleKeyword, roleTitle, seniorTitle, withExperienceReason, withJosa, dday, minYears, rankJobs, scoreJob, type JobInterest, type JobPosting } from '../src/index.ts';
+import { careerOf, interestQueries, cleanTitle, dedupeJobs, postingPeriod, sizeHint, sortJobs, filled, isGoalJob, roleKeyword, roleTitle, seniorTitle, withExperienceReason, withJosa, dday, minYears, rankJobs, scoreJob, type JobInterest, type JobPosting } from '../src/index.ts';
 
 const now = new Date('2026-10-16T12:00:00+09:00');
 const job = (over: Partial<JobPosting>): JobPosting => ({
@@ -130,9 +130,25 @@ test('scoreJob: 영문 직무도 조사 없이 자연스러운 이유', () => {
 
 test('isGoalJob: 목표로 만든 공고는 원문 주소나 회사와 직무로 알아본다', () => {
   const posting = job({ company: '(주)넥슨', role: '[신입] Java/Spring 웹 개발자', url: 'https://ex.com/1' });
+  // 다른 사이트에 올라온 같은 공고
   assert.ok(isGoalJob(posting, [{ company: '넥슨', role: 'Java/Spring 웹 개발자', posting: { source: 'x', url: 'https://ex.com/9', deadline: null } }]));
-  assert.ok(isGoalJob(posting, [{ company: '다른 회사', role: '디자이너', posting: { source: 'x', url: 'https://ex.com/1', deadline: null } }]));
+  // 같은 주소, 같은 직무
+  assert.ok(isGoalJob(posting, [{ company: '넥슨', role: 'Java/Spring 웹 개발자', posting: { source: 'x', url: 'https://ex.com/1', deadline: null } }]));
   assert.ok(!isGoalJob(posting, [{ company: '넥슨', role: '게임 기획자' }]));
+});
+
+test('isGoalJob: 같은 공고의 다른 직무, 신입과 경력은 따로 만든다', () => {
+  const goal = { company: '넥슨', role: '서버 개발자', posting: { source: 'x', url: 'https://ex.com/1', deadline: null, role: '[신입] 서버 개발자', career: '신입' } };
+  // 그림 공고에서 다른 직무를 고른 경우 (주소는 같다)
+  assert.ok(!isGoalJob(job({ company: '넥슨', role: '클라이언트 개발자', url: 'https://ex.com/1' }), [goal]));
+  // 직무 키워드만 같은 다른 직무
+  assert.ok(!isGoalJob(job({ company: '넥슨', role: '서버 개발자 (게임 플랫폼)', url: 'https://ex.com/2' }), [goal]));
+  // 신입 공고로 만든 목표가 있어도 경력 공고는 따로
+  assert.ok(!isGoalJob(job({ company: '넥슨', role: '[경력] 서버 개발자', url: 'https://ex.com/3', career: '경력 3년 이상' }), [goal]));
+  // 같은 신입 공고가 다른 사이트에 올라온 경우는 같은 목표
+  assert.ok(isGoalJob(job({ company: '(주)넥슨', role: '[신입] 서버 개발자', url: 'https://ex.com/4', career: '신입' }), [goal]));
+  // 경력 무관은 갈리지 않는다
+  assert.ok(isGoalJob(job({ company: '넥슨', role: '서버 개발자', url: 'https://ex.com/5', career: '경력무관' }), [goal]));
 });
 
 test('roleTitle: 앞 꼬리표만 뗀다', () => {
@@ -197,4 +213,30 @@ test('경력 조건: 사이트 값과 제목 중 엄격한 쪽, 직무가 안 �
   assert.ok(scoreJob(job('브랜드커뮤니케이션팀 인바운드 영업'), sales).score < 20, '팀 이름의 커뮤니케이션은 기술로 치지 않는다');
   assert.equal(dedupeJobs([job('[버즈빌] Analytics Engineer (경력 5년 이상)', { id: 'a', company: 'Buzzvil' }), job('Analytics Engineer', { id: 'b', company: '버즈빌' })]).length, 1);
   assert.equal(dedupeJobs([job('백엔드(결제)', { id: 'a' }), job('백엔드(정산)', { id: 'b' })]).length, 2);
+});
+
+test('직무 다른 이름, 경력무관과 연차 범위, 태그만 맞는 공고, 회사 이름 앞붙음 중복', () => {
+  const job = (role: string, extra: Partial<JobPosting> = {}): JobPosting => ({ id: role, company: 'A', role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false, ...extra });
+  const be = { roles: ['백엔드 개발'], skills: ['Java'], careerStage: 'junior' } as JobInterest;
+  assert.ok(scoreJob(job('Back-end Developer (주니어)'), be).score >= 45);
+  assert.ok(scoreJob(job('카카오모빌리티 서버 개발자'), be).score >= 45);
+  assert.equal(careerOf('', '영업관리 채용 (경력무관)'), '경력무관');
+  assert.equal(careerOf('', 'Data Scientist 3-7년'), '3년↑');
+  const da = { roles: ['데이터 분석'], skills: ['SQL'], careerStage: 'new-grad' } as JobInterest;
+  assert.ok(scoreJob(job('데이터 라벨링 알바', { fields: ['데이터 분석가'] }), da).score < 20);
+  assert.ok(scoreJob(job('콘텐츠 운영', { fields: ['데이터 분석가'] }), da).score < 20, '분류 태그만 맞으면 낮게');
+  assert.ok(scoreJob(job('데이터분석 신입'), da).score >= 45, '띄어쓰기가 달라도');
+  const sales = { roles: ['영업관리'], skills: ['엑셀'], careerStage: 'new-grad' } as JobInterest;
+  assert.ok(!scoreJob(job('영업부문 신입', { company: '(주)엑셀바이오', postingText: '(주)엑셀바이오에서 함께할 분' }), sales).reasons.some((r) => r.includes('엑셀')));
+  assert.equal(dedupeJobs([job('[공동체] 카카오모빌리티 백엔드 개발자', { id: 'a', company: '카카오모빌리티' }), job('백엔드 개발자', { id: 'b', company: '카카오모빌리티' })]).length, 1);
+  assert.deepEqual(interestQueries({ roles: ['데이터 분석'], skills: [], careerStage: '', location: '' } as JobInterest).slice(0, 2), ['데이터 분석', '데이터분석']);
+});
+
+test('해외 근무 공고는 추천하지 않는다', () => {
+  const j = (role: string, location: string, source = '') => ({ id: role, company: 'A', role, location, employment: '', career: '', fields: [], skills: [], source, url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false }) as JobPosting;
+  const da: JobInterest = { roles: ['데이터 분석'], skills: [], careerStage: 'new-grad', location: '' };
+  assert.equal(scoreJob(j('ANALYTICS ENGINEER*IN (m/w/d)', 'Hamburg', 'Arbeitnow'), da).score, 0);
+  assert.equal(scoreJob(j('Data Analyst', 'Berlin'), da).score, 0);
+  assert.ok(scoreJob(j('Data Analyst', '서울'), da).score > 0);
+  assert.ok(scoreJob(j('Data Analyst', 'Seoul, South Korea'), da).score > 0);
 });

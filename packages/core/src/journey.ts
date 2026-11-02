@@ -50,8 +50,21 @@ export interface Goal {
   /** 면접 시작 시각 HH:MM (알림 계산용) */
   interviewTime?: string;
   /** 공고에서 골랐다면 출처, 원문 링크, 마감일 */
-  posting?: { source: string; url: string; deadline: string | null; location?: string };
+  posting?: {
+    source: string;
+    url: string;
+    deadline: string | null;
+    location?: string;
+    /** 공고에 적힌 직무 이름 그대로 ([신입] 같은 꼬리표 포함). 같은 공고인지 가릴 때 쓴다 */
+    role?: string;
+    /** 공고의 경력 칸 (신입, 경력 3년 이상 등) */
+    career?: string;
+    /** 공고에 적힌 기술. 내 경험 카드와 이어 볼 때 쓴다 */
+    skills?: string[];
+  };
   createdAt: string;
+  /** 보관한 시각. 보관한 목표는 목록 아래로 내리고 오늘 할 일에서 뺀다 */
+  archivedAt?: string;
   research?: CompanyInsight;
   roadmap?: Roadmap;
   reverseQuestions?: { question: string; why: string; picked: boolean }[];
@@ -60,6 +73,23 @@ export interface Goal {
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
   debates?: { id: string; date: string; topic: string; score: number }[];
   debriefs?: Debrief[];
+  /** 서류를 냈는지. 공고 마감 안내는 지원하기 전까지만 한다 */
+  application?: { status: 'applied' | 'skipped'; at: string };
+}
+
+/**
+ * 서류 마감 안내. 공고에서 고른 목표의 마감일까지 남은 날과 그날 할 일.
+ * 지원했다고 표시했거나, 면접 날짜가 잡혔거나(서류는 지났다), 마감일을 모르면 null.
+ */
+export function deadlineGuide(goal: Goal, today = new Date()): { daysLeft: number; title: string; detail: string } | null {
+  const deadline = goal.posting?.deadline;
+  if (!deadline || goal.application || goal.interviewDate) return null;
+  const left = daysUntil(deadline, today);
+  if (left < 0) return { daysLeft: left, title: `${goal.company} 서류 마감이 지났어요`, detail: '지원했나요? 표시해 두면 다음 할 일을 알려 드려요.' };
+  if (left === 0) return { daysLeft: 0, title: `오늘 ${goal.company} 서류 마감`, detail: '마감 시각 전에 제출하고, 냈다면 지원했다고 표시해 주세요.' };
+  if (left <= 2) return { daysLeft: left, title: `서류 마감 D-${left} 제출 마무리`, detail: `${goal.company} 자소서를 마지막으로 읽고 미리 제출해 두세요. 마감 날은 접속이 몰려요.` };
+  if (left <= 7) return { daysLeft: left, title: `서류 마감 D-${left} 자소서 다듬기`, detail: `${goal.company} 공고의 자격요건에 맞춰 자소서와 이력서를 다듬어요.` };
+  return { daysLeft: left, title: `서류 마감 D-${left}`, detail: '마감 전에 자소서를 이 공고에 맞춰 다듬어 두세요.' };
 }
 
 export interface EveCard {
@@ -647,7 +677,7 @@ export function growthLevel(s: GrowthStats): GrowthLevel {
 // ───────── 오늘 할 일 ─────────
 
 export interface TodayTask {
-  kind: 'profile' | 'discovery' | 'goal' | 'research' | 'roadmap' | 'quest' | 'interview' | 'practice' | 'debrief' | 'daily' | 'dday';
+  kind: 'profile' | 'discovery' | 'goal' | 'research' | 'roadmap' | 'quest' | 'interview' | 'practice' | 'debrief' | 'daily' | 'dday' | 'deadline';
   title: string;
   detail: string;
   href: string;
@@ -655,6 +685,8 @@ export interface TodayTask {
   date?: string;
   /** D-day 할 일만: 제목에서 D-n을 뺀 단계 이름 */
   step?: string;
+  /** 햄스터가 오늘 화면 말풍선으로 할 말. 없으면 종류에 맞는 기본 말 */
+  say?: string;
 }
 
 export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean }): TodayTask[] {
@@ -683,6 +715,11 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     if (plan?.todayStep && plan.daysLeft <= 7) {
       tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
+  }
+  // 서류 마감이 일주일 안이거나 지났는데 지원 표시가 없으면 먼저 알린다
+  for (const g of goals) {
+    const d = deadlineGuide(g);
+    if (d && d.daysLeft <= 7) tasks.unshift({ kind: 'deadline', title: d.title, detail: d.detail, href: `#/goal/${g.id}` });
   }
   // 면접 날이 지났는데 복기가 없으면 먼저 권한다
   const today = localDay();
@@ -831,6 +868,14 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null }
     if (d.getTime() > now.getTime() && d.getTime() < week) out.push({ id, at: d.toISOString(), title, body, url });
   };
   for (const g of goals) {
+    // 서류 마감: 3일 전, 전날 저녁, 당일 아침 (지원 표시를 하면 그만 알린다)
+    const deadline = g.posting?.deadline;
+    if (deadline && !g.application && !g.interviewDate) {
+      const url = `/#/goal/${g.id}`;
+      push(`doc3-${g.id}`, at(deadline, '20:00', -3 * 24 * 60), `${g.company} 서류 마감 3일 전`, '자격요건에 맞춰 자소서를 한 번 더 다듬어 봐요.', url);
+      push(`doc1-${g.id}`, at(deadline, '20:00', -24 * 60), `내일 ${g.company} 서류 마감이에요`, '오늘 밤에 미리 제출해 두면 마음이 편해요.', url);
+      push(`doc0-${g.id}`, at(deadline, '09:00'), `오늘 ${g.company} 서류 마감`, '마감 시각 전에 제출하고, 냈다면 앱에 표시해 주세요.', url);
+    }
     if (!g.interviewDate) continue;
     const time = g.interviewTime || '10:00';
     const url = `/#/goal/${g.id}`;
@@ -880,17 +925,17 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
   const steps = all.filter((s) => s.offset <= Math.max(7, daysLeft));
   // 오늘 할 일: 남은 날보다 같거나 큰 단계 중 아직 안 한 가장 이른 것
   // 면접 당일에는 밀린 준비 대신 워밍업만 (그날 할 수 있는 일)
-  const todayStep =
-    daysLeft === 0
-      ? (steps.find((s) => s.offset === 0) ?? null)
-      : (steps.filter((s) => s.offset >= daysLeft && !s.done).sort((a, b) => b.offset - a.offset)[0] ?? null);
+  // 전날과 당일은 그날의 단계부터 (전날엔 핵심 카드, 당일엔 워밍업). 그 전에는 밀린 일 중 가장 이른 것
+  const own = daysLeft <= 1 ? steps.find((s) => s.offset === daysLeft && (!s.done || daysLeft === 0)) : undefined;
+  const todayStep = own ?? (daysLeft === 0 ? null : (steps.filter((s) => s.offset >= daysLeft && !s.done).sort((a, b) => b.offset - a.offset)[0] ?? null));
   return { daysLeft, steps, todayStep };
 }
 
 /** 면접 당일 워밍업 질문 세 개 */
 export function warmupQuestions(goal: Goal, sessions: InterviewSession[], cards: Experience[], weakness: WeaknessMap): InterviewQuestion[] {
   const eve = buildEveCard(goal, cards, sessions, weakness);
-  const expected = eve.expected[0] ?? '우리 회사에서 가장 하고 싶은 일은 무엇인가요?';
+  // 자기소개와 지원 동기는 앞에서 묻으니, 그와 겹치지 않는 예상 질문을 고른다
+  const expected = eve.expected.find((q) => !/자기\s?소개|지원\s?(동기|이유)|왜 지원/.test(q)) ?? '우리 회사에서 가장 하고 싶은 일은 무엇인가요?';
   const base = { traitsProbed: [], fromPastQuestion: false, askedBy: null };
   return [
     { ...base, id: 'w1', text: ANSWER_KIND.intro30.question, category: 'intro', intent: '첫인상 30초', timeLimitSec: 30, basis: '오늘 면접 첫 질문이 될 가능성이 커요' },

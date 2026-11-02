@@ -17,8 +17,8 @@ test('같은 회사와 계열사는 남기고, 이름만 비슷한 다른 회사
 
 test('회사 채용 사이트 검색어: 직무 이름을 조금 넓힌다', async () => {
   const { careerTerms } = await import('../src/yio.ts');
-  assert.deepEqual(careerTerms(['영업관리']), ['영업관리', '영업']);
-  assert.deepEqual(careerTerms(['백엔드 개발자']), ['백엔드 개발자', '백엔드']);
+  assert.deepEqual(careerTerms(['영업관리']), ['영업관리', '영업', 'sales operations', 'sales ops']);
+  assert.deepEqual(careerTerms(['백엔드 개발자']), ['백엔드 개발자', '백엔드', 'backend', 'back-end']);
 });
 
 test('외국계는 한국 법인 이름만 같은 회사로 본다', () => {

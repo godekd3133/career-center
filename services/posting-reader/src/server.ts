@@ -2,7 +2,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { timingSafeEqual } from 'node:crypto';
 import { isUsable, postingFromHtml, siteOf, toPostingText, type Posting } from './extract.ts';
 import { politeGet, ReadError, USER_AGENT } from './fetcher.ts';
-import { companyOf } from './homepage.ts';
+import { companyByName, companyOf } from './homepage.ts';
 import { companyCareerDetail, companyCareerJobs, groupCareerJobs, type SiteGroup } from './careers/index.ts';
 import './careers/sites.ts';
 
@@ -16,7 +16,8 @@ import './careers/sites.ts';
  *   GET /v1/company-jobs?company=<회사 이름>  그 그룹 채용 사이트에 지금 열린 공고
  *   GET /v1/company-job?id=<사이트id-원래id>  그 공고 한 건의 본문 { detail: { text, images } }
  *   GET /v1/career-jobs?group=<대기업|공공기관|외국계|스타트업>&q=<검색어>  여러 채용 사이트의 열린 공고를 한꺼번에
- *   GET /v1/homepage?url=<공고 주소>  공고를 낸 회사의 공식 홈페이지와 규모 { homepage, size, employees }
+ *   GET /v1/homepage?url=<공고 주소>  공고를 낸 회사의 공식 홈페이지, 로고, 규모 { homepage, logo, size, employees }
+ *   GET /v1/company?name=<회사 이름>  회사 이름으로 찾은 홈페이지, 로고, 규모 (공고 주소가 없거나 읽을 수 없는 사이트일 때)
  */
 
 const TOKEN = process.env.READER_TOKEN || '';
@@ -77,7 +78,7 @@ async function read(url: string): Promise<Posting & { postingText: string }> {
 const server = createServer(async (req, res) => {
   const u = new URL(req.url ?? '/', 'http://local');
   if (req.method === 'GET' && u.pathname === '/health') return send(res, 200, { ok: true, agent: USER_AGENT });
-  if (req.method !== 'GET' || (u.pathname !== '/v1/posting' && u.pathname !== '/v1/homepage' && u.pathname !== '/v1/company-jobs' && u.pathname !== '/v1/company-job' && u.pathname !== '/v1/career-jobs')) return send(res, 404, { error: '없는 주소예요.' });
+  if (req.method !== 'GET' || (u.pathname !== '/v1/posting' && u.pathname !== '/v1/homepage' && u.pathname !== '/v1/company' && u.pathname !== '/v1/company-jobs' && u.pathname !== '/v1/company-job' && u.pathname !== '/v1/career-jobs')) return send(res, 404, { error: '없는 주소예요.' });
   if (!authorized(req)) return send(res, 401, { error: '인증이 필요해요.' });
   if (u.pathname === '/v1/career-jobs') {
     const g = u.searchParams.get('group') ?? '';
@@ -117,13 +118,14 @@ const server = createServer(async (req, res) => {
       return send(res, status, body);
     }
   }
-  if (u.pathname === '/v1/homepage') {
-    const url = (u.searchParams.get('url') ?? '').slice(0, 600);
-    const key = `home:${url}`;
+  if (u.pathname === '/v1/homepage' || u.pathname === '/v1/company') {
+    const byName = u.pathname === '/v1/company';
+    const arg = (u.searchParams.get(byName ? 'name' : 'url') ?? '').slice(0, byName ? 80 : 600);
+    const key = `${byName ? 'co' : 'home'}:${arg}`;
     const hit = cache.get(key);
     if (hit && Date.now() - hit.at < CACHE_MS * 7) return send(res, hit.status, hit.value);
     try {
-      const body = await companyOf(url);
+      const body = byName ? await companyByName(arg) : await companyOf(arg);
       cache.set(key, { at: Date.now(), value: body, status: 200 });
       return send(res, 200, body);
     } catch (e) {

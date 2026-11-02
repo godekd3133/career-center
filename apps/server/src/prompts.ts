@@ -26,9 +26,9 @@ ${
 - caveats에는 정보가 오래되었거나 추정인 부분을 적으세요.`;
 }
 
-export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = []): string {
+export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = [], gaps: string[] = []): string {
   return `아래 정보로 실제 1차 면접처럼 질문 ${count}개를 만드세요.
-${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')} — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.\n` : ''}
+${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')} — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.\n` : ''}${target.jobPostingText ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${target.jobPostingText.slice(0, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')} — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).\n` : ''}
 회사: ${target.company} / 직무: ${target.role} / 면접 유형: ${target.interviewType}
 [조사 결과]
 ${JSON.stringify(insight).slice(0, 12000)}
@@ -37,7 +37,7 @@ ${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지
 규칙:
 - 첫 질문은 자기소개(category=intro, timeLimitSec 60~90).
 - 한 질문에는 하나만 물으세요. "~했나요? 그리고 ~는요?"처럼 두 가지를 묶지 마세요.
-- 기출 질문이 있으면 최소 ${Math.min(2, insight.pastQuestions.length)}개는 그것을 바탕으로 하고 fromPastQuestion=true.
+- 기출 질문이 있으면 최소 ${Math.min(2, insight.pastQuestions.length)}개는 그것을 바탕으로 하고 fromPastQuestion=true. 다만 다른 직무 면접에서 나온 기출(직무 지식이 전혀 다른 것)은 쓰지 마세요.
 - 인재상 키워드마다 그것을 확인하는 질문이 하나 이상 있게 하고 traitsProbed에 적으세요.
 - 지원자 정보가 있으면 구체적인 경험을 짚어 묻는 질문을 넣으세요 (예: "OO 프로젝트에서 ~하셨는데").
 - 면접 유형이 technical이면 직무 지식 질문 비중을 높이세요.

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { familiesOf, motivationExample, ONBOARDING_STEPS, ROLE_FAMILIES, toolSuggestions } from '../src/index.ts';
+import { applyOnboardingAnswer, digestProfile, familiesOf, motivationExample, ONBOARDING_STEPS, ROLE_FAMILIES, situationTask, toolSuggestions, type Profile } from '../src/index.ts';
 
 test('직군: 개발 말고도 영업관리 같은 직무를 고를 수 있다', () => {
   const sales = ROLE_FAMILIES.find((f) => f.id === 'sales')!;
@@ -18,4 +18,25 @@ test('추천: 고른 직무의 직군에 맞는 도구와 예시 문장', () => 
   assert.ok(toolSuggestions(['영업관리', '백엔드 개발']).includes('Git'));
   assert.match(motivationExample(['영업관리']), /영업/);
   assert.equal(toolSuggestions(['직접 쓴 직무']).length, 0);
+});
+
+test('상황: 고른 상황이 프로필에 들어가고 AI에게 넘기는 요약에도 보인다', () => {
+  const step = ONBOARDING_STEPS.find((s) => s.id === 'situation')!;
+  assert.equal(step.kind, 'single');
+  const empty = { name: '', careerStage: '', desiredRoles: [], strengths: [], workStyle: [], motivation: '', experiences: [], skills: [], resumeText: '', portfolioText: '', updatedAt: '' } as Profile;
+  const p = applyOnboardingAnswer(empty, step, 'interview');
+  assert.equal(p.situation, 'interview');
+  assert.match(digestProfile(p), /면접 일정이 잡혀 있음/);
+});
+
+test('상황: 오늘 화면 첫 할 일은 상황을 따르고, 목표가 생기면 목표 여정에 맡긴다', () => {
+  assert.equal(situationTask('interview', [], false)?.href, '#/goal/new');
+  assert.equal(situationTask('searching', [], true)?.href, '#/jobs');
+  assert.equal(situationTask('searching', [], false)?.href, '#/goal/new');
+  // 막막하면 기본 순서(대화로 경험 찾기)를 그대로 둔다
+  assert.equal(situationTask('unsure', [], true), null);
+  assert.equal(situationTask(undefined, [], true), null);
+  assert.equal(situationTask('interview', [{ id: 'g1' }], true), null);
+  // 말풍선 문구에 가운뎃점을 쓰지 않는다
+  for (const t of [situationTask('interview', [], false), situationTask('searching', [], true), situationTask('searching', [], false)]) assert.ok(!`${t!.title}${t!.detail}${t!.say}`.includes('·'));
 });

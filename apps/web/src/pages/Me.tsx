@@ -54,6 +54,11 @@ export function MePage() {
           <span className="big-num">{comp.percent}%</span>
           <span className="muted small">{comp.missing.length ? `${comp.missing.length}개만 더 채우면 돼요` : '다 채웠어요'}</span>
         </a>
+        <a className="card card--link" href="#/me/plan">
+          <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <strong>커리어센터 구독</strong>
+          <span className="muted small">햄스터 힘과 한도 리셋권</span>
+        </a>
         <a className="card card--link" href="#/me/settings">
           <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>설정</strong>

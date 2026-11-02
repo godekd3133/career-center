@@ -6,10 +6,10 @@ export function DemoNote({ what = '회사에 맞춘 결과를 받아요' }: { wh
   const [settings] = useSettings();
   if (settings.provider !== 'demo') return null;
   return (
-    <a className="demo-note" href="#/me/settings">
+    <a className="demo-note" href="#/me/plan">
       <Sparkles size={16} />
       <span>
-        AI 기능은 AI 구독을 고른 뒤에 쓸 수 있어요. <b>AI를 고르면 {what}</b>
+        커리어센터 구독을 시작하거나 쓰고 있는 AI를 고르면 AI 기능을 쓸 수 있어요. <b>구독하면 {what}</b>
       </span>
     </a>
   );

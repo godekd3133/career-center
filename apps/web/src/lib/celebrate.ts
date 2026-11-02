@@ -4,11 +4,15 @@ export interface ToastMsg {
   id: number;
   text: string;
   sub?: string;
+  /** 토스트 안의 버튼 (되돌리기 등) */
+  action?: { label: string; run: () => void };
+  /** 떠 있는 시간(ms) */
+  ms?: number;
 }
 
 let seq = 0;
-export function toast(text: string, sub?: string) {
-  window.dispatchEvent(new CustomEvent<ToastMsg>('cc-toast', { detail: { id: ++seq, text, sub } }));
+export function toast(text: string, sub?: string, opts: Pick<ToastMsg, 'action' | 'ms'> = {}) {
+  window.dispatchEvent(new CustomEvent<ToastMsg>('cc-toast', { detail: { id: ++seq, text, sub, ...opts } }));
 }
 
 const COLORS = ['#7c5cff', '#ff7bac', '#ffc23d', '#2fc69c', '#4fb3ff', '#ff8a65'];

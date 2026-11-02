@@ -206,6 +206,56 @@ const roleHeads = (s: string) =>
     .map((w) => w.slice(0, 2))
     .filter((h) => !GENERIC.has(h));
 
+/**
+ * 같은 직무를 부르는 여러 이름. 검색(띄어쓰기가 다르면 다른 결과)과 점수, 회사 채용 사이트 찾기가 함께 쓴다.
+ * 맨 앞이 대표 이름.
+ */
+export const ROLE_SYNONYMS: string[][] = [
+  ['백엔드', 'backend', 'back-end', '서버 개발', '서버개발', 'server developer', 'server engineer'],
+  ['프론트엔드', 'frontend', 'front-end', '프론트 개발', '웹 프론트'],
+  ['데이터 분석', '데이터분석', 'data analyst', 'data analytics', '데이터 분석가', 'analytics'],
+  ['데이터 엔지니어', 'data engineer', '데이터엔지니어'],
+  ['마케팅', '마케터', 'marketing', 'marketer', '그로스 마케팅', '퍼포먼스 마케팅'],
+  ['영업관리', '영업 관리', '영업지원', '영업 지원', 'sales operations', 'sales ops'],
+  ['기술영업', '기술 영업', 'technical sales', 'sales engineer'],
+  ['서비스 기획', '서비스기획', '기획자', 'product manager', 'pm', 'po'],
+  ['인사', 'hr', '인사담당', 'people', '채용담당'],
+  ['회계', '재무회계', 'accounting', '경리'],
+  ['디자이너', 'designer', 'ui/ux', 'ux 디자인', 'ui 디자인', '프로덕트 디자이너'],
+  ['ai 엔지니어', 'ml engineer', 'machine learning', '머신러닝', 'ai engineer', '인공지능'],
+  ['데브옵스', 'devops', 'sre', '인프라 엔지니어'],
+  ['qa', '품질보증', 'test engineer', '테스트 엔지니어'],
+];
+const squashSpace = (s: string) => s.toLowerCase().replace(/[\s\-_/]/g, '');
+
+/** 직무 이름의 다른 이름들 (자기 자신 포함). 표에 없으면 자기 자신만 */
+export function roleSynonyms(role: string): string[] {
+  const r = squashSpace(role);
+  if (!r) return [];
+  const group = ROLE_SYNONYMS.find((g) => g.some((w) => squashSpace(w) === r || (r.length >= 3 && r.includes(squashSpace(w)) && squashSpace(w).length >= 3)));
+  return [...new Set([role.trim(), ...(group ?? [])])];
+}
+
+/** 공고 제목에 이 직무(또는 다른 이름)가 있는지. 띄어쓰기는 무시한다. 짧은 영어 이름(pm, hr, qa)은 낱말 경계로 */
+function titleHasRole(title: string, role: string): boolean {
+  const t = title.toLowerCase();
+  const flat = squashSpace(title);
+  return roleSynonyms(role).some((w) => {
+    const k = w.toLowerCase();
+    if (/^[a-z]{2,3}$/.test(k)) return new RegExp(`(^|[^a-z])${k}($|[^a-z])`).test(t);
+    return flat.includes(squashSpace(k));
+  });
+}
+
+/** 한국 밖에서 일하는 공고인지 (근무지나 제목, 출처로) */
+export function foreignJob(job: Pick<JobPosting, 'role' | 'location' | 'source'>): boolean {
+  if (/\((m\/w\/d|w\/m\/d|f\/m\/d|m\/f\/d)\)|\*in\b/i.test(job.role)) return true;
+  if (/arbeitnow|remotive|weworkremotely/i.test(job.source)) return true;
+  const loc = job.location ?? '';
+  if (!loc || /[가-힣]/.test(loc) || /korea|seoul|busan|incheon|pangyo|remote/i.test(loc)) return false;
+  return /[a-z]/i.test(loc);
+}
+
 /** 공고와 맞춰 보지 않는 말: 팀 이름이나 소개 글에 흔히 들어 있어 기술이 맞은 것처럼 보이게 한다 */
 const SOFT_SKILLS = new Set(['커뮤니케이션', '소통', '협업', '리더십', '문제해결', '문제 해결', '책임감', '성실', '꼼꼼함', '적극성', '열정']);
 
@@ -219,8 +269,13 @@ function hasSkill(hay: string, skill: string): boolean {
 
 /** 제목에서 읽은 경력 조건 ("6년 이상", "(경력)", "신입") */
 function careerFromTitle(title: string): string {
+  // "경력무관", "신입/경력 무관"은 누구나
+  if (/경력\s*무관|무관/.test(title)) return '경력무관';
   const y = title.match(/(\d+)\s*년\s*(이상|↑)/);
   if (y) return `${y[1]}년↑`;
+  // "3-7년", "(3~10년)", "2-5" 같은 범위는 최소 연차로
+  const range = title.match(/(?:^|[^\d])(\d{1,2})\s*[-~]\s*\d{1,2}\s*(?:년|yrs?|years?|\))/i);
+  if (range) return Number(range[1]) === 0 ? '신입, 경력' : `${range[1]}년↑`;
   if (/신입/.test(title)) return /경력/.test(title) ? '신입, 경력' : '신입';
   if (/경력|시니어|senior|\bsr\.?(\s|$)|리드|lead\b|팀장/i.test(title)) return '경력';
   if (/주니어|junior|\bjr\.?(\s|$)/i.test(title)) return '주니어';
@@ -275,9 +330,13 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
   const title = job.role.toLowerCase();
   const fields = job.fields.join(' ').toLowerCase();
   let roleHit = false;
+  // 해외 근무 공고는 뺀다 (독일 채용 사이트 등에서 섞여 들어온다)
+  if (foreignJob(job)) return { ...job, score: 0, reasons: [] };
+  // 알바, 라벨링 같은 단기 일은 찾는 직무가 그런 일일 때만
+  if (/알바|아르바이트|파트타임|파트타이머|라벨링|단기\s?근무/.test(job.role) && !i.roles.some((r) => /알바|아르바이트|파트|라벨링/.test(r))) return { ...job, score: 0, reasons: [] };
   for (const role of i.roles) {
     const r = role.toLowerCase().trim();
-    if (r && title.includes(r)) {
+    if (r && titleHasRole(job.role, role)) {
       score += 45;
       reasons.push(`찾고 있는 ${role} 자리예요`);
       roleHit = true;
@@ -290,8 +349,11 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
     for (const role of i.roles) {
       const ws = roleWords(role);
       const has = (t: string) => title.includes(t) || fields.includes(t);
-      if (ws.length && ws.every(has)) {
-        score += ws.some((t) => title.includes(t)) ? 25 : 15;
+      // 낱말이 모두 제목에 있어야 가까운 일. 채용 사이트의 분류 태그로만 맞으면 조금만 (라벨링 공고에도 "데이터 분석가" 태그가 붙는다)
+      // "AI/ML"처럼 빗금으로 묶은 직무는 둘 중 하나만 있어도 된다
+      const inTitle = role.includes('/') ? ws.some((t) => title.includes(t)) : ws.every((t) => title.includes(t));
+      if (ws.length && inTitle) {
+        score += 25;
         // 영문으로 끝나는 직무(AI/ML)도 있어서 조사가 붙지 않는 문장으로 쓴다
         reasons.push(`찾고 있는 ${role} 일과 가까워요`);
         roleHit = true;
@@ -302,14 +364,16 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
     if (!roleHit && partial) score += 10;
   }
 
-  const hay = `${job.role} ${job.skills.join(' ')} ${job.postingText}`.toLowerCase();
+  // 회사 이름은 빼고 본다 ("엑셀바이오"의 엑셀이 기술로 잡히지 않게)
+  const hay = `${job.role} ${job.skills.join(' ')} ${job.postingText}`.toLowerCase().split(job.company.toLowerCase()).join(' ');
   const skillHits = i.skills.filter((s) => hasSkill(hay, s));
   if (skillHits.length) {
     score += Math.min(3, skillHits.length) * 9;
     reasons.push(`${skillHits.slice(0, 3).join(', ')} 경험을 살릴 수 있어요`);
   }
   // 직무가 맞지 않으면 기술이 하나 맞는 것만으로는 추천하지 않는다 (SQL 하나로 세일즈 공고가 섞이지 않게)
-  if (!roleHit && !partial && skillHits.length < 2) return { ...job, score: 0, reasons: [] };
+  // 직무가 전혀 안 맞으면 기술이 셋 이상 맞고 본문까지 있을 때만
+  if (!roleHit && !partial && (skillHits.length < 3 || !job.hasDetail)) return { ...job, score: 0, reasons: [] };
   if (!roleHit && !skillHits.length) return { ...job, score: 0, reasons: [] };
 
   // 경력 조건은 사이트 값과 제목 중 엄격한 쪽 ("신입/경력"이라 해도 제목이 "5년 이상"이면 5년)
@@ -389,7 +453,10 @@ export function dedupeJobs<T extends JobPosting>(jobs: T[]): T[] {
   for (const j of jobs) {
     if (ids.has(j.id)) continue;
     ids.add(j.id);
-    const key = `${normCompany(j.company)}|${normRole(j.role)}`;
+    // "[공동체] 카카오모빌리티 백엔드 개발자"와 "백엔드 개발자"가 같게: 직무 앞의 회사 이름을 뗀다
+    const co = normCompany(j.company);
+    const role = normRole(j.role);
+    const key = `${co}|${role.startsWith(co) && role.length > co.length + 2 ? role.slice(co.length) : role}`;
     const prev = byKey.get(key);
     if (!prev || (!prev.hasDetail && j.hasDetail)) byKey.set(key, j);
   }
@@ -400,7 +467,7 @@ export function dedupeJobs<T extends JobPosting>(jobs: T[]): T[] {
  * 이 공고에서 살릴 수 있는 내 경험 카드. 카드의 기술이 공고에 나오면 그 카드를 고른다.
  * 서버에는 카드 내용을 보내지 않고, 앱 안에서만 이유 문장을 붙인다.
  */
-export function experienceFor(job: JobPosting, cards: { title: string; skills?: string[] }[]): { title: string } | null {
+export function experienceFor(job: Pick<JobPosting, 'role' | 'skills' | 'postingText'>, cards: { title: string; skills?: string[] }[]): { title: string } | null {
   const hay = `${job.role} ${job.skills.join(' ')} ${job.postingText}`.toLowerCase();
   let best: { title: string; hits: number } | null = null;
   for (const c of cards) {
@@ -420,16 +487,44 @@ export function withExperienceReason<T extends JobPosting & { reasons?: string[]
 
 /** 검색어 묶음: 직무마다 하나, 직무가 없으면 기술로 */
 export function interestQueries(i: JobInterest): string[] {
-  const q = [...i.roles.slice(0, 3)];
-  if (q.length < 2) q.push(...i.skills.slice(0, 3 - q.length));
-  return uniq(q).slice(0, 4);
+  // 검색은 띄어쓰기와 이름이 다르면 다른 결과가 나와서, 직무마다 다른 이름도 하나씩 함께 찾는다 ("데이터 분석"과 "데이터분석")
+  const q: string[] = [];
+  for (const role of i.roles.slice(0, 3)) {
+    q.push(role);
+    // 띄어 쓴 직무는 붙여 쓴 꼴부터 ("데이터 분석" → "데이터분석"), 아니면 한글 다른 이름 하나
+    const flat = role.replace(/\s+/g, '');
+    const alt = roleSynonyms(role).find((w) => squashSpace(w) !== squashSpace(role) && /[가-힣]/.test(w));
+    q.push(flat !== role ? flat : (alt ?? ''));
+  }
+  if (i.roles.length < 2) q.push(...i.skills.slice(0, 3 - i.roles.length));
+  return uniq(q.filter(Boolean)).slice(0, 6);
 }
 
-/** 이미 목표로 만든 공고인지: 원문 주소가 같거나, 회사와 직무 이름이 같다 */
-export function isGoalJob(job: Pick<JobPosting, 'company' | 'role' | 'url'>, goals: Pick<Goal, 'company' | 'role' | 'posting'>[]): boolean {
-  return goals.some(
-    (g) => (!!g.posting?.url && g.posting.url === job.url) || (normCompany(g.company) === normCompany(job.company) && normRole(roleKeyword(g.role)) === normRole(roleKeyword(job.role))),
-  );
+/** 공고 제목과 경력 칸에서 신입인지 경력인지 (둘 다거나 모르면 '') */
+function careerKind(text: string): '신입' | '경력' | '' {
+  const junior = /신입/.test(text);
+  const senior = /경력(?!\s*무관)/.test(text);
+  return junior === senior ? '' : junior ? '신입' : '경력';
+}
+
+/**
+ * 이미 목표로 만든 공고인지.
+ * - 원문 주소가 같으면 직무 이름도 같아야 한다 (그림 공고 하나에 여러 직무가 있으면 직무마다 따로 만든다)
+ * - 주소가 다르면 회사와 직무 이름이 같고, 신입과 경력이 갈리지 않아야 한다 (같은 공고가 여러 사이트에 올라온 경우)
+ */
+export function isGoalJob(
+  job: Pick<JobPosting, 'company' | 'role' | 'url'> & { career?: string },
+  goals: Pick<Goal, 'company' | 'role' | 'posting'>[],
+): boolean {
+  const role = normRole(job.role);
+  return goals.some((g) => {
+    if (normRole(g.posting?.role ?? g.role) !== role) return false;
+    if (g.posting?.url && g.posting.url === job.url) return true;
+    if (normCompany(g.company) !== normCompany(job.company)) return false;
+    const mine = careerKind(`${g.posting?.role ?? ''} ${g.posting?.career ?? ''}`);
+    const theirs = careerKind(`${job.role} ${job.career ?? ''}`);
+    return !mine || !theirs || mine === theirs;
+  });
 }
 
 /** 경력 조건으로 거른다. 사이트가 경력을 비워 둔 공고는 남긴다 */

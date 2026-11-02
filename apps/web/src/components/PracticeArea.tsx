@@ -70,7 +70,9 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
     await run(async (signal) => {
       const target = makeTarget({ interviewType: type, questionCount: count, format, interviewerStyle: style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
-      const { questions } = await api.questions(settings.provider, target, goal.research!, digestProfile(j.profile), weak, signal);
+      // 공고 비교에서 비어 있거나 약했던 요건을 면접관처럼 파고들게 넘긴다
+      const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
+      const { questions } = await api.questions(settings.provider, target, goal.research!, digestProfile(j.profile), weak, signal, gaps);
       // 그만뒀거나 화면을 떠났으면 면접 화면으로 넘어가지 않는다
       if (signal.aborted) return;
       startSession(goal, target, questions, settings.provider);

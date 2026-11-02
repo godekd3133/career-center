@@ -1,0 +1,141 @@
+import { useEffect, useState } from 'react';
+import { payInStore } from './payments.ts';
+
+/**
+ * 커리어센터 구독: 커리어센터 AI의 주간 사용량(햄스터 힘)과 한도 리셋권.
+ * 이 기기의 이용권은 서버가 서명해 준 값이고, 이 기기에만 저장한다.
+ */
+
+const PASS_KEY = 'cc.pass.v1';
+/** 사용량이 바뀌었을 수 있을 때 (AI를 쓴 뒤, 구매 뒤) */
+export const PLAN_EVENT = 'cc:plan';
+/** 주간 한도를 다 써서 AI 요청이 막혔을 때 */
+export const TIRED_EVENT = 'cc:tired';
+
+export type Tier = 'lite' | 'plus' | 'pro';
+export type ProductId = Tier | 'reset';
+
+export interface PlanProduct {
+  id: Tier;
+  title: string;
+  price: number;
+  weeklyTokens: number;
+}
+
+export interface PlanInfo {
+  plan: 'free' | Tier;
+  subUntil: string | null;
+  limitTokens: number;
+  usedTokens: number;
+  leftTokens: number;
+  resetAt: string;
+  tickets: number;
+  products: { plans: PlanProduct[]; reset: { id: 'reset'; title: string; price: number } };
+  purchaseOpen: boolean;
+}
+
+export function storedPass(): string | null {
+  try {
+    return localStorage.getItem(PASS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+let issuing: Promise<string> | null = null;
+async function ensurePass(): Promise<string> {
+  const have = storedPass();
+  if (have) return have;
+  issuing ??= fetch('/api/plan/pass', { method: 'POST' })
+    .then((r) => (r.ok ? r.json() : Promise.reject(new Error('서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.'))))
+    .then(({ pass }: { pass: string }) => {
+      try {
+        localStorage.setItem(PASS_KEY, pass);
+      } catch {
+        // 저장하지 못하면 이번 실행 동안만 쓴다
+      }
+      return pass;
+    })
+    .finally(() => (issuing = null));
+  return issuing;
+}
+
+async function call<T>(path: string, init: RequestInit = {}, retry = true): Promise<T> {
+  const pass = await ensurePass();
+  let res: Response;
+  try {
+    res = await fetch(path, { ...init, headers: { ...(init.headers ?? {}), 'content-type': 'application/json', 'x-cc-pass': pass } });
+  } catch {
+    throw new Error('서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.');
+  }
+  const data = await res.json().catch(() => ({}));
+  // 서버 비밀값이 바뀌어 이용권이 맞지 않으면 새로 받는다
+  if (res.status === 401 && retry) {
+    try {
+      localStorage.removeItem(PASS_KEY);
+    } catch {
+      // 지우지 못하면 그대로 둔다
+    }
+    return call(path, init, false);
+  }
+  if (!res.ok) throw new Error((data as { error?: string }).error || '요청을 처리하지 못했어요. 다시 한 번 해 주세요.');
+  return data as T;
+}
+
+export const fetchPlan = () => call<PlanInfo>('/api/plan');
+
+/** 스토어에서 결제하고, 서버가 영수증을 확인하면 상품을 받는다 */
+export async function buy(product: ProductId): Promise<PlanInfo> {
+  const paid = await payInStore(product);
+  const state = await call<PlanInfo>('/api/plan/buy', { method: 'POST', body: JSON.stringify({ product, ...paid }) });
+  window.dispatchEvent(new Event(PLAN_EVENT));
+  return state;
+}
+
+export async function spendResetTicket(): Promise<void> {
+  await call('/api/plan/reset', { method: 'POST', body: '{}' });
+  window.dispatchEvent(new Event(PLAN_EVENT));
+}
+
+/** 지금 구독 상태. AI를 쓰거나 구매하면 다시 읽는다 */
+export function usePlan(): { plan: PlanInfo | null; error: string; reload: () => void } {
+  const [plan, setPlan] = useState<PlanInfo | null>(null);
+  const [error, setError] = useState('');
+  const reload = () => {
+    fetchPlan()
+      .then((p) => {
+        setPlan(p);
+        setError('');
+      })
+      .catch((e: Error) => setError(e.message));
+  };
+  useEffect(() => {
+    reload();
+    window.addEventListener(PLAN_EVENT, reload);
+    return () => window.removeEventListener(PLAN_EVENT, reload);
+  }, []);
+  return { plan, error, reload };
+}
+
+/** 남은 힘 0~100 */
+export function energyOf(p: Pick<PlanInfo, 'limitTokens' | 'leftTokens'>): number {
+  if (!p.limitTokens) return 0;
+  return Math.max(0, Math.min(100, Math.round((p.leftTokens / p.limitTokens) * 100)));
+}
+
+export function formatTokens(n: number): string {
+  if (n >= 10_000) return `${(n / 10_000).toFixed(n >= 1_000_000 ? 0 : 1).replace(/\.0$/, '')}만`;
+  return n.toLocaleString('ko-KR');
+}
+
+/** "월요일 0시" 같은 다음 리셋 시각 */
+export function resetLabel(iso: string): string {
+  const d = new Date(iso);
+  const days = Math.ceil((d.getTime() - Date.now()) / 86_400_000);
+  const when = d.toLocaleDateString('ko-KR', { month: 'long', day: 'numeric', weekday: 'long' });
+  return days <= 1 ? `내일 0시` : `${when} 0시`;
+}
+
+export const won = (n: number) => `${n.toLocaleString('ko-KR')}원`;
+
+export const isSubscribed = (p: PlanInfo): p is PlanInfo & { plan: Tier } => p.plan !== 'free';

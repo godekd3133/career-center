@@ -1,11 +1,12 @@
-import type { Profile } from './types.ts';
+import type { Profile, Situation } from './types.ts';
+import type { TodayTask } from './journey.ts';
 
 /**
  * 온보딩 문항. 객관식 위주로 빠르게 답하고, 필요한 곳만 짧은 서술형을 받는다.
  * 결과는 Profile 필드로 바로 들어가 면접 질문 생성과 자소서 정리의 컨텍스트가 된다.
  */
 
-export type OnboardingField = 'careerStage' | 'desiredRoles' | 'strengths' | 'workStyle' | 'skills' | 'motivation' | 'name';
+export type OnboardingField = 'careerStage' | 'situation' | 'desiredRoles' | 'strengths' | 'workStyle' | 'skills' | 'motivation' | 'name';
 
 export interface OnboardingStep {
   id: string;
@@ -83,6 +84,18 @@ export const ONBOARDING_STEPS: OnboardingStep[] = [
     ],
   },
   {
+    id: 'situation',
+    field: 'situation',
+    title: '지금 어떤 상황이에요?',
+    help: '고른 상황에 맞춰 첫 할 일을 알려 드려요.',
+    kind: 'single',
+    options: [
+      { value: 'interview', label: '면접 날짜가 잡혔어요' },
+      { value: 'searching', label: '지원할 곳을 찾고 있어요' },
+      { value: 'unsure', label: '아직 뭘 해야 할지 모르겠어요' },
+    ],
+  },
+  {
     id: 'roles',
     field: 'desiredRoles',
     title: '어떤 일을 하고 싶나요?',
@@ -133,6 +146,9 @@ export function applyOnboardingAnswer(profile: Profile, step: OnboardingStep, va
     case 'careerStage':
       next.careerStage = String(value) as Profile['careerStage'];
       break;
+    case 'situation':
+      next.situation = String(value) as Situation;
+      break;
     default:
       next[step.field] = Array.isArray(value) ? value : String(value).split(',').map((s) => s.trim()).filter(Boolean);
   }
@@ -158,4 +174,21 @@ export function profileCompleteness(p: Profile): { percent: number; missing: str
   ];
   const done = checks.filter(([ok]) => ok).length;
   return { percent: Math.round((done / checks.length) * 100), missing: checks.filter(([ok]) => !ok).map(([, l]) => l) };
+}
+
+/**
+ * 시작 흐름에서 고른 상황에 맞춘 첫 할 일. 목표가 하나라도 생기면 목표 여정이 할 일을 정하므로 null.
+ * - 면접이 잡힘: 남은 날이 짧으니 그 회사부터 목표로 (면접 날짜를 넣으면 D-day 계획이 붙는다)
+ * - 지원할 곳을 찾는 중: 희망 직무가 있으면 맞는 공고부터
+ * - 막막함: 기본 순서(대화로 경험 찾기)를 그대로 둔다
+ */
+export function situationTask(situation: Situation | undefined, goals: readonly unknown[], hasJobInterest: boolean): TodayTask | null {
+  if (goals.length) return null;
+  if (situation === 'interview')
+    return { kind: 'goal', title: '면접 볼 회사 알려 주기', detail: '회사와 면접 날짜를 넣으면 남은 날에 맞춰 준비 순서를 짜 드려요.', href: '#/goal/new', say: '면접이 잡혔다니 축하해요! 어느 회사인지부터 알려 줄래요?' };
+  if (situation === 'searching')
+    return hasJobInterest
+      ? { kind: 'goal', title: '나에게 맞는 공고 보기', detail: '희망 직무에 맞는 공고를 골라 두었어요. 마음에 드는 곳을 목표로 정해요.', href: '#/jobs', say: '희망 직무에 맞는 공고를 모아 왔어요. 같이 골라 볼까요?' }
+      : { kind: 'goal', title: '지원할 회사 정하기', detail: '회사와 직무를 정하면 그 회사에 맞춰 준비를 시작해요.', href: '#/goal/new', say: '가 보고 싶은 회사가 있어요? 하나만 정해도 충분해요.' };
+  return null;
 }

@@ -13,6 +13,7 @@ import { companyChecked, logoFor } from './logos.ts';
 import { cleanFeedback, cleanSummary } from './postprocess.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
+import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
@@ -51,7 +52,7 @@ const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim())
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin && CORS.includes(origin)) {
-    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device, x-cc-pass').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
@@ -66,8 +67,13 @@ const route =
       // AI는 구독을 고른 뒤에만 쓴다. 고르기 전(demo)이거나, 공개 모드에서 서버 키 AI를 고르면 받지 않는다
       if (id === 'demo') throw new ProviderError(NEED_AI, 403);
       const provider = providers[id];
-      if (isPublic() && provider.id === 'anthropic-api') throw new ProviderError('이 서버에서는 이 AI를 쓸 수 없어요. 설정에서 AI 구독을 골라 주세요.', 403);
-      res.json(await handler(body, provider));
+      if (provider.id !== 'anthropic-api') return res.json(await handler(body, provider));
+      // 커리어센터 AI는 커리어센터 구독의 주간 한도 안에서만 쓴다
+      const pass = await verifyPass(req.get('x-cc-pass'));
+      const plan = pass ? await planState(pass) : null;
+      if (!pass || !plan || plan.limitTokens === 0) throw new ProviderError('커리어센터 AI는 구독하면 쓸 수 있어요. 나 화면의 구독에서 시작해 주세요.', 403, 'need-plan');
+      if (plan.leftTokens <= 0) throw new ProviderError('햄스터가 이번 주에 너무 열심히 달려서 지쳤어요. 월요일 0시에 다시 힘이 차요.', 402, 'tired');
+      res.json(await metered(() => handler(body, provider), (micros) => chargeUsage(pass, micros)));
     } catch (err) {
       next(err);
     }
@@ -77,8 +83,50 @@ app.get('/api/health', (_req, res) => res.json({ ok: true }));
 
 app.get('/api/providers', async (_req, res) => {
   const list = await Promise.all(Object.values(providers).map((p) => p.status()));
-  // 공개 모드에서는 서버 키로 쓰는 AI를 고를 수 없다
-  res.json(isPublic() ? list.map((p) => (p.id === 'anthropic-api' ? { ...p, available: false } : p)) : list);
+  res.json(list);
+});
+
+// ───────── 커리어센터 구독 (주간 사용량, 한도 리셋권) ─────────
+app.use('/api/plan', rateLimit('plan', LIMITS.push));
+const passOf = async (req: Request) => {
+  const id = await verifyPass(req.get('x-cc-pass'));
+  if (!id) throw new ProviderError('이용권을 다시 받아 주세요.', 401);
+  return id;
+};
+app.post('/api/plan/pass', async (_req, res, next) => {
+  try {
+    res.json({ pass: await issuePass() });
+  } catch (err) {
+    next(err);
+  }
+});
+app.get('/api/plan', async (req, res, next) => {
+  try {
+    res.json({ ...(await planState(await passOf(req))), products: products(), purchaseOpen: testPurchaseOpen(isPublic()) });
+  } catch (err) {
+    next(err);
+  }
+});
+// 결제 확인. 인앱결제를 붙이기 전이라 테스트 결제만 받는다 (공개 서버에서는 CC_TEST_PURCHASE=1일 때만)
+app.post('/api/plan/buy', async (req, res, next) => {
+  try {
+    const id = await passOf(req);
+    const b = z.object({ product: z.enum(PRODUCT_IDS), store: z.enum(['test']), receipt: z.string().regex(/^test-[A-Za-z0-9-]{8,64}$/) }).parse(req.body);
+    if (!testPurchaseOpen(isPublic())) throw new ProviderError('결제는 곧 열려요. 조금만 기다려 주세요.', 501);
+    res.json(await grant(id, b.product, `${b.store}:${b.receipt}`));
+  } catch (err) {
+    next(err);
+  }
+});
+app.post('/api/plan/reset', async (req, res, next) => {
+  try {
+    const state = await useTicket(await passOf(req));
+    if (state === 'no-ticket') throw new ProviderError('리셋권이 없어요. 리셋권을 먼저 사 주세요.', 409);
+    if (state === 'no-plan') throw new ProviderError('리셋권은 구독 중에 쓸 수 있어요.', 409);
+    res.json(state);
+  } catch (err) {
+    next(err);
+  }
 });
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
@@ -154,11 +202,11 @@ app.post(
 
 app.post(
   '/api/questions',
-  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]) }), async (b, p) => {
+  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]) }), async (b, p) => {
     const out = await p.run({
       kind: 'questions',
       system: SYSTEM_COACH,
-      prompt: questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses),
+      prompt: questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps),
       schema: QuestionSet,
       input: b,
     });
@@ -440,14 +488,14 @@ app.post(
   }),
 );
 
-// 회사 로고 (회사 공식 홈페이지의 아이콘). 모르면 404, 화면은 첫 글자로 보여 준다
+// 회사 로고 (회사 홈페이지 아이콘이나 채용 사이트의 회사 로고). 모르면 404, 화면은 첫 글자로 보여 준다
 app.get('/api/logo', async (req, res, next) => {
   try {
     const company = z.string().min(1).max(120).parse(req.query.company);
     const postingUrl = z.string().max(600).optional().parse(req.query.url);
     let logo = await logoFor(company);
-    // 홈페이지를 아직 모르는 회사면, 화면에 보인 공고에서 홈페이지를 알아본다 (잠깐만 기다리고 나머지는 뒤에서)
-    if (!logo && postingUrl && !(await companyChecked(company))) {
+    // 아직 알아보지 않은 회사면, 화면에 보인 공고나 회사 이름으로 홈페이지와 로고를 알아본다 (잠깐만 기다리고 나머지는 뒤에서)
+    if (!logo && !(await companyChecked(company))) {
       await Promise.race([learnLogo(company, postingUrl), new Promise((r) => setTimeout(r, 8000))]);
       logo = await logoFor(company);
     }
@@ -563,7 +611,7 @@ if (existsSync(webDist)) {
 app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
   if ((err as { type?: string }).type === 'entity.too.large') return res.status(413).json({ error: '보낸 내용이 너무 커요. 조금 줄여서 다시 해 주세요.' });
   if (err instanceof z.ZodError) return res.status(400).json({ error: '보낸 내용을 다시 확인해 주세요.', issues: err.issues.slice(0, 5) });
-  if (err instanceof ProviderError) return res.status(err.status).json({ error: err.message });
+  if (err instanceof ProviderError) return res.status(err.status).json({ error: err.message, code: err.code });
   console.error(err);
   res.status(500).json({ error: '잠깐 문제가 생겼어요. 다시 해 주세요.' });
 });
