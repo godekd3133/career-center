@@ -37,10 +37,11 @@ const STAGES = [
   'wearing a sharp navy suit with a tiny golden star pin, arms raised in a joyful cheer, sparkles around (fully ready to pass)',
 ];
 
+// 코치도 햄스터. 내 햄스터와 헷갈리지 않게 보라 가디건과 목걸이 이름표로 구분한다
 const COACH = {
-  wave: 'waving hello with one wing',
-  think: 'tilting head thoughtfully with a wing on its chin, a small question mark bubble',
-  cheer: 'jumping with both wings up in celebration, tiny confetti',
+  wave: 'waving hello with one paw raised, warm friendly smile',
+  think: 'tilting head thoughtfully with one paw on its chin, gentle curious face',
+  cheer: 'jumping with both paws raised in celebration, big happy smile',
   note: 'holding a small clipboard and pencil, attentive listening face',
 };
 
@@ -69,10 +70,13 @@ for (const [pose, desc] of Object.entries(COACH)) {
   jobs.push({
     group: 'coach',
     out: `coach/${pose}.png`,
-    ref: pose === 'wave' ? undefined : 'coach/wave.png',
+    // 첫 코치(wave)는 내 햄스터 그림체를 따라 그리고, 나머지는 첫 코치를 기준으로 자세만 바꾼다
+    ref: pose === 'wave' ? 'avatar/a-0.webp' : 'coach/wave.png',
     prompt:
-      `A round lavender-purple baby owl mascot who is an interview coach, wearing a tiny headset microphone, ${desc}. Full body, centered. ` +
-      (pose === 'wave' ? '' : 'Keep exactly the same owl character and art style as the attached reference image. ') +
+      `One hamster mascot character who is a kind interview coach, with soft light-brown caramel fur and a cream white face and belly, wearing a purple (#6c4ef6) cardigan over a white collared shirt and a small name badge on a lanyard, ${desc}. Full body, front view, centered. The head is very big and round (about 55% of the total height), the body is small and round, tiny stubby paws and feet. ` +
+      (pose === 'wave'
+        ? 'Use exactly the same art style, outline, proportions and face style as the attached reference image, but this is a different hamster: change the fur color and outfit as described. '
+        : 'Keep exactly the same hamster coach, face, fur colors, outfit and art style as the attached reference image; change only the pose and expression. ') +
       STYLE,
   });
 }
