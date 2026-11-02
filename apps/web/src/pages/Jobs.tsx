@@ -18,13 +18,8 @@ export function JobsPage() {
   }, []);
   return (
     <div className="page narrow">
-      <div className="hello">
-        <Coach pose="note" size={84} />
-        <div>
-          <h1>채용공고</h1>
-          <p className="lead">여러 채용 사이트의 공고를 모아, 내 직무와 기술에 맞는 것부터 보여 드려요.</p>
-        </div>
-      </div>
+      <h1>채용공고</h1>
+      <p className="lead">여러 채용 사이트의 공고를 모아, 내 직무와 기술에 맞는 것부터 보여 드려요.</p>
       {available === false ? <div className="empty-card">지금은 공고를 불러올 수 없어요. 잠시 후 다시 열어 주세요.</div> : <JobBrowser onOpen={setOpen} />}
       {open && <JobSheet job={open} onClose={() => setOpen(null)} action={toGoal} />}
     </div>

@@ -6,7 +6,7 @@ import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
-import { Coach, itemSrc } from '../components/Character.tsx';
+import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 
 /** 연습용 면접을 만들어 바로 시작한다 */
@@ -54,13 +54,8 @@ export function PracticeHub() {
 
   return (
     <div className="page">
-      <div className="hello">
-        <Coach pose="cheer" size={88} />
-        <div>
-          <h1>연습</h1>
-          <p className="lead">회사와 상관없이 기본기를 다져요. 회사에 맞춘 모의면접은 목표에서 할 수 있어요.</p>
-        </div>
-      </div>
+      <h1>연습</h1>
+      <p className="lead">회사와 상관없이 기본기를 다져요. 회사에 맞춘 모의면접은 목표에서 할 수 있어요.</p>
 
       <button className="daily card" onClick={() => start([daily.question], '오늘의 3분 면접')}>
         <span className="daily-tag">
