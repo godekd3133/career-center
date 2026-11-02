@@ -13,7 +13,7 @@ const AUTO_STOP_MS = 90_000;
 const PACE_TEXT: Record<SpeechMetrics['paceStatus'], string> = { ok: '듣기 좋아요', fast: '조금 빨라요', slow: '조금 느려요' };
 
 /**
- * 시작 흐름의 1분 맛보기 면접. 질문 하나에 소리 내어 답하면 AI 없이 기기에서 말하기 습관을 잰다.
+ * 1분 맛보기 면접. 질문 하나에 소리 내어 답하면 AI 없이 기기에서 말하기 습관을 잰다.
  * 녹음과 결과는 저장하지 않는다 (맛보기라서 성장 기록에도 넣지 않는다).
  */
 export function SampleInterview({ look, onDone }: { look: string; onDone: () => void }) {
@@ -78,7 +78,7 @@ export function SampleInterview({ look, onDone }: { look: string; onDone: () => 
       <div className="start-ask">
         <img className="start-ham" src={avatarSrc(look, 0)} alt="" />
         <div className="start-say">
-          {phase === 'done' ? <p>잘했어요! 방금 답을 살펴봤어요.</p> : <p>마지막으로, 1분만 면접처럼 말해 볼까요?</p>}
+          {phase === 'done' ? <p>잘했어요! 방금 답을 살펴봤어요.</p> : <p>1분만 면접처럼 말해 볼까요?</p>}
           {phase !== 'done' && <p className="muted small">녹음은 저장하지 않아요. 말하는 습관만 바로 재 드려요.</p>}
         </div>
       </div>
@@ -140,7 +140,7 @@ export function SampleInterview({ look, onDone }: { look: string; onDone: () => 
         {phase === 'done' ? (
           <>
             <button className="btn btn--primary btn--lg btn--block" onClick={onDone}>
-              다음
+              다 봤어요
             </button>
             <button className="btn btn--ghost btn--block" onClick={start}>
               한 번 더 해 보기
@@ -148,7 +148,7 @@ export function SampleInterview({ look, onDone }: { look: string; onDone: () => 
           </>
         ) : (
           <button className="btn btn--ghost btn--block" onClick={onDone} disabled={phase === 'rec' || phase === 'reading'}>
-            다음에 할게요
+            나중에 할게요
           </button>
         )}
       </div>

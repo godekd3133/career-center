@@ -27,3 +27,7 @@
 .sample-notes { margin: 0; padding: 14px 16px 14px 32px; border-radius: 18px; background: var(--primary-soft); display: flex; flex-direction: column; gap: 6px; font-size: 0.92rem; line-height: 1.5; word-break: keep-all; }
 .sample-more { margin: 0; text-align: center; }
 @media (prefers-reduced-motion: reduce) { .sample-stats > div { animation: none; } }
+
+/* 면접 볼 회사와 날짜 */
+.start-field { display: flex; flex-direction: column; gap: 6px; font-weight: 800; font-size: 0.92rem; }
+.start-actions .btn:disabled { opacity: 0.45; cursor: default; }

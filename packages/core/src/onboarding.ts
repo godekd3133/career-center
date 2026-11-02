@@ -177,6 +177,12 @@ export function profileCompleteness(p: Profile): { percent: number; missing: str
 }
 
 /**
+ * 처음 시작 흐름에서 묻는 질문 3개 (이름, 지금 상황, 관심 분야).
+ * 장점, 일하는 방식, 도구, 이루고 싶은 것은 처음에 물으면 쓸 게 없어 위축되기 쉬워서, 나 › 내 정보에서 필요할 때 채운다.
+ */
+export const START_STEPS: OnboardingStep[] = ['name', 'situation', 'roles'].map((id) => ONBOARDING_STEPS.find((s) => s.id === id)!);
+
+/**
  * 시작 흐름에서 고른 상황에 맞춘 첫 할 일. 목표가 하나라도 생기면 목표 여정이 할 일을 정하므로 null.
  * - 면접이 잡힘: 남은 날이 짧으니 그 회사부터 목표로 (면접 날짜를 넣으면 D-day 계획이 붙는다)
  * - 지원할 곳을 찾는 중: 희망 직무가 있으면 맞는 공고부터

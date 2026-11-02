@@ -6,7 +6,7 @@ import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
-import { Coach, itemSrc } from '../components/Character.tsx';
+import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 
 /** 연습용 면접을 만들어 바로 시작한다 */
@@ -54,13 +54,8 @@ export function PracticeHub() {
 
   return (
     <div className="page">
-      <div className="hello">
-        <Coach pose="cheer" size={88} />
-        <div>
-          <h1>연습</h1>
-          <p className="lead">회사와 상관없이 기본기를 다져요. 회사에 맞춘 모의면접은 목표에서 할 수 있어요.</p>
-        </div>
-      </div>
+      <h1>연습</h1>
+      <p className="lead">회사와 상관없이 기본기를 다져요. 회사에 맞춘 모의면접은 목표에서 할 수 있어요.</p>
 
       <button className="daily card" onClick={() => start([daily.question], '오늘의 3분 면접')}>
         <span className="daily-tag">
@@ -83,6 +78,14 @@ export function PracticeHub() {
           </span>
           <ChevronRight size={20} />
         </button>
+        <a className="card card--link drill" href="#/start/warmup">
+          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>1분 말하기 습관 재 보기</strong>
+            <span className="muted small">1분 자기소개를 하면 말속도와 멈춘 곳을 바로 알려 드려요. 녹음은 저장하지 않아요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
         <a className="card card--link drill" href="#/practice/pace">
           <img className="sticker" src={itemSrc('mic')} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">

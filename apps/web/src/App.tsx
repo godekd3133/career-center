@@ -4,7 +4,7 @@ import { useGoals, useInbox, useProfile, useSessions, useSettings } from './lib/
 import { checkInbox } from './lib/jobs.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
-import { StartPage } from './pages/Start.tsx';
+import { StartPage, WarmupPage } from './pages/Start.tsx';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
 import { Bell, Flag, Menu, PenLine, Sun, UserRound } from 'lucide-react';
@@ -153,7 +153,7 @@ export function App() {
       body = <DebatePage goalId={params[0]} />;
       break;
     case 'start':
-      body = <StartPage />;
+      body = params[0] === 'warmup' ? <WarmupPage /> : <StartPage />;
       break;
     case 'jobs':
       body = <JobsPage />;

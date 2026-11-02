@@ -12,7 +12,7 @@ import { Waiting } from '../components/Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 
 /**
- * 토론 면접: 사회자(부엉이 코치)와 AI 참가자 셋, 그리고 나.
+ * 토론 면접: 사회자(코치 햄스터)와 AI 참가자 셋, 그리고 나.
  * 순서: 사회자 → A → 나 → B → 나 → C → 나(정리 발언) → 평가
  */
 

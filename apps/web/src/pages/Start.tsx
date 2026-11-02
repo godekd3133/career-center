@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowLeft, FileSearch, Mic, Sprout } from 'lucide-react';
-import { ONBOARDING_STEPS } from '@cc/core';
-import { useAvatar, useProfile, useSettings } from '../lib/store.ts';
+import { localDay, START_STEPS, type Goal } from '@cc/core';
+import { uid, useAvatar, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { avatarSrc, Character, DEFAULT_AVATAR, LOOKS } from '../components/Character.tsx';
 import { hasAnswer, StepInput } from './Onboarding.tsx';
@@ -19,32 +19,44 @@ const PROMISES = [
 
 /**
  * 처음 쓰는 사람의 시작 흐름 (전체 화면).
- * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 몇 개 (햄스터가 묻는다) → 준비 완료 → 오늘 화면.
+ * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 3개 (이름, 지금 상황, 관심 분야) → 준비 완료 → 오늘 화면.
+ * 면접이 잡혔다고 하면 준비 완료 대신 면접 볼 회사와 날짜를 바로 받아 목표를 만든다.
  * 도중에 앱을 닫았다 열면 아직 답하지 않은 질문부터 이어서 한다.
- * 나중에 고칠 때는 나 › 내 정보와 서류에서 같은 질문을 다시 볼 수 있다.
+ * 나머지 질문(장점, 도구 등)은 나 › 내 정보와 서류에서 채운다.
  */
 export function StartPage() {
   const [profile, setProfile] = useProfile();
   const [avatar, setAvatar] = useAvatar();
   const [settings, setSettings] = useSettings();
   const look = (avatar ?? DEFAULT_AVATAR).look;
-  const total = ONBOARDING_STEPS.length;
-  // -2: 소개, -1: 햄스터 고르기, 0..N-1: 질문, N: 1분 맛보기 면접, N+1: 준비 완료
+  const [, setGoals] = useGoals();
+  const total = START_STEPS.length;
+  const interview = profile.situation === 'interview';
+  // -2: 소개, -1: 햄스터 고르기, 0..N-1: 질문, N: 면접 볼 회사와 날짜(면접이 잡힌 사람만), N+1: 준비 완료
   const [i, setI] = useState(() => {
     if (settings.onboarded) return -2;
-    const answered = ONBOARDING_STEPS.map((s) => hasAnswer(profile, s));
+    const answered = START_STEPS.map((s) => hasAnswer(profile, s));
     if (!answered.some(Boolean)) return -2;
     const firstEmpty = answered.indexOf(false);
-    return firstEmpty === -1 ? total : firstEmpty;
+    if (firstEmpty !== -1) return firstEmpty;
+    return profile.situation === 'interview' ? total : total - 1;
   });
-  const step = i >= 0 && i < total ? ONBOARDING_STEPS[i] : null;
+  const step = i >= 0 && i < total ? START_STEPS[i] : null;
 
+  const done = () => setSettings({ ...settings, onboarded: true });
   const finish = () => {
-    setSettings({ ...settings, onboarded: true });
+    done();
     setI(total + 1);
     confetti(50);
   };
-  const next = () => setI(i + 1);
+  const next = () => (i < total - 1 ? setI(i + 1) : interview ? setI(total) : finish());
+  // 면접 볼 회사를 받으면 목표를 만들고 그 목표 화면으로 바로 간다
+  const startGoal = (company: string, role: string, interviewDate: string) => {
+    const goal: Goal = { id: uid(), company, role, postingText: '', extraNotes: '', interviewDate, createdAt: new Date().toISOString() };
+    setGoals((list) => [goal, ...list]);
+    done();
+    go(`goal/${goal.id}`);
+  };
   const name = profile.name.trim();
 
   return (
@@ -95,7 +107,7 @@ export function StartPage() {
         <div className="start-body center">
           <div className="start-say big">
             <p>함께할 햄스터를 골라 주세요</p>
-            <p className="muted">몇 가지만 알려 주면 면접 질문과 채용공고를 나에게 맞춰 드려요.</p>
+            <p className="muted">세 가지만 알려 주면 면접 질문과 채용공고를 나에게 맞춰 드려요.</p>
           </div>
           <Character avatar={{ look }} stage={0} size={220} />
           <div className="look-row">
@@ -134,7 +146,7 @@ export function StartPage() {
         </div>
       )}
 
-      {i === total && <SampleInterview look={look} onDone={finish} />}
+      {i === total && <InterviewTarget look={look} name={name} defaultRole={profile.desiredRoles[0] ?? ''} onStart={startGoal} onLater={finish} />}
 
       {i === total + 1 && (
         <div className="start-body center">
@@ -153,6 +165,64 @@ export function StartPage() {
           </div>
         </div>
       )}
+    </div>
+  );
+}
+
+/** 면접이 잡힌 사람에게 회사, 직무, 날짜만 받는다. 공고 원문은 목표 화면에서 붙일 수 있다 */
+function InterviewTarget({ look, name, defaultRole, onStart, onLater }: { look: string; name: string; defaultRole: string; onStart: (company: string, role: string, date: string) => void; onLater: () => void }) {
+  const [company, setCompany] = useState('');
+  const [role, setRole] = useState(defaultRole);
+  const [date, setDate] = useState('');
+  const ready = company.trim() && role.trim();
+  return (
+    <div className="start-body">
+      <div className="start-ask">
+        <img className="start-ham" src={avatarSrc(look, 0)} alt="" />
+        <div className="start-say">
+          <p>{name ? `${name}님, ` : ''}어느 회사 면접이에요?</p>
+          <p className="muted small">날짜를 넣으면 남은 날에 맞춰 준비 순서를 짜 드려요.</p>
+        </div>
+      </div>
+      <div className="start-input">
+        <label className="start-field">
+          회사
+          <input value={company} placeholder="예: 오뚜기" autoFocus onChange={(e) => setCompany(e.target.value)} />
+        </label>
+        <label className="start-field">
+          직무
+          <input value={role} placeholder="예: 브랜드 마케팅" onChange={(e) => setRole(e.target.value)} />
+        </label>
+        <label className="start-field">
+          면접 날짜
+          <input type="date" value={date} min={localDay()} onChange={(e) => setDate(e.target.value)} />
+        </label>
+      </div>
+      <div className="start-actions">
+        <button className="btn btn--primary btn--lg btn--block" disabled={!ready} onClick={() => onStart(company.trim(), role.trim(), date)}>
+          준비 시작하기
+        </button>
+        <button className="btn btn--ghost btn--block" onClick={onLater}>
+          나중에 할게요
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/** 1분 말하기 습관 재 보기 (전체 화면). 오늘 화면과 연습에서 원할 때 연다 */
+export function WarmupPage() {
+  const [avatar] = useAvatar();
+  const look = (avatar ?? DEFAULT_AVATAR).look;
+  const back = () => (history.length > 1 ? history.back() : go('today'));
+  return (
+    <div className="start">
+      <header className="start-top">
+        <button className="icon-only" onClick={back} aria-label="뒤로">
+          <ArrowLeft size={24} />
+        </button>
+      </header>
+      <SampleInterview look={look} onDone={back} />
     </div>
   );
 }
