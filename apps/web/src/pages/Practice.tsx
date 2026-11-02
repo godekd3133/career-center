@@ -78,6 +78,14 @@ export function PracticeHub() {
           </span>
           <ChevronRight size={20} />
         </button>
+        <a className="card card--link drill" href="#/start/warmup">
+          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>1분 말하기 습관 재 보기</strong>
+            <span className="muted small">1분 자기소개를 하면 말속도와 멈춘 곳을 바로 알려 드려요. 녹음은 저장하지 않아요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
         <a className="card card--link drill" href="#/practice/pace">
           <img className="sticker" src={itemSrc('mic')} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">

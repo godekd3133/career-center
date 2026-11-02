@@ -122,6 +122,8 @@ export function TodayPage() {
   // 시작 흐름에서 고른 상황에 맞는 첫 할 일을 맨 앞에 (목표가 생기기 전까지만)
   const lead = situationTask(j.profile.situation, j.goals, wantsJobs);
   if (lead) tasks.splice(0, tasks.length, lead, ...tasks.filter((t) => t.kind !== 'goal'));
+  // 아직 소리 내서 연습한 적이 없으면, 원할 때 해 볼 수 있게 1분 말하기를 뒤쪽에 둔다 (첫 실행에는 묻지 않는다)
+  if (!j.sessions.length && !tasks.some((t) => t.href === '#/start/warmup')) tasks.push({ kind: 'daily', title: '1분 말하기 습관 재 보기', detail: 'AI 없이 바로 재 드려요. 녹음은 저장하지 않아요.', href: '#/start/warmup' });
   const [main, ...rest] = tasks;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것
