@@ -429,3 +429,22 @@ test('면접 당일: 맨 위는 워밍업, 복기는 뒤에. 다음 날부터 �
   const after = todayTasks({ goals: [goal(yesterday)], cards: [], quests: [], sessions: [], weakness: {} });
   assert.equal(after[0].kind, 'debrief');
 });
+
+test('일정: 전날엔 핵심 카드부터, 서류 마감 안내와 알림, 지원 표시하면 멈춘다', async () => {
+  const { ddayPlan, deadlineGuide, planReminders } = await import('../src/index.ts');
+  const goal = { id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: '2026-10-19', createdAt: '' };
+  assert.equal(ddayPlan(goal, [], new Date(2026, 9, 18, 9))!.todayStep?.action, 'eve', '전날은 밀린 일보다 핵심 카드');
+  const posted = { ...goal, interviewDate: '', posting: { source: 'x', url: 'u', deadline: '2026-10-22' } };
+  assert.match(deadlineGuide(posted, new Date(2026, 9, 19, 9))!.title, /D-3 자소서/);
+  assert.equal(deadlineGuide(posted, new Date(2026, 9, 23, 9))!.daysLeft, -1);
+  assert.equal(deadlineGuide({ ...posted, application: { status: 'applied', at: '' } }, new Date(2026, 9, 19, 9)), null);
+  const ids = planReminders([posted], {}, new Date(2026, 9, 18, 9)).map((r) => r.id);
+  assert.deepEqual(ids, ['doc3-g', 'doc1-g', 'doc0-g']);
+  const tasks = todayTasks({ goals: [{ ...posted, posting: { ...posted.posting, deadline: localDayOf(2) } }], cards: [], quests: [], sessions: [], weakness: {} });
+  assert.equal(tasks[0].kind, 'deadline');
+});
+
+function localDayOf(plusDays: number) {
+  const d = new Date(Date.now() + plusDays * 86400000);
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}

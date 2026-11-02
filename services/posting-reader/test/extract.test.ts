@@ -72,6 +72,28 @@ test('홈페이지 찾기: 사람인 "홈페이지" 표기, 잡코리아 홈 버
   assert.equal(findHomepage('<a href="https://www.instagram.com/x">홈페이지</a>'), null);
   assert.equal(findHomepage('<p>홈페이지 www.saramin.co.kr</p>'), null);
   assert.equal(findHomepage('<dt>홈페이지</dt><dd><a href="http://10.0.0.1:8080">내부</a></dd>'), null);
+  // 홈페이지 칸이 비어 있으면 다음 줄의 엉뚱한 주소를 집지 않는다
+  assert.equal(findHomepage('<tr><th>홈페이지</th><td></td></tr><tr><th>배너</th><td><a href="https://www.coupang.com">광고</a></td></tr>'), null);
+  assert.equal(findHomepage('<dt>홈페이지</dt><dd><a href="https://www.career.co.kr">커리어</a></dd>'), null);
+});
+
+test('회사 로고: 잡코리아, 원티드와 사람인 로고, 채용 사이트 자체 로고는 제외', async () => {
+  const { findLogo } = await import('../src/homepage.ts');
+  assert.equal(findLogo('<img src="//imgs.jobkorea.co.kr/img1/_whitebg/200X80/Co_Logo/Logo/2022/4/27/JK_CO_cgpQ.png?v=1">'), 'https://imgs.jobkorea.co.kr/img1/_whitebg/200X80/Co_Logo/Logo/2022/4/27/JK_CO_cgpQ.png');
+  assert.equal(findLogo('{"legalName":"원티드랩","logo":"https://static.wanted.co.kr/images/wdes/0_4.54699760.png"}'), 'https://static.wanted.co.kr/images/wdes/0_4.54699760.png');
+  assert.equal(findLogo('<img src="//pds.saramin.co.kr/company/logo/202001/01/abc_1.png">'), 'https://pds.saramin.co.kr/company/logo/202001/01/abc_1.png');
+  assert.equal(findLogo('<img alt="JOBKOREA" src="https://file2.jobkorea.co.kr/Net/Mng/Image/LogoImage?FN=x.png">'), null);
+});
+
+test('잡코리아 기업 검색: 이름이 똑같은 회사만 고른다', async () => {
+  const { companyPageFromSearch } = await import('../src/homepage.ts');
+  const html =
+    '<a href="https://www.jobkorea.co.kr/Recruit/Co_Read/C/576745"><span><span>넵튠</span>엔지니어링</span></a>' +
+    '<a href="https://www.jobkorea.co.kr/Recruit/Co_Read/C/12250651"><span>㈜<span>넵튠</span></span></a>' +
+    '<a href="https://www.jobkorea.co.kr/Company/44746671"><span>㈜<span>무브인터렉티브</span></span></a>';
+  assert.equal(companyPageFromSearch(html, '(주)넵튠'), 'https://www.jobkorea.co.kr/Recruit/Co_Read/C/12250651');
+  assert.equal(companyPageFromSearch(html, '무브인터렉티브'), 'https://www.jobkorea.co.kr/Company/44746671');
+  assert.equal(companyPageFromSearch(html, '넥슨'), null);
 });
 
 test('공고 그림: 내용 그림만 고르고 로고와 아이콘은 뺀다', async () => {
