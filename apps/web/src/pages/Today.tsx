@@ -1,9 +1,9 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
-import { CalendarClock, ChevronRight, ClipboardPen, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
-import { hasInterest, jobInterest, profileCompleteness, STAT_LABEL, todayTasks, type GrowthStats, type TodayTask } from '@cc/core';
+import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
+import { hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
-import { handOffJob, useRecommended } from '../lib/jobs.ts';
+import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
 import { useJourney, statDelta, goalStatusLine } from '../lib/journey.ts';
 import { bgSrc, Character, DEFAULT_AVATAR, itemSrc, STAGE_NAMES } from '../components/Character.tsx';
@@ -12,6 +12,7 @@ import { Dialog } from '../components/Dialog.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { useCelebrationFree } from '../components/Overlays.tsx';
 import type { WardrobeItem } from '@cc/core';
+import { useGoalFromJob } from '../lib/goalFromJob.ts';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -25,11 +26,13 @@ const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   debrief: ClipboardPen,
   daily: Timer,
   dday: CalendarClock,
+  deadline: FileCheck,
 };
 
 /** 햄스터가 오늘 할 일을 직접 권하는 말 */
 function bubbleLine(t: TodayTask | undefined, name: string): string {
   const you = name ? `${name}님, ` : '';
+  if (t?.say) return `${you}${t.say}`;
   if (!t) return `${you}오늘은 짧게 연습만 해도 충분해요.`;
   switch (t.kind) {
     case 'profile':
@@ -48,6 +51,8 @@ function bubbleLine(t: TodayTask | undefined, name: string): string {
       return `${you}${t.title.split(' ')[0]}! 오늘은 "${t.title.split(' ').slice(1).join(' ')}" 하나만 해요.`;
     case 'daily':
       return `${you}오늘의 3분 면접, 딱 한 문제만 해 볼까요?`;
+    case 'deadline':
+      return t.title.includes('지났') ? `${you}서류 냈어요? 냈다면 표시해 줘요!` : `${you}${t.title}! 잊지 말고 챙겨요.`;
     default:
       return `${you}오늘은 "${t.title}" 해 볼까요?`;
   }
@@ -104,6 +109,7 @@ const TASK_STICKER: Record<TodayTask['kind'], string> = {
   debrief: 'badge',
   daily: 'headset',
   dday: 'gradcap',
+  deadline: 'certframe',
 };
 
 export function TodayPage() {
@@ -113,6 +119,9 @@ export function TodayPage() {
   const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));
   const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs });
   if (comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '객관식으로 3분이면 돼요. 이력서가 없어도 괜찮아요.', href: '#/start' });
+  // 시작 흐름에서 고른 상황에 맞는 첫 할 일을 맨 앞에 (목표가 생기기 전까지만)
+  const lead = situationTask(j.profile.situation, j.goals, wantsJobs);
+  if (lead) tasks.splice(0, tasks.length, lead, ...tasks.filter((t) => t.kind !== 'goal'));
   const [main, ...rest] = tasks;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것
@@ -294,6 +303,7 @@ function TodayJobs() {
   const j = useJourney();
   const rec = useRecommended(j.profile, j.goals);
   const [open, setOpen] = useState<AnyJob | null>(null);
+  const toGoal = useGoalFromJob();
   if (!rec.loading && !rec.jobs?.length) return null;
   return (
     <section>
@@ -308,13 +318,7 @@ function TodayJobs() {
         <JobSheet
           job={open}
           onClose={() => setOpen(null)}
-          action={{
-            label: '목표로 만들기',
-            run: (job) => {
-              handOffJob(job);
-              go('goal/new');
-            },
-          }}
+          action={{ label: '목표로 만들기', run: toGoal }}
         />
       )}
     </section>

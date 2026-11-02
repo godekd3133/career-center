@@ -280,6 +280,73 @@ export function writeSettings(s: Settings) {
   write(KEYS.settings, s);
 }
 
+/** 화면 밖에서 도는 일(목표 준비)이 읽고 고치는 값. 고치면 이 값을 보는 화면도 함께 바뀐다 */
+export function readProfile(): Profile {
+  return read<Profile | null>(KEYS.profile, null) ?? emptyProfile();
+}
+export function readGoals(): Goal[] {
+  return read<Goal[]>(KEYS.goals, []);
+}
+export function updateGoals(fn: (list: Goal[]) => Goal[]) {
+  write(KEYS.goals, fn(readGoals()));
+}
+/** 지운 목표와 그 목표의 과제. 되돌리기에 쓴다 */
+export interface RemovedGoal {
+  goal: Goal;
+  index: number;
+  quests: Quest[];
+}
+
+/** 목표를 지운다. 그 목표의 과제도 함께 지운다 (모의면접 기록은 약점 계산에 쓰여서 남긴다) */
+export function removeGoal(id: string): RemovedGoal | null {
+  const goals = readGoals();
+  const index = goals.findIndex((g) => g.id === id);
+  if (index < 0) return null;
+  const quests = read<Quest[]>(KEYS.quests, []).filter((q) => q.goalId === id);
+  updateGoals((list) => list.filter((g) => g.id !== id));
+  if (quests.length) updateQuests((list) => list.filter((q) => q.goalId !== id));
+  return { goal: goals[index], index, quests };
+}
+
+/** 지운 목표를 원래 자리에 되살린다 */
+export function restoreGoal(r: RemovedGoal) {
+  updateGoals((list) => (list.some((g) => g.id === r.goal.id) ? list : [...list.slice(0, r.index), r.goal, ...list.slice(r.index)]));
+  if (r.quests.length) updateQuests((list) => [...list.filter((q) => !r.quests.some((x) => x.id === q.id)), ...r.quests]);
+}
+
+/** 목표를 보관하거나 다시 꺼낸다 */
+export function setGoalArchived(id: string, archived: boolean) {
+  updateGoals((list) => list.map((g) => (g.id === id ? { ...g, archivedAt: archived ? new Date().toISOString() : undefined } : g)));
+}
+
+// 경험 찾기에 다녀온 뒤 돌아갈 목표 (이 탭에서만)
+const RETURN_KEY = 'cc.returnGoal';
+export function setReturnGoal(goalId: string) {
+  try {
+    sessionStorage.setItem(RETURN_KEY, JSON.stringify({ goalId }));
+  } catch {
+    /* noop */
+  }
+}
+export function readReturnGoal(): { goalId: string } | null {
+  try {
+    return JSON.parse(sessionStorage.getItem(RETURN_KEY) || 'null');
+  } catch {
+    return null;
+  }
+}
+export function clearReturnGoal() {
+  try {
+    sessionStorage.removeItem(RETURN_KEY);
+  } catch {
+    /* noop */
+  }
+}
+
+export function updateQuests(fn: (list: Quest[]) => Quest[]) {
+  write(KEYS.quests, fn(read<Quest[]>(KEYS.quests, [])));
+}
+
 export function readWeakness(): WeaknessMap {
   return read<WeaknessMap>(KEYS.weakness, {});
 }

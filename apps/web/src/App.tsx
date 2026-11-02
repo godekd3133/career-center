@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { useRoute } from './lib/router.ts';
-import { useGoals, useInbox, useProfile, useSettings } from './lib/store.ts';
+import { useGoals, useInbox, useProfile, useSessions, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
-import { jobInterest, profileCompleteness } from '@cc/core';
+import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
 import { StartPage } from './pages/Start.tsx';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
@@ -13,6 +13,7 @@ import { SideMenu } from './components/SideMenu.tsx';
 import { Missing } from './components/Missing.tsx';
 import { autoPickProvider } from './lib/ai.ts';
 import { LevelUp, Toaster } from './components/Overlays.tsx';
+import { TiredSheet } from './components/Energy.tsx';
 import { useHomeWidget } from './lib/widget.ts';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
 
@@ -35,6 +36,7 @@ const GoalsPage = page(() => import('./pages/Goals.tsx'), 'GoalsPage');
 const GoalNewPage = page(() => import('./pages/Goals.tsx'), 'GoalNewPage');
 const GoalPage = page(() => import('./pages/Goal.tsx'), 'GoalPage');
 const SettingsPage = page(() => import('./pages/Settings.tsx'), 'SettingsPage');
+const PlanPage = page(() => import('./pages/Plan.tsx'), 'PlanPage');
 const OnboardingPage = page(() => import('./pages/Onboarding.tsx'), 'OnboardingPage');
 const DiscoverPage = page(() => import('./pages/Discover.tsx'), 'DiscoverPage');
 const MePage = page(() => import('./pages/Me.tsx'), 'MePage');
@@ -77,6 +79,7 @@ const TITLES: Record<string, string> = {
   'me/avatar': '햄스터 꾸미기',
   'me/profile': '내 정보와 서류',
   'me/settings': '설정',
+  'me/plan': '구독',
   jobs: '채용공고',
   inbox: '알림함',
 };
@@ -111,8 +114,10 @@ export function App() {
   }, [goals, settings.dailyTime]);
   const inRoom = page === 'interview' || page === 'debate' || page === 'start';
   const [profile] = useProfile();
-  // 처음 연 사람은 바로 시작 흐름(온보딩)으로. 이미 쓰던 사람(정보나 목표가 있으면)은 그대로 둔다
-  const fresh = !settings.onboarded && profileCompleteness(profile).percent === 0 && goals.length === 0;
+  const [sessions] = useSessions();
+  // 시작 흐름을 끝내기 전에는 언제 열어도 시작 흐름으로 (도중에 닫았으면 이어서 한다).
+  // 예전부터 쓰던 사람(목표, 면접 기록, 경험 카드, 이력서가 있으면)은 그대로 둔다
+  const fresh = !settings.onboarded && goals.length === 0 && sessions.length === 0 && profile.experiences.length === 0 && !profile.resumeText;
   useEffect(() => {
     if (fresh && page !== 'start') go('start');
   }, [fresh, page]);
@@ -171,6 +176,7 @@ export function App() {
         params[0] === 'avatar' ? <AvatarPage /> :
         params[0] === 'profile' ? <OnboardingPage /> :
         params[0] === 'settings' ? <SettingsPage /> :
+        params[0] === 'plan' ? <PlanPage /> :
         <MePage />;
       break;
     case 'home':
@@ -233,6 +239,7 @@ export function App() {
       )}
       <Toaster />
       <LevelUp />
+      <TiredSheet />
     </div>
   );
 }

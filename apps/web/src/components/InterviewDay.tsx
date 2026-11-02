@@ -41,7 +41,7 @@ export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Par
       <div className="day-when">
         <label className="small day-date">
           면접 날짜
-          <input type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
+          <input id={dateInputId(goal.id)} type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
         </label>
         <label className="small day-date">
           시작 시각
@@ -50,6 +50,44 @@ export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Par
       </div>
       {sections}
     </>
+  );
+}
+
+const dateInputId = (goalId: string) => `interview-date-${goalId}`;
+
+/** 위쪽 면접 날짜 칸으로 옮겨 가서 날짜를 고르게 한다 */
+function focusDate(goalId: string) {
+  const el = document.getElementById(dateInputId(goalId)) as HTMLInputElement | null;
+  if (!el) return;
+  el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  el.focus({ preventScroll: true });
+  try {
+    el.showPicker?.();
+  } catch {
+    /* 고르는 창을 못 띄우는 브라우저는 칸에 초점만 둔다 */
+  }
+}
+
+/** 떨어졌다고 적은 뒤: 이 목표를 보관할지 한 번 묻는다 */
+function AskArchive({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const [later, setLater] = useState(false);
+  if (goal.archivedAt || later) return null;
+  const archive = () => {
+    update({ archivedAt: new Date().toISOString() });
+    toast('목표를 보관했어요', '오늘 할 일에서 빠지고, 기록은 그대로 남아요', { ms: 5000, action: { label: '되돌리기', run: () => update({ archivedAt: undefined }) } });
+  };
+  return (
+    <div className="ask-archive">
+      <p className="small">이 목표를 보관할까요? 오늘 할 일에서 빠지고, 복기와 연습 기록은 그대로 남아요.</p>
+      <div className="row">
+        <button className="btn btn--sm" onClick={archive}>
+          보관하기
+        </button>
+        <button className="btn btn--ghost btn--sm" onClick={() => setLater(true)}>
+          그대로 둘게요
+        </button>
+      </div>
+    </div>
   );
 }
 
@@ -337,7 +375,7 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
           복기하기
         </button>
       </div>
-      {debriefs.map((d) => (
+      {debriefs.map((d, i) => (
         <div key={d.id} className="debrief">
           <div className="row spread">
             <strong>
@@ -363,12 +401,20 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
           {d.outcome === 'pass' && (
             <div className="cheer">
               <Coach pose="cheer" size={64} />
-              <p>
-                축하해요! 다음 전형도 같은 방법으로 준비해 봐요. 다음 면접을 보고 오면 여기서 다시 복기할 수 있어요.
-              </p>
+              <div>
+                <p>
+                  축하해요! 다음 전형도 같은 방법으로 준비해 봐요. 다음 면접을 보고 오면 여기서 다시 복기할 수 있어요.
+                </p>
+                {i === 0 && (!goal.interviewDate || goal.interviewDate <= d.date) && (
+                  <button className="btn btn--primary btn--sm" onClick={() => focusDate(goal.id)}>
+                    다음 전형 날짜 넣기
+                  </button>
+                )}
+              </div>
             </div>
           )}
           {d.outcome === 'fail' && <Recovery goal={goal} hasRetry={retry.length > 0} onRetry={practiceRetry} />}
+          {d.outcome === 'fail' && i === 0 && <AskArchive goal={goal} update={update} />}
         </div>
       ))}
       {retry.length > 0 && (

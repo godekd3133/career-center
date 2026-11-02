@@ -1,22 +1,17 @@
 import { useEffect, useState } from 'react';
 import { Bell, BriefcaseBusiness, CalendarClock, ChevronRight } from 'lucide-react';
 import { JobBrowser, JobSheet, type AnyJob } from '../components/Jobs.tsx';
-import { handOffJob, jobsAvailable } from '../lib/jobs.ts';
+import { jobsAvailable } from '../lib/jobs.ts';
+import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { go } from '../lib/router.ts';
 import { useInbox, type InboxItem } from '../lib/store.ts';
 import { Coach } from '../components/Character.tsx';
 
-const toGoal = {
-  label: '목표로 만들기',
-  run: (job: AnyJob) => {
-    handOffJob(job);
-    go('goal/new');
-  },
-};
 
 /** 채용공고: 나에게 맞는 공고, 찾기, 저장 */
 export function JobsPage() {
   const [open, setOpen] = useState<AnyJob | null>(null);
+  const toGoal = { label: '목표로 만들기', run: useGoalFromJob() };
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => {
     void jobsAvailable().then(setAvailable);
@@ -51,6 +46,7 @@ const ICON = { job: BriefcaseBusiness, reminder: CalendarClock, info: Bell } as 
 
 /** 알림함: 새 공고, 면접 알림 */
 export function InboxPage() {
+  const toGoal = { label: '목표로 만들기', run: useGoalFromJob() };
   const [items, setItems] = useInbox();
   const [open, setOpen] = useState<AnyJob | null>(null);
   const unread = items.filter((i) => !i.read).length;

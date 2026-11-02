@@ -5,6 +5,8 @@ import { ArrowLeft } from 'lucide-react';
 import { exportAll, importAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { ANSWER_KIND, localDay, parseBackup, type AnswerKind } from '@cc/core';
 import { ProviderPicker } from '../components/ProviderPicker.tsx';
+import { EnergyGauge } from '../components/Energy.tsx';
+import { usePlan } from '../lib/plan.ts';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
 import { useEffect, useState } from 'react';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
@@ -110,6 +112,8 @@ export function SettingsPage() {
         <h2>AI 고르기</h2>
         <p className="muted">면접 질문을 만들고 답변을 봐 줄 AI를 골라요. 쓰고 있는 Claude나 ChatGPT 구독이 있으면 그걸로 더 자세히 봐 드려요.</p>
         <ProviderPicker value={settings.provider} onChange={(provider) => setSettings({ ...settings, provider, providerChosen: true })} />
+        {settings.provider === 'anthropic-api' && <PlanBox />}
+        <a className="small" href="#/me/plan">커리어센터 구독 알아보기</a>
       </section>
       <section className="card stack">
         <h2>화면</h2>
@@ -329,5 +333,16 @@ function SyncSection() {
       )}
       {msg && !(state && (state.failures ?? 0) >= STALL_AFTER && state.lastError === msg) && <div className="alert">{msg}</div>}
     </section>
+  );
+}
+
+/** 커리어센터 AI를 고른 사람에게 이번 주 햄스터 힘을 보여 준다 */
+function PlanBox() {
+  const { plan } = usePlan();
+  if (!plan || !plan.limitTokens) return null;
+  return (
+    <a className="card card--link" href="#/me/plan">
+      <EnergyGauge plan={plan} />
+    </a>
   );
 }

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { computeGrowth, growthLevel, unlockedItems, validEquip, type Goal, type GrowthStats } from '@cc/core';
+import { computeGrowth, growthLevel, localDay, unlockedItems, validEquip, type Goal, type GrowthStats } from '@cc/core';
 import { useAvatar, useGoals, useProfile, useQuests, useSessions, useWeakness } from './store.ts';
 
 /** 여정 화면들이 함께 쓰는 데이터와 성장 계산 */
@@ -37,9 +37,10 @@ export const STAGES: { key: StageKey; title: string; hint: string }[] = [
 export function currentStage(goal: Goal, args: { questsDone: number; questsActive: number; sessionsDone: number }): StageKey {
   if (!goal.research) return 'research';
   if (!goal.roadmap) return 'compare';
+  // 모의면접을 했으면 과제를 담지 않았어도 면접 보기로 (준비하기에 갇히지 않게)
+  if (args.sessionsDone > 0) return 'interview';
   if (args.questsDone + args.questsActive === 0) return 'prepare';
-  if (args.sessionsDone === 0) return 'practice';
-  return 'interview';
+  return 'practice';
 }
 
 export type StageProgress = 'done' | 'doing' | 'todo';
@@ -50,7 +51,8 @@ export type StageProgress = 'done' | 'doing' | 'todo';
  */
 export function stageProgress(goal: Goal, args: { questsDone: number; questsActive: number; sessionsDone: number }): Record<StageKey, StageProgress> {
   const gaps = goal.roadmap?.gaps ?? [];
-  const today = new Date().toISOString().slice(0, 10);
+  // 기기 날짜로 (toISOString은 UTC라 한국 새벽에 하루 어긋난다)
+  const today = localDay();
   const debriefs = goal.debriefs ?? [];
   // 다음 면접 날짜가 잡혀 있으면 그 면접을 보고 복기했는지로 판단한다(지난 차수 복기만으로는 끝이 아니다)
   const interviewed = goal.interviewDate ? goal.interviewDate < today || debriefs.some((d) => d.date >= goal.interviewDate) : debriefs.length > 0;

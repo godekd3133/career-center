@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { careerFits, companyName, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
+import { careerFits, companyName, dedupeJobs, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
@@ -252,12 +252,15 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
   const [board, setBoard] = useState<{ group: CareerGroup; jobs: JobPosting[]; pending: boolean } | null>(null);
   const [boardBusy, setBoardBusy] = useState<CareerGroup | ''>('');
   const [boardLimit, setBoardLimit] = useState(40);
+  const [careersLimit, setCareersLimit] = useState(30);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // 정렬과 기업 규모: 탭마다 따로 기억한다
   const [sorts, setSorts] = useState<Record<'pick' | 'search' | 'saved', JobSort>>({ pick: 'fit', search: 'fit', saved: 'deadline' });
   const [size, setSize] = useState<CompanySize | ''>('');
-  const arrange = <T extends JobPosting>(list: T[]) => sortJobs(size ? list.filter((x) => x.size === size) : list, sorts[tab], rec.interest);
+  // 추천이 아닌 목록(찾기, 회사 채용 사이트, 저장)에도 살릴 수 있는 내 경험을 붙인다
+  const arrange = <T extends AnyJob>(list: T[]) =>
+    sortJobs(size ? list.filter((x) => x.size === size) : list, sorts[tab], rec.interest).map((x) => (x.reasons?.length ? x : withExperienceReason(x, j.profile.experiences)));
   const controls = (
     <SortBar
       sort={sorts[tab]}
@@ -273,8 +276,14 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
     setError('');
     try {
       const r = await searchJobs(q.trim(), f, more ? (res?.next ?? undefined) : undefined);
-      setRes(more && res ? { ...r, jobs: [...res.jobs, ...r.jobs], q: q.trim(), company: res.company, careers: res.careers } : { ...r, q: q.trim() });
+      // 쪽을 이어 붙일 때 앞 쪽에 이미 있는 공고는 뺀다 (같은 공고가 두 번 보이지 않게)
+      setRes(more && res ? { ...r, jobs: dedupeJobs([...res.jobs, ...r.jobs]), q: q.trim(), company: res.company, careers: res.careers } : { ...r, q: q.trim() });
     } catch (e) {
+      // 이어 보기 위치가 만료됐으면 처음부터 다시 불러온다
+      if (more && /처음부터 다시/.test((e as Error).message)) {
+        setBusy(false);
+        return run(false, f);
+      }
       setError((e as Error).message);
     } finally {
       setBusy(false);
@@ -431,11 +440,16 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
                   <h3>회사 채용 사이트 공고 {byCareer(res.careers).length}개</h3>
                   <div className="job-list">
                     {arrange(byCareer(res.careers))
-                      .slice(0, 30)
+                      .slice(0, careersLimit)
                       .map((x) => (
                         <JobRow key={`k-${x.id}`} job={x} onOpen={onOpen} />
                       ))}
                   </div>
+                  {byCareer(res.careers).length > careersLimit && (
+                    <button className="btn btn--ghost btn--block" onClick={() => setCareersLimit(careersLimit + 30)}>
+                      회사 채용 사이트 공고 더 보기
+                    </button>
+                  )}
                   <h3>다른 채용 사이트 공고</h3>
                 </section>
               )}

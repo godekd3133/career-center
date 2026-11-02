@@ -4,6 +4,8 @@ import { confetti, type ToastMsg } from '../lib/celebrate.ts';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, Character, DEFAULT_AVATAR, STAGE_NAMES } from './Character.tsx';
 import { Dialog } from './Dialog.tsx';
+import { ArrowLeft } from 'lucide-react';
+import { clearReturnGoal, readReturnGoal } from '../lib/store.ts';
 
 /** 햄스터가 알려 주는 짧은 소식 */
 export function Toaster() {
@@ -14,8 +16,9 @@ export function Toaster() {
     const on = (e: Event) => {
       const t = (e as CustomEvent<ToastMsg>).detail;
       setItems((list) => [...list.slice(-2), t]);
-      window.setTimeout(() => setItems((list) => list.map((x) => (x.id === t.id ? { ...x, out: true } : x))), 2600);
-      window.setTimeout(() => setItems((list) => list.filter((x) => x.id !== t.id)), 2950);
+      const ms = t.ms ?? 2600;
+      window.setTimeout(() => setItems((list) => list.map((x) => (x.id === t.id ? { ...x, out: true } : x))), ms);
+      window.setTimeout(() => setItems((list) => list.filter((x) => x.id !== t.id)), ms + 350);
     };
     window.addEventListener('cc-toast', on);
     return () => window.removeEventListener('cc-toast', on);
@@ -29,10 +32,44 @@ export function Toaster() {
             {t.text}
             {t.sub && <span className="toast-sub">{t.sub}</span>}
           </span>
+          {t.action && (
+            <button
+              className="toast-action"
+              onClick={() => {
+                t.action!.run();
+                setItems((list) => list.filter((x) => x.id !== t.id));
+              }}
+            >
+              {t.action.label}
+            </button>
+          )}
         </div>
       ))}
+      <ReturnToGoal />
     </div>,
     document.body,
+  );
+}
+
+/**
+ * 목표 화면에서 "이 요건에 맞는 경험 찾기"로 경험 찾기에 갔다면, 내 정보 화면에 있는 동안
+ * 그 목표로 돌아가는 버튼을 띄운다. 목표를 다시 열면 지운다.
+ */
+function ReturnToGoal() {
+  const [hash, setHash] = useState(window.location.hash);
+  useEffect(() => {
+    const on = () => setHash(window.location.hash);
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  const back = readReturnGoal();
+  const j = useJourney();
+  const goal = back && j.goals.find((g) => g.id === back.goalId);
+  if (!goal || !hash.startsWith('#/me')) return null;
+  return (
+    <a className="return-goal" href={`#/goal/${goal.id}`} onClick={() => clearReturnGoal()}>
+      <ArrowLeft size={16} /> {goal.company} 목표로 돌아가기
+    </a>
   );
 }
 

@@ -1,15 +1,26 @@
 import { useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, FileSearch, Mic, Sprout } from 'lucide-react';
 import { ONBOARDING_STEPS } from '@cc/core';
 import { useAvatar, useProfile, useSettings } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { avatarSrc, Character, DEFAULT_AVATAR, LOOKS } from '../components/Character.tsx';
 import { hasAnswer, StepInput } from './Onboarding.tsx';
 import { confetti } from '../lib/celebrate.ts';
+import { DemoNote } from '../components/DemoNote.tsx';
+import { SampleInterview } from '../components/SampleInterview.tsx';
+import '../start.css';
+
+/** 첫 화면에서 약속하는 것 세 가지. 앱이 실제로 해 주는 일만 적는다 */
+const PROMISES = [
+  { icon: FileSearch, title: '가고 싶은 공고를 나와 비교해요', detail: '공고에 적힌 요건과 내 경험을 맞춰 보고, 채울 일을 알려 드려요.' },
+  { icon: Mic, title: '소리 내서 모의면접을 해요', detail: '꼬리질문을 받고, 말버릇과 약한 답을 바로 짚어 드려요.' },
+  { icon: Sprout, title: '해낸 만큼 햄스터가 자라요', detail: '연습하고 채운 만큼 눈에 보이게 커져요.' },
+];
 
 /**
  * 처음 쓰는 사람의 시작 흐름 (전체 화면).
- * 햄스터 고르기 → 질문 몇 개 (햄스터가 묻는다) → 준비 완료.
+ * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 몇 개 (햄스터가 묻는다) → 준비 완료 → 오늘 화면.
+ * 도중에 앱을 닫았다 열면 아직 답하지 않은 질문부터 이어서 한다.
  * 나중에 고칠 때는 나 › 내 정보와 서류에서 같은 질문을 다시 볼 수 있다.
  */
 export function StartPage() {
@@ -17,17 +28,23 @@ export function StartPage() {
   const [avatar, setAvatar] = useAvatar();
   const [settings, setSettings] = useSettings();
   const look = (avatar ?? DEFAULT_AVATAR).look;
-  // -1: 햄스터 고르기, 0..N-1: 질문, N: 준비 완료
-  const [i, setI] = useState(-1);
   const total = ONBOARDING_STEPS.length;
+  // -2: 소개, -1: 햄스터 고르기, 0..N-1: 질문, N: 1분 맛보기 면접, N+1: 준비 완료
+  const [i, setI] = useState(() => {
+    if (settings.onboarded) return -2;
+    const answered = ONBOARDING_STEPS.map((s) => hasAnswer(profile, s));
+    if (!answered.some(Boolean)) return -2;
+    const firstEmpty = answered.indexOf(false);
+    return firstEmpty === -1 ? total : firstEmpty;
+  });
   const step = i >= 0 && i < total ? ONBOARDING_STEPS[i] : null;
 
   const finish = () => {
     setSettings({ ...settings, onboarded: true });
-    setI(total);
+    setI(total + 1);
     confetti(50);
   };
-  const next = () => (i < total - 1 ? setI(i + 1) : finish());
+  const next = () => setI(i + 1);
   const name = profile.name.trim();
 
   return (
@@ -46,14 +63,41 @@ export function StartPage() {
         </header>
       )}
 
+      {i === -2 && (
+        <div className="start-body center">
+          <Character avatar={{ look }} stage={0} size={200} />
+          <div className="start-say big">
+            <p>안녕하세요! 취업 준비를 같이 할 햄스터예요.</p>
+            <p className="muted">혼자 준비하다 막히는 곳을 같이 채워 드릴게요.</p>
+          </div>
+          <ul className="start-promise">
+            {PROMISES.map((p) => (
+              <li key={p.title}>
+                <span className="promise-icon" aria-hidden>
+                  <p.icon size={22} />
+                </span>
+                <div>
+                  <strong>{p.title}</strong>
+                  <span>{p.detail}</span>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <div className="start-actions">
+            <button className="btn btn--primary btn--lg btn--block" onClick={() => setI(-1)}>
+              시작하기
+            </button>
+          </div>
+        </div>
+      )}
+
       {i === -1 && (
         <div className="start-body center">
           <div className="start-say big">
-            <p>안녕하세요! 같이 취업을 준비할 햄스터예요.</p>
+            <p>함께할 햄스터를 골라 주세요</p>
             <p className="muted">몇 가지만 알려 주면 면접 질문과 채용공고를 나에게 맞춰 드려요.</p>
           </div>
           <Character avatar={{ look }} stage={0} size={220} />
-          <p className="start-label">함께할 햄스터를 골라 주세요</p>
           <div className="look-row">
             {LOOKS.map((l) => (
               <button key={l.id} className={`look-pick ${look === l.id ? 'on' : ''}`} onClick={() => setAvatar({ ...(avatar ?? DEFAULT_AVATAR), look: l.id })} aria-label={l.label} aria-pressed={look === l.id}>
@@ -64,7 +108,7 @@ export function StartPage() {
           </div>
           <div className="start-actions">
             <button className="btn btn--primary btn--lg btn--block" onClick={() => setI(0)}>
-              시작하기
+              이 햄스터로 할게요
             </button>
           </div>
         </div>
@@ -84,27 +128,27 @@ export function StartPage() {
           </div>
           <div className="start-actions">
             <button className="btn btn--primary btn--lg btn--block" onClick={next}>
-              {i === total - 1 ? '다 했어요' : hasAnswer(profile, step) ? '다음' : '건너뛰기'}
+              {hasAnswer(profile, step) ? '다음' : '건너뛰기'}
             </button>
           </div>
         </div>
       )}
 
-      {i === total && (
+      {i === total && <SampleInterview look={look} onDone={finish} />}
+
+      {i === total + 1 && (
         <div className="start-body center">
           <div className="start-say big">
             <p>{name ? `${name}님, 준비됐어요!` : '준비됐어요!'}</p>
             <p className="muted">
-              {profile.desiredRoles.length ? `${profile.desiredRoles.join(', ')}에 맞춰 질문과 공고를 골라 드릴게요. ` : ''}이제 면접에서 꺼낼 내 이야기를 같이 찾아봐요.
+              {profile.desiredRoles.length ? `${profile.desiredRoles.join(', ')}에 맞춰 질문과 공고를 골라 드릴게요. ` : ''}오늘 할 일은 햄스터가 하나씩 알려 드려요.
             </p>
           </div>
           <Character avatar={{ look }} stage={0} size={220} happy />
+          <DemoNote what="모의면접과 공고 비교를 바로 쓸 수 있어요" />
           <div className="start-actions">
-            <button className="btn btn--primary btn--lg btn--block" onClick={() => go('me/discover')}>
-              대화로 경험 찾기
-            </button>
-            <button className="btn btn--ghost btn--block" onClick={() => go('today')}>
-              오늘 화면으로
+            <button className="btn btn--primary btn--lg btn--block" onClick={() => go('today')}>
+              시작하기
             </button>
           </div>
         </div>
