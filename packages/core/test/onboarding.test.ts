@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOnboardingAnswer, digestProfile, familiesOf, motivationExample, ONBOARDING_STEPS, ROLE_FAMILIES, situationTask, toolSuggestions, type Profile } from '../src/index.ts';
+import { applyOnboardingAnswer, digestProfile, familiesOf, motivationExample, ONBOARDING_STEPS, ROLE_FAMILIES, situationTask, START_STEPS, toolSuggestions, type Profile } from '../src/index.ts';
 
 test('직군: 개발 말고도 영업관리 같은 직무를 고를 수 있다', () => {
   const sales = ROLE_FAMILIES.find((f) => f.id === 'sales')!;
@@ -39,4 +39,9 @@ test('상황: 오늘 화면 첫 할 일은 상황을 따르고, 목표가 생기
   assert.equal(situationTask('interview', [{ id: 'g1' }], true), null);
   // 말풍선 문구에 가운뎃점을 쓰지 않는다
   for (const t of [situationTask('interview', [], false), situationTask('searching', [], true), situationTask('searching', [], false)]) assert.ok(!`${t!.title}${t!.detail}${t!.say}`.includes('·'));
+});
+
+test('시작 흐름: 처음에는 이름, 지금 상황, 관심 분야 3개만 묻는다', () => {
+  assert.deepEqual(START_STEPS.map((s) => s.id), ['name', 'situation', 'roles']);
+  assert.ok(START_STEPS.every(Boolean));
 });
