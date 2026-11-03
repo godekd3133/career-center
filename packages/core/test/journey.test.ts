@@ -448,3 +448,20 @@ function localDayOf(plusDays: number) {
   const d = new Date(Date.now() + plusDays * 86400000);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
+
+test('전형 일정: 사흘 안이면 오늘 할 일, 전날 밤과 시작 전 알림. 한 번뿐인 알림은 60일 앞까지', async () => {
+  const { planReminders } = await import('../src/index.ts');
+  const plus = (n: number) => {
+    const d = new Date(Date.now() + n * 86400000);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const goal = { id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: plus(40), createdAt: '', schedule: [{ id: 'e1', kind: '인적성 검사' as const, date: plus(2), time: '14:00' }] };
+  const tasks = todayTasks({ goals: [goal], cards: [], quests: [], sessions: [], weakness: {} });
+  const t = tasks.find((x) => x.title.includes('인적성'));
+  assert.ok(t);
+  assert.equal(t!.href, '#/practice/aptitude');
+  const ids = planReminders([goal], {}).map((r) => r.id);
+  assert.ok(ids.includes('ev-eve-e1') && ids.includes('ev-warm-e1'));
+  assert.ok(ids.includes('eve-g'), '40일 뒤 면접 전날 알림도 미리 예약');
+  assert.equal(planReminders([goal], { dailyTime: '20:00', dailyDays: 0 }).filter((r) => r.id.startsWith('daily-')).length, 0);
+});

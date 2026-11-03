@@ -463,11 +463,19 @@ async function loadExtras(group: CareerGroup): Promise<JobPosting[]> {
     for (let name = names.shift(); name; name = names.shift()) {
       const key = companyKey(name);
       const r = await searchJobs(name, { limit: 100, keepTwins: true }).catch(() => null);
-      for (const j of r?.jobs ?? []) if (sameCompany(j.company, key, group === '외국계') && dday(j.deadline) !== '마감') out.push({ ...j, size });
+      for (const j of r?.jobs ?? []) if (sameCompany(j.company, key, group === '외국계') && dday(j.deadline) !== '마감' && !smallShopAd(j.role)) out.push({ ...j, size });
     }
   };
   await Promise.all([worker(), worker(), worker(), worker()]);
   return dedupeJobs(out);
+}
+
+/**
+ * 이름만 같은 작은 가게, 회사의 공고 말투. 큰 회사 공고에는 거의 쓰지 않는다
+ * ("물류팀 직원을 구인합니다"처럼, 다른 "라인플러스"가 섞이지 않게)
+ */
+export function smallShopAd(title: string): boolean {
+  return /구인합니다|구합니다|모십니다|알바|아르바이트|급구|단기\s?근무/.test(title);
 }
 
 /** 채용 사이트를 읽을 수 없는 회사의 공고. 30분 동안 다시 쓰고, 처음엔 waitMs만 기다린다 */
@@ -546,7 +554,7 @@ async function searchPages(keyword: string, o: SearchOptions, pages: number): Pr
   return { jobs: out, next: null, total };
 }
 
-export async function recommendJobs(interest: JobInterest, limit = 50): Promise<ScoredJob[]> {
+export async function recommendJobs(interest: JobInterest, limit = 100): Promise<ScoredJob[]> {
   const queries = interestQueries(interest);
   if (!queries.length) return [];
   // 최신순은 본문 없는 공고가 대부분이라, 요건까지 주는 사이트(점핏, 회사 채용페이지)도 함께 찾는다
@@ -565,7 +573,7 @@ export async function recommendJobs(interest: JobInterest, limit = 50): Promise<
   const near = (j: JobPosting) => !loc || !j.location || j.location.includes(loc);
   const all = rankJobs([...ok.flatMap((p) => p.value.jobs), ...careers.filter(near)], interest);
   // 회사 채용 사이트 공고는 본문이 없어 점수가 낮게 나오기 쉬워, 맞는 것 몇 개는 꼭 넣는다
-  const fromCareers = all.filter((j) => j.id.startsWith('career-')).slice(0, Math.min(8, Math.floor(limit / 3)));
+  const fromCareers = all.filter((j) => j.id.startsWith('career-')).slice(0, Math.min(15, Math.floor(limit / 3)));
   const keep = new Set(fromCareers.map((j) => j.id));
   const ranked = [...fromCareers, ...all.filter((j) => !keep.has(j.id)).slice(0, limit - fromCareers.length)].sort((a, b) => b.score - a.score);
   // 점핏은 상세에만 자격요건과 기술이 있어서, 추천 상위 공고는 상세를 붙여 다시 점수를 매긴다

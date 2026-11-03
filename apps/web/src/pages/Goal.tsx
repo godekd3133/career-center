@@ -31,6 +31,7 @@ import { DemoNote } from '../components/DemoNote.tsx';
 import { InlineWaiting, Waiting } from '../components/Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import { autoPrep, cancelPrep, runPrep, targetOf, usePrep } from '../lib/goalPrep.ts';
+import { GoalSchedule, NotifyNudge } from '../components/GoalSchedule.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 
 export function GoalPage({ goalId }: { goalId: string }) {
@@ -136,6 +137,7 @@ export function GoalPage({ goalId }: { goalId: string }) {
       )}
       <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
 
+      <NotifyNudge goal={goal} />
       <ol className="journey">
         {STAGES.map((s, i) => {
           // 끝난 단계만 초록 체크, 결과는 있지만 할 일이 남은 단계는 하는 중으로 따로 보여 준다
@@ -162,7 +164,12 @@ export function GoalPage({ goalId }: { goalId: string }) {
                   {s.key === 'prepare' && <PrepareStage goal={goal} quests={quests} />}
                   {s.key === 'practice' && <KnownQuestions goal={goal} onSave={(extraNotes) => updateGoal({ extraNotes })} />}
                   {s.key === 'practice' && <PracticeArea goal={goal} update={updateGoal} makeTarget={(extra) => targetOf(goal, extra)} />}
-                  {s.key === 'interview' && <InterviewDay goal={goal} update={updateGoal} />}
+                  {s.key === 'interview' && (
+                    <>
+                      <InterviewDay goal={goal} update={updateGoal} />
+                      <GoalSchedule goal={goal} update={updateGoal} />
+                    </>
+                  )}
                 </div>
               )}
             </li>
