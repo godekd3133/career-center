@@ -75,6 +75,26 @@ export interface Goal {
   debriefs?: Debrief[];
   /** 서류를 냈는지. 공고 마감 안내는 지원하기 전까지만 한다 */
   application?: { status: 'applied' | 'skipped'; at: string };
+  /** 면접 말고 다른 전형 일정 (인적성 검사, 과제 제출, 2차 면접 등) */
+  schedule?: GoalEvent[];
+}
+
+export type GoalEventKind = '인적성 검사' | 'AI 역량검사' | '과제 제출' | '1차 면접' | '2차 면접' | '최종 면접' | '기타';
+export const GOAL_EVENT_KINDS: GoalEventKind[] = ['인적성 검사', 'AI 역량검사', '과제 제출', '1차 면접', '2차 면접', '최종 면접', '기타'];
+export interface GoalEvent {
+  id: string;
+  kind: GoalEventKind;
+  /** 기타일 때 적은 이름 */
+  label?: string;
+  date: string;
+  /** HH:MM (알림 계산용) */
+  time?: string;
+}
+export const eventName = (e: GoalEvent) => (e.kind === '기타' ? e.label?.trim() || '전형' : e.kind);
+
+/** 전형 일정마다 준비할 곳 (인적성이면 모의검사, 면접이면 목표 화면) */
+export function eventHref(goal: Pick<Goal, 'id'>, e: GoalEvent): string {
+  return e.kind === '인적성 검사' || e.kind === 'AI 역량검사' ? '#/practice/aptitude' : `#/goal/${goal.id}`;
 }
 
 /**
@@ -716,6 +736,16 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
       tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
   }
+  // 다른 전형 일정이 사흘 안이면 알린다 (인적성은 모의검사로, 면접은 목표 화면으로)
+  for (const g of goals) {
+    for (const e of g.schedule ?? []) {
+      const left = daysUntil(e.date);
+      if (left < 0 || left > 3) continue;
+      const when = left === 0 ? '오늘' : left === 1 ? '내일' : `D-${left}`;
+      const detail = e.kind === '인적성 검사' || e.kind === 'AI 역량검사' ? '실전처럼 시간을 재고 모의검사를 한 번 풀어 봐요.' : '예상 질문 몇 개를 소리 내어 답해 봐요.';
+      tasks.unshift({ kind: 'dday', title: `${when} ${g.company} ${eventName(e)}`, detail, href: eventHref(g, e), date: e.date, step: eventName(e) });
+    }
+  }
   // 서류 마감이 일주일 안이거나 지났는데 지원 표시가 없으면 먼저 알린다
   for (const g of goals) {
     const d = deadlineGuide(g);
@@ -856,9 +886,13 @@ export interface ReminderPlan {
  * 면접 일정과 연습 시간으로 앞으로 일주일 안의 알림을 계산한다.
  * 면접 전날 밤 핵심 카드, 면접 90분 전 워밍업, 면접 끝난 뒤 복기, 매일 3분 면접.
  */
-export function planReminders(goals: Goal[], opts: { dailyTime?: string | null }, now = new Date()): ReminderPlan[] {
+/**
+ * 예약할 알림. 면접, 전형, 서류 마감 같은 한 번뿐인 알림은 days일(기본 60일) 앞까지 미리 예약한다
+ * (앱을 한동안 열지 않아도 알림이 오게). 매일 알림은 dailyDays일 치만 (기기가 되풀이 알림을 따로 걸면 0).
+ */
+export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; days?: number; dailyDays?: number }, now = new Date()): ReminderPlan[] {
   const out: ReminderPlan[] = [];
-  const week = now.getTime() + 7 * 86400000;
+  const week = now.getTime() + (opts.days ?? 60) * 86400000;
   const at = (date: string, time: string, addMin = 0) => {
     const d = new Date(`${date}T${time}:00`);
     d.setMinutes(d.getMinutes() + addMin);
@@ -876,6 +910,13 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null }
       push(`doc1-${g.id}`, at(deadline, '20:00', -24 * 60), `내일 ${g.company} 서류 마감이에요`, '오늘 밤에 미리 제출해 두면 마음이 편해요.', url);
       push(`doc0-${g.id}`, at(deadline, '09:00'), `오늘 ${g.company} 서류 마감`, '마감 시각 전에 제출하고, 냈다면 앱에 표시해 주세요.', url);
     }
+    // 다른 전형: 전날 밤과 시작 90분 전
+    for (const e of g.schedule ?? []) {
+      const name = eventName(e);
+      const url = eventHref(g, e).replace(/^#/, '/#');
+      push(`ev-eve-${e.id}`, at(e.date, '21:00', -24 * 60), `내일 ${g.company} ${name}`, e.kind.includes('검사') ? '문제 유형만 한 번 훑고 일찍 자요.' : '핵심 카드 한 장만 보고 푹 자요.', url);
+      push(`ev-warm-${e.id}`, at(e.date, e.time || '10:00', -90), `${g.company} ${name} 곧 시작해요`, e.kind.includes('검사') ? '조용한 곳에서 기기와 신분증을 확인해요.' : '자기소개부터 소리 내어 한 번 해 봐요.', url);
+    }
     if (!g.interviewDate) continue;
     const time = g.interviewTime || '10:00';
     const url = `/#/goal/${g.id}`;
@@ -887,7 +928,7 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null }
     }
   }
   if (opts.dailyTime) {
-    for (let k = 0; k < 7; k++) {
+    for (let k = 0; k < (opts.dailyDays ?? 7); k++) {
       const day = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + k));
       push(`daily-${day}`, at(day, opts.dailyTime), '오늘의 3분 면접', '딱 한 문제만 답해 봐요. 햄스터가 기다리고 있어요.', '/#/practice');
     }
