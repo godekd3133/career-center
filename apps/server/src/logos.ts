@@ -9,10 +9,10 @@ import { knownHomepage } from './knownCompanies.ts';
 /**
  * 회사 로고: 여러 곳에서 찾아 가장 나은 것을 보여 준다.
  *   1) 회사 공식 홈페이지의 큰 아이콘 (48px 이상)
- *   2) 채용 사이트(잡코리아, 원티드, 사람인) 회사 소개에 실린 로고. 가로로 긴 로고는 여백을 잘라 정사각형에 맞춘다
+ *   2) 채용 사이트(잡코리아, 사람인, 원티드) 회사 소개에 실린 로고. 가로로 긴 로고는 여백을 잘라 정사각형에 맞춘다
  *   3) 아이콘 모음 서비스의 큰 아이콘, 4) 홈페이지의 작은 아이콘 (32px 이상)
  * - 회사 홈페이지와 채용 사이트 로고는 원문 읽기 서버가 채용 사이트에서 읽어 알려 준다
- *   (공고 주소로, 그것이 안 되면 회사 이름으로 잡코리아 기업 검색).
+ *   (공고 주소로, 그것이 안 되면 회사 이름으로 잡코리아와 사람인 기업 검색).
  *   AI 조사 출처는 누가 무엇을 넣었는지 알 수 없어서, 모두가 보는 이 목록에는 넣지 않는다.
  * - 바깥 주소는 safeFetch로만 가져온다 (https만, 내부 주소 막기, 리다이렉트마다 확인, 3MB에서 끊기).
  * - 홈페이지를 모르거나 쓸 만한 아이콘이 없으면 404를 돌려주고, 화면은 첫 글자 동그라미로 보여 준다.
@@ -26,7 +26,7 @@ const UA = 'CareerCenterBot/0.1 (+company logo for job listings)';
 /** 회사 이름 → 홈페이지 */
 type HomeMap = Record<string, { homepage?: string | null; logo?: string | null; size?: CompanySize | null; employees?: number | null; v?: number; at: string }>;
 /** 알아보는 방법이 늘면 올린다. 이보다 낮은 기록은 한 번 더 알아본다 */
-const LOOKUP_VERSION = 2;
+const LOOKUP_VERSION = 3;
 let map: HomeMap | null = null;
 
 export const companyKey = (company: string) => company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)|\s/g, '').toLowerCase();
@@ -61,7 +61,7 @@ export async function companyChecked(company: string): Promise<boolean> {
 }
 
 // 채용 사이트의 회사 로고 그림이 있는 곳 (그 밖의 주소는 받지 않는다)
-const LOGO_HOSTS = /^(imgs\.jobkorea\.co\.kr|static\.wanted\.co\.kr|pds\.saramin\.co\.kr)$/;
+const LOGO_HOSTS = /^(imgs\.jobkorea\.co\.kr|static\.wanted\.co\.kr|pds\.saramin\.co\.kr|clogo\.saramin\.co\.kr)$/;
 function siteLogoUrl(raw: string | null | undefined): string | null {
   if (!raw) return null;
   try {
