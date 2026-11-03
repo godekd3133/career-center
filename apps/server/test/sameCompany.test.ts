@@ -29,3 +29,11 @@ test('외국계는 한국 법인 이름만 같은 회사로 본다', () => {
   assert.ok(!strict('테슬라마그네틱스', '테슬라'));
   assert.ok(!strict('BMW 바바리안모터스', 'BMW'));
 });
+
+test('이름만 같은 작은 회사 공고 말투는 큰 회사 목록에서 뺀다', async () => {
+  const { smallShopAd } = await import('../src/yio.ts');
+  assert.ok(smallShopAd('물류팀 직원을 구인합니다.'));
+  assert.ok(smallShopAd('주말 알바 급구'));
+  assert.ok(!smallShopAd('2026 하반기 신입사원 채용'));
+  assert.ok(!smallShopAd('[LINE] Backend Engineer 모집 (경력)'));
+});
