@@ -13,7 +13,7 @@ import { SideMenu } from './components/SideMenu.tsx';
 import { Missing } from './components/Missing.tsx';
 import { autoPickProvider } from './lib/ai.ts';
 import { LevelUp, Toaster } from './components/Overlays.tsx';
-import { TiredSheet } from './components/Energy.tsx';
+import { EnergyChip, TiredSheet } from './components/Energy.tsx';
 import { useHomeWidget } from './lib/widget.ts';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
 
@@ -214,6 +214,7 @@ export function App() {
             <Menu size={24} />
           </button>
           <span className={`top-title ${barTitle ? '' : 'hidden'}`}>{title}</span>
+          <EnergyChip />
           <a className={`bell ${page === 'inbox' ? 'on' : ''}`} href="#/inbox" aria-label={unread ? `알림함, 안 읽은 알림 ${unread}개` : '알림함'}>
             <Bell size={22} />
             {unread > 0 && <span className="bell-dot">{unread > 9 ? '9+' : unread}</span>}

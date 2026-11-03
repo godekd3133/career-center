@@ -4,7 +4,7 @@ import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, DEFAULT_AVATAR } from './Character.tsx';
 import { FOCUSABLE } from './Dialog.tsx';
 
-const WIDE = '(min-width: 900px)';
+const WIDE = '(min-width: 1100px)';
 
 /** 넓은 화면인지. 옆 메뉴가 늘 보이는 너비다 */
 function useWide() {

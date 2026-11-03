@@ -174,7 +174,7 @@
 .rw-deck.opened .rw-lid { transform: translateY(-10px) rotate(-8deg); }
 .rw-no { font-size: 2.2rem; font-weight: 900; color: rgba(0, 0, 0, 0.55); margin-top: 18%; }
 
-@media (max-width: 760px) {
+@media (max-width: 699px) {
   .exam-hero { flex-direction: column; text-align: center; }
   .exam-hero .coach, .exam-score .coach { width: 96px; height: auto; }
   .exam-score { gap: 10px; }

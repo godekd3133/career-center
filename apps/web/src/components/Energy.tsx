@@ -59,6 +59,23 @@ export function EnergyGauge({ plan, big = false }: { plan: PlanInfo; big?: boole
   );
 }
 
+/** 위쪽 바에 붙는 작은 햄스터 힘 게이지. 구독 중일 때만 보이고, 누르면 구독 화면으로 간다 */
+export function EnergyChip() {
+  const { plan } = usePlan({ quiet: true });
+  if (!plan || !isSubscribed(plan)) return null;
+  const energy = energyOf(plan);
+  const mood = moodOf(energy);
+  return (
+    <a className={`energy-chip energy--${mood}`} href="#/me/plan" aria-label={`햄스터 힘 ${energy}% 남았어요`}>
+      <Zap size={15} strokeWidth={2.6} aria-hidden />
+      <span className="energy-chip-bar" aria-hidden>
+        <span style={{ width: `${energy}%` }} />
+      </span>
+      <span className="energy-chip-num" aria-hidden>{energy}%</span>
+    </a>
+  );
+}
+
 /** AI 요청이 주간 한도에 막히면 띄우는 창. App에 한 번만 둔다 */
 export function TiredSheet() {
   const [open, setOpen] = useState<'tired' | 'need-plan' | null>(null);

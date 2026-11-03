@@ -320,7 +320,7 @@ table.data th { background: var(--surface-2); }
 }
 
 /* 모바일: 아래쪽 탭바 */
-@media (max-width: 760px) {
+@media (max-width: 699px) {
   .topbar { padding: calc(10px + env(safe-area-inset-top)) 16px 10px; }
   .today-hero { grid-template-columns: 1fr; justify-items: center; text-align: center; }
   .today-status { width: 100%; }
@@ -494,7 +494,7 @@ html.dark .stage-name { background: rgba(0, 0, 0, 0.25); }
 .ti-interview, .ti-practice { background: var(--pink-soft); color: #d2457c; }
 .ti-quest, .ti-roadmap { background: var(--mint-soft); color: var(--mint-dark); }
 .ti-goal, .ti-research { background: var(--sun-soft); color: #b07c00; }
-@media (min-width: 761px) {
+@media (min-width: 700px) {
   .today { margin: 0 auto; max-width: 1040px; }
   .stage-scene { border-radius: 36px; margin-top: 8px; min-height: 560px; }
 }
@@ -665,7 +665,7 @@ html.dark .stage-scene:not(.has-bg) .xp .small { background: rgba(0, 0, 0, 0.3);
 .levelup .lv-hamster { height: 220px; display: grid; place-items: end center; margin: 6px 0; }
 @media (prefers-reduced-motion: reduce) { body::before, body::after, .btn--primary::after, .levelup::before { animation: none !important; } }
 /* 모바일: 상단바에 흐림을 주면 아래 탭바의 고정 위치 기준이 바뀌므로 끈다 */
-@media (max-width: 760px) {
+@media (max-width: 699px) {
   .topbar { backdrop-filter: none !important; -webkit-backdrop-filter: none !important; background: var(--bg); }
 }
 .me-ico { width: 42px; height: 42px; border-radius: 14px; display: grid; place-items: center; margin-bottom: 6px; }
@@ -801,13 +801,26 @@ h2::before { display: none !important; }
 @keyframes tabPop { 0% { transform: scale(0.8); } 100% { transform: none; } }
 .main { padding: 0 16px 120px; }
 
-@media (min-width: 900px) {
+@media (min-width: 1100px) {
   .side { transform: none; width: var(--side); box-shadow: none; border-right: 1px solid var(--line); }
   .side-close, .side-backdrop, .menu-btn, .tabbar { display: none !important; }
   .shell:not(.shell--room) .main, .shell:not(.shell--room) .topbar { margin-left: var(--side); }
   .topbar { padding: 18px 32px 6px; }
   .top-title { font-size: 1.5rem; }
   .main { padding: 0 32px 60px; }
+}
+
+/* 태블릿(갤럭시탭, 아이패드 세로와 작은 가로): 아래 탭바 대신 왼쪽 세로 탭 줄.
+   나머지 메뉴는 휴대폰처럼 메뉴 버튼으로 연다 */
+@media (min-width: 700px) and (max-width: 1099px) {
+  :root { --rail: calc(92px + env(safe-area-inset-left)); }
+  .tabbar { top: 0; right: auto; width: var(--rail); flex-direction: column; justify-content: flex-start; gap: 10px; padding: calc(84px + env(safe-area-inset-top)) 6px calc(16px + env(safe-area-inset-bottom)) calc(6px + env(safe-area-inset-left)); border-top: 0; border-right: 1px solid var(--line); border-radius: 0; box-shadow: none; }
+  .tabbar a { flex: none; gap: 4px; padding: 6px 0; font-size: 0.8rem; }
+  .tabbar a svg { padding: 6px 18px; }
+  .shell:not(.shell--room) .main, .shell:not(.shell--room) .topbar { margin-left: var(--rail); }
+  .topbar { padding: calc(14px + env(safe-area-inset-top)) 24px 8px 16px; }
+  .top-title { font-size: 1.4rem; }
+  .main { padding: 0 28px 48px; }
 }
 
 /* ── 카드: 테두리 없이 흰 카드와 옅은 그림자 ── */
@@ -923,7 +936,7 @@ html.dark .xp .small { background: var(--surface); }
 .pill-fit strong { color: var(--primary); }
 .pill-experience strong { color: var(--mint-dark); }
 .pill-execution strong { color: var(--pink); }
-@media (max-width: 899px) {
+@media (max-width: 699px) {
   .today { margin: 0 -16px; }
   .stage-scene { box-shadow: none; border-radius: 0 0 32px 32px; }
 }
@@ -1433,6 +1446,17 @@ details[open] > summary .posting-chev { transform: rotate(180deg); }
 .ask-archive { margin-top: 10px; background: var(--surface); border: 2px dashed var(--line); border-radius: 14px; padding: 10px 12px; }
 .ask-archive p { margin: 0 0 8px; }
 .ask-archive .row { margin: 0; }
+
+/* 위쪽 바의 작은 햄스터 힘 게이지 */
+.energy-chip { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 9px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink); text-decoration: none; transition: transform 0.15s cubic-bezier(0.3, 1.8, 0.5, 1); }
+.energy-chip:active { transform: scale(0.94); }
+.energy-chip svg { color: var(--gauge, var(--mint)); flex: none; }
+.energy-chip-bar { position: relative; width: 42px; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.energy-chip-bar span { position: absolute; inset: 0 auto 0 0; border-radius: inherit; background: var(--gauge, var(--mint)); transition: width 0.8s cubic-bezier(0.22, 1.2, 0.36, 1); }
+.energy-chip-num { font-size: 0.82rem; font-weight: 850; font-variant-numeric: tabular-nums; min-width: 2.6em; text-align: right; }
+.energy-chip.energy--low svg { animation: gaugePulse 1.6s ease-in-out infinite; }
+.energy-chip.energy--low .energy-chip-bar span { animation: gaugePulse 1.6s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .energy-chip svg, .energy-chip-bar span { animation: none !important; transition: none !important; } }
 
 /* 전형 일정과 알림 권하기 (목표 화면) */
 .goal-schedule { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); }
