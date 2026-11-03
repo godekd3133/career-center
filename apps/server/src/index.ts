@@ -585,7 +585,7 @@ app.post('/api/push/unsubscribe', async (req, res, next) => {
 });
 app.post('/api/push/reminders', async (req, res, next) => {
   try {
-    const b = z.object({ deviceId: DeviceId, reminders: z.array(Reminder).max(50) }).parse(req.body);
+    const b = z.object({ deviceId: DeviceId, reminders: z.array(Reminder).max(120) }).parse(req.body);
     res.json({ ok: await setReminders(b.deviceId, b.reminders) });
   } catch (err) {
     next(err);
