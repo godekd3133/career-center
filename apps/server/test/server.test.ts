@@ -111,6 +111,20 @@ test('공개 모드: 서버 키 AI와 구독 AI 모두 받지 않는다', async 
   }
 });
 
+test('공개 모드 + CC_PUBLIC_CHATGPT: ChatGPT 구독은 커리어센터 구독 이용권이 있어야 쓴다', async () => {
+  goPublic();
+  process.env.CC_PUBLIC_CHATGPT = '1';
+  try {
+    const r = await call('POST', '/api/reverse-questions', { host: 'cc.example.com', json: { provider: 'chatgpt-subscription', company: 'A', role: 'B', insight } });
+    assert.equal(r.status, 403);
+    assert.equal(r.body.code, 'need-plan');
+    const claude = await call('POST', '/api/reverse-questions', { host: 'cc.example.com', json: { provider: 'claude-subscription', company: 'A', role: 'B', insight } });
+    assert.equal(claude.status, 403, 'Claude 구독은 그대로 막힌다');
+  } finally {
+    process.env.CC_PUBLIC_CHATGPT = '';
+  }
+});
+
 test('공개 모드: 구독 CLI 제공자는 꺼지고 목록에서도 고를 수 없다', async () => {
   goPublic();
   for (const p of [new ClaudeSubscriptionProvider(), new ChatGPTSubscriptionProvider()]) {
