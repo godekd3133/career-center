@@ -11,7 +11,7 @@ interface LocalNotificationsPlugin {
   requestPermissions(): Promise<{ display: string }>;
   getPending(): Promise<{ notifications: { id: number }[] }>;
   cancel(o: { notifications: { id: number }[] }): Promise<void>;
-  schedule(o: { notifications: { id: number; title: string; body: string; schedule: { at: Date }; extra?: unknown }[] }): Promise<void>;
+  schedule(o: { notifications: { id: number; title: string; body: string; schedule: { at?: Date; on?: { hour: number; minute: number }; allowWhileIdle?: boolean }; extra?: unknown }[] }): Promise<void>;
 }
 const cap = () => (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { LocalNotifications?: LocalNotificationsPlugin } } }).Capacitor;
 const isNative = () => !!cap()?.isNativePlatform?.();
@@ -132,15 +132,26 @@ const numId = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCode
 /** 목표나 알림 시간이 바뀌면 예약 알림을 다시 맞춘다 */
 export async function syncReminders(goals: Goal[], dailyTime: string | null | undefined): Promise<void> {
   if (!notifyEnabled()) return;
-  const reminders = planReminders(goals, { dailyTime });
-  const key = JSON.stringify(reminders);
+  // 휴대폰 앱: 한 번뿐인 알림은 60일 앞까지, 매일 알림은 기기가 되풀이하는 알림 하나로 (앱을 열지 않아도 계속 온다)
+  // 웹 푸시: 서버가 보내므로 매일 알림도 30일 치를 미리 넘긴다. 컴퓨터 앱: 켜져 있는 동안만이라 20일 치
+  const reminders = isNative()
+    ? planReminders(goals, { dailyTime, dailyDays: 0 }).slice(0, 50)
+    : isElectron()
+      ? planReminders(goals, { dailyTime, days: 20, dailyDays: 20 })
+      : planReminders(goals, { dailyTime, dailyDays: 30 }).slice(0, 120);
+  const key = JSON.stringify([reminders, dailyTime]);
   if (key === lastSent) return;
   lastSent = key;
   if (isNative()) {
     try {
       const p = await localPlugin()!.getPending();
       if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
-      if (reminders.length) await localPlugin()!.schedule({ notifications: reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at) }, extra: { url: r.url } })) });
+      const daily = dailyTime?.match(/^(\d{1,2}):(\d{2})$/);
+      const repeat = daily
+        ? [{ id: numId('daily-repeat'), title: '오늘의 3분 면접', body: '딱 한 문제만 답해 봐요. 햄스터가 기다리고 있어요.', schedule: { on: { hour: Number(daily[1]), minute: Number(daily[2]) }, allowWhileIdle: true }, extra: { url: '/#/practice' } }]
+        : [];
+      const once = reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at), allowWhileIdle: true }, extra: { url: r.url } }));
+      if (once.length || repeat.length) await localPlugin()!.schedule({ notifications: [...repeat, ...once] });
     } catch {
       lastSent = '';
     }

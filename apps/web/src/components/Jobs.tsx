@@ -253,6 +253,8 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
   const [boardBusy, setBoardBusy] = useState<CareerGroup | ''>('');
   const [boardLimit, setBoardLimit] = useState(40);
   const [careersLimit, setCareersLimit] = useState(30);
+  // 나에게 맞는 공고는 20개씩 보여 준다
+  const [pickLimit, setPickLimit] = useState(20);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   // 정렬과 기업 규모: 탭마다 따로 기억한다
@@ -344,7 +346,12 @@ export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) 
               {rec.jobs?.length === 0 && <div className="empty-card">지금은 꼭 맞는 공고가 없어요. 찾아보기에서 넓게 둘러보세요.</div>}
               {!!rec.jobs?.length && controls}
               {rec.jobs && size && !arrange(rec.jobs).length && <div className="empty-card">{size} 공고가 아직 없어요. 다른 규모를 골라 보세요.</div>}
-              <div className="job-list">{rec.jobs && arrange(rec.jobs).map((x) => <JobRow key={x.id} job={x} onOpen={onOpen} />)}</div>
+              <div className="job-list">{rec.jobs && arrange(rec.jobs).slice(0, pickLimit).map((x) => <JobRow key={x.id} job={x} onOpen={onOpen} />)}</div>
+              {rec.jobs && arrange(rec.jobs).length > pickLimit && (
+                <button className="btn btn--ghost btn--block" onClick={() => setPickLimit(pickLimit + 20)}>
+                  더 보기 ({arrange(rec.jobs).length - pickLimit}개 더)
+                </button>
+              )}
             </>
           )}
         </>
