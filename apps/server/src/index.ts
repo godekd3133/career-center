@@ -67,6 +67,12 @@ const route =
       // AI는 구독을 고른 뒤에만 쓴다. 고르기 전(demo)이거나, 공개 모드에서 서버 키 AI를 고르면 받지 않는다
       if (id === 'demo') throw new ProviderError(NEED_AI, 403);
       const provider = providers[id];
+      // 테스트용: 공개 서버의 ChatGPT 구독은 커리어센터 구독 이용권이 있는 기기만 쓴다 (사용량은 세지 않는다)
+      if (provider.id === 'chatgpt-subscription' && isPublic()) {
+        const pass = await verifyPass(req.get('x-cc-pass'));
+        const plan = pass ? await planState(pass) : null;
+        if (!plan || plan.limitTokens === 0) throw new ProviderError('이 서버에서 ChatGPT를 쓰려면 커리어센터 구독이 필요해요. 나 화면의 구독에서 시작해 주세요.', 403, 'need-plan');
+      }
       if (provider.id !== 'anthropic-api') return res.json(await handler(body, provider));
       // 커리어센터 AI는 커리어센터 구독의 주간 한도 안에서만 쓴다
       const pass = await verifyPass(req.get('x-cc-pass'));

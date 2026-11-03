@@ -68,8 +68,10 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
   else signal?.addEventListener('abort', onAbort, { once: true });
   try {
     // 커리어센터 AI는 이 기기의 구독 이용권으로 주간 사용량을 센다
-    const ours = (body as { provider?: ProviderId })?.provider === 'anthropic-api';
-    const pass = ours ? storedPass() : null;
+    const provider = (body as { provider?: ProviderId })?.provider;
+    const ours = provider === 'anthropic-api';
+    // 공개 서버의 ChatGPT 구독(테스트용)도 이용권이 있는 기기만 쓴다
+    const pass = ours || provider === 'chatgpt-subscription' ? storedPass() : null;
     const headers: Record<string, string> = { 'content-type': 'application/json', ...(pass ? { 'x-cc-pass': pass } : {}) };
     const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
