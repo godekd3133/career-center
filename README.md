@@ -44,8 +44,7 @@
 |---|---|---|
 | 내 Claude 구독 | 개인 PC, 데스크톱 앱 | 서버를 띄우는 PC에서 Claude Code 설치 후 `claude` 로그인 |
 | 내 ChatGPT 구독 | 개인 PC, 데스크톱 앱 | Codex CLI 설치 후 `codex login` |
-| 커리어센터 AI (Claude API) | 웹, 모바일 배포 | `apps/server/.env`에 `ANTHROPIC_API_KEY` |
-| 체험 | 로그인 없이 둘러보기 | 없음. 서버에 Claude API가 있으면 기기마다 한 달에 `TRIAL_LIMIT`(기본 10)번까지 실제 AI로 처리하고, 그 뒤엔 예시 화면으로 보여 줘요. |
+| 커리어센터 AI (DeepSeek, 없으면 Claude API) | 웹, 모바일 배포 | `apps/server/.env`에 `DEEPSEEK_API_KEY`(먼저 씀) 또는 `ANTHROPIC_API_KEY`. DeepSeek일 때 회사 조사는 DeepSeek Search API로 찾아요. 구독하지 않아도 무료 몫이 있어요: 처음 일주일은 $0.8(20만 토큰), 그 뒤로 매주 $0.2(5만 토큰). 구독하지 않은 기기 전체가 한 주에 쓰는 양은 $20까지예요. 구독(라이트, 플러스, 프로)하면 주간 한도가 커져요. |
 
 앱은 비밀번호나 토큰을 받지 않아요. 구독 로그인은 각 CLI의 공식 로그인 화면에서 직접 해요.
 
@@ -80,10 +79,11 @@ npm run dev                        # 웹 http://127.0.0.1:4410, API http://127.0
 
 | 변수 | 용도 |
 |---|---|
-| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | 커리어센터 AI(서버 키) |
+| `DEEPSEEK_API_KEY`, `DEEPSEEK_MODEL` | 커리어센터 AI(서버 키). 있으면 DeepSeek를 먼저 써요 |
+| `ANTHROPIC_API_KEY`, `CLAUDE_MODEL` | 커리어센터 AI(서버 키). DeepSeek 키가 없을 때 |
 | `CLAUDE_CLI_PATH`, `CODEX_CLI_PATH` | CLI가 PATH에 없을 때 경로 |
 | `ELEVENLABS_API_KEY`, `OPENAI_API_KEY` | 읽어 주기와 받아쓰기 |
-| `TRIAL_LIMIT` | 체험 모드에서 기기마다 한 달에 실제 AI로 처리할 횟수 |
+| `CC_FREE_FIRST_WEEK_USD`, `CC_FREE_WEEKLY_USD`, `CC_FREE_POOL_WEEKLY_USD` | 구독하지 않은 기기의 무료 몫 (첫 주, 매주, 전체 주간 상한. 달러) |
 | `CC_CORS_ORIGINS` | 모바일 앱처럼 다른 주소에서 서버를 부를 때 허용 주소 |
 | `YIO_API_ORIGIN`, `YIO_API_AUTH` | 채용공고 목록 (읽기 전용) |
 | `READER_ORIGIN`, `READER_TOKEN` | 공고 원문 읽기 서버 |
@@ -101,8 +101,8 @@ career-center/
 │   ├─ journey.ts             목표 여정, 퀘스트, 성장 능력치
 │   ├─ jobs.ts                공고 정리, 추천 점수, 중복 제거
 │   └─ wardrobe.ts            캐릭터 꾸미기
-├─ apps/server                Express API. AI 호출 중계, 음성, 동기화, 푸시, 체험 횟수
-│   └─ providers/             AI 제공자 4종 (Claude/ChatGPT 구독 CLI, Claude API, 체험)
+├─ apps/server                Express API. AI 호출 중계, 음성, 동기화, 푸시, 구독과 무료 사용량
+│   └─ providers/             AI 제공자 (Claude/ChatGPT 구독 CLI, 커리어센터 AI: DeepSeek 또는 Claude API)
 ├─ apps/web                   React + Vite PWA (해시 라우팅, 탭 4개: 오늘·목표·연습·나)
 ├─ services/posting-reader    공고 원문 읽기 서버 (독립 배포, 의존 패키지 없음)
 ├─ platforms/desktop          Electron 래퍼
@@ -119,6 +119,6 @@ career-center/
 
 - 프로필, 면접 기록, 검사 결과는 기본적으로 기기 안에 저장해요. 내보내기와 전체 삭제를 제공해요.
 - 서버는 AI 호출을 중계할 뿐 사용자 데이터를 보관하지 않아요. 동기화를 켜면 암호화한 보관함만 저장해요.
-- 체험 모드는 기기 id와 이번 달 쓴 횟수만 서버에 남겨요.
+- 커리어센터 AI는 기기 이용권 id, 구독 만료일, 이번 주 쓴 양만 서버에 남겨요.
 - 이력서 PDF는 기기에서 글자만 뽑고 파일은 올리지 않아요. 녹음 오디오도 저장하지 않아요.
 - 채용공고는 읽기만 하고, 원문 읽기 서버는 `robots.txt`를 따르며 사이트마다 간격을 둬요.

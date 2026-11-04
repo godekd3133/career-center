@@ -24,6 +24,8 @@ export interface PlanProduct {
 
 export interface PlanInfo {
   plan: 'free' | Tier;
+  /** 구독하지 않은 기기의 첫 주라 무료로 쓸 수 있는 양이 넉넉한지 */
+  welcome: boolean;
   subUntil: string | null;
   limitTokens: number;
   usedTokens: number;
@@ -43,7 +45,8 @@ export function storedPass(): string | null {
 }
 
 let issuing: Promise<string> | null = null;
-async function ensurePass(): Promise<string> {
+/** 이 기기의 이용권. 없으면 서버에서 새로 받는다 (구독하지 않아도 무료 몫을 쓰려면 필요하다) */
+export async function ensurePass(): Promise<string> {
   const have = storedPass();
   if (have) return have;
   issuing ??= fetch('/api/plan/pass', { method: 'POST' })
@@ -97,11 +100,15 @@ export async function spendResetTicket(): Promise<void> {
   window.dispatchEvent(new Event(PLAN_EVENT));
 }
 
-/** 지금 구독 상태. AI를 쓰거나 구매하면 다시 읽는다 */
-export function usePlan(): { plan: PlanInfo | null; error: string; reload: () => void } {
+/**
+ * 지금 구독 상태. AI를 쓰거나 구매하면 다시 읽는다.
+ * quiet면 이용권이 아직 없는 기기에서는 서버에 묻지 않는다 (모든 화면에 붙는 작은 게이지용)
+ */
+export function usePlan({ quiet = false } = {}): { plan: PlanInfo | null; error: string; reload: () => void } {
   const [plan, setPlan] = useState<PlanInfo | null>(null);
   const [error, setError] = useState('');
   const reload = () => {
+    if (quiet && !storedPass()) return;
     fetchPlan()
       .then((p) => {
         setPlan(p);

@@ -4,7 +4,7 @@ import { allowedTarget, politeGet, ReadError } from './fetcher.ts';
 /**
  * 공고를 낸 회사의 공식 홈페이지 주소와 로고를 찾는다.
  * 채용 사이트 공고 페이지나 회사 소개 페이지에 적힌 "홈페이지" 링크와 회사 로고 그림을 읽는다.
- * 공고 주소가 없거나 읽을 수 없는 사이트(잡플래닛)면 회사 이름으로 잡코리아 기업 검색을 한다.
+ * 공고 주소가 없거나 읽을 수 없는 사이트(잡플래닛)면 회사 이름으로 잡코리아, 사람인 기업 검색을 한다.
  */
 
 // 회사 홈페이지가 아닌 주소 (채용 사이트, 검색, SNS, 지도 등)
@@ -47,8 +47,11 @@ export function findLogo(html: string): string | null {
   // 원티드: 회사 소개 페이지의 회사 정보(JSON-LD, 페이지 데이터)
   const wanted = html.match(/"logo":"(https:\/\/static\.wanted\.co\.kr\/images\/wdes\/[\w.-]+)"/)?.[1];
   if (wanted) return wanted;
-  const saramin = html.match(/(?:https?:)?\/\/pds\.saramin\.co\.kr\/company\/logo\/[\w/.-]+\.(?:png|jpe?g|gif|webp)/i)?.[0];
-  if (saramin) return `https:${saramin.replace(/^https?:/, '')}`;
+  // 사람인: 회사 정보 페이지의 대표 그림(og:image)이 그 회사 로고다. 추천 회사 로고와 헷갈리지 않게 거기서만 꺼낸다
+  const saramin = html.match(/og:image" content="(https:\/\/clogo\.saramin\.co\.kr\/company\/logo\/[\w/.-]+\.(?:png|jpe?g|gif|webp))"/i)?.[1];
+  if (saramin) return saramin;
+  const saraminOld = html.match(/(?:https?:)?\/\/pds\.saramin\.co\.kr\/company\/logo\/[\w/.-]+\.(?:png|jpe?g|gif|webp)/i)?.[0];
+  if (saraminOld) return `https:${saraminOld.replace(/^https?:/, '')}`;
   return null;
 }
 
@@ -68,6 +71,16 @@ export function companyPageFromSearch(html: string, name: string): string | null
   // 기업 카드의 링크는 /Company/123 이거나 /Recruit/Co_Read/C/123 이다
   for (const m of html.matchAll(/<a href="https:\/\/www\.jobkorea\.co\.kr(\/Company\/\d+|\/Recruit\/Co_Read\/C\/[\w-]+)"[^>]*>([\s\S]{0,300}?)<\/a>/g)) {
     if (nameKey(m[2]) === want) return `https://www.jobkorea.co.kr${m[1]}`;
+  }
+  return null;
+}
+
+/** 사람인 기업 검색 결과에서 이름이 똑같은 회사의 기업정보 페이지 */
+export function saraminPageFromSearch(html: string, name: string): string | null {
+  const want = nameKey(name);
+  if (!want) return null;
+  for (const m of html.matchAll(/<a[^>]+href="(\/zf_user\/company-info\/view\?csn=[\w%=-]+)"[^>]*>([\s\S]{0,200}?)<\/a>/g)) {
+    if (nameKey(m[2]) === want) return `https://www.saramin.co.kr${m[1]}`;
   }
   return null;
 }
@@ -145,16 +158,22 @@ async function infoFrom(pages: string[]): Promise<CompanyInfo> {
   return info;
 }
 
-const searchUrl = (name: string) => {
-  const q = name.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사/g, '').replace(/\([^)]*\)/g, '').trim();
-  return `https://www.jobkorea.co.kr/Search/?stext=${encodeURIComponent(q)}&tabType=corp`;
-};
+const searchWord = (name: string) => encodeURIComponent(name.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사/g, '').replace(/\([^)]*\)/g, '').trim());
+const searchUrl = (name: string) => `https://www.jobkorea.co.kr/Search/?stext=${searchWord(name)}&tabType=corp`;
 
-/** 회사 이름으로 잡코리아 기업 검색을 해서 이름이 똑같은 회사의 홈페이지, 로고, 규모를 찾는다 */
+/**
+ * 회사 이름으로 잡코리아 기업 검색을 해서 이름이 똑같은 회사의 홈페이지, 로고, 규모를 찾는다.
+ * 잡코리아에 로고나 홈페이지가 없으면 사람인 기업 검색에서 채운다.
+ */
 export async function companyByName(name: string): Promise<CompanyInfo> {
   if (!nameKey(name)) throw new ReadError('회사 이름을 다시 확인해 주세요.', 400);
-  const page = companyPageFromSearch(await politeGet(searchUrl(name)), name);
-  return page ? infoFrom([page]) : { homepage: null, logo: null, size: null, employees: null };
+  const jk = companyPageFromSearch(await politeGet(searchUrl(name)), name);
+  const info = jk ? await infoFrom([jk]) : { homepage: null, logo: null, size: null, employees: null };
+  if (info.homepage && info.logo) return info;
+  const sr = saraminPageFromSearch(await politeGet(`https://www.saramin.co.kr/zf_user/search/company?searchword=${searchWord(name)}`), name);
+  if (!sr) return info;
+  const more = await infoFrom([sr]);
+  return { homepage: info.homepage ?? more.homepage, logo: info.logo ?? more.logo, size: info.size ?? more.size, employees: info.employees ?? more.employees };
 }
 
 export async function homepageOf(postingUrl: string): Promise<string | null> {

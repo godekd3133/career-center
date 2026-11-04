@@ -82,6 +82,8 @@ test('회사 로고: 잡코리아, 원티드와 사람인 로고, 채용 사이�
   assert.equal(findLogo('<img src="//imgs.jobkorea.co.kr/img1/_whitebg/200X80/Co_Logo/Logo/2022/4/27/JK_CO_cgpQ.png?v=1">'), 'https://imgs.jobkorea.co.kr/img1/_whitebg/200X80/Co_Logo/Logo/2022/4/27/JK_CO_cgpQ.png');
   assert.equal(findLogo('{"legalName":"원티드랩","logo":"https://static.wanted.co.kr/images/wdes/0_4.54699760.png"}'), 'https://static.wanted.co.kr/images/wdes/0_4.54699760.png');
   assert.equal(findLogo('<img src="//pds.saramin.co.kr/company/logo/202001/01/abc_1.png">'), 'https://pds.saramin.co.kr/company/logo/202001/01/abc_1.png');
+  assert.equal(findLogo('<meta property="og:image" content="https://clogo.saramin.co.kr/company/logo/201902/27/pnkixo_9kwm-0_logo.jpg" >'), 'https://clogo.saramin.co.kr/company/logo/201902/27/pnkixo_9kwm-0_logo.jpg');
+  assert.equal(findLogo('<meta property="og:image" content="https://www.saraminimage.co.kr/logo/saraminsnslogo.png" >'), null);
   assert.equal(findLogo('<img alt="JOBKOREA" src="https://file2.jobkorea.co.kr/Net/Mng/Image/LogoImage?FN=x.png">'), null);
 });
 
@@ -94,6 +96,16 @@ test('잡코리아 기업 검색: 이름이 똑같은 회사만 고른다', asyn
   assert.equal(companyPageFromSearch(html, '(주)넵튠'), 'https://www.jobkorea.co.kr/Recruit/Co_Read/C/12250651');
   assert.equal(companyPageFromSearch(html, '무브인터렉티브'), 'https://www.jobkorea.co.kr/Company/44746671');
   assert.equal(companyPageFromSearch(html, '넥슨'), null);
+});
+
+test('사람인 기업 검색: 이름이 똑같은 회사만 고른다', async () => {
+  const { saraminPageFromSearch } = await import('../src/homepage.ts');
+  const html =
+    '<a href="/zf_user/company-info/view?csn=AAA=" class="x">(주)코스모더마바이오</a>' +
+    '<a href="/zf_user/company-info/view-inner-finance?csn=BBB=">전체</a>' +
+    '<a href="/zf_user/company-info/view?csn=Q1dk%3D%3D" class="x"><b>흥국생명보험</b>(주)</a>';
+  assert.equal(saraminPageFromSearch(html, '흥국생명보험'), 'https://www.saramin.co.kr/zf_user/company-info/view?csn=Q1dk%3D%3D');
+  assert.equal(saraminPageFromSearch(html, '코스모바이오'), null);
 });
 
 test('공고 그림: 내용 그림만 고르고 로고와 아이콘은 뺀다', async () => {

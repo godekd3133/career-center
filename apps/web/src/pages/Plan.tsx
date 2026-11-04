@@ -41,7 +41,7 @@ export function PlanPage() {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>커리어센터 구독</h1>
-      <p className="lead">구독하면 따로 로그인하지 않아도 AI 코치를 바로 써요. 햄스터 힘은 한 주 동안 쓸 수 있는 AI 양이에요.</p>
+      <p className="lead">구독하지 않아도 AI 코치를 조금씩 무료로 써요. 구독하면 더 많이 써요. 햄스터 힘은 한 주 동안 쓸 수 있는 AI 양이에요.</p>
       {error && (
         <div className="alert">
           {error} <button className="btn btn--sm" onClick={reload}>다시 확인</button>
@@ -50,6 +50,14 @@ export function PlanPage() {
       {!plan && !error && <p className="muted">구독 상태를 확인하고 있어요</p>}
       {plan && (
         <>
+          {!isSubscribed(plan) && plan.limitTokens > 0 && (
+            <section className="card">
+              <EnergyGauge plan={plan} big />
+              <p className="muted small center">
+                {plan.welcome ? '처음 일주일은 넉넉하게 무료로 써 보세요. 그 뒤로는 매주 조금씩 무료로 채워져요.' : '구독하지 않아도 매주 조금씩 무료로 채워져요. 더 많이 쓰려면 플랜을 골라 주세요.'}
+              </p>
+            </section>
+          )}
           {isSubscribed(plan) && (
             <section className="card">
               <EnergyGauge plan={plan} big />

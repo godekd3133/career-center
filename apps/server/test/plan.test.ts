@@ -9,9 +9,11 @@ import { join } from 'node:path';
 // 실제 키와 운영 데이터 폴더를 쓰지 않는다
 process.env.CC_DATA_HOME = await mkdtemp(join(tmpdir(), 'cc-plan-test-'));
 for (const k of ['ANTHROPIC_API_KEY', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_LIMIT', 'CC_TEST_PURCHASE', 'CC_WEEKLY_LIMIT_USD', 'CC_FREE_WEEKLY_USD']) process.env[k] = '';
+// 첫 테스트는 무료 몫이 없는 서버로 본다 (무료 몫은 아래 테스트에서 따로 켠다)
+for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
-const { chargeUsage, usageMicros, verifyPass, weekOf } = await import('../src/plan.ts');
+const { chargeUsage, planState, usageMicros, verifyPass, weekOf } = await import('../src/plan.ts');
 
 let server: Server;
 let base = '';
@@ -94,6 +96,51 @@ test('구독하지 않으면 커리어센터 AI를 쓸 수 없고, 구독하면 
   plan = (await call('POST', '/api/plan/reset', pass, {})).body;
   assert.equal(plan.leftTokens, 2_500_000);
   assert.equal(plan.tickets, 0);
+});
+
+test('구독하지 않아도 첫 주는 넉넉히, 그 뒤로는 매주 조금씩 무료로 쓴다', async () => {
+  process.env.CC_FREE_FIRST_WEEK_USD = '0.8';
+  process.env.CC_FREE_WEEKLY_USD = '0.2';
+  process.env.CC_FREE_POOL_WEEKLY_USD = '20';
+  try {
+    const { pass } = (await call('POST', '/api/plan/pass')).body;
+    const id = (await verifyPass(pass))!;
+    const created = Date.now();
+    let plan = await planState(id, created);
+    assert.equal(plan.plan, 'free');
+    assert.equal(plan.welcome, true);
+    assert.equal(plan.limitTokens, 200_000);
+    // 무료 몫이 있으면 구독하지 않아도 need-plan으로 막지 않는다 (키가 없어 실제 호출은 실패한다)
+    assert.notEqual((await call('POST', '/api/reverse-questions', pass, { provider: 'anthropic-api', company: 'A', role: 'B', insight })).body.code, 'need-plan');
+
+    // 다음 주부터는 매주 조금씩
+    plan = await planState(id, created + 8 * 86_400_000);
+    assert.equal(plan.welcome, false);
+    assert.equal(plan.limitTokens, 50_000);
+    assert.equal(plan.leftTokens, 50_000);
+  } finally {
+    for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
+  }
+});
+
+test('구독하지 않은 기기 전체가 쓰는 무료 몫에는 주간 상한이 있다 (이용권을 새로 받아 계속 쓰지 못하게)', async () => {
+  process.env.CC_FREE_FIRST_WEEK_USD = '0.8';
+  process.env.CC_FREE_WEEKLY_USD = '0.2';
+  process.env.CC_FREE_POOL_WEEKLY_USD = '1';
+  try {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await verifyPass((await call('POST', '/api/plan/pass')).body.pass))!);
+    // 두 기기가 무료로 $0.5씩 쓰면 이번 주 무료 몫 $1이 바닥난다
+    await chargeUsage(ids[0], 500_000);
+    assert.ok((await planState(ids[2])).leftTokens > 0);
+    await chargeUsage(ids[1], 500_000);
+    const third = await planState(ids[2]);
+    assert.equal(third.leftTokens, 0);
+    // 다음 주에는 다시 채워진다
+    assert.ok((await planState(ids[2], Date.now() + 8 * 86_400_000)).leftTokens > 0);
+  } finally {
+    for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
+  }
 });
 
 test('공개 서버에서는 결제 연동 전까지 시험 구매를 받지 않는다', async () => {

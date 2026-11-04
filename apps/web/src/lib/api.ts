@@ -15,7 +15,7 @@ import type {
   SpeechMetrics,
   PostingFromImage,
 } from '@cc/core';
-import { PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
+import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 
 
 /** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
@@ -71,7 +71,8 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
     const provider = (body as { provider?: ProviderId })?.provider;
     const ours = provider === 'anthropic-api';
     // 공개 서버의 ChatGPT 구독(테스트용)도 이용권이 있는 기기만 쓴다
-    const pass = ours || provider === 'chatgpt-subscription' ? storedPass() : null;
+    // 커리어센터 AI는 구독하지 않아도 무료 몫이 있으니, 이용권이 없으면 먼저 받는다
+    const pass = ours ? await ensurePass().catch(() => null) : provider === 'chatgpt-subscription' ? storedPass() : null;
     const headers: Record<string, string> = { 'content-type': 'application/json', ...(pass ? { 'x-cc-pass': pass } : {}) };
     const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
