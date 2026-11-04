@@ -5,7 +5,9 @@ import { deliveryCounts, fillersCount } from './speech.ts';
 
 /**
  * 햄스터 꾸미기. 아이템은 실제 성장에서만 얻는다(접속이나 클릭만으로는 얻지 않는다).
- * 얻었는지는 저장하지 않고 매번 기록에서 계산한다. 그래서 기록을 지우면 아이템도 함께 사라진다.
+ * 얻었는지는 기록에서 계산하고, 한 번 받은 아이템 id는 따로 남겨 둔다(ownedItems).
+ * 그래서 "첫 연습보다 말버릇 절반"처럼 견주는 아이템도 다음 연습이 아쉬웠다고 사라지지 않는다.
+ * 기록을 모두 지우면 받은 아이템도 처음으로 돌아간다.
  */
 
 export type Slot = 'hat' | 'eyes' | 'neck' | 'hand' | 'pin' | 'bg';
@@ -97,11 +99,23 @@ export function unlockedItems(input: WardrobeInput): WardrobeItem[] {
   return WARDROBE.filter((w) => w.unlocked(input));
 }
 
+/** 기록이 하나라도 남아 있는지. 모두 지웠으면 받은 아이템과 햄스터 단계를 처음으로 돌린다 */
+export function hasAnyRecord(i: WardrobeInput): boolean {
+  return i.sessions.some((s) => s.answers.length > 0) || i.quests.length > 0 || i.goals.length > 0 || i.profile.experiences.length > 0;
+}
+
+/** 지금 기록으로 얻은 아이템에 예전에 받은 아이템을 더한다. 한 번 받은 아이템은 되돌리지 않는다 */
+export function ownedItems(input: WardrobeInput, owned: string[] = []): WardrobeItem[] {
+  if (!hasAnyRecord(input)) return unlockedItems(input);
+  const have = new Set(owned);
+  return WARDROBE.filter((w) => have.has(w.id) || w.unlocked(input));
+}
+
 export type Equip = Partial<Record<Slot, string>>;
 
-/** 잠긴 아이템을 입고 있으면 벗긴다 (기록이 지워진 경우) */
-export function validEquip(equip: Equip | undefined, input: WardrobeInput): Equip {
-  const have = new Set(unlockedItems(input).map((w) => w.id));
+/** 갖고 있지 않은 아이템을 입고 있으면 벗긴다 (기록을 모두 지운 경우) */
+export function validEquip(equip: Equip | undefined, input: WardrobeInput, owned: string[] = []): Equip {
+  const have = new Set(ownedItems(input, owned).map((w) => w.id));
   const out: Equip = {};
   for (const [slot, id] of Object.entries(equip ?? {})) if (id && have.has(id)) out[slot as Slot] = id;
   return out;

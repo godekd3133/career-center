@@ -112,6 +112,23 @@ export interface InterviewSession {
   summary?: SessionSummary;
   status: 'in-progress' | 'completed';
   goalId?: string;
+  /** 'drill'은 연습 탭에서 한 연습이에요. 약점 지도와 말하기 성장에는 들어가고, 목표 단계와 지원 기록에는 들어가지 않아요 */
+  kind?: 'goal' | 'drill';
+  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문 */
+  drill?: 'daily' | 'unknown' | 'weakness';
+  /** 이 면접을 시작할 때 지난번에 정해 둔 한 가지 */
+  focus?: NextOne;
+  /** 이 면접을 마치고 정한 다음 한 가지 */
+  nextOne?: NextOne;
+}
+
+/** 다음 면접에서 고칠 한 가지 */
+export interface NextOne {
+  /** 약점 지도 항목. 비어 있으면 AI 정리가 정한 행동이라 지켰는지 재지 않는다 */
+  key: string;
+  label: string;
+  title: string;
+  fromSessionId: string;
 }
 
 export interface ProfileDigest {
