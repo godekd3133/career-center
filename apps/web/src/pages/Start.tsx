@@ -8,6 +8,7 @@ import { hasAnswer, StepInput } from './Onboarding.tsx';
 import { confetti } from '../lib/celebrate.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { SampleInterview } from '../components/SampleInterview.tsx';
+import { clearPendingRoute, pendingRoute } from '../lib/startFlow.ts';
 import '../start.css';
 
 /** 첫 화면에서 약속하는 것 세 가지. 앱이 실제로 해 주는 일만 적는다 */
@@ -43,11 +44,18 @@ export function StartPage() {
   });
   const step = i >= 0 && i < total ? START_STEPS[i] : null;
 
-  const done = () => setSettings({ ...settings, onboarded: true });
+  // 링크로 처음 들어왔으면 시작 흐름을 마친 뒤 그 화면으로 먼저 보낸다
+  const [after] = useState(pendingRoute);
+  // 하고 싶은 일도 지금 상황도 안 알려 줬으면 다 건너뛴 것. 이때는 축하하지 않는다
+  const skippedAll = !profile.desiredRoles.length && !profile.situation;
+  const done = () => {
+    setSettings({ ...settings, onboarded: true });
+    clearPendingRoute();
+  };
   const finish = () => {
     done();
     setI(total + 1);
-    confetti(50);
+    if (!skippedAll) confetti(50);
   };
   const next = () => (i < total - 1 ? setI(i + 1) : interview ? setI(total) : finish());
   // 면접 볼 회사를 받으면 목표를 만들고 그 목표 화면으로 바로 간다
@@ -150,17 +158,35 @@ export function StartPage() {
 
       {i === total + 1 && (
         <div className="start-body center">
-          <div className="start-say big">
-            <p>{name ? `${name}님, 준비됐어요!` : '준비됐어요!'}</p>
-            <p className="muted">
-              {profile.desiredRoles.length ? `${profile.desiredRoles.join(', ')}에 맞춰 질문과 공고를 골라 드릴게요. ` : ''}오늘 할 일은 햄스터가 하나씩 알려 드려요.
-            </p>
-          </div>
-          <Character avatar={{ look }} stage={0} size={220} happy />
+          {skippedAll ? (
+            <div className="start-say big">
+              <p>{name ? `${name}님, ` : ''}괜찮아요. 나중에 알려 줘도 돼요.</p>
+              <p className="muted">하고 싶은 일만 골라 주면 맞는 공고를 찾아 드려요. 오늘 할 일은 햄스터가 하나씩 알려 드려요.</p>
+            </div>
+          ) : (
+            <div className="start-say big">
+              <p>{name ? `${name}님, 준비됐어요!` : '준비됐어요!'}</p>
+              <p className="muted">
+                {profile.desiredRoles.length
+                  ? `${profile.desiredRoles.join(', ')} 공고 골라 뒀어요. 마음에 드는 공고를 고르면 내 경험과 비교해서 채울 곳을 알려 드릴게요.`
+                  : '오늘 할 일은 햄스터가 하나씩 알려 드려요.'}
+              </p>
+            </div>
+          )}
+          <Character avatar={{ look }} stage={0} size={220} happy={!skippedAll} />
           <DemoNote what="모의면접과 공고 비교를 바로 쓸 수 있어요" />
           <div className="start-actions">
-            <button className="btn btn--primary btn--lg btn--block" onClick={() => go('today')}>
-              시작하기
+            {after ? (
+              <button className="btn btn--primary btn--lg btn--block" onClick={() => go(after)}>
+                보려던 화면 열기
+              </button>
+            ) : profile.desiredRoles.length ? (
+              <button className="btn btn--primary btn--lg btn--block" onClick={() => go('jobs')}>
+                맞춤 공고 보기
+              </button>
+            ) : null}
+            <button className={after || profile.desiredRoles.length ? 'btn btn--ghost btn--block' : 'btn btn--primary btn--lg btn--block'} onClick={() => go('today')}>
+              {after || profile.desiredRoles.length ? '오늘 화면으로' : '시작하기'}
             </button>
           </div>
         </div>

@@ -36,7 +36,7 @@ function bubbleLine(t: TodayTask | undefined, name: string): string {
   if (!t) return `${you}오늘은 짧게 연습만 해도 충분해요.`;
   switch (t.kind) {
     case 'profile':
-      return `${you}우리 처음 만났네요! 먼저 어떤 분인지 알려 줄래요?`;
+      return `${you}하고 싶은 일부터 알려 줄래요? 맞는 공고를 골라 드릴게요.`;
     case 'discovery':
       return `${you}면접에서 꺼낼 이야기, 같이 찾아볼까요?`;
     case 'goal':
@@ -44,7 +44,7 @@ function bubbleLine(t: TodayTask | undefined, name: string): string {
     case 'interview':
       return `${you}이제 소리 내서 연습해 볼 시간이에요!`;
     case 'practice':
-      return `${you}어제 아쉬웠던 거, 오늘 한 번 더 해 봐요.`;
+      return `${you}자꾸 아쉬웠던 부분, 오늘 한 번 더 연습해 봐요.`;
     case 'debrief':
       return `${you}면접 잘 다녀왔어요? 기억날 때 같이 정리해요!`;
     case 'dday':
@@ -118,7 +118,7 @@ export function TodayPage() {
   const comp = profileCompleteness(j.profile);
   const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));
   const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs });
-  if (comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '객관식으로 3분이면 돼요. 이력서가 없어도 괜찮아요.', href: '#/start' });
+  if (comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '하고 싶은 일을 고르면 맞는 공고를 보여 드려요. 이력서가 없어도 괜찮아요.', href: '#/start' });
   // 시작 흐름에서 고른 상황에 맞는 첫 할 일을 맨 앞에 (목표가 생기기 전까지만)
   const lead = situationTask(j.profile.situation, j.goals, wantsJobs);
   if (lead) tasks.splice(0, tasks.length, lead, ...tasks.filter((t) => t.kind !== 'goal'));
@@ -221,7 +221,7 @@ export function TodayPage() {
           </section>
         )}
 
-        {!j.goals.length && wantsJobs && j.cards.length > 0 && <TodayJobs />}
+        {!j.goals.length && wantsJobs && <TodayJobs />}
 
         {j.goals.length > 0 && (
           <section>
