@@ -1469,3 +1469,35 @@ details[open] > summary .posting-chev { transform: rotate(180deg); }
 .schedule-add select, .schedule-add input { flex: 1 1 120px; min-width: 0; }
 .notify-nudge { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 12px 14px; margin: 0 0 14px; border-radius: 16px; background: var(--primary-soft); color: var(--ink); }
 .notify-nudge svg { color: var(--primary); flex: none; }
+
+/* ───── 연습 결과가 다음 행동과 성장으로 이어지는 곳 ───── */
+.daily--done { cursor: default; border-color: var(--mint); background: linear-gradient(150deg, var(--mint-soft), var(--surface) 70%); }
+.daily-streak { margin-left: 8px; padding: 2px 10px; border-radius: 999px; background: var(--sun-soft); color: #5a3d00; font-size: 0.8rem; font-weight: 800; }
+.aptitude-block { margin-top: 36px; padding-top: 20px; border-top: 1px dashed var(--line); }
+.weak-go { margin-top: 10px; align-self: flex-start; }
+.weak .weak-go { display: inline-flex; }
+.note--link { display: block; color: inherit; text-decoration: none; }
+.note--link:hover { text-decoration: underline; }
+
+.focus-pill { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px auto 4px; padding: 8px 14px; border-radius: 999px; background: var(--sun-soft); border: 1px solid var(--sun); animation: focus-in 0.5s ease-out both; }
+.focus-pill-tag { font-size: 0.78rem; font-weight: 900; color: #5a3d00; }
+.focus-pill strong { font-size: 0.95rem; }
+
+.report-hero { display: flex; align-items: center; gap: 20px; background: linear-gradient(160deg, var(--primary-soft), var(--surface) 75%); border-color: var(--primary); overflow: hidden; }
+.report-hero-char { flex: none; display: grid; place-items: center; animation: hero-bob 3.2s ease-in-out infinite; }
+.report-hero-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.report-hero-body .eyebrow { align-self: flex-start; }
+.moments { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.moments li { font-size: 1.1rem; font-weight: 800; line-height: 1.4; padding: 8px 12px; border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); animation: focus-in 0.5s ease-out both; }
+.moments li:nth-child(2) { animation-delay: 0.12s; }
+.moments li:nth-child(3) { animation-delay: 0.24s; }
+.focus-check { display: flex; align-items: center; gap: 6px; margin: 0; font-weight: 800; }
+.focus-check.kept { color: var(--mint-dark); }
+.focus-check.missed { color: var(--orange-fill); }
+@media (max-width: 560px) {
+  .report-hero { flex-direction: column; text-align: center; }
+  .report-hero-body .eyebrow { align-self: center; }
+}
+@keyframes focus-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes hero-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .report-hero-char, .focus-pill, .moments li { animation: none !important; } }

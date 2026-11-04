@@ -1,5 +1,5 @@
-import { useMemo } from 'react';
-import { computeGrowth, growthLevel, localDay, unlockedItems, validEquip, type Goal, type GrowthStats } from '@cc/core';
+import { useEffect, useMemo } from 'react';
+import { computeGrowth, detachDrills, growthLevel, hasAnyRecord, localDay, ownedItems, validEquip, type Goal, type GrowthStats } from '@cc/core';
 import { useAvatar, useGoals, useProfile, useQuests, useSessions, useWeakness } from './store.ts';
 
 /** 여정 화면들이 함께 쓰는 데이터와 성장 계산 */
@@ -7,7 +7,9 @@ export function useJourney() {
   const [profile, setProfile] = useProfile();
   const [goals, setGoals] = useGoals();
   const [quests, setQuests] = useQuests();
-  const [sessions] = useSessions();
+  const [stored] = useSessions();
+  // 예전에 목표가 붙은 채 저장된 연습 탭 기록은 목표에서 떼어 보여 준다 (목표 단계와 지원 기록에 섞이지 않게)
+  const sessions = useMemo(() => detachDrills(stored), [stored]);
   const [weakness] = useWeakness();
   const [avatar, setAvatar] = useAvatar();
   const cards = profile.experiences;
@@ -16,11 +18,26 @@ export function useJourney() {
     const input = { sessions, cards, quests };
     return { stats: computeGrowth(input), yesterday: computeGrowth(input, new Date(Date.now() - 24 * 3600_000).toISOString()) };
   }, [sessions, cards, quests]);
-  const level = useMemo(() => growthLevel(stats), [stats]);
+  // 한 번 받은 아이템과 가장 높았던 단계는 남겨 둔다. 기록을 모두 지웠으면 처음으로
+  const hasRecord = useMemo(() => hasAnyRecord({ profile, quests, sessions, goals }), [profile, quests, sessions, goals]);
+  const owned = hasRecord ? avatar?.owned ?? [] : [];
+  const peak = hasRecord ? avatar?.peakStage ?? 0 : 0;
+  const level = useMemo(() => growthLevel(stats, peak), [stats, peak]);
   const { unlocked, equip } = useMemo(() => {
     const wardrobeInput = { profile, quests, sessions, goals };
-    return { unlocked: unlockedItems(wardrobeInput), equip: validEquip(avatar?.equip, wardrobeInput) };
+    return { unlocked: ownedItems(wardrobeInput, owned), equip: validEquip(avatar?.equip, wardrobeInput, owned) };
   }, [profile, quests, sessions, goals, avatar]);
+  useEffect(() => {
+    if (!avatar) return;
+    // 기록을 모두 지웠으면 처음으로 돌린다. 기록이 없을 때는 새로 받은 것으로 치지 않는다
+    if (!hasRecord) {
+      if ((avatar.owned?.length ?? 0) > 0 || (avatar.peakStage ?? 0) > 0) setAvatar((prev) => (prev ? { ...prev, owned: [], peakStage: 0 } : prev));
+      return;
+    }
+    const ids = unlocked.map((w) => w.id);
+    if (!ids.some((id) => !owned.includes(id)) && level.stage <= peak) return;
+    setAvatar((prev) => (prev ? { ...prev, owned: [...new Set([...(prev.owned ?? []), ...ids])], peakStage: Math.max(prev.peakStage ?? 0, level.stage) } : prev));
+  }, [avatar, unlocked, level.stage, hasRecord]);
   return { profile, setProfile, goals, setGoals, quests, setQuests, sessions, weakness, avatar, setAvatar, cards, stats, yesterday, level, unlocked, equip };
 }
 

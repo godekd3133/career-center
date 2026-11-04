@@ -1,40 +1,44 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, Brain, ChevronRight, Gauge, ListChecks, Mic, Square, Timer } from 'lucide-react';
-import { countSyllables, dailyQuestion, GENERIC_INSIGHT, PACE_SENTENCES, UNKNOWN_QUESTIONS, type InterviewQuestion } from '@cc/core';
-import { saveSession, uid, useSettings } from '../lib/store.ts';
+import { ArrowLeft, ChevronRight, Mic, Square, Timer } from 'lucide-react';
+import { countSyllables, dailyDoneToday, dailyQuestion, dailyStreak, GENERIC_INSIGHT, PACE_RANGE, PACE_SENTENCES, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
-import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
+import { AnswerRecorder } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
 import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 
-/** 연습용 면접을 만들어 바로 시작한다 */
-function useStartPractice() {
+/**
+ * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
+ * 목표와 떼어 두어서 목표 단계나 지원 기록에는 들어가지 않고, 약점 지도와 말하기 성장에만 들어간다
+ */
+export function useStartPractice() {
   const [settings] = useSettings();
-  const j = useJourney();
-  const goal = j.goals.find((g) => g.research);
-  return (questions: InterviewQuestion[], label: string) => {
+  return (questions: InterviewQuestion[], label: string, drill: NonNullable<InterviewSession['drill']>) => {
     const id = uid();
     saveSession({
       id,
       createdAt: new Date().toISOString(),
       provider: settings.provider,
-      target: { company: goal?.company ?? label, role: goal?.role ?? '기본기 연습', jobPostingText: '', extraNotes: '', interviewType: 'mixed', questionCount: questions.length },
-      insight: goal?.research ?? GENERIC_INSIGHT,
+      target: { company: label, role: '기본기 연습', jobPostingText: '', extraNotes: '', interviewType: 'mixed', questionCount: questions.length },
+      insight: GENERIC_INSIGHT,
       questions,
       answers: [],
       status: 'in-progress',
-      goalId: goal?.id,
+      kind: 'drill',
+      drill,
     });
     go(`interview/${id}`);
   };
 }
 
-/** 연습 탭: 회사와 상관없이 기본기를 다지는 곳 */
+/** 연습 탭: 회사와 상관없이 면접 말하기를 다지는 곳. 인적성은 그 아래에 둔다 */
 export function PracticeHub() {
   const j = useJourney();
   const daily = dailyQuestion(j.sessions, j.weakness);
+  const doneToday = dailyDoneToday(j.sessions);
+  const streak = dailyStreak(j.sessions);
   const start = useStartPractice();
 
   const unknownSet = (): InterviewQuestion[] => {
@@ -54,23 +58,37 @@ export function PracticeHub() {
 
   return (
     <div className="page">
-      <h1>연습</h1>
-      <p className="lead">회사와 상관없이 기본기를 다져요. 회사에 맞춘 모의면접은 목표에서 할 수 있어요.</p>
+      <h1>면접 연습</h1>
+      <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
 
-      <button className="daily card" onClick={() => start([daily.question], '오늘의 3분 면접')}>
-        <span className="daily-tag">
-          <Timer size={16} /> 오늘의 3분 면접
-        </span>
-        <strong className="daily-q">{daily.question.text}</strong>
-        <span className="muted small">{daily.reason}</span>
-        <span className="btn btn--primary btn--sm daily-go">
-          <Mic size={15} /> 답해 보기
-        </span>
-      </button>
+      {doneToday ? (
+        <div className="daily card daily--done">
+          <span className="daily-tag">
+            <Timer size={16} /> 오늘의 3분 면접
+          </span>
+          <strong className="daily-q">오늘 몫은 끝났어요</strong>
+          <span className="muted small">{streak > 1 ? `${streak}일째 이어 가고 있어요. 내일도 한 문제만 해요.` : '내일도 한 문제만 해요. 이어 하면 며칠째인지 세어 드려요.'}</span>
+          <button className="btn btn--ghost btn--sm daily-go" onClick={() => start([daily.question], '오늘의 3분 면접', 'daily')}>
+            <Mic size={15} /> 다른 질문 하나 더
+          </button>
+        </div>
+      ) : (
+        <button className="daily card" onClick={() => start([daily.question], '오늘의 3분 면접', 'daily')}>
+          <span className="daily-tag">
+            <Timer size={16} /> 오늘의 3분 면접
+            {streak > 0 && <span className="daily-streak">{streak}일째 이어 가는 중</span>}
+          </span>
+          <strong className="daily-q">{daily.question.text}</strong>
+          <span className="muted small">{daily.reason}</span>
+          <span className="btn btn--primary btn--sm daily-go">
+            <Mic size={15} /> 답해 보기
+          </span>
+        </button>
+      )}
 
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">
-        <button className="card card--link drill" onClick={() => start(unknownSet(), '모르는 질문 받아치기')}>
+        <button className="card card--link drill" onClick={() => start(unknownSet(), '모르는 질문 받아치기', 'unknown')}>
           <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>모르는 질문 받아치기</strong>
@@ -94,35 +112,53 @@ export function PracticeHub() {
           </span>
           <ChevronRight size={20} />
         </a>
+        <a className="card card--link drill" href="#/me/weakness">
+          <img className="sticker" src={itemSrc('scarf')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>내 약점 질문으로 연습하기</strong>
+            <span className="muted small">약점 지도에서 자주 나오는 것을 골라 3분 면접으로 고쳐 봐요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
+        <a className="card card--link drill" href={j.goals.length ? '#/goals' : '#/goal/new'}>
+          <img className="sticker" src={itemSrc('badge')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>회사에 맞춘 모의면접</strong>
+            <span className="muted small">{j.goals.length ? '목표 회사 질문으로 처음부터 끝까지 연습해요.' : '목표 회사를 정하면 그 회사 질문으로 연습해요.'}</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
       </div>
 
-      <h2>인적성</h2>
-      <div className="grid2">
-        <a className="card card--link drill" href="#/practice/personality">
-          <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <span className="task-body">
-            <strong>인성검사</strong>
-            <span className="muted small">40문항, 4분이면 돼요. 한결같이 솔직하게 답하는지 봐요.</span>
-          </span>
-          <ChevronRight size={20} />
-        </a>
-        <a className="card card--link drill" href="#/practice/aptitude">
-          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <span className="task-body">
-            <strong>적성검사</strong>
-            <span className="muted small">수열, 응용 수리, 자료 해석, 언어 추리를 12분 동안 풀어요.</span>
-          </span>
-          <ChevronRight size={20} />
-        </a>
-      </div>
-      <TestPrepSection goals={j.goals} weakness={j.weakness} />
+      <section className="aptitude-block">
+        <h2>인적성 검사 준비</h2>
+        <p className="muted small prep-note">대기업이나 공공기관에 지원한다면 면접 전에 미리 풀어 봐요.</p>
+        <div className="grid2">
+          <a className="card card--link drill" href="#/practice/personality">
+            <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden loading="lazy" decoding="async" />
+            <span className="task-body">
+              <strong>인성검사</strong>
+              <span className="muted small">40문항, 4분이면 돼요. 한결같이 솔직하게 답하는지 봐요.</span>
+            </span>
+            <ChevronRight size={20} />
+          </a>
+          <a className="card card--link drill" href="#/practice/aptitude">
+            <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
+            <span className="task-body">
+              <strong>적성검사</strong>
+              <span className="muted small">수열, 응용 수리, 자료 해석, 언어 추리를 12분 동안 풀어요.</span>
+            </span>
+            <ChevronRight size={20} />
+          </a>
+        </div>
+        <TestPrepSection goals={j.goals} weakness={j.weakness} />
+      </section>
     </div>
   );
 }
 
-/** 편한 말속도: 분당 280~340음절 */
-const PACE_MIN = 280;
-const PACE_MAX = 340;
+const PACE_MIN = PACE_RANGE.min;
+const PACE_MAX = PACE_RANGE.max;
 
 export function PacePage() {
   const [i, setI] = useState(0);
@@ -133,6 +169,7 @@ export function PacePage() {
   const rec = useRef<AnswerRecorder | null>(null);
   const sentence = PACE_SENTENCES[i];
   const j = useJourney();
+  const [log, setLog] = usePaceLog();
   const startPractice = useStartPractice();
   // 화면을 떠나면 마이크와 음성 인식을 끈다
   useEffect(() => () => rec.current?.cancel(), []);
@@ -170,9 +207,14 @@ export function PacePage() {
     const speakingMs = Math.max(800, endMs - startMs);
     const spm = Math.round(countSyllables(sentence) / (speakingMs / 60000));
     setResults([...results, spm]);
+    // 잰 속도는 약점 지도에 쌓는다. 편한 속도로 읽으면 "말이 너무 빠르거나 느림"이 줄어든다
+    writeWeakness(updateWeaknessFromPace(readWeakness(), spm));
+    setLog((list) => [{ at: new Date().toISOString(), spm }, ...list].slice(0, 30));
     setState('done');
   };
   const last = results.at(-1);
+  // 이 화면에 오기 전 마지막으로 잰 속도
+  const before = log[results.length];
   const verdict = last === undefined ? '' : last > PACE_MAX ? '조금 빨라요. 쉼표에서 한 박자 쉬어 보세요.' : last < PACE_MIN ? '조금 느려요. 한 문장을 한 호흡에 말해 보세요.' : '딱 듣기 좋은 속도예요!';
 
   return (
@@ -191,6 +233,7 @@ export function PacePage() {
           <div className={`pace-result ${last > PACE_MAX ? 'fast' : last < PACE_MIN ? 'slow' : 'ok'}`}>
             <strong>1분에 {last}음절</strong>
             <span>{verdict}</span>
+            {before && results.length === 1 && <span className="muted small">지난번에는 1분에 {before.spm}음절이었어요. 결과는 약점 지도에 남겨 둘게요.</span>}
           </div>
         )}
       </div>
@@ -203,7 +246,7 @@ export function PacePage() {
             <button className="btn btn--sm" onClick={startRec}>
               다시 시도하기
             </button>
-            <button className="btn btn--primary btn--sm" onClick={() => startPractice([dailyQuestion(j.sessions, j.weakness).question], '오늘의 3분 면접')}>
+            <button className="btn btn--primary btn--sm" onClick={() => startPractice([dailyQuestion(j.sessions, j.weakness).question], '오늘의 3분 면접', 'daily')}>
               글로 3분 면접 보기
             </button>
           </div>

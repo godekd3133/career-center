@@ -29,6 +29,10 @@ export interface Avatar {
   seen?: string[];
   /** 마지막으로 축하한 성장 단계 (레벨업 연출용) */
   lastStage?: number;
+  /** 한 번 받은 꾸미기 아이템. 다음 연습이 아쉬워도 사라지지 않게 남겨 둔다 */
+  owned?: string[];
+  /** 지금까지 가장 높았던 성장 단계. 햄스터가 작아지지 않게 */
+  peakStage?: number;
 }
 
 export interface Settings {
@@ -250,6 +254,13 @@ export const useGoals = () => useStored<Goal[]>(KEYS.goals, () => []);
 export const useQuests = () => useStored<Quest[]>(KEYS.quests, () => []);
 export const useWeakness = () => useStored<WeaknessMap>(KEYS.weakness, () => ({}));
 export const useAvatar = () => useStored<Avatar | null>(KEYS.avatar, () => null);
+
+/** 말속도 훈련 결과 (1분에 몇 음절). 이 기기에만 두고, 약점 지도에도 함께 쌓는다 */
+export interface PaceRecord {
+  at: string;
+  spm: number;
+}
+export const usePaceLog = () => useStored<PaceRecord[]>('cc.pace.v1', () => []);
 
 /** 알림함 한 칸 */
 export interface InboxItem {
