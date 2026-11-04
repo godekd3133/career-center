@@ -1,6 +1,6 @@
-import { ArrowLeft, Mic, RotateCcw, Square, Timer } from 'lucide-react';
+import { ArrowLeft, Check, Mic, RotateCcw, Square, Timer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { analyzeSpeech, deliveryCounts, digestProfile, fillersCount, markWritingHabits, observeAnswer, practiceQuestFor, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { analyzeSpeech, aptitudeDrillHref, decideNextOne, deliveryCounts, digestProfile, fillersCount, focusCheck, growthMoments, isDrill, kindOfWeakness, markWritingHabits, nextOneTip, practiceQuestFor, sessionWeaknesses, updateWeaknessMap, weaknessQuestion, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, uid, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -13,6 +13,8 @@ import { InsightView } from '../components/InsightView.tsx';
 import { InlineWaiting } from '../components/Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import { Missing } from '../components/Missing.tsx';
+import { Character, DEFAULT_AVATAR } from '../components/Character.tsx';
+import { useStartPractice } from './Practice.tsx';
 
 const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
 
@@ -20,6 +22,7 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
   const summarizing = useBusy();
   const [settings] = useSettings();
+  const j = useJourney();
   if (!session) return <Missing title="결과를 찾을 수 없어요" detail="기록이 지워졌거나 다른 기기에서 한 연습이에요." href="#/practice" label="연습으로 가기" />;
 
   const update = (s: InterviewSession) => {
@@ -46,25 +49,64 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   written.forEach((h) => h.fillers.forEach((f) => writtenTop.set(f.word, (writtenTop.get(f.word) ?? 0) + f.count)));
   const writtenHedges = written.reduce((x, h) => x + h.hedgeCount, 0);
   const s = session.summary;
+  const drill = isDrill(session);
+  // 다음 한 가지: AI 정리가 정한 행동, 없으면 이번에 걸린 약점 중 가장 자주 나온 것. 다음 면접 시작 화면에 다시 보여 준다
+  const nextOne: NextOne | null = session.nextOne ?? decideNextOne(session, j.weakness);
+  const check = focusCheck(session);
+  const moments = growthMoments(session, j.sessions);
 
   const resummarize = () =>
     summarizing.run(async (signal) => {
       const summary = await api.summary(session.provider, session.target, session.insight, session.answers, settings.coachTone, signal);
       // 기다리는 사이 다른 답을 다시 했을 수 있으니 저장된 최신 기록에 붙인다
-      update({ ...(getSession(session.id) ?? session), summary });
+      const latest = { ...(getSession(session.id) ?? session), summary };
+      update({ ...latest, nextOne: decideNextOne(latest, readWeakness()) ?? undefined });
     });
 
   return (
     <div className="page report">
-      {session.goalId && (
+      {session.goalId ? (
         <a href={`#/goal/${session.goalId}`} className="back small">
           <ArrowLeft size={16} /> {session.target.company}
         </a>
-      )}
+      ) : drill ? (
+        <a href="#/practice" className="back small">
+          <ArrowLeft size={16} /> 면접 연습
+        </a>
+      ) : null}
       <h1>
         {session.target.company} {session.target.role}
       </h1>
-      <p className="muted small">{new Date(session.createdAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 본 모의면접이에요.</p>
+      <p className="muted small">
+        {new Date(session.createdAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 {drill ? '연습했어요' : '본 모의면접이에요'}.
+      </p>
+
+      <section className="card report-hero">
+        <div className="report-hero-char">
+          <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={176} equip={j.equip} happy={moments.length > 0 || !!check?.kept} />
+        </div>
+        <div className="report-hero-body">
+          <div className="eyebrow">
+            Lv.{j.level.level} {j.level.stageName}
+          </div>
+          {check && (
+            <p className={`focus-check ${check.kept ? 'kept' : 'missed'}`}>
+              {check.kept ? <Check size={16} /> : null}
+              {check.kept ? `지난번에 정한 "${session.focus!.title}", 이번엔 지켰어요` : check.seen > 1 ? `지난번에 정한 "${session.focus!.title}", ${check.seen}문항 중 ${check.hits}문항에서 놓쳤어요` : `지난번에 정한 "${session.focus!.title}", 이번엔 아직 못 지켰어요`}
+            </p>
+          )}
+          {moments.length > 0 ? (
+            <ul className="moments">
+              {moments.map((m) => (
+                <li key={m.key}>{m.text}</li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{first.length ? '오늘 잰 값이 출발점이에요. 한 번 더 하면 얼마나 자랐는지 보여 드릴게요.' : '글로 답한 것도 약점 지도에 쌓였어요. 소리 내어 답하면 말버릇과 속도까지 재서 자란 만큼 보여 드려요.'}</p>
+          )}
+          {j.level.toNext > 0 && <p className="muted small">다음 단계까지 {j.level.toNext}점 남았어요</p>}
+        </div>
+      </section>
       {typedCount > 0 && (
         <p className="muted small">
           {first.length ? `글로 답한 ${typedCount}문항은 말버릇과 시간을 재지 않았어요.` : '글로 답해서 말버릇과 시간은 재지 않았어요. 다음엔 소리 내어 답해 보세요.'}
@@ -105,14 +147,23 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
         )}
       </section>
 
+      {nextOne ? (
+        <section className="card one-thing">
+          <div className="eyebrow">다음 연습에서 이것 하나만</div>
+          <h2>{nextOne.title}</h2>
+          {nextOne.key ? <span className="chip static">약점 지도: {nextOne.label}</span> : s?.topPriorities[0] && <p className="muted">{s.topPriorities[0]}</p>}
+          <p className="muted small">{nextOne.key ? '다음 면접을 시작할 때 다시 보여 드리고, 끝나면 지켰는지 알려 드릴게요.' : '다음 면접을 시작할 때 다시 보여 드릴게요.'}</p>
+        </section>
+      ) : s ? (
+        <section className="card one-thing">
+          <div className="eyebrow">다음 연습에서 이것 하나만</div>
+          {/* 예전 보고서에는 nextOne이 없어서 첫 우선순위의 첫 문장으로 */}
+          <h2>{(s.topPriorities[0] ?? s.headline).split(/(?<=[.!?])\s/)[0]}</h2>
+          <p className="muted">{s.headline}</p>
+        </section>
+      ) : null}
       {s ? (
         <>
-          <section className="card one-thing">
-            <div className="eyebrow">다음 연습에서 이것 하나만</div>
-            {/* 예전 보고서에는 nextOne이 없어서 첫 우선순위의 첫 문장으로 */}
-            <h2>{s.nextOne || (s.topPriorities[0] ?? s.headline).split(/(?<=[.!?])\s/)[0]}</h2>
-            <p className="muted">{s.nextOne && s.topPriorities[0] ? s.topPriorities[0] : s.headline}</p>
-          </section>
           <details className="card">
             <summary>더 자세히 보기</summary>
             {s.topPriorities.length > 1 && (
@@ -187,12 +238,14 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
         <QuestionReport key={q.id} n={i + 1} attempts={attempts} session={session} onUpdate={update} />
       ))}
 
-      <details className="card">
-        <summary>이번 면접에서 참고한 회사 정보</summary>
-        <InsightView insight={session.insight} company={session.target.company} />
-      </details>
+      {!drill && (
+        <details className="card">
+          <summary>이번 면접에서 참고한 회사 정보</summary>
+          <InsightView insight={session.insight} company={session.target.company} />
+        </details>
+      )}
 
-      <NextStep session={session} answers={allFirst} />
+      <NextStep session={session} nextOne={nextOne} />
       <div className="row center">
           <button className="btn btn--ghost" onClick={() => window.print()}>
             PDF로 저장
@@ -203,20 +256,14 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
 }
 
 /**
- * 결과 화면은 다음 행동으로 끝난다: 이번 면접에서 드러난 약점을 바로 준비 과제로 담는다.
- * 목표 없이 본 연습이면 약점 지도로 보낸다.
+ * 결과 화면은 다음 행동으로 끝난다. 위의 "다음 연습에서 이것 하나만"과 같은 순서로 약점을 보여 준다.
+ * 목표로 본 면접이면 준비 과제로 담고, 연습 탭 연습이면 그 약점 질문으로 바로 한 번 더 한다.
  */
-function NextStep({ session, answers }: { session: InterviewSession; answers: AnswerRecord[] }) {
+function NextStep({ session, nextOne }: { session: InterviewSession; nextOne: NextOne | null }) {
   const j = useJourney();
+  const startPractice = useStartPractice();
   const [added, setAdded] = useState<string[]>([]);
-  // 이번 면접에서 걸린 약점 (약점 지도에 쌓인 것 중에서)
-  const hits = new Map<string, string>();
-  for (const a of answers) for (const o of observeAnswer(a)) if (o.hit) hits.set(o.key, o.label);
-  const items = [...hits.keys()]
-    .map((k) => j.weakness[k])
-    .filter(Boolean)
-    .sort((a, b) => b.severity - a.severity)
-    .slice(0, 3);
+  const items = sessionWeaknesses(session, j.weakness).slice(0, 3);
   const goalId = session.goalId;
   const has = (key: string) => added.includes(key) || j.quests.some((q) => q.goalId === goalId && q.weaknessKey === key && q.status !== 'dropped');
   const add = (key: string) => {
@@ -226,18 +273,25 @@ function NextStep({ session, answers }: { session: InterviewSession; answers: An
     setAdded((x) => [...x, key]);
     toast('준비 과제로 담았어요', `${session.target.company} 목표에서 이어서 할 수 있어요`);
   };
+  const top = items[0];
+  const retry = () => {
+    if (!top) return;
+    const kind = kindOfWeakness(top.key);
+    if (kind) return go(aptitudeDrillHref([kind]).replace(/^#\//, ''));
+    startPractice([weaknessQuestion(top, j.sessions)], '약점 질문 3분 면접', 'weakness');
+  };
   return (
     <div className="next-step card">
       <h2>이제 뭘 하면 좋을까요?</h2>
       {items.length > 0 ? (
         <>
-          <p className="muted">이번 면접에서 보인 약점이에요. 과제로 담아 두면 다음 연습에서 고쳤는지 확인해 드려요.</p>
+          <p className="muted">{goalId ? '이번 면접에서 보인 약점이에요. 과제로 담아 두면 다음 연습에서 고쳤는지 확인해 드려요.' : '이번 연습에서 보인 약점이에요. 같은 약점을 겨냥한 질문으로 한 번 더 하면 고쳤는지 바로 보여요.'}</p>
           <ul className="next-weak">
-            {items.map((w) => (
+            {items.map((w, i) => (
               <li key={w.key}>
                 <span>
                   <strong>{w.label}</strong>
-                  <span className="muted small">{practiceQuestFor(w).title}</span>
+                  <span className="muted small">{i === 0 && nextOne?.key === w.key ? `다음 한 가지: ${nextOneTip(w)}` : practiceQuestFor(w).title}</span>
                 </span>
                 {goalId ? (
                   has(w.key) ? (
@@ -253,12 +307,26 @@ function NextStep({ session, answers }: { session: InterviewSession; answers: An
           </ul>
         </>
       ) : (
-        <p className="muted">이번 면접에서 눈에 띄는 약점은 없었어요. 같은 질문을 다시 답해 보거나 다음 단계로 넘어가 보세요.</p>
+        <p className="muted">이번엔 눈에 띄는 약점이 없었어요. 같은 질문을 다시 답해 보거나 다음 단계로 넘어가 보세요.</p>
       )}
       <div className="row">
-        <button className="btn btn--primary" onClick={() => go(goalId ? `goal/${goalId}` : 'me/weakness')}>
-          {goalId ? `${session.target.company} 준비 이어서 하기` : '약점 지도 보기'}
+        {goalId ? (
+          <button className="btn btn--primary" onClick={() => go(`goal/${goalId}`)}>
+            {session.target.company} 준비 이어서 하기
+          </button>
+        ) : top ? (
+          <button className="btn btn--primary" onClick={retry}>
+            이 약점 질문으로 한 번 더
+          </button>
+        ) : null}
+        <button className={`btn ${goalId || top ? 'btn--ghost' : 'btn--primary'}`} onClick={() => go('today')}>
+          오늘 할 일 보기
         </button>
+        {!goalId && (
+          <button className="btn btn--ghost" onClick={() => go('me/weakness')}>
+            약점 지도 보기
+          </button>
+        )}
       </div>
     </div>
   );
@@ -305,7 +373,7 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
         </span>
       ) : (
         <>
-          <span className={`chip static ${m.fillerPerMin >= 3 ? 'warn' : ''}`}>필러 {m.fillerTotal}회</span>
+          <span className={`chip static ${m.fillerPerMin >= 3 ? 'warn' : ''}`}>말버릇 {m.fillerTotal}번</span>
           <span className={`chip static ${m.repetitions.length ? 'warn' : ''}`}>반복 {m.repetitions.length}</span>
         </>
       )}

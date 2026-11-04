@@ -1,9 +1,9 @@
 import { toast } from '../lib/celebrate.ts';
 import { Keyboard, Mic, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { analyzeSpeech, countSyllables, digestProfile, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { analyzeSpeech, countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, readWeakness, saveSession, useProfile, useSettings, writeWeakness } from '../lib/store.ts';
+import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
@@ -53,7 +53,16 @@ export function InterviewPage({ sessionId }: { sessionId: string }) {
 }
 
 function InterviewRoom({ initial }: { initial: InterviewSession }) {
-  const [session, setSession] = useState<InterviewSession>(initial);
+  const [all] = useSessions();
+  // 지난 면접에서 정해 둔 한 가지를 이번 면접에 붙여 둔다. 끝나고 보고서에서 지켰는지 알려 준다
+  const [session, setSession] = useState<InterviewSession>(() => {
+    if (initial.focus || initial.answers.length) return initial;
+    const focus = lastNextOne(all, initial.id);
+    if (!focus) return initial;
+    const next = { ...initial, focus };
+    saveSession(next);
+    return next;
+  });
   const [settings, setSettings] = useSettings();
   const [profile] = useProfile();
   const [index, setIndex] = useState(() => new Set(initial.answers.map((a) => a.questionId)).size);
@@ -256,7 +265,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   }, []);
   const leave = () => {
     if (isBusy() && !confirm(phase === 'recording' ? '지금 말하던 답은 저장되지 않아요. 나갈까요?' : '아직 답변을 평가하고 있어요. 나가면 이 답은 다음에 다시 열 때 평가해요. 나갈까요?')) return;
-    go(session.goalId ? `goal/${session.goalId}` : 'today');
+    go(session.goalId ? `goal/${session.goalId}` : isDrill(session) ? 'practice' : 'today');
   };
 
   // 평가를 기다리다 나갔거나 새로고침한 답은 다시 열 때 평가한다
@@ -287,13 +296,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const s0 = sessionRef.current!;
     // 이번 면접 결과로 약점 지도 갱신 (질문마다 첫 시도만)
     const firsts = s0.answers.filter((a, i, arr) => arr.findIndex((b) => b.questionId === a.questionId) === i);
-    writeWeakness(updateWeaknessMap(readWeakness(), firsts));
+    const weakness = updateWeaknessMap(readWeakness(), firsts);
+    writeWeakness(weakness);
+    // 다음 면접에서 고칠 한 가지를 정해 둔다. 다음 면접을 시작할 때 다시 보여 준다. 정리를 받으면 AI가 정한 행동으로 바꾼다
+    commit({ ...sessionRef.current!, nextOne: decideNextOne(s0, weakness) ?? undefined });
     let summarized = false;
     if (!ctrl.signal.aborted) {
       setFinishStep('summary');
       try {
         const summary = await api.summary(s0.provider, s0.target, s0.insight, s0.answers, settings.coachTone, ctrl.signal);
-        commit({ ...sessionRef.current!, summary, status: 'completed' });
+        const done = { ...sessionRef.current!, summary, status: 'completed' as const };
+        commit({ ...done, nextOne: decideNextOne(done, weakness) ?? undefined });
         summarized = true;
       } catch (e) {
         if ((e as Error).name !== 'AbortError') console.warn(e);
@@ -366,12 +379,18 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           <div className="q-meta">
             질문 {index + 1} / {total}
             {question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
-            {question.basis && <span className="badge badge--ok">{session.target.company} 맞춤</span>}
+            {question.basis && !isDrill(session) && <span className="badge badge--ok">{session.target.company} 맞춤</span>}
             {question.askedBy && <span className="badge badge--rec">{question.askedBy}</span>}
             <span className="muted"> {question.timeLimitSec}초 안에</span>
           </div>
           <h1 className="q-text">{question.text}</h1>
           {question.basis && <p className="basis">{question.basis}</p>}
+          {session.focus && phase !== 'recording' && (
+            <div className="focus-pill">
+              <span className="focus-pill-tag">지난번에 정한 것</span>
+              <strong>{session.focus.title}</strong>
+            </div>
+          )}
 
           {phase === 'recording' && (
             <>
@@ -421,7 +440,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 }}
               />
               {notice && <p className="muted small typed-note">{notice}</p>}
-              <DemoNote what="이 회사 질문과 꼬리질문을 받아요" />
+              <DemoNote what={isDrill(session) ? '답변 내용 평가와 꼬리질문을 받아요' : '이 회사 질문과 꼬리질문을 받아요'} />
             </>
           )}
 
@@ -444,7 +463,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 )}
               </div>
               <p className="muted small">버튼을 누르고 실제 면접처럼 소리 내어 답해 보세요. 녹음은 저장하지 않아요.</p>
-              <DemoNote what="이 회사 질문과 꼬리질문을 받아요" />
+              <DemoNote what={isDrill(session) ? '답변 내용 평가와 꼬리질문을 받아요' : '이 회사 질문과 꼬리질문을 받아요'} />
             </>
           )}
           {error && <div className="alert">{error}</div>}

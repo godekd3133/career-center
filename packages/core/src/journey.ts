@@ -1,8 +1,8 @@
 import type { CompanyInsight, InterviewQuestion, RoadmapPlan } from './schemas.ts';
-import type { AnswerRecord, Experience, InterviewSession } from './types.ts';
+import type { AnswerRecord, Experience, InterviewSession, NextOne, ProviderId } from './types.ts';
 import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
-import { countSyllables, deliveryCounts, writingHabits } from './speech.ts';
+import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './speech.ts';
 import { daysUntil, localDay } from './date.ts';
 
 /**
@@ -137,7 +137,7 @@ export function buildEveCard(goal: Goal, cards: Experience[], sessions: Intervie
       .filter(Boolean);
   const stories = ranked.slice(0, 3).map((c) => ({ title: c.title, keywords: keywordsOf(c) }));
   const fromDebrief = (goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => q.text));
-  const fromPractice = sessions.filter((s) => s.goalId === goal.id).flatMap((s) => s.questions.filter((q) => q.category !== 'intro').map((q) => q.text));
+  const fromPractice = goalSessions(sessions, goal.id).flatMap((s) => s.questions.filter((q) => q.category !== 'intro').map((q) => q.text));
   const fromResearch = (goal.research?.pastQuestions ?? []).map((q) => q.question);
   const expected = Array.from(new Set([...fromDebrief, ...fromResearch, ...fromPractice].map((t) => t.trim()).filter(Boolean))).slice(0, 5);
   const watchOuts = topWeaknesses(speakingWeakness(weakness), 3).map((w) => practiceQuestFor(w).why);
@@ -463,22 +463,33 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
 const WINDOW = 8;
 
 export function updateWeaknessMap(map: WeaknessMap, answers: AnswerRecord[], at = new Date().toISOString()): WeaknessMap {
+  return applyObservations(map, answers.flatMap(observeAnswer), at);
+}
+
+/** 편한 말속도: 1분에 280~340음절 */
+export const PACE_RANGE = { min: 280, max: 340 } as const;
+
+/** 말속도 훈련 한 번의 결과를 약점 지도에 넣는다. 편한 속도로 읽으면 줄어든다 */
+export function updateWeaknessFromPace(map: WeaknessMap, syllablesPerMin: number, at = new Date().toISOString()): WeaknessMap {
+  const hit = syllablesPerMin > PACE_RANGE.max || syllablesPerMin < PACE_RANGE.min;
+  return applyObservations(map, [{ key: 'speech:pace', kind: 'speech', label: '말이 너무 빠르거나 느림', hit }], at);
+}
+
+function applyObservations(map: WeaknessMap, observations: Observation[], at: string): WeaknessMap {
   const next: WeaknessMap = { ...map };
-  for (const a of answers) {
-    for (const o of observeAnswer(a)) {
-      const prev = next[o.key] ?? { key: o.key, kind: o.kind, label: o.label, severity: 0, hits: 0, seen: 0, lastSeen: at, history: [] };
-      const history = [...prev.history, { at, hit: o.hit }].slice(-WINDOW);
-      const recentHits = history.filter((h) => h.hit).length;
-      next[o.key] = {
-        ...prev,
-        label: o.label,
-        hits: prev.hits + (o.hit ? 1 : 0),
-        seen: prev.seen + 1,
-        lastSeen: o.hit ? at : prev.lastSeen,
-        history,
-        severity: Math.round((recentHits / history.length) * 100),
-      };
-    }
+  for (const o of observations) {
+    const prev = next[o.key] ?? { key: o.key, kind: o.kind, label: o.label, severity: 0, hits: 0, seen: 0, lastSeen: at, history: [] };
+    const history = [...prev.history, { at, hit: o.hit }].slice(-WINDOW);
+    const recentHits = history.filter((h) => h.hit).length;
+    next[o.key] = {
+      ...prev,
+      label: o.label,
+      hits: prev.hits + (o.hit ? 1 : 0),
+      seen: prev.seen + 1,
+      lastSeen: o.hit ? at : prev.lastSeen,
+      history,
+      severity: Math.round((recentHits / history.length) * 100),
+    };
   }
   return next;
 }
@@ -531,7 +542,9 @@ export function practiceQuestFor(w: WeaknessItem): Pick<Quest, 'title' | 'why' |
     case 'speech:hedge':
       return { ...base, title: '"~했습니다"로 끝맺는 답변 연습', why: '단정한 말끝이 자신감 있게 들려요.' };
     case 'content:result':
-      return { ...base, title: '경험 카드마다 결과 한 줄 채우기', why: '무엇이 달라졌는지 말해야 경험이 성과로 들려요.' };
+      return { ...base, title: '마지막 문장을 결과로 끝내는 경험 답변 2개 말하기', why: '무엇이 달라졌는지 말해야 경험이 성과로 들려요. 경험 카드의 결과 칸도 함께 채워 두면 꺼내기 쉬워요.' };
+    case 'speech:pace':
+      return { ...base, title: '천천히 또박또박 문장 3개 소리 내어 읽기', why: '긴장하면 말이 빨라져요. 쉼표에서 한 박자 쉬면 듣기 편해져요.' };
     case 'content:action':
       return { ...base, title: '"제가 한 일" 중심으로 경험 다시 말하기', why: '팀 이야기보다 내 판단과 행동이 보여야 해요.' };
     case 'consistency':
@@ -565,6 +578,28 @@ export interface GrowthInput {
 
 function firstAttempts(s: InterviewSession): AnswerRecord[] {
   return s.answers.filter((a, i, arr) => arr.findIndex((b) => b.questionId === a.questionId) === i);
+}
+
+/** 다시 답해서 나아진 점수 중 능력치에 넣는 비중. 첫 시도가 기본이고, 고친 만큼 절반을 더한다 */
+export const RETRY_GAIN_WEIGHT = 0.5;
+
+/**
+ * 질문마다 첫 시도에, 같은 질문을 다시 답해 나아진 만큼을 더한다.
+ * 말하기는 둘 다 말로 답했을 때만, 적합도는 둘 다 평가를 받았을 때만 견준다.
+ */
+function improvedAttempts(s: InterviewSession): AnswerRecord[] {
+  return firstAttempts(s).map((first) => {
+    const later = s.answers.filter((b) => b.questionId === first.questionId && b !== first);
+    if (!later.length) return first;
+    const gain = (base: number, xs: number[]) => (xs.length ? Math.max(0, Math.max(...xs) - base) * RETRY_GAIN_WEIGHT : 0);
+    const spoken = deliveryCounts(first) ? later.filter(deliveryCounts).map((b) => b.metrics.deliveryScore) : [];
+    const fits = first.feedback ? later.filter((b) => b.feedback).map((b) => b.feedback!.fitScore) : [];
+    return {
+      ...first,
+      metrics: { ...first.metrics, deliveryScore: first.metrics.deliveryScore + gain(first.metrics.deliveryScore, spoken) },
+      feedback: first.feedback && { ...first.feedback, fitScore: first.feedback.fitScore + gain(first.feedback.fitScore, fits) },
+    };
+  });
 }
 
 /** 글자 수 (공백, 문장부호 빼고). "a"나 "ㅇㅇ" 같은 한두 글자 입력은 내용으로 치지 않는다 */
@@ -635,7 +670,7 @@ export function computeGrowth(input: GrowthInput, asOf?: string): GrowthStats {
 
   const all = input.sessions.filter((s) => s.answers.length > 0 && before(s.createdAt));
   // 점수는 최근 3번의 면접으로, 연습량은 지금까지 전체로 본다
-  const answers = all.slice(0, 3).flatMap(firstAttempts);
+  const answers = all.slice(0, 3).flatMap(improvedAttempts);
   const allAnswers = all.flatMap(firstAttempts);
   const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
   // 연습한 양이 찰 때까지는 점수를 그만큼만 인정한다. 답변 하나로 85점이 되지 않게
@@ -680,17 +715,21 @@ export interface GrowthLevel {
 const STAGES = ['준비 시작', '경험 탐험가', '면접 도전자', '준비된 지원자', '합격 준비 완료'];
 const STAGE_AT = [0, 60, 140, 230, 320];
 
-export function growthLevel(s: GrowthStats): GrowthLevel {
+/**
+ * peakStage: 지금까지 가장 높았던 단계. 능력치는 최근 면접으로 오르내려도 한 번 자란 햄스터는 작아지지 않는다
+ */
+export function growthLevel(s: GrowthStats, peakStage = 0): GrowthLevel {
   const total = s.speaking + s.fit + s.experience + s.execution;
   let stage = 0;
   for (let i = 0; i < STAGE_AT.length; i++) if (total >= STAGE_AT[i]) stage = i;
+  stage = Math.max(stage, Math.min(STAGE_AT.length - 1, Math.max(0, Math.floor(peakStage))));
   const next = STAGE_AT[stage + 1];
   return {
     level: Math.floor(total / 20) + 1,
     stage: stage as GrowthLevel['stage'],
     stageName: STAGES[stage],
     total,
-    toNext: next ? next - total : 0,
+    toNext: next ? Math.max(0, next - total) : 0,
   };
 }
 
@@ -707,31 +746,53 @@ export interface TodayTask {
   step?: string;
   /** 햄스터가 오늘 화면 말풍선으로 할 말. 없으면 종류에 맞는 기본 말 */
   say?: string;
+  /** 오늘 몫을 이미 끝낸 할 일 (오늘의 3분 면접) */
+  done?: boolean;
 }
 
-export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean }): TodayTask[] {
-  const { goals, cards, quests, sessions, weakness } = args;
+/** 보관하지 않은 목표만. 보관한 목표는 오늘 할 일에서 뺀다 */
+export function activeGoals(goals: Goal[]): Goal[] {
+  return goals.filter((g) => !g.archivedAt);
+}
+
+export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean; provider?: ProviderId; today?: Date }): TodayTask[] {
+  const { cards, quests, sessions, weakness } = args;
+  const goals = activeGoals(args.goals);
+  const now = args.today ?? new Date();
   const tasks: TodayTask[] = [];
   const discovery: TodayTask = { kind: 'discovery', title: '대화로 경험 찾기', detail: '대화하듯 답하면 면접에서 꺼낼 경험 카드가 만들어져요.', href: '#/me/discover' };
   const goal: TodayTask = args.hasJobInterest
     ? { kind: 'goal', title: '나에게 맞는 공고로 목표 정하기', detail: '희망 직무에 맞는 공고를 골라 두었어요. 하나 골라 준비를 시작해요.', href: '#/jobs' }
     : { kind: 'goal', title: '목표 회사 정하기', detail: '회사와 직무를 정하면 여정이 시작돼요.', href: '#/goal/new' };
-  // 경험 카드가 하나도 없으면 경험 찾기부터, 하나라도 있으면 목표 정하기를 먼저 권한다
-  if (!cards.length) tasks.push(discovery);
+  // 경험 카드가 하나도 없으면 경험 찾기부터, 하나라도 있으면 목표 정하기를 먼저 권한다.
+  // AI 없이 체험 중이면 경험 찾기가 예시로만 돌아서, 공고로 목표 정하기를 먼저 권한다
+  const goalFirst = !cards.length && args.provider === 'demo';
+  if (!cards.length && !goalFirst) tasks.push(discovery);
   if (!goals.length) tasks.push(goal);
-  if (cards.length === 1) tasks.push(discovery);
-  for (const g of goals) {
-    if (!g.research) tasks.push({ kind: 'research', title: `${g.company} 인재상 알아보기`, detail: '면접 질문과 준비 과제가 이 회사에 맞춰져요.', href: `#/goal/${g.id}` });
-    else if (!g.roadmap) tasks.push({ kind: 'roadmap', title: `${g.company} 로드맵 받기`, detail: '내 경험과 비교해 채울 과제를 제안해요.', href: `#/goal/${g.id}` });
+  if (cards.length === 1 || goalFirst) tasks.push(discovery);
+  // 목표마다 할 일. 단계 이름(회사 알아보기, 나와 비교하기)과 같은 말을 쓴다
+  const perGoal = goals.map((g) => {
+    const list: TodayTask[] = [];
+    if (!g.research) list.push({ kind: 'research', title: `${g.company} 회사 알아보기`, detail: '면접 질문과 준비 과제가 이 회사에 맞춰져요.', href: `#/goal/${g.id}` });
+    else if (!g.roadmap) list.push({ kind: 'roadmap', title: `${g.company} 나와 비교하기`, detail: '내 경험과 비교해 채울 과제를 제안해요.', href: `#/goal/${g.id}` });
     const active = quests.filter((q) => q.goalId === g.id && q.status === 'accepted');
-    for (const q of active.slice(0, 2)) tasks.push({ kind: 'quest', title: q.title, detail: `${g.company} ${q.tier === 'required' ? '필수 과제' : '준비 과제'}`, href: `#/goal/${g.id}` });
-    if (g.research && !sessions.some((s) => s.goalId === g.id && s.answers.length)) {
-      tasks.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 실력을 재 두면 성장이 보여요.', href: `#/goal/${g.id}` });
+    for (const q of active.slice(0, 2)) list.push({ kind: 'quest', title: q.title, detail: `${g.company} ${q.tier === 'required' ? '필수 과제' : '준비 과제'}`, href: `#/goal/${g.id}` });
+    if (g.research && !goalSessions(sessions, g.id).some((s) => s.answers.length)) {
+      list.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 실력을 재 두면 성장이 보여요.', href: `#/goal/${g.id}` });
     }
-  }
+    return list;
+  });
+  // 약점 할 일: 이미 과제로 담은 약점은 과제가 할 일로 떠 있으니 다시 내지 않는다
+  const taken = new Set(quests.filter((q) => q.status === 'accepted' && q.weaknessKey).map((q) => q.weaknessKey));
+  const takenTitles = new Set(perGoal.flat().map((t) => t.title));
+  const w = topWeaknesses(weakness, 5).find((x) => !taken.has(x.key) && !takenTitles.has(practiceQuestFor(x).title));
+  const drillKind = w && kindOfWeakness(w.key);
+  const practice: TodayTask[] = w ? [{ kind: 'practice', title: practiceQuestFor(w).title, detail: `약점: ${w.label}`, href: drillKind ? aptitudeDrillHref([drillKind]) : '#/me/weakness' }] : [];
+  // 첫 목표의 할 일 다음에 약점 할 일을 둔다. 목표가 여러 개여도 약점 연습이 밀려나지 않게
+  tasks.push(...(perGoal[0] ?? []), ...practice, ...perGoal.slice(1).flat());
   // 면접이 일주일 안이면 D-day 할 일을 가장 먼저
   for (const g of goals) {
-    const plan = ddayPlan(g, sessions);
+    const plan = ddayPlan(g, sessions, now);
     if (plan?.todayStep && plan.daysLeft <= 7) {
       tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
@@ -752,7 +813,7 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     if (d && d.daysLeft <= 7) tasks.unshift({ kind: 'deadline', title: d.title, detail: d.detail, href: `#/goal/${g.id}` });
   }
   // 면접 날이 지났는데 복기가 없으면 먼저 권한다
-  const today = localDay();
+  const today = localDay(now);
   for (const g of goals) {
     if (!g.interviewDate || g.interviewDate > today || (g.debriefs ?? []).some((d) => d.date >= g.interviewDate!)) continue;
     const debrief = { kind: 'debrief' as const, title: `${g.company} 면접 어땠어요?`, detail: '받은 질문을 적어 두면 다음 면접에서 똑같이 아쉬워하지 않아요.', href: `#/goal/${g.id}` };
@@ -760,11 +821,184 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     if (g.interviewDate === today) tasks.push(debrief);
     else tasks.unshift(debrief);
   }
-  if (sessions.some((s) => s.answers.length)) tasks.push({ kind: 'daily', title: '오늘의 3분 면접', detail: '하루 한 문제로 감을 유지해요.', href: '#/practice' });
-  const w = topWeaknesses(weakness, 1)[0];
-  const drillKind = w && kindOfWeakness(w.key);
-  if (w) tasks.push({ kind: 'practice', title: practiceQuestFor(w).title, detail: `약점: ${w.label}`, href: drillKind ? aptitudeDrillHref([drillKind]) : goals[0] ? `#/goal/${goals[0].id}` : '#/goal/new' });
-  return tasks.slice(0, 5);
+  const practiced = sessions.some((s) => s.answers.length);
+  const doneToday = dailyDoneToday(sessions, now);
+  if (practiced && !doneToday) tasks.push({ kind: 'daily', title: '오늘의 3분 면접', detail: '하루 한 문제로 감을 유지해요.', href: '#/practice' });
+  const out = tasks.slice(0, 5);
+  // 오늘 몫을 끝냈으면 자리가 남을 때만 끝난 모습으로 보여 준다
+  if (doneToday && out.length < 5) {
+    const streak = dailyStreak(sessions, now);
+    out.push({ kind: 'daily', title: '오늘의 3분 면접', detail: streak > 1 ? `오늘 몫은 끝났어요. ${streak}일째 이어 가고 있어요.` : '오늘 몫은 끝났어요. 내일도 한 문제만 해요.', href: '#/practice', done: true });
+  }
+  return out;
+}
+
+// ───────── 연습 탭 기록과 목표 기록 나누기 ─────────
+
+// 예전 연습 탭 기록은 kind 없이 저장됐다. 질문 id로 알아본다
+const DRILL_QUESTION = /^(daily|weak|u\d+)$/;
+
+/** 연습 탭에서 한 연습인지 (오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문) */
+export function isDrill(s: InterviewSession): boolean {
+  if (s.kind) return s.kind === 'drill';
+  return s.questions.length > 0 && s.questions.every((q) => DRILL_QUESTION.test(q.id));
+}
+
+/** 이 목표로 본 면접만. 연습 탭 연습은 목표 단계와 지원 기록에 넣지 않는다 */
+export function goalSessions(sessions: InterviewSession[], goalId: string): InterviewSession[] {
+  return sessions.filter((s) => s.goalId === goalId && !isDrill(s));
+}
+
+/**
+ * 예전에 목표가 붙은 채 저장된 연습 탭 기록에서 목표를 뗀 목록. 바뀐 게 없으면 같은 배열을 돌려준다.
+ * 화면들이 goalId로 면접 수를 세기 때문에, 화면에 넘기기 전에 한 번 거친다
+ */
+export function detachDrills(sessions: InterviewSession[]): InterviewSession[] {
+  if (!sessions.some((s) => s.goalId && isDrill(s))) return sessions;
+  return sessions.map((s) => (s.goalId && isDrill(s) ? { ...s, goalId: undefined, kind: 'drill' as const } : s));
+}
+
+/** 오늘의 3분 면접 기록인지 */
+export function isDailySession(s: InterviewSession): boolean {
+  if (!s.answers.length) return false;
+  return s.drill === 'daily' || (!s.drill && isDrill(s) && s.questions[0]?.id === 'daily');
+}
+
+/** 오늘 3분 면접을 한 문제라도 답했는지 */
+export function dailyDoneToday(sessions: InterviewSession[], today = new Date()): boolean {
+  const day = localDay(today);
+  return sessions.some((s) => isDailySession(s) && localDay(s.createdAt) === day);
+}
+
+/** 3분 면접을 며칠째 이어 하고 있는지. 오늘 아직 안 했으면 어제까지 센다 */
+export function dailyStreak(sessions: InterviewSession[], today = new Date()): number {
+  const days = new Set(sessions.filter(isDailySession).map((s) => localDay(s.createdAt)));
+  const d = new Date(today);
+  if (!days.has(localDay(d))) d.setDate(d.getDate() - 1);
+  let n = 0;
+  while (days.has(localDay(d))) {
+    n += 1;
+    d.setDate(d.getDate() - 1);
+  }
+  return n;
+}
+
+// ───────── 다음 한 가지 ─────────
+
+/** 다음 면접에서 지킬 행동 한 줄. 약점 지도의 항목이라 지켰는지 잴 수 있다 */
+const NEXT_ONE_TIP: Record<string, string> = {
+  'speech:filler': '생각할 땐 "음" 대신 1초 쉬기',
+  'speech:overtime': '첫 문장에 결론부터 말하기',
+  'speech:short': '상황, 한 일, 결과까지 말하기',
+  'speech:pause': '꺼낼 경험을 미리 정해 두고 말하기',
+  'speech:hedge': '"~했습니다"로 끝맺기',
+  'speech:stutter': '막히면 되풀이하지 말고 한 박자 쉬기',
+  'speech:hesitate': '결론, 이유, 예시 순서로 말하기',
+  'speech:pace': '쉼표에서 한 박자 쉬며 천천히 말하기',
+  'writing:filler': '"음", "뭐랄까" 없이 바로 본론 말하기',
+  'content:result': '마지막 문장을 결과로 끝내기',
+  'content:action': '"제가 한 일"을 먼저 말하기',
+  consistency: '서류에 쓴 기간과 숫자 그대로 말하기',
+};
+
+export function nextOneTip(w: Pick<WeaknessItem, 'key' | 'label'>): string {
+  if (NEXT_ONE_TIP[w.key]) return NEXT_ONE_TIP[w.key];
+  if (w.key.startsWith('trait:')) return `${withJosa(plainLabel(w.key.slice(6)), '이', '가')} 드러난 장면 하나 넣기`;
+  return practiceQuestFor(w as WeaknessItem).title;
+}
+
+/** 이번 면접에서 걸린 약점을 약점 지도에서 자주 나온 순서로 */
+export function sessionWeaknesses(session: InterviewSession, weakness: WeaknessMap): WeaknessItem[] {
+  const hits = new Map<string, Observation>();
+  for (const a of firstAttempts(session)) for (const o of observeAnswer(a)) if (o.hit && !hits.has(o.key)) hits.set(o.key, o);
+  return [...hits.values()]
+    .map((o) => weakness[o.key] ?? { key: o.key, kind: o.kind, label: o.label, severity: 0, hits: 1, seen: 1, lastSeen: session.createdAt, history: [] })
+    .sort((a, b) => b.severity - a.severity || b.hits - a.hits);
+}
+
+/** 이번 면접을 마치고 다음에 고칠 한 가지. 걸린 약점이 없으면 없다 */
+export function pickNextOne(session: InterviewSession, weakness: WeaknessMap): NextOne | null {
+  const w = sessionWeaknesses(session, weakness)[0];
+  return w ? { key: w.key, label: w.label, title: nextOneTip(w), fromSessionId: session.id } : null;
+}
+
+/**
+ * 이번 면접의 다음 한 가지. AI 정리가 정한 행동이 있으면 그것을 쓰고(key는 비움),
+ * 정리가 없으면 이번에 걸린 약점에서 고른다. 약점에서 고른 것만 다음 면접에서 지켰는지 잴 수 있다
+ */
+export function decideNextOne(session: InterviewSession, weakness: WeaknessMap): NextOne | null {
+  const ai = session.summary?.nextOne?.trim();
+  if (ai) return { key: '', label: '', title: ai, fromSessionId: session.id };
+  return pickNextOne(session, weakness);
+}
+
+/** 이 면접 전에 마지막으로 정해 둔 한 가지 */
+export function lastNextOne(sessions: InterviewSession[], exceptId?: string): NextOne | null {
+  const prev = sessions
+    .filter((s) => s.id !== exceptId && s.nextOne && s.answers.length)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  return prev?.nextOne ?? null;
+}
+
+/** 지난번에 정한 한 가지를 이번 면접에서 지켰는지. 이번 답변으로 잴 수 없으면 null */
+export function focusCheck(session: InterviewSession): { kept: boolean; hits: number; seen: number } | null {
+  const focus = session.focus;
+  if (!focus?.key) return null;
+  let seen = 0;
+  let hits = 0;
+  for (const a of firstAttempts(session))
+    for (const o of observeAnswer(a))
+      if (o.key === focus.key) {
+        seen += 1;
+        if (o.hit) hits += 1;
+      }
+  return seen ? { kept: hits === 0, hits, seen } : null;
+}
+
+// ───────── 눈에 보이는 성장 순간 ─────────
+
+export interface GrowthMoment {
+  key: 'filler' | 'delivery' | 'overtime' | 'retry' | 'first';
+  text: string;
+}
+
+const round1 = (n: number) => Math.round(n * 10) / 10;
+
+/**
+ * 이번 면접에서 잰 값으로 "자란 순간"을 찾는다. 지난번 말로 답한 면접과 견주고, 다시 답해 나아진 것도 본다.
+ * 측정값이 나아진 것만 말한다
+ */
+export function growthMoments(session: InterviewSession, sessions: InterviewSession[]): GrowthMoment[] {
+  // 점수는 매길 만큼 말한 답만, 말버릇은 말한 그대로 받아 적은 답만 견준다
+  const spoken = (s: InterviewSession) => firstAttempts(s).filter(deliveryCounts);
+  const mine = spoken(session);
+  const out: GrowthMoment[] = [];
+  const avg = (xs: AnswerRecord[], f: (a: AnswerRecord) => number) => xs.reduce((sum, a) => sum + f(a), 0) / Math.max(1, xs.length);
+  const prev = sessions
+    .filter((s) => s.id !== session.id && s.createdAt < session.createdAt && spoken(s).length > 0)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  if (prev && mine.length) {
+    const before = spoken(prev);
+    const wordyBefore = before.filter(fillersCount);
+    const wordyNow = mine.filter(fillersCount);
+    const fillerBefore = avg(wordyBefore, (a) => a.metrics.fillerPerMin);
+    const fillerNow = avg(wordyNow, (a) => a.metrics.fillerPerMin);
+    if (wordyBefore.length && wordyNow.length && fillerBefore >= 1 && fillerNow <= fillerBefore * 0.7) out.push({ key: 'filler', text: `말버릇이 1분에 ${round1(fillerBefore)}번에서 ${round1(fillerNow)}번으로 줄었어요` });
+    const deliveryUp = Math.round(avg(mine, (a) => a.metrics.deliveryScore) - avg(before, (a) => a.metrics.deliveryScore));
+    if (deliveryUp >= 5) out.push({ key: 'delivery', text: `전달력이 지난번보다 ${deliveryUp}점 올랐어요` });
+    const overBefore = before.filter((a) => a.metrics.timeStatus === 'over').length / before.length;
+    const overNow = mine.filter((a) => a.metrics.timeStatus === 'over').length / mine.length;
+    if (overBefore > 0 && overNow === 0) out.push({ key: 'overtime', text: '이번엔 시간을 넘긴 답이 하나도 없어요' });
+  }
+  // 같은 질문을 다시 답해 나아진 만큼
+  let best = 0;
+  for (const first of mine) {
+    const later = session.answers.filter((b) => b.questionId === first.questionId && b !== first && deliveryCounts(b));
+    for (const b of later) best = Math.max(best, b.metrics.deliveryScore - first.metrics.deliveryScore);
+  }
+  if (best >= 5) out.push({ key: 'retry', text: `다시 답한 질문에서 전달력이 ${Math.round(best)}점 올랐어요` });
+  if (!prev && mine.length && !out.length) out.push({ key: 'first', text: '처음으로 소리 내어 답했어요. 오늘 잰 값이 앞으로 견줄 출발점이에요' });
+  return out;
 }
 
 // ───────── 연습 탭: 하루 3분 면접, 말하기 훈련 ─────────
@@ -791,6 +1025,7 @@ const DAILY_BANK: Record<string, string[]> = {
   'speech:hedge': ['본인이 이 직무에 잘 맞는 이유를 말해 주세요.', '5년 뒤 어떤 모습이고 싶나요?'],
   'speech:stutter': ['가장 자신 있는 경험 하나를 천천히 말해 주세요.', '지원 동기를 세 문장으로 말해 주세요.'],
   'speech:hesitate': ['본인의 강점과 그 강점이 드러난 장면을 말해 주세요.', '최근에 해결한 문제 하나를 결론부터 말해 주세요.'],
+  'speech:pace': ['지원한 직무를 고른 이유를 천천히 말해 주세요.', '가장 자신 있는 역량 하나를 예시와 함께 말해 주세요.'],
   'content:result': ['성과를 냈던 경험과 그 결과를 말해 주세요.', '무언가를 개선해 본 경험이 있나요?'],
   'content:action': ['팀 프로젝트에서 내가 직접 한 일을 말해 주세요.', '갈등이 생겼을 때 내가 한 행동을 말해 주세요.'],
   consistency: ['이력서에 쓴 경험 하나를 골라 자세히 설명해 주세요.'],
@@ -822,10 +1057,13 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
       byQuestion.set(k, entry);
     }
   }
+  const asked = askedOn(sessions, today);
   const todayDay = localDay(today);
   const dayDiff = (from: string) => Math.round((Date.parse(`${todayDay}T00:00:00Z`) - Date.parse(`${localDay(from)}T00:00:00Z`)) / 86400000);
   const due = [...byQuestion.values()]
     .map(({ q, tries }) => {
+      // 오늘 이미 답한 질문은 다시 내지 않는다
+      if (asked.has(q.text)) return null;
       const firstWeak = tries.findIndex((t) => t.score !== null && t.score < 70);
       if (firstWeak < 0) return null;
       const after = tries.slice(firstWeak + 1);
@@ -848,10 +1086,45 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
   const top = topWeaknesses(speakingWeakness(weakness), 1)[0];
   const pool = DAILY_BANK[top?.key ?? 'default'] ?? DAILY_BANK.default;
   const seed = Math.floor(today.getTime() / dayMs);
-  const text = pool[seed % pool.length];
+  const text = pickUnasked([pool, DAILY_BANK.default], seed, asked);
   return {
-    question: { id: 'daily', text, category: 'experience', intent: top ? `"${top.label}" 고치기 연습` : '하루 한 번 감 유지하기', traitsProbed: [], timeLimitSec: 60, fromPastQuestion: false, basis: null, askedBy: null },
-    reason: top ? `요즘 자주 나오는 "${top.label}"을 고쳐 봐요` : '하루 한 번 감을 유지해요',
+    question: { id: 'daily', text, category: 'experience', intent: top ? `${nextOneTip(top)} 연습` : '하루 한 번 감 유지하기', traitsProbed: [], timeLimitSec: 60, fromPastQuestion: false, basis: null, askedBy: null },
+    reason: top ? `요즘 자주 나오는 약점을 고쳐 봐요: ${nextOneTip(top)}` : '하루 한 번 감을 유지해요',
+  };
+}
+
+/** 그날 이미 받은 질문 */
+function askedOn(sessions: InterviewSession[], today: Date): Set<string> {
+  const day = localDay(today);
+  return new Set(sessions.filter((s) => localDay(s.createdAt) === day).flatMap((s) => s.answers.map((a) => a.question.text)));
+}
+
+/** 오늘 아직 안 받은 질문을 고른다. 모두 받았으면 첫 묶음에서 고른다 */
+function pickUnasked(pools: string[][], seed: number, asked: Set<string>): string {
+  for (const pool of pools) {
+    for (let k = 0; k < pool.length; k++) {
+      const text = pool[(seed + k) % pool.length];
+      if (!asked.has(text)) return text;
+    }
+  }
+  return pools[0][seed % pools[0].length];
+}
+
+/** 약점 지도의 한 항목을 고치는 3분 면접 질문 */
+export function weaknessQuestion(w: Pick<WeaknessItem, 'key' | 'label'>, sessions: InterviewSession[] = [], today = new Date()): InterviewQuestion {
+  const trait = w.key.startsWith('trait:') ? plainLabel(w.key.slice(6)) : '';
+  const pool = trait ? [`${withJosa(trait, '이', '가')} 드러난 경험을 하나 말해 주세요.`, `${withJosa(trait, '을', '를')} 보여 준 장면을 결과까지 말해 주세요.`] : DAILY_BANK[w.key] ?? DAILY_BANK.default;
+  const text = pickUnasked([pool, DAILY_BANK.default], Math.floor(today.getTime() / 86400000), askedOn(sessions, today));
+  return {
+    id: 'weak',
+    text,
+    category: 'experience',
+    intent: `${nextOneTip(w)} 연습`,
+    traitsProbed: trait ? [trait] : [],
+    timeLimitSec: 60,
+    fromPastQuestion: false,
+    basis: `약점 지도에서 고른 질문이에요: ${plainLabel(w.label)}`,
+    askedBy: null,
   };
 }
 
@@ -954,7 +1227,7 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
   const day = (iso: string) => daysUntil(iso, today);
   const daysLeft = day(goal.interviewDate);
   if (daysLeft < 0) return { daysLeft, steps: [], todayStep: null };
-  const mine = sessions.filter((s) => s.goalId === goal.id && s.answers.length);
+  const mine = goalSessions(sessions, goal.id).filter((s) => s.answers.length);
   const all: DdayStep[] = [
     { offset: 7, title: '회사가 찾는 모습 다시 보기', detail: '인재상과 공고 요건을 한 번 더 읽어요.', action: 'research', done: !!goal.research && !!goal.roadmap },
     { offset: 5, title: '내 답변 만들기', detail: '자기소개와 지원 동기를 이 회사에 맞춰요.', action: 'answers', done: !!goal.answers?.intro60 && !!goal.answers?.motivation },
@@ -1000,7 +1273,7 @@ export function outcomesByGoal(goals: Goal[], sessions: InterviewSession[], ques
     const last = (goal.debriefs ?? []).slice().sort((a, b) => b.date.localeCompare(a.date))[0];
     // 날짜를 비워 두면 빈 문자열이라 ??로는 기본값이 안 된다
     const until = last?.date || goal.interviewDate || '9999';
-    const before = sessions.filter((s) => s.goalId === goal.id && s.answers.length && localDay(s.createdAt) <= until);
+    const before = goalSessions(sessions, goal.id).filter((s) => s.answers.length && localDay(s.createdAt) <= until);
     const answers = before.flatMap((s) => s.answers);
     const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
     return {

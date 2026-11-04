@@ -38,7 +38,7 @@ export function PracticeArea({ goal, update, makeTarget }: { goal: Goal; update:
 
 function startSession(goal: Goal, target: InterviewTarget, questions: InterviewQuestion[], provider: ReturnType<typeof useSettings>[0]['provider']) {
   const id = uid();
-  saveSession({ id, createdAt: new Date().toISOString(), provider, target, insight: goal.research!, questions, answers: [], status: 'in-progress', goalId: goal.id });
+  saveSession({ id, createdAt: new Date().toISOString(), provider, target, insight: goal.research!, questions, answers: [], status: 'in-progress', goalId: goal.id, kind: 'goal' });
   go(`interview/${id}`);
 }
 

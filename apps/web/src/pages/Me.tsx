@@ -1,11 +1,12 @@
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, ExternalLink, Lock, MessagesSquare } from 'lucide-react';
+import { ArrowLeft, ExternalLink, Lock, MessagesSquare, Mic } from 'lucide-react';
 import { useState } from 'react';
-import { inResume, practiceQuestFor, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { uid } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
+import { useStartPractice } from './Practice.tsx';
 
 export function MePage() {
   const j = useJourney();
@@ -199,6 +200,7 @@ export function CardsPage() {
 
 export function WeaknessPage() {
   const j = useJourney();
+  const start = useStartPractice();
   const items = Object.values(j.weakness).filter((w) => w.hits > 0).sort((a, b) => b.severity - a.severity);
   return (
     <div className="page narrow">
@@ -211,8 +213,8 @@ export function WeaknessPage() {
         <div className="empty card">
           <Coach pose="think" size={100} />
           <p>모의면접을 한 번 하면 여기에 나만의 약점 지도가 생겨요.</p>
-          <a className="btn btn--primary" href="#/goals">
-            모의면접 하러 가기
+          <a className="btn btn--primary" href="#/practice">
+            3분 면접 하러 가기
           </a>
         </div>
       ) : (
@@ -229,6 +231,15 @@ export function WeaknessPage() {
                 ))}
               </div>
               <p className="small muted">{practiceQuestFor(w).title}</p>
+              {kindOfWeakness(w.key) ? (
+                <a className="btn btn--sm weak-go" href={aptitudeDrillHref([kindOfWeakness(w.key)!])}>
+                  이 유형 다시 풀기
+                </a>
+              ) : (
+                <button className="btn btn--sm weak-go" onClick={() => start([weaknessQuestion(w, j.sessions)], '약점 질문 3분 면접', 'weakness')}>
+                  <Mic size={15} /> 이 약점 질문으로 3분 면접 보기
+                </button>
+              )}
             </div>
           ))}
         </div>
