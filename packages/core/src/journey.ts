@@ -1,5 +1,5 @@
 import type { CompanyInsight, InterviewQuestion, RoadmapPlan } from './schemas.ts';
-import type { AnswerRecord, Experience, InterviewSession, NextOne, ProviderId } from './types.ts';
+import type { AnswerRecord, Experience, InterviewSession, InterviewTarget, NextOne, ProviderId } from './types.ts';
 import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
 import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './speech.ts';
@@ -71,6 +71,8 @@ export interface Goal {
   /** 회사별 답변 버전 (자기소개 30초/1분/2분, 지원 동기) */
   answers?: Partial<Record<AnswerKind, { text: string; keywords: string[]; updatedAt: string }>>;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
+  /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
+  docReadiness?: { complete: boolean; note: string; missing: string[]; docKey: string };
   debates?: { id: string; date: string; topic: string; score: number }[];
   debriefs?: Debrief[];
   /** 서류를 냈는지. 공고 마감 안내는 지원하기 전까지만 한다 */
@@ -1256,6 +1258,67 @@ export function warmupQuestions(goal: Goal, sessions: InterviewSession[], cards:
     { ...base, id: 'w2', text: ANSWER_KIND.motivation.question, category: 'motivation', intent: '지원 동기를 결론부터', timeLimitSec: 60, basis: null },
     { ...base, id: 'w3', text: expected, category: 'past', intent: '나올 것 같은 질문 미리 풀기', timeLimitSec: 60, basis: '핵심 카드에 넣어 둔 예상 질문이에요' },
   ];
+}
+
+export interface MockPlan {
+  format: NonNullable<InterviewTarget['format']> | 'debate';
+  style: NonNullable<InterviewTarget['interviewerStyle']>;
+  type: InterviewTarget['interviewType'];
+  count: number;
+  /** 항목마다 왜 이렇게 골랐는지 한 줄 */
+  reasons: { format: string; style: string };
+}
+
+const TECH_ROLE = /개발|엔지니어|engineer|developer|데이터|분석|디자이너|designer|연구|R&D|QA|보안|인프라|백엔드|프론트|서버|클라이언트|머신러닝|AI/i;
+
+/**
+ * 모의면접 방식 자동 추천. 공고와 전형 일정에서 면접 형식을 읽고,
+ * 이 회사로 연습한 횟수와 면접까지 남은 날로 면접관과 질문 수를 정한다.
+ */
+export function recommendMock(goal: Goal, sessions: InterviewSession[], today = new Date()): MockPlan {
+  const text = `${goal.postingText}\n${goal.extraNotes}\n${(goal.schedule ?? []).map((e) => e.label ?? '').join('\n')}`;
+  // 모의면접만 센다 (한 문항짜리 답변 연습과 당일 워밍업은 빼고)
+  const done = goalSessions(sessions, goal.id).filter((s) => s.answers.length > 0 && s.questions.length >= 3 && s.questions[0]?.id !== 'w1');
+  const left = goal.interviewDate ? daysUntil(goal.interviewDate, today) : null;
+  const soon = left !== null && left >= 0 && left <= 3;
+  const reasons = { format: '', style: '' };
+
+  let format: MockPlan['format'] = 'one';
+  if (/토론\s?면접|집단\s?토론|그룹\s?토의/.test(text)) {
+    format = 'debate';
+    reasons.format = '공고에 토론 면접이 있어서 토론으로 연습해요.';
+  } else if (/PT\s?면접|프레젠테이션|발표\s?면접/i.test(text)) {
+    format = 'pt';
+    reasons.format = '공고에 PT 면접이 있어서 발표로 연습해요.';
+  } else if (/다대일|임원\s?면접|패널\s?면접/.test(text) || (goal.schedule ?? []).some((e) => e.kind === '최종 면접' && daysUntil(e.date, today) >= 0)) {
+    format = 'panel';
+    reasons.format = '임원 면접처럼 여러 명이 묻는 자리라 다대일로 연습해요.';
+  } else {
+    reasons.format = '가장 흔한 1:1 면접으로 연습해요.';
+  }
+
+  let style: MockPlan['style'];
+  if (soon) {
+    style = 'poker';
+    reasons.style = `면접이 ${left === 0 ? '오늘이라' : `${left}일 남아서`} 실전처럼 무표정한 면접관이 맡아요.`;
+  } else if (done.length === 0) {
+    style = 'warm';
+    reasons.style = '이 회사로 처음 연습하니까 다정한 면접관부터 시작해요.';
+  } else if (!done.some((s) => s.target.interviewerStyle === 'deep')) {
+    style = 'deep';
+    reasons.style = '한 번 해 봤으니 이번엔 꼬리를 무는 면접관으로 깊이 파고들어요.';
+  } else {
+    style = 'poker';
+    reasons.style = '깐깐한 질문도 해 봤으니 반응 없는 면접관 앞에서 버텨 봐요.';
+  }
+
+  let type: MockPlan['type'] = 'mixed';
+  if (/인성\s?면접/.test(text) && !/(기술|직무)\s?면접/.test(text)) type = 'personality';
+  else if (/(기술|직무)\s?면접/.test(text) && !/인성\s?면접/.test(text)) type = 'technical';
+  else if (done.length > 0 && TECH_ROLE.test(goal.role) && !done.some((s) => s.target.interviewType === 'technical')) type = 'technical';
+
+  const count = soon ? 7 : done.length === 0 ? 3 : 5;
+  return { format, style, type, count, reasons };
 }
 
 // ───────── 3단계: 지원 결과 돌아보기 ─────────

@@ -237,6 +237,13 @@ export const DocFollowUps = z.object({
       prepare: z.string().describe('대비할 점 한두 문장 (사실 확인, 숫자 준비 등)'),
     }),
   ).describe('5~8개, 면접관이 가장 물을 만한 순서'),
+  readiness: z
+    .object({
+      complete: z.boolean().describe('이 회사·직무 면접을 준비할 만큼 서류 내용이 채워졌는지. 분량이 아니라 구체적인 경험, 역할, 결과가 있는지로 판단'),
+      note: z.string().describe('지원자에게 건넬 한 문장. 덜 채워졌다면 무엇이 비었는지 쉽게'),
+      missing: z.array(z.string()).describe('덜 채워졌을 때 더 채우면 좋은 내용 1~3개 (예: "결제 화면 개편에서 내가 맡은 역할"). 다 채워졌으면 빈 배열'),
+    })
+    .describe('서류 완성도 판단'),
 });
 export type DocFollowUps = z.infer<typeof DocFollowUps>;
 
