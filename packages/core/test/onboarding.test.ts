@@ -42,6 +42,6 @@ test('상황: 오늘 화면 첫 할 일은 상황을 따르고, 목표가 생기
 });
 
 test('시작 흐름: 처음에는 이름, 지금 상황, 관심 분야 3개만 묻는다', () => {
-  assert.deepEqual(START_STEPS.map((s) => s.id), ['name', 'situation', 'roles']);
+  assert.deepEqual(START_STEPS.map((s) => s.id), ['name', 'stage', 'situation', 'roles']);
   assert.ok(START_STEPS.every(Boolean));
 });
