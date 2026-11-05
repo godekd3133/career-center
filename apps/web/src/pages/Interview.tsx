@@ -5,7 +5,7 @@ import { analyzeSpeech, countSyllables, digestProfile, decideNextOne, isDrill, l
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
-import { AnswerRecorder, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
+import { AnswerRecorder, handsFreeWaitMs, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
@@ -99,9 +99,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setSession(next);
   };
 
-  // 핸즈프리: 말한 뒤 5초 침묵하면 자동 종료
+  // 핸즈프리: 말한 뒤 조용하면 자동 종료. 목소리 감지로 재면 소음에 속지 않아 더 빨리 넘긴다
   useEffect(() => {
-    if (settings.handsFree && phase === 'recording' && live && live.transcript && live.silentMs > 5000) void stopAnswer();
+    if (settings.handsFree && phase === 'recording' && live && live.transcript && live.silentMs > handsFreeWaitMs(live.vad)) void stopAnswer();
   }, [live?.silentMs]);
 
   const question: InterviewQuestion | undefined = session.questions[index];
@@ -413,7 +413,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               <button className="mic mic--on" onClick={stopAnswer} aria-label="답변 끝내기">
                 <Square size={30} fill="currentColor" />
               </button>
-              <p className="muted small">답변을 마치면 눌러 주세요{settings.handsFree ? '. 5초 동안 말이 없으면 자동으로 넘어가요' : ''}</p>
+              <p className="muted small">답변을 마치면 눌러 주세요{settings.handsFree ? `. ${handsFreeWaitMs(!!live?.vad) / 1000}초 동안 말이 없으면 자동으로 넘어가요` : ''}</p>
             </>
           )}
 
