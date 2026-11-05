@@ -23,6 +23,15 @@ export const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고�
 
 const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
 
+/**
+ * 그림처럼 fetch를 거치지 않는 /api 주소. 모바일 앱은 화면과 서버 주소가 달라서 서버 주소(VITE_API_BASE)를 앞에 붙인다.
+ * fetch로 부르는 /api 요청은 main.tsx가 알아서 바꿔 준다.
+ */
+export function apiUrl(path: string): string {
+  const base = import.meta.env.VITE_API_BASE as string | undefined;
+  return base ? base.replace(/\/$/, '') + path : path;
+}
+
 /** 서버가 오류 문구 없이 실패했을 때 보여 줄 말 */
 function statusMessage(status: number): string {
   if (status === 413) return '보낸 내용이 너무 길어요. 조금 줄여서 다시 해 주세요.';
@@ -116,7 +125,7 @@ export const api = {
   answerVersion: (args: { provider: ProviderId; company: string; role: string; kind: string; seconds: number; question: string; insight: CompanyInsight; profileDigest: string; styleSample: string }, signal?: AbortSignal) =>
     post<{ text: string; keywords: string[]; usedCards: string[] }>('/api/answer-version', args, signal),
   docFollowUps: (args: { provider: ProviderId; company: string; role: string; docText: string }, signal?: AbortSignal) =>
-    post<{ items: { sentence: string; question: string; prepare: string }[] }>('/api/doc-followups', args, signal),
+    post<{ items: { sentence: string; question: string; prepare: string }[]; readiness?: { complete: boolean; note: string; missing: string[] } }>('/api/doc-followups', args, signal),
   debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }, signal?: AbortSignal) =>
     post<DebateSetup>('/api/debate/setup', args, signal),
   debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }, signal?: AbortSignal) =>

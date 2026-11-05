@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, Search, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PencilLine } from 'lucide-react';
 import { daysUntil, type Goal } from '@cc/core';
 import { CompanyMark, JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { jobsAvailable, takeHandedJob, useRecommended } from '../lib/jobs.ts';
@@ -7,7 +7,6 @@ import { uid, useProfile } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { Coach } from '../components/Character.tsx';
-import { Dialog, DialogCloseButton } from '../components/Dialog.tsx';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 
 /** 목표 화면 아래: 나에게 맞는 공고 몇 개 */
@@ -110,8 +109,9 @@ export function GoalNewPage() {
   const [, setGoals] = useJourneyGoals();
   const [profile] = useProfile();
   const [form, setForm] = useState({ company: '', role: profile.desiredRoles[0] ?? '', postingText: '', extraNotes: '', interviewDate: '' });
-  const [available, setAvailable] = useState(false);
-  const [picking, setPicking] = useState(false);
+  // 공고 서버가 있으면 공고 목록부터, 없으면 바로 직접 적는 화면
+  const [available, setAvailable] = useState<boolean | null>(null);
+  const [manual, setManual] = useState(false);
   const [open, setOpen] = useState<AnyJob | null>(null);
 
   // 공고를 고르면 더 묻지 않고 바로 목표를 만든다 (면접 날짜는 목표 화면에서)
@@ -123,49 +123,59 @@ export function GoalNewPage() {
     void jobsAvailable().then(setAvailable);
   }, []);
 
+  const toManual = () => {
+    setManual(true);
+    window.scrollTo({ top: 0 });
+  };
   const ready = form.company.trim() && form.role.trim();
   const create = () => {
     const goal: Goal = { id: uid(), ...form, company: form.company.trim(), role: form.role.trim(), createdAt: new Date().toISOString() };
     setGoals((list) => [goal, ...list]);
     go(`goal/${goal.id}`);
   };
+
+  if (available === null) return <div className="page narrow" />;
+
+  if (available && !manual) {
+    const manualButton = (
+      <button className="pick-job card pick-job--manual" onClick={toManual}>
+        <span className="pick-job-icon" aria-hidden>
+          <PencilLine size={22} />
+        </span>
+        <span>
+          <strong>찾는 공고가 없어요</strong>
+          <span className="muted small">회사와 직무를 직접 적을게요</span>
+        </span>
+        <ChevronRight size={20} />
+      </button>
+    );
+    return (
+      <div className="page narrow">
+        <h1>새 목표</h1>
+        <p className="lead">준비할 공고를 고르면 바로 목표가 만들어져요.</p>
+        {manualButton}
+        <JobBrowser onOpen={setOpen} initialQuery={profile.desiredRoles[0] ?? ''} />
+        <div className="manual-foot">{manualButton}</div>
+        {open && <JobSheet job={open} onClose={() => setOpen(null)} action={{ label: '이 공고로 목표 만들기', run: fromJob }} />}
+      </div>
+    );
+  }
+
   return (
     <div className="page narrow">
       <h1>새 목표</h1>
-      <p className="lead">{available ? '채용공고를 고르면 바로 목표가 만들어져요.' : '회사와 직무를 적으면 그 회사에 맞춘 준비가 시작돼요.'}</p>
-
+      <p className="lead">회사와 직무를 적으면 그 회사에 맞춘 준비가 시작돼요.</p>
       {available && (
-        <button className="pick-job card" onClick={() => setPicking(true)}>
-          <span className="pick-job-icon" aria-hidden>
-            <Search size={22} />
-          </span>
-          <span>
-            <strong>채용공고에서 고르기</strong>
-            <span className="muted small">나에게 맞는 공고부터 보여 드려요</span>
-          </span>
-          <ChevronRight size={20} />
+        <button className="link-btn back-to-jobs" onClick={() => setManual(false)}>
+          <ChevronLeft size={18} /> 채용공고 다시 보기
         </button>
       )}
-      {picking && (
-        <Dialog backdrop="picker-wrap" className="picker" label="채용공고 고르기" onClose={() => setPicking(false)}>
-          <div className="picker-head">
-            <h2>채용공고 고르기</h2>
-            <DialogCloseButton className="sheet-x">
-              <X size={22} />
-            </DialogCloseButton>
-          </div>
-          <JobBrowser onOpen={setOpen} initialQuery={profile.desiredRoles[0] ?? ''} />
-        </Dialog>
-      )}
-      {open && <JobSheet job={open} onClose={() => setOpen(null)} action={{ label: '이 공고로 목표 만들기', run: fromJob }} />}
-
-      {available && <p className="muted small or-line">공고가 없다면 직접 적어 주세요</p>}
 
       <div className="card form">
         <div className="grid2">
           <label>
             회사
-            <input value={form.company} placeholder="토스" onChange={(e) => setForm({ ...form, company: e.target.value })} />
+            <input value={form.company} placeholder="토스" autoFocus onChange={(e) => setForm({ ...form, company: e.target.value })} />
           </label>
           <label>
             직무
