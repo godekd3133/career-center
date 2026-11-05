@@ -5,6 +5,7 @@ import { checkInbox } from './lib/jobs.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
 import { StartPage, WarmupPage } from './pages/Start.tsx';
+import { rememberRoute } from './lib/startFlow.ts';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
 import { Bell, Flag, Menu, PenLine, Sun, UserRound } from 'lucide-react';
@@ -119,7 +120,10 @@ export function App() {
   // 예전부터 쓰던 사람(목표, 면접 기록, 경험 카드, 이력서가 있으면)은 그대로 둔다
   const fresh = !settings.onboarded && goals.length === 0 && sessions.length === 0 && profile.experiences.length === 0 && !profile.resumeText;
   useEffect(() => {
-    if (fresh && page !== 'start') go('start');
+    if (!fresh || page === 'start') return;
+    // 링크로 처음 들어왔으면 그 주소를 기억했다가 시작 흐름을 마치면 보낸다
+    rememberRoute([page, ...params].join('/'));
+    go('start');
   }, [fresh, page]);
   const [inbox] = useInbox();
   const unread = inbox.filter((i) => !i.read).length;

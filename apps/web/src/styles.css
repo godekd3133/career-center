@@ -1178,7 +1178,7 @@ html.dark .char-zzz { color: var(--sun); }
 .start-say p.muted { font-weight: 600; font-size: 0.95rem; margin-top: 6px; }
 .start-say.big p:first-child { font-size: 1.35rem; }
 .start-ask { display: flex; align-items: flex-end; gap: 10px; }
-.start-ham { width: 74px; height: 92px; object-fit: contain; object-position: bottom; flex: none; animation: breathe 2.8s ease-in-out infinite; transform-origin: 50% 100%; }
+.start-ham { width: 128px; height: 150px; object-fit: contain; object-position: bottom; flex: none; animation: breathe 2.8s ease-in-out infinite; transform-origin: 50% 100%; }
 .start-ask .start-say { flex: 1; border-bottom-left-radius: 6px; }
 .start-input { display: flex; flex-direction: column; gap: 12px; }
 .start-input .choices { display: flex; flex-direction: column; gap: 10px; }
