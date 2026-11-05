@@ -46,8 +46,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // 빌드 산출물(이름에 해시가 붙어 바뀌지 않음), 그림, 글꼴, 아이콘: 저장본을 먼저 쓴다
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname === '/icon.svg' || url.pathname === '/manifest.webmanifest') {
+  // 빌드 산출물(이름에 해시가 붙어 바뀌지 않음), 그림, 글꼴, 아이콘, 목소리 감지 모델: 저장본을 먼저 쓴다
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/vad/') || url.pathname === '/icon.svg' || url.pathname === '/manifest.webmanifest') {
     event.respondWith(cacheFirst(req, !/\/assets\/[^/]+-[\w-]{8}\.\w+$/.test(url.pathname)));
   }
 });

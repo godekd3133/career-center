@@ -1,10 +1,12 @@
 import { detectPauses, type PauseSpan, type TimedSegment } from '@cc/core';
+import { startVoiceDetector, type VoiceDetector } from './vad.ts';
 
 /**
  * 음성 답변 녹음기.
  * - 음성 인식: 브라우저 Web Speech API(ko-KR). 최종 결과와 중간 결과를 모두 보관한다.
  *   (최종 결과에서 "음", "어" 같은 필러가 지워지는 경우가 많아 중간 결과의 가장 긴 버전을 rawTranscript로 쓴다)
- * - 침묵 감지: Web Audio로 100ms마다 음량(RMS)을 기록, 초반 배경소음 기준으로 침묵 구간을 계산한다.
+ * - 침묵 감지: 목소리 감지 모델(Silero VAD)로 100ms마다 말하는 중인지 기록한다. 소음이 커도 사람 목소리만 말로 친다.
+ *   모델이 준비되기 전이나 불러오지 못하면 음량(RMS)을 초반 배경소음과 비교해 판단한다.
  * - 오디오 자체는 저장하지 않는다.
  */
 
@@ -36,6 +38,8 @@ export interface RecorderUpdate {
   elapsedMs: number;
   level: number;
   silentMs: number;
+  /** 목소리 감지 모델로 재는 중인지 (아니면 음량 기준) */
+  vad: boolean;
 }
 
 export interface RecorderResult {
@@ -52,6 +56,12 @@ export interface RecorderResult {
 }
 
 const SAMPLE_MS = 100;
+
+/** 핸즈프리에서 말이 멈춘 뒤 답변을 끝내기까지 기다리는 시간. 음량으로만 재면 숨소리, 소음에 흔들려 넉넉히 둔다 */
+export const handsFreeWaitMs = (vad: boolean) => (vad ? 3000 : 5000);
+/** 말소리 확률이 이 값을 넘으면 말하기 시작, 말하는 중에는 VAD_OFF 아래로 내려가야 멈춘 것으로 본다 */
+const VAD_ON = 0.5;
+const VAD_OFF = 0.35;
 /** 한 번 녹음하는 동안 음성 인식을 다시 시작하는 최대 횟수 */
 const MAX_RESTARTS = 30;
 /** 이 오류 뒤에는 다시 시작해도 같은 오류가 나므로 멈춘다 */
@@ -94,6 +104,13 @@ export class AnswerRecorder {
   private stopped = false;
   private lastSoundAt = 0;
   private noiseFloor = 0.01;
+  private vad: VoiceDetector | null = null;
+  private vadReady = false;
+  /** 이번 100ms 동안 나온 말소리 확률 중 가장 큰 값 */
+  private tickProb = 0;
+  private speaking = false;
+  /** levels와 같은 간격. 목소리 감지 결과(모델이 준비되기 전은 null) */
+  private voiced: (boolean | null)[] = [];
 
   constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void) {}
 
@@ -139,10 +156,26 @@ export class AnswerRecorder {
       this.levels.push(rms);
       // 처음 0.6초로 배경소음 추정
       if (this.levels.length === 6) this.noiseFloor = Math.max(0.006, (this.levels.reduce((a, b) => a + b, 0) / 6) * 1.8);
-      const now = performance.now();
-      if (rms > this.threshold()) this.lastSoundAt = now;
+      let voiced: boolean | null = null;
+      if (this.vadReady) {
+        this.speaking = this.speaking ? this.tickProb > VAD_OFF : this.tickProb >= VAD_ON;
+        this.tickProb = 0;
+        voiced = this.speaking;
+      }
+      this.voiced.push(voiced);
+      if (voiced ?? rms > this.threshold()) this.lastSoundAt = performance.now();
       this.emit(rms);
     }, SAMPLE_MS);
+
+    // 모델을 받는 동안에도 녹음은 바로 시작한다. 준비되면 그때부터 목소리로 잰다
+    void startVoiceDetector(this.stream, this.audioCtx, (p) => {
+      if (this.stopped) return;
+      this.vadReady = true;
+      this.tickProb = Math.max(this.tickProb, p);
+    }).then((d) => {
+      if (this.stopped) void d?.destroy();
+      else this.vad = d;
+    });
 
     const Ctor = getRecognitionCtor();
     if (Ctor) {
@@ -214,6 +247,7 @@ export class AnswerRecorder {
       elapsedMs: this.elapsed(),
       level,
       silentMs: performance.now() - this.lastSoundAt,
+      vad: this.vadReady,
     });
   }
 
@@ -241,6 +275,7 @@ export class AnswerRecorder {
       m.onstop = () => resolve(this.chunks.length ? new Blob(this.chunks, { type: m.mimeType }) : null);
       m.stop();
     });
+    await this.vad?.destroy();
     this.stream?.getTracks().forEach((t) => t.stop());
     await this.audioCtx?.close().catch(() => undefined);
 
@@ -254,12 +289,14 @@ export class AnswerRecorder {
       const quiet = sorted[Math.floor(sorted.length * 0.1)] * 2.2;
       this.noiseFloor = Math.max(0.006, Math.min(this.noiseFloor, quiet));
     }
-    const pauses = detectPauses(this.levels, SAMPLE_MS, this.threshold());
-    const loud = (l: number) => l > this.threshold() * 1.5;
-    const firstLoud = this.levels.findIndex(loud);
-    const lastLoud = this.levels.length - 1 - [...this.levels].reverse().findIndex(loud);
+    // 목소리 감지 결과가 있는 구간은 그것을, 없는 구간(모델 준비 전)은 음량을 쓴다
+    const speech = this.levels.map((l, i) => this.voiced[i] ?? l > this.threshold());
+    const sure = this.levels.map((l, i) => this.voiced[i] ?? l > this.threshold() * 1.5);
+    const pauses = detectPauses(speech.map(Number), SAMPLE_MS, 0.5);
+    const firstLoud = sure.indexOf(true);
+    const lastLoud = sure.lastIndexOf(true);
     // 녹음 시작 직후부터 말하기 전까지의 침묵은 startMs=0 구간으로 표시
-    const firstSound = this.levels.findIndex((l) => l > this.threshold());
+    const firstSound = speech.indexOf(true);
     if (firstSound > 0 && (pauses[0]?.startMs ?? 1) !== 0) pauses.unshift({ startMs: 0, durationMs: firstSound * SAMPLE_MS });
 
     return {
@@ -288,6 +325,7 @@ export class AnswerRecorder {
     } catch {
       /* noop */
     }
+    void this.vad?.destroy();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.audioCtx?.close().catch(() => undefined);
   }

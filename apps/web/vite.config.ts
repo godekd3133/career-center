@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
@@ -26,7 +27,33 @@ function serviceWorkerBuild(): Plugin {
   };
 }
 
+/** 목소리 감지(Silero VAD) 모델과 실행 파일을 /vad/ 아래로 낸다. 앱 안에 함께 실어 오프라인에서도 쓴다 */
+function vadAssets(): Plugin {
+  const root = fileURLToPath(new URL('../../node_modules/', import.meta.url));
+  const files: Record<string, string> = {
+    'vad.worklet.bundle.min.js': '@ricky0123/vad-web/dist/vad.worklet.bundle.min.js',
+    'silero_vad_v5.onnx': '@ricky0123/vad-web/dist/silero_vad_v5.onnx',
+    'ort-wasm-simd-threaded.mjs': 'onnxruntime-web/dist/ort-wasm-simd-threaded.mjs',
+    'ort-wasm-simd-threaded.wasm': 'onnxruntime-web/dist/ort-wasm-simd-threaded.wasm',
+  };
+  const types: Record<string, string> = { js: 'text/javascript', mjs: 'text/javascript', onnx: 'application/octet-stream', wasm: 'application/wasm' };
+  return {
+    name: 'cc-vad-assets',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const name = req.url?.match(/^\/vad\/([\w.-]+)/)?.[1];
+        if (!name || !files[name]) return next();
+        res.setHeader('Content-Type', types[name.split('.').pop()!]);
+        res.end(readFileSync(join(root, files[name])));
+      });
+    },
+    generateBundle() {
+      for (const [name, src] of Object.entries(files)) this.emitFile({ type: 'asset', fileName: `vad/${name}`, source: readFileSync(join(root, src)) });
+    },
+  };
+}
+
 export default defineConfig({
-  plugins: [react(), serviceWorkerBuild()],
+  plugins: [react(), serviceWorkerBuild(), vadAssets()],
   server: { proxy: { '/api': 'http://127.0.0.1:4411' } },
 });

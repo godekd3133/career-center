@@ -157,7 +157,7 @@ export function SettingsPage() {
           <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} />
           <span className="toggle-text">
             손 대지 않고 연습하기
-            <span className="muted small">질문이 끝나면 바로 녹음하고, 5초 동안 말이 없으면 다음 질문으로 넘어가요. 이어폰을 끼고 연습할 때 좋아요.</span>
+            <span className="muted small">질문이 끝나면 바로 녹음하고, 말을 마친 뒤 3초쯤 조용하면 다음 질문으로 넘어가요. 이어폰을 끼고 연습할 때 좋아요.</span>
           </span>
         </label>
         <div className="voice-box">
