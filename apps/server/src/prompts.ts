@@ -280,7 +280,10 @@ ${args.docText.slice(0, 20000)}
 규칙:
 - sentence는 서류의 문장을 그대로 인용하세요.
 - 숫자, 성과, "주도했다" 같은 강한 표현, 모호한 표현을 면접관이 가장 먼저 파고듭니다.
-- prepare에는 그 질문에 대비해 미리 확인하거나 정리할 것을 짧게.`;
+- prepare에는 그 질문에 대비해 미리 확인하거나 정리할 것을 짧게.
+- readiness에는 이 서류가 면접 준비에 쓸 만큼 채워졌는지 판단하세요. 글자 수가 아니라 내용으로 봅니다.
+  경험마다 상황, 내가 한 일, 결과가 드러나는지, 이 직무와 이어지는 경험이 있는지, 지원 동기가 있는지를 보세요.
+  하나라도 크게 비어 있으면 complete는 false. missing에는 대화로 물어 채울 수 있는 구체적인 내용을 적으세요.`;
 }
 
 export function debateSetupPrompt(args: { company: string; role: string; insight: CompanyInsight }): string {
