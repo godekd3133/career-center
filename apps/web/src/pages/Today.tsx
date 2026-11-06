@@ -122,6 +122,13 @@ export function TodayPage() {
   // 시작 흐름에서 고른 상황에 맞는 첫 할 일을 맨 앞에 (목표가 생기기 전까지만)
   const lead = situationTask(j.profile.situation, j.goals, wantsJobs);
   if (lead) tasks.splice(0, tasks.length, lead, ...tasks.filter((t) => t.kind !== 'goal'));
+  // 조금이라도 채웠는데 덜 채운 게 있으면 이력서 채우기를 맨 앞 할 일 바로 다음에 둔다. 경험 카드는 '대화로 경험 찾기'가 따로 권한다
+  const left = comp.missing.filter((m) => m !== '경험 카드');
+  if (comp.percent > 0 && left.length) {
+    const more = left.length > 2 ? ` 외 ${left.length - 2}개` : '';
+    const href = left.includes('이력서 또는 포트폴리오') ? '#/me/profile/docs' : '#/me/profile';
+    tasks.splice(1, 0, { kind: 'profile', title: '이력서 완성하러 가기', detail: `${left.slice(0, 2).join(', ')}${more}만 채우면 돼요.`, href });
+  }
   // 아직 소리 내서 연습한 적이 없으면, 원할 때 해 볼 수 있게 1분 말하기를 뒤쪽에 둔다 (첫 실행에는 묻지 않는다)
   if (!j.sessions.length && !tasks.some((t) => t.href === '#/start/warmup')) tasks.push({ kind: 'daily', title: '1분 말하기 습관 재 보기', detail: 'AI 없이 바로 재 드려요. 녹음은 저장하지 않아요.', href: '#/start/warmup' });
   const [main, ...rest] = tasks;

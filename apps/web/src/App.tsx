@@ -178,7 +178,7 @@ export function App() {
         params[0] === 'weakness' ? <WeaknessPage /> :
         params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :
-        params[0] === 'profile' ? <OnboardingPage /> :
+        params[0] === 'profile' ? <OnboardingPage key={params[1] ?? ''} tab={params[1]} /> :
         params[0] === 'settings' ? <SettingsPage /> :
         params[0] === 'plan' ? <PlanPage /> :
         <MePage />;

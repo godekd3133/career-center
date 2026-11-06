@@ -7,9 +7,10 @@ import { extractText } from '../lib/pdf.ts';
 
 type Tab = 'quick' | 'docs' | 'resume';
 
-export function OnboardingPage() {
+export function OnboardingPage({ tab: start }: { tab?: string }) {
   const [profile, setProfile] = useProfile();
-  const [tab, setTab] = useState<Tab>('quick');
+  // 주소로 탭을 바로 열 수 있다 (#/me/profile/docs)
+  const [tab, setTab] = useState<Tab>(start === 'docs' || start === 'resume' ? start : 'quick');
   const comp = profileCompleteness(profile);
 
   return (
