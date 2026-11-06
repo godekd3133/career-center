@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { DeepSeekProvider } from './providers/deepseek-api.ts';
+import { OpenRouterProvider } from './providers/openrouter-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
 import { companyChecked, logoFor } from './logos.ts';
@@ -23,8 +24,8 @@ import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTur
 const providers: Record<Exclude<ProviderId, 'demo'>, AIProvider> = {
   'claude-subscription': new ClaudeSubscriptionProvider(),
   'chatgpt-subscription': new ChatGPTSubscriptionProvider(),
-  // 커리어센터 AI: DeepSeek 키가 있으면 DeepSeek, 없으면 Claude API (id는 저장값 호환을 위해 그대로)
-  'anthropic-api': process.env.DEEPSEEK_API_KEY ? new DeepSeekProvider() : new AnthropicApiProvider(),
+  // 커리어센터 AI: OpenRouter 키가 있으면 OpenRouter, 다음은 DeepSeek 직접, 둘 다 없으면 Claude API (id는 저장값 호환을 위해 그대로)
+  'anthropic-api': process.env.OPENROUTER_API_KEY ? new OpenRouterProvider() : process.env.DEEPSEEK_API_KEY ? new DeepSeekProvider() : new AnthropicApiProvider(),
 };
 
 const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';

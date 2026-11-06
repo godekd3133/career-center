@@ -4,7 +4,7 @@
  * 내 말을 그대로 인용하는지, 이력서와 어긋난 곳을 잡는지, 회사 정보가 구체적인지, 시간과 비용을 잰다.
  *
  * 쓰는 법 (apps/server에서): npx tsx scripts/compare-ai.ts anthropic-api|claude-subscription|chatgpt-subscription [결과 폴더]
- * anthropic-api는 DEEPSEEK_API_KEY가 있으면 DeepSeek, 없으면 Claude API로 돈다.
+ * anthropic-api는 OPENROUTER_API_KEY가 있으면 OpenRouter, 다음은 DEEPSEEK_API_KEY면 DeepSeek, 없으면 Claude API로 돈다.
  */
 import { mkdtemp, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -93,7 +93,7 @@ function quotes(feedback: unknown, transcript: string): string[] {
 const brands = /청정원|종가|미원|안주야|햇살담은|순창|대상/g;
 const report = {
   provider,
-  engine: provider === 'anthropic-api' ? (process.env.DEEPSEEK_API_KEY ? `DeepSeek ${process.env.DEEPSEEK_MODEL || 'deepseek-flash'}` : 'Claude API') : provider,
+  engine: provider === 'anthropic-api' ? (process.env.OPENROUTER_API_KEY ? `OpenRouter ${process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash'}` : process.env.DEEPSEEK_API_KEY ? `DeepSeek ${process.env.DEEPSEEK_MODEL || 'deepseek-flash'}` : 'Claude API') : provider,
   totalSec: Math.round(totalMs / 1000),
   secByStep: Object.fromEntries(Object.entries(timings).map(([k, v]) => [k, Math.round(v / 1000)])),
   costUsd: usedTokens === null ? null : (usedTokens * 4) / 1e6,
