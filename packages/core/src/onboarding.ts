@@ -177,10 +177,11 @@ export function profileCompleteness(p: Profile): { percent: number; missing: str
 }
 
 /**
- * 처음 시작 흐름에서 묻는 질문 3개 (이름, 지금 상황, 관심 분야).
+ * 처음 시작 흐름에서 한 화면에 하나씩 묻는 질문 (이름, 경력 단계, 지금 상황, 관심 분야). 그 뒤에 AI 고르기가 이어진다.
+ * 경력 단계는 맞춤 공고의 신입/경력 구분에 바로 쓰인다.
  * 장점, 일하는 방식, 도구, 이루고 싶은 것은 처음에 물으면 쓸 게 없어 위축되기 쉬워서, 나 › 내 정보에서 필요할 때 채운다.
  */
-export const START_STEPS: OnboardingStep[] = ['name', 'situation', 'roles'].map((id) => ONBOARDING_STEPS.find((s) => s.id === id)!);
+export const START_STEPS: OnboardingStep[] = ['name', 'stage', 'situation', 'roles'].map((id) => ONBOARDING_STEPS.find((s) => s.id === id)!);
 
 /**
  * 시작 흐름에서 고른 상황에 맞춘 첫 할 일. 목표가 하나라도 생기면 목표 여정이 할 일을 정하므로 null.

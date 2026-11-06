@@ -31,3 +31,17 @@
 /* 면접 볼 회사와 날짜 */
 .start-field { display: flex; flex-direction: column; gap: 6px; font-weight: 800; font-size: 0.92rem; }
 .start-actions .btn:disabled { opacity: 0.45; cursor: default; }
+
+/* 한 화면에 하나씩: 앞으로 가면 오른쪽에서, 뒤로 가면 왼쪽에서 들어온다 */
+.start-step { animation: step-in-fwd 0.42s cubic-bezier(0.25, 1, 0.4, 1) both; }
+.start-step.back { animation-name: step-in-back; }
+.start-step .start-ham { animation: ham-pop 0.5s cubic-bezier(0.3, 1.4, 0.5, 1) both, breathe 2.8s ease-in-out 0.5s infinite; }
+@keyframes step-in-fwd { from { opacity: 0; transform: translateX(28px); } }
+@keyframes step-in-back { from { opacity: 0; transform: translateX(-28px); } }
+@keyframes ham-pop { from { opacity: 0; transform: translateY(14px) scale(0.92); } }
+@media (prefers-reduced-motion: reduce) { .start-step, .start-step .start-ham { animation: none; } }
+
+/* AI 고르기: 이름 아래에 한 줄 설명 */
+.start-input .ai-choice { display: flex; flex-direction: column; gap: 3px; }
+.start-input .ai-choice small { font-size: 0.86rem; font-weight: 600; color: var(--muted); word-break: keep-all; }
+.start-input .ai-choice.selected small { color: var(--primary); opacity: 0.8; }

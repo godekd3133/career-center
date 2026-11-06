@@ -174,7 +174,7 @@ export function App() {
     case 'me':
       body =
         params[0] === 'cards' ? <CardsPage /> :
-        params[0] === 'discover' ? <DiscoverPage /> :
+        params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
         params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :
@@ -208,7 +208,7 @@ export function App() {
     };
   }, [page, params[0]]);
   const path = [page, ...params].join('/');
-  const title = TITLES[path] ?? TITLES[page] ?? '';
+  const title = TITLES[path] ?? (path.startsWith('me/discover/doc') ? '대화로 서류 채우기' : TITLES[[page, params[0]].join('/')]) ?? TITLES[page] ?? '';
   return (
     <div className={`shell ${inRoom ? 'shell--room' : ''}`}>
       {!inRoom && <SideMenu open={menu} onClose={() => setMenu(false)} active={active} path={path} />}

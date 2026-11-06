@@ -3,7 +3,7 @@ import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } fr
 import { careerFits, companyName, dedupeJobs, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
-import { api } from '../lib/api.ts';
+import { api, apiUrl } from '../lib/api.ts';
 import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import { careerJobs, jobDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
@@ -21,16 +21,24 @@ const noLogo = new Set<string>();
 export function CompanyMark({ company, color, size = 44, url }: { company: string; color?: string; size?: number; url?: string }) {
   const name = company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').trim();
   const [logo, setLogo] = useState<'loading' | 'ok' | 'none'>(noLogo.has(name) ? 'none' : 'loading');
+  // 처음 보는 회사는 서버가 홈페이지를 알아보는 동안 없다고 답할 수 있어서, 한 번만 잠시 뒤에 다시 묻는다
+  const [retry, setRetry] = useState(0);
+  const timer = useRef<number>();
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
     <span className={`co-mark ${logo === 'ok' ? 'has-logo' : ''}`} style={{ width: size, height: size, background: logo === 'ok' ? '#fff' : color || 'var(--primary-soft)', fontSize: size * 0.42 }} aria-hidden>
       {logo !== 'ok' && (name.slice(0, 1) || '?')}
       {logo !== 'none' && name && (
         <img
-          src={`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}`}
+          src={apiUrl(`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}${retry ? '&again=1' : ''}`)}
           alt=""
           loading="lazy"
           onLoad={() => setLogo('ok')}
           onError={() => {
+            if (!retry) {
+              timer.current = window.setTimeout(() => setRetry(1), 6000);
+              return;
+            }
             noLogo.add(name);
             setLogo('none');
           }}

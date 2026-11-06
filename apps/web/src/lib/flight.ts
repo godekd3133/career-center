@@ -66,11 +66,12 @@ export function playFlight(sheet: HTMLElement, mark: HTMLElement | null, title: 
   if (!f || Date.now() - f.at > 1500 || !mark || !title) return false;
   if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return false;
   if (!f.mark.isConnected) return false;
+  // 도착 자리는 시트가 다 올라온 뒤의 자리로 잰다. 시트를 움직이기 시작한 뒤에 재면 그만큼 아래에 내려앉는다
   sheet.style.animation = 'none';
-  sheet.animate([{ transform: 'translateY(48px)', opacity: 0.5 }, { transform: 'none', opacity: 1 }], { duration: 340, easing: EASE });
   fly(f.mark, f.markRect, mark, 420);
   // 직무 이름은 글자 크기가 달라서, 날아가며 시트의 제목으로 바뀐다
   fly(f.title, f.titleRect, title, 380, true);
+  sheet.animate([{ transform: 'translateY(48px)', opacity: 0.5 }, { transform: 'none', opacity: 1 }], { duration: 340, easing: EASE });
   title.animate([{ opacity: 0 }, { opacity: 0, offset: 0.55 }, { opacity: 1 }], { duration: 420, easing: 'ease-out' });
   return true;
 }

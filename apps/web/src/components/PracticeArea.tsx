@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { FileText, Mic, RotateCcw, Sparkles } from 'lucide-react';
-import { ANSWER_KIND, digestProfile, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
+import { FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { ANSWER_KIND, digestProfile, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -57,16 +57,32 @@ const STYLES = [
 function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
-  const [format, setFormat] = useState<NonNullable<InterviewTarget['format']> | 'debate'>('one');
-  const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>('warm');
-  const [type, setType] = useState<InterviewTarget['interviewType']>('mixed');
-  const [count, setCount] = useState(5);
+  // 처음엔 추천 카드와 시작 버튼만 보여 준다. 바꾸고 싶을 때만 선택지를 펼친다
+  const [plan] = useState(() => recommendMock(goal, j.sessions));
+  const [editing, setEditing] = useState(false);
+  const [format, setFormat] = useState<NonNullable<InterviewTarget['format']> | 'debate'>(plan.format);
+  const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>(plan.style);
+  const [type, setType] = useState<InterviewTarget['interviewType']>(plan.type);
+  const [count, setCount] = useState(plan.count);
   const { busy, error, run, cancel } = useBusy();
   // 시작만 하고 한 문항도 답하지 않은 면접은 지난 연습에 보이지 않는다
   const sessions = j.sessions.filter((s) => s.goalId === goal.id && s.answers.length > 0);
+  const debate = format === 'debate';
+  const asPlanned = format === plan.format && (debate || (style === plan.style && type === plan.type && count === plan.count));
+  const typeLabel = type === 'mixed' ? '인성과 직무' : type === 'technical' ? '직무 위주' : '인성 위주';
+  const summary = debate ? [FORMATS.find(([k]) => k === format)![1]] : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
+  // 이유는 가장 와닿는 한 줄만: 공고에서 형식을 읽었으면 그걸, 아니면 면접관을 고른 이유
+  const why = plan.format !== 'one' ? plan.reasons.format : plan.reasons.style;
+
+  const reset = () => {
+    setFormat(plan.format);
+    setStyle(plan.style);
+    setType(plan.type);
+    setCount(plan.count);
+  };
 
   const start = async () => {
-    if (format === 'debate') return go(`debate/${goal.id}`);
+    if (debate) return go(`debate/${goal.id}`);
     await run(async (signal) => {
       const target = makeTarget({ interviewType: type, questionCount: count, format, interviewerStyle: style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
@@ -83,49 +99,70 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   return (
     <>
       {error && <div className="alert">{error}</div>}
-      <div className="opt">
-        <span className="opt-label">면접 형식</span>
-        <div className="chips">
-          {FORMATS.map(([k, l]) => (
-            <button key={k} className={`chip ${format === k ? 'selected' : ''}`} onClick={() => setFormat(k)}>
-              {l}
-            </button>
-          ))}
+      <div className="mock-plan">
+        <span className="opt-label">{asPlanned ? '이렇게 연습해 볼게요' : '직접 고른 방식이에요'}</span>
+        <strong className="mock-plan-title">{summary.join(', ')}</strong>
+        {asPlanned ? (
+          <span className="small muted">{debate ? 'AI 지원자 세 명과 한 주제로 토론해요. 잘 듣고, 이유를 들어 말하는 모습을 봐요.' : why}</span>
+        ) : (
+          <button className="link-btn small" onClick={reset}>
+            추천대로 되돌리기
+          </button>
+        )}
+      </div>
+      {editing && (
+        <div className="mock-edit">
+          <div className="opt">
+            <span className="opt-label">면접 형식</span>
+            <div className="chips">
+              {FORMATS.map(([k, l]) => (
+                <button key={k} className={`chip ${format === k ? 'selected' : ''}`} onClick={() => setFormat(k)}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          {!debate && (
+            <>
+              <div className="opt">
+                <span className="opt-label">면접관</span>
+                <div className="chips">
+                  {STYLES.map(([k, l]) => (
+                    <button key={k} className={`chip ${style === k ? 'selected' : ''}`} onClick={() => setStyle(k)}>
+                      {l}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="opt">
+                <span className="opt-label">질문</span>
+                <div className="row">
+                  <select value={type} onChange={(e) => setType(e.target.value as InterviewTarget['interviewType'])} aria-label="질문 종류">
+                    <option value="mixed">인성과 직무 함께</option>
+                    <option value="personality">인성 위주</option>
+                    <option value="technical">직무 위주</option>
+                  </select>
+                  <select value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="질문 수">
+                    {[3, 5, 7, 10].map((n) => (
+                      <option key={n} value={n}>
+                        질문 {n}개
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </>
+          )}
         </div>
-      </div>
-      {format === 'debate' ? (
-        <p className="muted small">AI 지원자 세 명과 한 주제로 토론해요. 이기는 것보다 잘 듣고, 이유를 들어 말하고, 흐름을 정리하는 모습을 봐요.</p>
-      ) : (
-      <>
-      <div className="opt">
-        <span className="opt-label">면접관</span>
-        <div className="chips">
-          {STYLES.map(([k, l]) => (
-            <button key={k} className={`chip ${style === k ? 'selected' : ''}`} onClick={() => setStyle(k)}>
-              {l}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="row">
-        <select value={type} onChange={(e) => setType(e.target.value as InterviewTarget['interviewType'])} aria-label="질문 종류">
-          <option value="mixed">인성과 직무 함께</option>
-          <option value="personality">인성 위주</option>
-          <option value="technical">직무 위주</option>
-        </select>
-        <select value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="질문 수">
-          {[3, 5, 7, 10].map((n) => (
-            <option key={n} value={n}>
-              질문 {n}개
-            </option>
-          ))}
-        </select>
-      </div>
-      </>
       )}
-      <button className="btn btn--primary" onClick={start}>
-        <Mic size={18} /> {format === 'debate' ? '토론 면접 시작하기' : '모의면접 시작하기'}
-      </button>
+      <div className="row">
+        <button className="btn btn--primary" onClick={start}>
+          <Mic size={18} /> {debate ? '토론 면접 시작하기' : '모의면접 시작하기'}
+        </button>
+        <button className="btn btn--ghost btn--sm" onClick={() => setEditing(!editing)} aria-expanded={editing}>
+          {editing ? '접기' : '직접 바꾸기'}
+        </button>
+      </div>
       {(goal.debates?.length ?? 0) > 0 && (
         <p className="muted small">지난 토론: {goal.debates!.slice(0, 3).map((d) => `${d.score}점`).join(', ')}</p>
       )}
@@ -225,17 +262,31 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
   );
 }
 
+/** 서류가 바뀌었는지 알아보는 짧은 값 */
+function docKey(text: string) {
+  let h = 0;
+  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return `${text.length}:${h}`;
+}
+
 function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
   const { busy, error, run, cancel } = useBusy();
   const doc = [j.profile.resumeText, j.profile.portfolioText].filter(Boolean).join('\n\n');
   const list = goal.docFollowUps ?? [];
+  // 질문을 뽑을 때 AI가 함께 본 완성도. 그 뒤로 서류가 바뀌었으면 지난 판단은 보여 주지 않는다
+  const readiness = goal.docReadiness?.docKey === docKey(doc) ? goal.docReadiness : undefined;
+  const toChat = (primary: boolean) => (
+    <a className={`btn btn--sm ${primary ? 'btn--primary' : ''}`} href={`#/me/discover/doc/${goal.id}`}>
+      <MessageCircle size={15} /> 지금 대화로 완성하러 가기
+    </a>
+  );
 
   const make = () =>
     run(async (signal) => {
       const r = await api.docFollowUps({ provider: settings.provider, company: goal.company, role: goal.role, docText: doc }, signal);
-      update({ docFollowUps: r.items });
+      update({ docFollowUps: r.items, docReadiness: r.readiness ? { ...r.readiness, docKey: docKey(doc) } : undefined });
     });
 
   const practice = () => {
@@ -258,14 +309,31 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
       <div className="empty-mini">
         <FileText size={28} />
         <p>이력서나 자기소개서를 넣으면, 면접관이 문장마다 물어볼 질문을 미리 보여 드려요.</p>
-        <a className="btn btn--sm" href="#/me/profile">
-          서류 넣으러 가기
-        </a>
+        <p className="small">아직 서류가 없다면 이야기를 나누면서 함께 채워요.</p>
+        <div className="row">
+          {toChat(true)}
+          <a className="btn btn--sm" href="#/me/profile">
+            서류 넣으러 가기
+          </a>
+        </div>
       </div>
     );
   return (
     <>
       {error && <div className="alert">{error}</div>}
+      {readiness && !readiness.complete && (
+        <div className="doc-thin">
+          <p className="small">{readiness.note || '서류에 아직 덜 채워진 곳이 있어요.'}</p>
+          {readiness.missing.length > 0 && (
+            <ul className="small">
+              {readiness.missing.map((m) => (
+                <li key={m}>{m}</li>
+              ))}
+            </ul>
+          )}
+          {toChat(false)}
+        </div>
+      )}
       {list.length === 0 ? (
         <>
           <p className="muted small">면접관은 서류에 쓴 숫자와 "주도했다" 같은 말부터 파고들어요. 미리 확인해 볼까요?</p>
