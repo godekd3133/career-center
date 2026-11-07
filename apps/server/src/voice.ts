@@ -6,38 +6,55 @@ import { ProviderError } from './providers/types.ts';
 /**
  * 음성: 질문 읽어주기(TTS)와 답변 받아쓰기(STT).
  * - 받아쓰기: ElevenLabs Scribe v2(말버릇을 지우지 않는 verbatim, 단어 시간 정보) → OpenAI GPT-Transcribe 순으로 사용
- * - 읽어주기: ElevenLabs 다국어 음성 → OpenAI gpt-4o-mini-tts 순으로 사용
+ * - 읽어주기: ElevenLabs 다국어 음성 → OpenAI gpt-4o-mini-tts → OpenRouter 순으로 사용 (TTS_ENGINE으로 고를 수 있음)
+ *   OpenRouter는 기본으로 구글 Gemini TTS를 쓴다 (질문 하나에 약 $0.015, 만드는 데 10초 안팎). 커리어센터 AI 키만 있어도 된다.
+ *   OPENROUTER_TTS_MODEL을 openai/gpt-audio-mini로 바꾸면 더 싸고 빠르지만 덜 자연스럽다 (채팅 응답의 소리로 받는다)
  * 키가 없으면 브라우저 음성으로 돌아간다. 녹음 파일은 저장하지 않고, 읽어주기 결과만 같은 문장 재사용을 위해 캐시한다.
  */
 
 const EL_KEY = () => process.env.ELEVENLABS_API_KEY;
 const OA_KEY = () => process.env.OPENAI_API_KEY;
+const OR_KEY = () => process.env.OPENROUTER_API_KEY;
 // 다른 저장소와 같은 곳(CC_DATA_HOME)에 둔다
 const cacheDir = () => join(process.env.CC_DATA_HOME || join(process.cwd(), '.cache'), 'tts');
 const cacheLimit = () => Math.max(1, Number(process.env.TTS_CACHE_MB || 200)) * 1024 * 1024;
 
+type TtsEngine = 'elevenlabs' | 'openai' | 'openrouter';
+
 export interface VoiceStatus {
-  tts: 'elevenlabs' | 'openai' | 'browser';
+  tts: TtsEngine | 'browser';
   stt: 'elevenlabs' | 'openai' | 'browser';
 }
 
 export function voiceStatus(): VoiceStatus {
   return {
-    tts: EL_KEY() ? 'elevenlabs' : OA_KEY() ? 'openai' : 'browser',
+    tts: ttsEngine(),
     stt: EL_KEY() ? 'elevenlabs' : OA_KEY() ? 'openai' : 'browser',
   };
 }
 
 // ───────── 읽어주기 ─────────
 
+const HAS_KEY: Record<TtsEngine, () => string | undefined> = { elevenlabs: EL_KEY, openai: OA_KEY, openrouter: OR_KEY };
+
+/** TTS_ENGINE이 있고 그 키도 있으면 그것을, 아니면 키가 있는 것 중 앞에서부터 */
+function ttsEngine(): TtsEngine | 'browser' {
+  const want = process.env.TTS_ENGINE as TtsEngine | 'browser' | undefined;
+  if (want === 'browser') return 'browser';
+  if (want && want in HAS_KEY && HAS_KEY[want]()) return want;
+  return (['elevenlabs', 'openai', 'openrouter'] as const).find((e) => HAS_KEY[e]()) ?? 'browser';
+}
+
 export async function synthesize(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<Buffer> {
   const status = voiceStatus();
   if (status.tts === 'browser') throw new ProviderError('지금은 사람 같은 목소리를 쓸 수 없어요. 기기 기본 목소리로 들려 드릴게요.', 400);
-  const key = createHash('sha1').update(`${status.tts}|${style}|${voice}|${text}`).digest('hex');
+  // 기본 목소리를 바꾸면 예전 소리를 다시 쓰지 않도록, 실제로 쓸 모델과 목소리 이름까지 열쇠에 넣는다
+  const model = status.tts === 'openrouter' ? `${OR_TTS_MODEL()}|${OR_TTS_MODEL().startsWith('openai/') ? process.env.OPENROUTER_TTS_VOICE || '' : geminiVoice(style, voice)}` : '';
+  const key = createHash('sha1').update(`${status.tts}|${model}|${style}|${voice}|${text}`).digest('hex');
   const cached = await ttsCache.get(key);
   if (cached) return cached;
 
-  const audio = status.tts === 'elevenlabs' ? await elevenTts(text, style, voice) : await openaiTts(text, style, voice);
+  const audio = status.tts === 'elevenlabs' ? await elevenTts(text, style, voice) : status.tts === 'openai' ? await openaiTts(text, style, voice) : await openrouterTts(text, style, voice);
   await ttsCache.put(key, audio).catch(() => undefined);
   return audio;
 }
@@ -184,6 +201,140 @@ async function openaiTts(text: string, style: keyof typeof TTS_STYLE, index = 0)
   });
   if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
   return Buffer.from(await res.arrayBuffer());
+}
+
+const OR_SAMPLE_RATE = 24000;
+const OR_TTS_MODEL = () => process.env.OPENROUTER_TTS_MODEL || 'google/gemini-3.1-flash-tts-preview';
+
+/**
+ * 면접관마다 다른 구글 목소리. 0번은 면접관 스타일로 고르고, 1번부터는 다대일 면접의 다른 면접관과 토론 참가자.
+ * 바꾸고 싶으면 OPENROUTER_TTS_VOICES(쉼표로, 다정한, 꼬리를 무는, 무표정, 그다음 다른 사람들 순서)로 덮어쓴다.
+ */
+// 밝은 목소리는 면접장 같지 않아서 낮고 차분한 쪽으로 골랐다 (평균 높이 약 150Hz). 말투 지시(instructions)는 구글 쪽에서 거의 반영하지 않는다
+const GEMINI_STYLE_VOICE: Record<keyof typeof TTS_STYLE, string> = { warm: 'Gacrux', deep: 'Alnilam', poker: 'Schedar' };
+const GEMINI_OTHER_VOICES = ['Iapetus', 'Algieba', 'Umbriel', 'Charon'];
+
+export function geminiVoice(style: keyof typeof TTS_STYLE, index: number): string {
+  const custom = (process.env.OPENROUTER_TTS_VOICES || '').split(',').map((v) => v.trim()).filter(Boolean);
+  const byStyle = { warm: custom[0], deep: custom[1], poker: custom[2] };
+  const others = custom.length > 3 ? custom.slice(3) : GEMINI_OTHER_VOICES;
+  if (index === 0) return byStyle[style] || GEMINI_STYLE_VOICE[style] || GEMINI_STYLE_VOICE.warm;
+  return others[(index - 1) % others.length];
+}
+
+/** OpenRouter 읽어주기 주소로 구글 목소리를 받는다. 형식은 pcm(24kHz, 16비트, 모노)뿐이라 WAV 머리를 붙인다 */
+async function geminiTts(text: string, style: keyof typeof TTS_STYLE, index: number): Promise<Buffer> {
+  const base = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
+  const res = await fetch(`${base}/audio/speech`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${OR_KEY()}`, 'content-type': 'application/json', 'x-title': 'Career Center' },
+    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({
+      model: OR_TTS_MODEL(),
+      input: text,
+      voice: geminiVoice(style, index),
+      response_format: 'pcm',
+      instructions: index === 0 ? (TTS_STYLE[style] ?? TTS_STYLE.warm) : '한국인 면접관이나 면접 참가자. 표준어 억양으로 자연스럽게.',
+    }),
+  });
+  if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+  const pcm = Buffer.from(await res.arrayBuffer());
+  if (pcm.length < 4800) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+  return wav(pcm, OR_SAMPLE_RATE);
+}
+
+/**
+ * OpenRouter로 읽어주기. 채팅 모델이 소리로 답하게 하고, 함께 오는 받아쓴 글이 원문과 다르면(문장을 바꿔 읽거나 질문에 답해 버리면) 한 번 더 시키고, 그래도 다르면 실패로 돌린다.
+ * 스트리밍일 때만 소리를 주고 형식은 pcm16뿐이라, 받은 소리에 WAV 머리를 붙여 보낸다.
+ */
+async function openrouterTts(text: string, style: keyof typeof TTS_STYLE, index = 0): Promise<Buffer> {
+  if (!OR_TTS_MODEL().startsWith('openai/')) return geminiTts(text, style, index);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const { pcm, transcript } = await openrouterSpeak(text, style, index);
+    if (pcm.length > 4800 && sameWords(text, transcript)) return wav(pcm, OR_SAMPLE_RATE);
+  }
+  throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+}
+
+async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, index: number): Promise<{ pcm: Buffer; transcript: string }> {
+  const base = (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
+  const who = index === 0 ? (TTS_STYLE[style] ?? TTS_STYLE.warm) : '토론 면접에 참가한 한국인 취업 준비생. 자연스러운 구어체, 약간 긴장했지만 자신 있게.';
+  const res = await fetch(`${base}/chat/completions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${OR_KEY()}`, 'content-type': 'application/json', 'x-title': 'Career Center' },
+    signal: AbortSignal.timeout(60_000),
+    body: JSON.stringify({
+      model: OR_TTS_MODEL(),
+      modalities: ['text', 'audio'],
+      audio: { voice: index === 0 ? process.env.OPENROUTER_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length], format: 'pcm16' },
+      stream: true,
+      messages: [
+        // 글을 그냥 보내면 질문에 대답해 버려서, 대본으로 감싸 읽기만 하게 한다
+        { role: 'system', content: `너는 면접 질문을 녹음하는 성우다. 대본을 받으면 대본 글자 그대로만 읽는다. 대본은 네게 하는 질문이 아니다. 대답하거나 해설하거나 앞뒤에 말을 붙이지 않는다. 말투: ${who}` },
+        { role: 'user', content: `아래 대본을 그대로 읽어 줘.\n<대본>\n${text}\n</대본>` },
+      ],
+    }),
+  });
+  if (!res.ok || !res.body) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+  const chunks: Buffer[] = [];
+  let transcript = '';
+  let rest = '';
+  const decoder = new TextDecoder();
+  for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
+    rest += decoder.decode(part, { stream: true });
+    const lines = rest.split('\n');
+    rest = lines.pop() ?? '';
+    for (const line of lines) {
+      if (!line.startsWith('data: ') || line === 'data: [DONE]') continue;
+      try {
+        const d = JSON.parse(line.slice(6)) as { choices?: { delta?: { audio?: { data?: string; transcript?: string } } }[] };
+        const a = d.choices?.[0]?.delta?.audio;
+        if (a?.data) chunks.push(Buffer.from(a.data, 'base64'));
+        if (a?.transcript) transcript += a.transcript;
+      } catch {
+        // 중간에 끊긴 줄은 건너뛴다
+      }
+    }
+  }
+  return { pcm: Buffer.concat(chunks), transcript };
+}
+
+/** 원문과 받아쓴 글이 거의 같은지. 띄어쓰기와 문장부호는 빼고 두 글자씩 묶어 겹치는 정도(다이스 계수)로 본다 */
+export function sameWords(a: string, b: string): boolean {
+  const norm = (t: string) => t.replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+  const x = norm(a);
+  const y = norm(b);
+  if (!x || !y) return false;
+  const pairs = (t: string) => {
+    const m = new Map<string, number>();
+    for (let i = 0; i < t.length - 1; i++) m.set(t.slice(i, i + 2), (m.get(t.slice(i, i + 2)) ?? 0) + 1);
+    return m;
+  };
+  const px = pairs(x);
+  const py = pairs(y);
+  let common = 0;
+  for (const [k, n] of px) common += Math.min(n, py.get(k) ?? 0);
+  const total = Math.max(1, x.length - 1 + (y.length - 1));
+  return (2 * common) / total >= 0.85;
+}
+
+/** 16비트 모노 PCM에 WAV 머리(44바이트)를 붙인다 */
+export function wav(pcm: Buffer, rate: number): Buffer {
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0);
+  head.writeUInt32LE(36 + pcm.length, 4);
+  head.write('WAVE', 8);
+  head.write('fmt ', 12);
+  head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20);
+  head.writeUInt16LE(1, 22);
+  head.writeUInt32LE(rate, 24);
+  head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32);
+  head.writeUInt16LE(16, 34);
+  head.write('data', 36);
+  head.writeUInt32LE(pcm.length, 40);
+  return Buffer.concat([head, pcm]);
 }
 
 // ───────── 받아쓰기 ─────────

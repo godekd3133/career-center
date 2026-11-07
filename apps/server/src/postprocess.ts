@@ -1,4 +1,4 @@
-import type { AnswerFeedback, SessionSummary } from '@cc/core';
+import { fitToLimit, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -44,4 +44,148 @@ export function cleanSummary(s: SessionSummary): SessionSummary {
   const first = out.topPriorities[0] ?? '';
   const nextOne = (out.nextOne || first.split(/(?<=[.!?。])\s|\n/)[0] || '').trim();
   return { ...out, nextOne };
+}
+
+/** 면접 연습 과제는 앱의 모의면접에서 세 문항 이상 답하면 끝난다 (core practiceDoneBy) */
+export const PRACTICE_DONE_WHEN = '이 회사 모의면접에서 세 문항 이상 답하기';
+
+// 회사가 주는 경험이나 분위기를 적은 문장. 지원자에게 요구하는 요건이 아니다
+const OFFER = /(경험|성장|배울|참여)할\s*수\s*있(습니다|어요)|분위기\s*(속|에서)[^.]*(습니다|어요)|기다립니다|기다리고\s*있습니다|지원을\s*기다/;
+// 면접 질문에 소리 내어 답하는 연습인지
+const SPOKEN = /면접|답변|자기소개|예상\s*질문/;
+
+/** 면접 연습이 아닌 과제를 결과물에 맞는 종류로 옮긴다 */
+function categoryFor(q: RoadmapPlan['quests'][number]): RoadmapPlan['quests'][number]['category'] {
+  const t = `${q.title} ${q.doneWhen}`;
+  if (/자격증|시험|합격|취득/.test(t)) return 'cert';
+  if (/만들|제작|작성|쓰기|기획안|기획서|개선안|리포트|보고서|대시보드|포트폴리오|링크|올리|올린/.test(t)) return 'portfolio';
+  if (/공부|강의|읽|정리|조사|분석/.test(t)) return 'study';
+  return 'experience';
+}
+
+/**
+ * 로드맵 결과를 다듬는다. 필수 라벨은 앱(core finalizeRoadmap)에서 붙이고, 여기서는 그 전에
+ * - 공고에 없는 인용은 지운다 (출처 문장이 없으면 필수가 될 수 없다)
+ * - 회사가 주는 경험이나 분위기 문장을 요건에서 뺀다
+ * - 면접 연습(practice)은 소리 내어 답하는 연습만 남기고, 끝내는 조건을 모의면접 규칙과 맞춘다
+ */
+export function cleanRoadmap(plan: RoadmapPlan, postingText: string): RoadmapPlan {
+  const p = unescapeDeep(plan);
+  const quote = (q: string | null) => (q && quoteInPosting(q, postingText) ? q : null);
+  const requirements = p.requirements.filter((r) => !OFFER.test(r.sourceQuote ?? '')).map((r) => ({ ...r, sourceQuote: quote(r.sourceQuote) }));
+  const quests = p.quests.map((q) => {
+    const sourceQuote = quote(q.sourceQuote);
+    if (q.category !== 'practice') return { ...q, sourceQuote };
+    if (!SPOKEN.test(q.title)) return { ...q, sourceQuote, category: categoryFor(q) };
+    return { ...q, sourceQuote, doneWhen: PRACTICE_DONE_WHEN };
+  });
+  return { ...p, requirements, quests };
+}
+
+// 판매용 예상 질문과 모범 답안 자료. 실제로 받은 질문(기출)이 아니다
+const TEMPLATE_SITE = /reportworld|happycampus|reportshop|thinkzon|리포트월드|레포트월드|해피캠퍼스|리포트샵|씽크존|예상\s*질문|모범\s*답/i;
+// 면접에서 물어서는 안 되는 질문(채용절차법상 직무와 무관한 개인 정보)
+const OFF_LIMITS = /결혼|배우자|자녀|출산|임신|나이|종교|가족\s*(반응|관계|직업)/;
+
+/**
+ * 회사 조사 결과를 다듬는다.
+ * - 판매용 예상 질문 자료에서 온 질문과 물어서는 안 되는 질문은 기출에서 뺀다
+ */
+export function cleanInsight(insight: CompanyInsight): CompanyInsight {
+  const i = unescapeDeep(insight);
+  // 기출 출처 이름이 판매 자료 페이지 제목과 같으면 그 주소로도 판단한다
+  const urlOf = new Map(i.sources.map((s) => [s.title.trim(), s.url ?? '']));
+  const pastQuestions = i.pastQuestions.filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question));
+  return { ...i, pastQuestions };
+}
+
+const nameKey = (s: string) => s.replace(/[\s()'"·.,]/g, '').toLowerCase();
+
+/**
+ * 질문의 근거 표시를 확인된 근거와 맞춘다. 근거가 약하면 표시 없이(basis=null) 직무 공통 질문으로 둔다.
+ * - 근거 표시는 확인된 인재상(verified)이나 실제 기출로 이어질 때만 남긴다
+ * - 자기소개와 지원 동기는 기출에서 온 것이 아니면 인재상 근거를 붙이지 않는다
+ * - 기출이 없는데 기출 질문이라고 한 것은 경험 질문으로 고친다
+ */
+export function cleanQuestions(questions: InterviewQuestion[], insight: CompanyInsight): InterviewQuestion[] {
+  const verified = insight.talentTraits.filter((t) => t.verified).map((t) => nameKey(t.trait));
+  // "Professional"과 "Professional(전문성)"처럼 한쪽이 다른 쪽을 품으면 같은 인재상으로 본다
+  const isVerified = (name: string) => nameKey(name).length >= 2 && verified.some((v) => v.includes(nameKey(name)) || nameKey(name).includes(v));
+  const hasPast = insight.pastQuestions.length > 0;
+  return questions.map((q) => {
+    const fromPast = q.fromPastQuestion && hasPast;
+    const category = q.category === 'past' && !hasPast ? 'experience' : q.category;
+    const traitBacked = q.traitsProbed.some(isVerified) || (!!q.basis && verified.some((v) => nameKey(q.basis!).includes(v)));
+    const generic = category === 'intro' || category === 'motivation';
+    const basis = q.basis && (fromPast || (traitBacked && !generic)) ? q.basis : null;
+    return { ...q, category, fromPastQuestion: fromPast, basis };
+  });
+}
+
+// ───────── 양식 맞춤 다시 쓰기 ─────────
+
+// 자료에 없으면 지어낸 것으로 보는 성과 낱말
+const AWARD = /최우수상|우수상|장려상|금상|은상|동상|대상\s*(을|수상)|우승|입상|수상|특허|표창/g;
+// 2023.03의 03과 3월의 3은 같은 숫자로 본다
+const numbersIn = (s: string) => new Set((s.match(/\d+(?:,\d{3})*/g) ?? []).map((n) => n.replace(/,/g, '').replace(/^0+(?=\d)/, '')));
+
+/** 문장 하나에서 자료에 없는 숫자나 성과 낱말. 없으면 빈 배열 */
+export function unsupportedClaims(sentence: string, source: string): string[] {
+  const known = numbersIn(source);
+  const nums = [...numbersIn(sentence)].filter((n) => !known.has(n));
+  const src = squash(source);
+  const awards = (sentence.match(AWARD) ?? []).map((a) => a.replace(/\s*(을|수상)$/, '')).filter((a) => !src.includes(squash(a)));
+  return [...nums, ...awards];
+}
+
+export const NEED_MORE = '이 문항엔 쓸 만한 경험이 더 필요해요. 관련 경험을 알려 주면 다시 써 드릴게요.';
+
+/**
+ * 양식 맞춤 답을 다듬는다. 다듬기는 AI에게 맡기고, 여기서는 지어낸 사실을 걸러 낸다.
+ * - 지원자 자료(source)에 없는 숫자나 수상 같은 성과가 든 문장은 통째로 뺀다
+ * - 뺀 것이 있으면 무엇을 확인해야 하는지, 남은 글이 없으면 어떤 경험이 더 필요한지 missing에 적는다
+ * - 글자 수 제한을 넘으면 문장 단위로 줄인다
+ * - 자료에 없는 경험 이름은 usedFacts에서 뺀다
+ */
+export function cleanFormRewrite(draft: FormRewriteDraft, questions: FormQuestionInput[], source: string): FormRewriteDraft {
+  const d = unescapeDeep(draft);
+  const items = questions.map((q, i) => {
+    const got = d.items[i] ?? { question: q.question, text: '', usedFacts: [], missing: '' };
+    const dropped: string[] = [];
+    const paragraphs = got.text.split(/\n+/).map((para) =>
+      (para.match(/[^.!?。]+[.!?。]*/g) ?? [])
+        .map((s) => s.trim())
+        .filter((s) => {
+          const bad = unsupportedClaims(s, source);
+          dropped.push(...bad);
+          return s && !bad.length;
+        })
+        .join(' '),
+    );
+    const text = fitToLimit(paragraphs.filter(Boolean).join('\n'), q.limit, q.unit);
+    // 자료에 없는 이름과 "기술/도구:" 같은 자료 머리말은 뺀다
+    const usedFacts = got.usedFacts.filter((f) => contains(source, f) && !source.includes(`${f.trim()}:`));
+    let missing = got.missing.trim() || (text ? '' : NEED_MORE);
+    if (dropped.length) {
+      const what = [...new Set(dropped)].slice(0, 3).join(', ');
+      missing = `내 자료에 없는 내용(${what})이 들어가 있어서 그 문장은 뺐어요. 실제로 있었던 일이면 경험에 적어 주세요.${missing ? ` ${missing}` : ''}`;
+    }
+    return { question: q.question, text, usedFacts, missing };
+  });
+  return { items };
+}
+
+/** 나눈 문항을 다듬는다: 앞 번호와 빈 문항, 같은 문항을 빼고, 글자 수를 정수로 */
+export function cleanFormQuestions(r: FormQuestions): FormQuestions {
+  const seen = new Set<string>();
+  const questions = unescapeDeep(r)
+    .questions.map((q) => ({ ...q, question: q.question.trim().replace(/^(문항\s*)?(\d{1,2}|[①-⑩])\s*[.)]?\s+/, ''), limit: Math.max(0, Math.min(5000, Math.round(q.limit || 0))) }))
+    .filter((q) => {
+      const key = squash(q.question);
+      if (key.length < 2 || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .slice(0, 10);
+  return { questions };
 }
