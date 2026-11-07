@@ -24,6 +24,8 @@ import {
   updateWeaknessMap,
   validEquip,
   weaknessQuestion,
+  weekPractice,
+  coverLetterText,
   emptyProfile,
   type AnswerRecord,
   type Goal,
@@ -241,4 +243,49 @@ test('성장 순간: 기기 받아쓰기라 말버릇을 세지 않은 답은 �
   const prev = session('p', '2026-10-01T00:00:00Z', [answer(q1, { fillers: 8 })]);
   const now = session('n', '2026-10-02T00:00:00Z', [{ ...answer(q1, { fillers: 0 }), metrics: { ...answer(q1).metrics, wordsMeasured: false } }]);
   assert.ok(!growthMoments(now, [now, prev]).some((m) => m.key === 'filler'));
+});
+
+test('3분 면접: 다시 물을 질문이 없으면 실제 면접 복기와 내 자소서 질문부터 낸다', () => {
+  const today = new Date('2026-10-19T12:00:00+09:00');
+  const withOwn: Goal = {
+    ...goal,
+    debriefs: [{ id: 'd1', date: '2026-10-17', round: '1차' as never, questions: [{ text: '갈등을 풀었던 경험을 말해 주세요.', felt: 'good' }, { text: '왜 우리 회사인가요?', felt: 'meh' }], outcome: 'waiting', note: '' }],
+    docFollowUps: [{ sentence: '처리 시간을 30% 줄였습니다.', question: '30%는 어떻게 쟀나요?', prepare: '' }],
+  };
+  const first = dailyQuestion([], {}, today, [withOwn]);
+  assert.equal(first.question.text, '왜 우리 회사인가요?', '아쉬웠던 실제 질문이 먼저');
+  assert.match(first.reason, /카카오 면접에서 아쉬웠던/);
+  assert.equal(first.question.basis, '실제 면접에서 받은 질문이에요');
+
+  // 답해 본 질문은 빼고 다음 무리로
+  const answered = [session('s1', '2026-10-18T10:00:00+09:00', [answer(q('x', '왜 우리 회사인가요?')), answer(q('y', '갈등을 풀었던 경험을 말해 주세요.'))], { kind: 'goal', goalId: 'g1' })];
+  assert.equal(dailyQuestion(answered, {}, today, [withOwn]).question.text, '30%는 어떻게 쟀나요?');
+
+  // 보관한 목표의 질문은 내지 않는다
+  const archived = dailyQuestion([], {}, today, [{ ...withOwn, archivedAt: '2026-10-18T00:00:00Z' }]);
+  assert.equal(archived.question.basis, null);
+});
+
+test('이번 주 연습한 날은 월요일부터 세고 지난주와 비교한다', () => {
+  const today = new Date('2026-10-22T12:00:00+09:00'); // 목요일 (10월 19일이 월요일)
+  const at = (day: string) => session(day, `${day}T10:00:00+09:00`, [answer(q(day))]);
+  const sessions = [at('2026-10-19'), at('2026-10-21'), at('2026-10-21'), at('2026-10-14'), session('empty', '2026-10-20T10:00:00+09:00', [])];
+  const w = weekPractice(sessions, today);
+  assert.deepEqual(w.days, [true, false, true, false, false, false, false]);
+  assert.equal(w.thisWeek, 2);
+  assert.equal(w.lastWeek, 1);
+});
+
+test('자소서 예상 질문은 양식에 맞춰 쓴 자소서를 읽고 빈 답은 뺀다', () => {
+  const text = coverLetterText({
+    formRewrite: {
+      items: [
+        { id: 'a', question: '지원 동기', limit: 500, unit: 'withSpaces', text: '숫자로 고치는 일이 좋아서 지원했습니다.', usedFacts: [], missing: '' },
+        { id: 'b', question: '경험', limit: 0, unit: 'withSpaces', text: '  ', usedFacts: [], missing: '' },
+      ],
+      updatedAt: '',
+    },
+  });
+  assert.match(text, /지원 동기\s+숫자로 고치는 일이 좋아서 지원했습니다\./);
+  assert.doesNotMatch(text, /경험/);
 });
