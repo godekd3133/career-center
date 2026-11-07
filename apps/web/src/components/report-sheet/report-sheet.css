@@ -1,0 +1,110 @@
+/* 리포트 공용 틀 (ReportSheet). 화면, 인쇄(window.print), PDF 캡처(.rs-capture) 세 곳에서 같은 모양을 쓴다 */
+.report-sheet { display: flex; flex-direction: column; gap: 14px; margin: 8px 0 24px; }
+.report-sheet .rs-print-only { display: none; }
+
+/* 표지 */
+.rs-cover { position: relative; display: flex; align-items: center; gap: 20px; padding: 28px 28px 24px; border-radius: 28px; background: linear-gradient(155deg, var(--primary-soft), var(--surface) 72%); box-shadow: var(--shadow); overflow: hidden; animation: rs-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+/* 표지 귀퉁이 해. 의사 요소는 PDF 캡처가 다크 색을 읽어 와서 진짜 요소로 둔다 */
+.rs-cover-sun { position: absolute; right: -60px; top: -60px; width: 220px; height: 220px; border-radius: 50%; background: var(--sun-soft); opacity: 0.7; pointer-events: none; }
+.rs-cover-text { position: relative; z-index: 1; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.rs-kicker { align-self: flex-start; font-size: 0.8rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; background: var(--primary-fill); color: #fff; }
+.rs-title { margin: 4px 0 0; font-size: 1.85rem; line-height: 1.25; letter-spacing: -0.03em; }
+.rs-subtitle { margin: 0; font-size: 1.05rem; font-weight: 700; color: var(--ink); }
+.rs-date { margin: 0; font-size: 0.9rem; color: var(--muted); font-weight: 600; }
+.rs-cover-extra { margin-top: 10px; display: flex; flex-direction: column; gap: 8px; }
+.rs-cover-extra > * { margin: 0; }
+.rs-hamster { position: relative; z-index: 1; flex: none; display: grid; place-items: center; animation: rs-bob 3.4s ease-in-out infinite; }
+
+.rs-actions { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; margin: -4px 0 0; }
+.rs-actions .btn { gap: 6px; }
+
+/* 섹션 */
+.rs-body { display: flex; flex-direction: column; gap: 14px; }
+.rs-section { padding: 22px 24px; border-radius: 24px; background: var(--surface); box-shadow: var(--shadow); animation: rs-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.rs-body > :nth-child(2) { animation-delay: 0.05s; }
+.rs-body > :nth-child(3) { animation-delay: 0.1s; }
+.rs-body > :nth-child(n + 4) { animation-delay: 0.15s; }
+.rs-tone-sun { background: linear-gradient(150deg, var(--sun-soft), var(--surface) 70%); box-shadow: inset 0 0 0 2px var(--sun), var(--shadow); }
+.rs-tone-primary { background: linear-gradient(150deg, var(--primary-soft), var(--surface) 70%); }
+.rs-tone-bare { padding: 0; background: none; box-shadow: none; }
+.rs-tone-bare > .rs-section-head { padding: 0 4px; }
+.rs-section-head { display: flex; flex-direction: column; gap: 6px; margin-bottom: 10px; }
+.rs-eyebrow { align-self: flex-start; font-size: 0.78rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
+.rs-tone-sun .rs-eyebrow { background: var(--sun); color: #5a3d00; }
+.rs-tone-primary .rs-eyebrow { background: var(--primary-fill); color: #fff; }
+.rs-section-title { margin: 0; font-size: 1.3rem; line-height: 1.4; }
+.rs-section-body > :first-child { margin-top: 0; }
+.rs-section-body > :last-child { margin-bottom: 0; }
+
+/* 숫자 칸 */
+.rs-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px; animation: rs-rise 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.rs-stat { display: flex; flex-direction: column; padding: 14px 16px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); }
+.rs-stat span { font-size: 0.82rem; font-weight: 800; color: var(--muted); }
+.rs-stat strong { font-size: 1.8rem; font-weight: 900; font-variant-numeric: tabular-nums; line-height: 1.3; }
+.rs-stat small { font-size: 0.82rem; color: var(--muted); font-weight: 700; margin-left: 2px; }
+.rs-stat--big { background: var(--primary-fill); color: #fff; }
+.rs-stat--big span, .rs-stat--big small { color: rgba(255, 255, 255, 0.82); }
+
+/* 섹션 안 접는 묶음. 인쇄와 PDF에서는 펼치고 "더 보기" 줄은 뺀다 */
+.rs-details > summary { margin: 0; }
+.rs-details[open] > summary { margin-bottom: 8px; }
+.rs-capture .rs-details > summary { display: none; }
+
+.rs-footer { text-align: center; font-size: 0.8rem; color: var(--muted); padding: 8px 0 0; }
+
+@keyframes rs-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes rs-bob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+@media (prefers-reduced-motion: reduce) { .rs-cover, .rs-section, .rs-stats, .rs-hamster { animation: none !important; } }
+
+@media (max-width: 640px) {
+  .rs-cover { flex-direction: column-reverse; text-align: center; padding: 24px 18px 22px; gap: 8px; }
+  .rs-kicker, .rs-eyebrow { align-self: center; }
+  .rs-cover-text { align-items: stretch; }
+  .rs-title { font-size: 1.55rem; }
+  .rs-actions { justify-content: center; }
+  .rs-actions .btn { flex: 1; justify-content: center; }
+  .rs-section { padding: 18px 16px; }
+  .rs-tone-bare { padding: 0; }
+  .rs-section-head { text-align: left; }
+}
+
+/* PDF 캡처용 복제본 (exportReport가 붙인다). 종이 폭에 맞춘 고정 폭, 움직임 없음 */
+.report-sheet.rs-capture { width: 720px; max-width: none; margin: 0; padding: 0; gap: 14px; background: #fff; }
+.rs-capture *, .rs-capture *::before, .rs-capture *::after { animation: none !important; transition: none !important; }
+.rs-capture .rs-cover { flex-direction: row; text-align: left; }
+.rs-capture .rs-cover--page { min-height: 1020px; flex-direction: column-reverse; justify-content: center; text-align: center; gap: 28px; }
+.rs-capture .rs-cover--page .rs-kicker { align-self: center; }
+.rs-capture .rs-cover--page .rs-title { font-size: 2.3rem; }
+.rs-capture .rs-section, .rs-capture .rs-stat, .rs-capture .rs-cover { box-shadow: none; border: 1px solid var(--line); }
+.rs-capture .rs-tone-bare { border: 0; }
+.rs-capture .rs-screen-only, .rs-capture button, .rs-capture .btn, .rs-capture .retry { display: none !important; }
+.rs-capture .rs-print-only { display: revert; }
+/* 스크롤하면 나타나는 카드(lib/motion.ts)는 아직 안 본 것도 보이게 */
+.rs-capture .will-reveal { opacity: 1 !important; transform: none !important; }
+.rs-capture .rs-li-num { position: absolute; right: 100%; padding-right: 6px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rs-capture .rs-cover--page .rs-hamster { transform: scale(1.45); margin: 60px 0 40px; }
+
+/* 인쇄: exportReport가 리포트 복제본을 body 바로 아래 #rs-print-root에 넣고 html에 rs-printing을 붙인다 */
+#rs-print-root { display: none; }
+@media print {
+  @page { size: A4; margin: 14mm 12mm; }
+  html.rs-printing body > *:not(#rs-print-root) { display: none !important; }
+  html.rs-printing body { background: #fff !important; }
+  html.rs-printing #rs-print-root { display: block; }
+  #rs-print-root * { animation: none !important; transition: none !important; }
+  #rs-print-root, #rs-print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  #rs-print-root .report-sheet { margin: 0; gap: 10px; }
+  #rs-print-root .rs-cover, #rs-print-root .rs-section, #rs-print-root .rs-stat { box-shadow: none; border: 1px solid var(--line); }
+  #rs-print-root .rs-tone-bare { border: 0; }
+  #rs-print-root .rs-cover--page { break-after: page; min-height: 260mm; flex-direction: column-reverse; justify-content: center; text-align: center; gap: 24px; }
+  #rs-print-root .rs-cover--page .rs-kicker { align-self: center; }
+  #rs-print-root .rs-cover--page .rs-title { font-size: 2.2rem; }
+  #rs-print-root [data-rs-break] { break-before: page; }
+  #rs-print-root .rs-section-head, #rs-print-root .rs-stats { break-inside: avoid; break-after: avoid; }
+  #rs-print-root .rs-section-body > *, #rs-print-root .card { break-inside: avoid; }
+  #rs-print-root .rs-screen-only, #rs-print-root button, #rs-print-root .btn, #rs-print-root .retry { display: none !important; }
+  #rs-print-root .rs-print-only { display: revert; }
+  #rs-print-root .rs-details > summary { display: none; }
+  #rs-print-root .will-reveal { opacity: 1 !important; transform: none !important; }
+  #rs-print-root .rs-cover--page .rs-hamster { transform: scale(1.4); margin: 50px 0 30px; }
+}

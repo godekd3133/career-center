@@ -7,6 +7,9 @@ import type {
   AnswerFeedback,
   AnswerRecord,
   CompanyInsight,
+  FormQuestions,
+  FormRewriteDraft,
+  FormQuestionInput,
   InterviewQuestion,
   InterviewTarget,
   ProviderId,
@@ -14,6 +17,10 @@ import type {
   SessionSummary,
   SpeechMetrics,
   PostingFromImage,
+  RetroAnswer,
+  RetroOutcome,
+  RetroQuestions,
+  RetroReport,
 } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 
@@ -126,6 +133,13 @@ export const api = {
     post<{ text: string; keywords: string[]; usedCards: string[] }>('/api/answer-version', args, signal),
   docFollowUps: (args: { provider: ProviderId; company: string; role: string; docText: string }, signal?: AbortSignal) =>
     post<{ items: { sentence: string; question: string; prepare: string }[]; readiness?: { complete: boolean; note: string; missing: string[] } }>('/api/doc-followups', args, signal),
+  /** 붙여 넣은 양식 글이나 양식 사진(data URL)에서 문항과 글자 수를 나눈다 */
+  formSplit: (args: { provider: ProviderId; text: string; images: string[] }, signal?: AbortSignal) => post<FormQuestions>('/api/form-split', args, signal),
+  /** 내 이력서, 자소서, 경험 카드로 양식 문항마다 답을 쓴다 */
+  formRewrite: (
+    args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; profileDigest: string; pastWriting: string; extraFacts: string; questions: FormQuestionInput[] },
+    signal?: AbortSignal,
+  ) => post<FormRewriteDraft>('/api/form-rewrite', args, signal, LONG_TIMEOUT_MS),
   debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }, signal?: AbortSignal) =>
     post<DebateSetup>('/api/debate/setup', args, signal),
   debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }, signal?: AbortSignal) =>
@@ -153,4 +167,9 @@ export const api = {
     post<{ followUpQuestion: string | null }>('/api/follow-up', args, signal),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
+  /** 지원 돌아보기: 앱 기록을 보고 햄스터가 물을 질문을 고른다 */
+  retroQuestions: (args: { provider: ProviderId; outcome: RetroOutcome; digest: string }, signal?: AbortSignal) => post<RetroQuestions>('/api/retro/questions', args, signal),
+  /** 지원 돌아보기 리포트. real은 실제 전형에서 있었던 말(복기 질문, 메모) */
+  retroReport: (args: { provider: ProviderId; outcome: RetroOutcome; digest: string; company: string; role: string; answers: RetroAnswer[]; real: string[] }, signal?: AbortSignal) =>
+    post<RetroReport>('/api/retro/report', args, signal, LONG_TIMEOUT_MS),
 };

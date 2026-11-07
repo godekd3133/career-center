@@ -36,7 +36,7 @@ export function useStartPractice() {
 /** 연습 탭: 회사와 상관없이 면접 말하기를 다지는 곳. 인적성은 그 아래에 둔다 */
 export function PracticeHub() {
   const j = useJourney();
-  const daily = dailyQuestion(j.sessions, j.weakness);
+  const daily = dailyQuestion(j.sessions, j.weakness, new Date(), j.goals);
   const doneToday = dailyDoneToday(j.sessions);
   const streak = dailyStreak(j.sessions);
   const start = useStartPractice();
@@ -246,7 +246,7 @@ export function PacePage() {
             <button className="btn btn--sm" onClick={startRec}>
               다시 시도하기
             </button>
-            <button className="btn btn--primary btn--sm" onClick={() => startPractice([dailyQuestion(j.sessions, j.weakness).question], '오늘의 3분 면접', 'daily')}>
+            <button className="btn btn--primary btn--sm" onClick={() => startPractice([dailyQuestion(j.sessions, j.weakness, new Date(), j.goals).question], '오늘의 3분 면접', 'daily')}>
               글로 3분 면접 보기
             </button>
           </div>

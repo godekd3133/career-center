@@ -263,6 +263,8 @@ details summary { cursor: pointer; font-weight: 800; margin: 8px 0; color: var(-
 .score-card.big span { color: inherit; opacity: 0.85; }
 .score-card.big strong { font-size: 2.6rem; }
 .priorities li { margin: 8px 0; font-weight: 700; }
+.verdict-reasons { margin: 12px 0; padding-left: 20px; }
+.verdict-reasons li { margin: 6px 0; line-height: 1.55; }
 .traits { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .traits li { display: flex; gap: 8px; align-items: flex-start; }
 .transcript { margin: 12px 0; padding: 14px 18px; background: var(--surface-2); border-radius: 18px; }
@@ -1458,6 +1460,13 @@ details[open] > summary .posting-chev { transform: rotate(180deg); }
 .posting-box .posting-text { max-height: 280px; overflow: auto; }
 .posting-box textarea, .known-qs textarea { width: 100%; margin-bottom: 8px; }
 .posting-box .note { margin: 10px 0 0; }
+.cover-letter { display: flex; flex-direction: column; gap: 10px; }
+.cover-letter .version { display: flex; flex-direction: column; gap: 6px; }
+.cover-letter .version .row { margin: 0; }
+.cover-q { line-height: 1.45; }
+.cover-ask textarea { margin-bottom: 6px; }
+.cover-limit { max-width: 220px; }
+.cover-over { color: var(--red); font-weight: 700; }
 .strength-line { display: flex; align-items: center; gap: 6px; background: var(--mint-soft); border-radius: 14px; padding: 10px 12px; margin: 0 0 10px; font-weight: 800; }
 .strength-line svg { flex: none; color: var(--mint-dark); }
 .gap-empty { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
@@ -1526,3 +1535,27 @@ details[open] > summary .posting-chev { transform: rotate(180deg); }
 .mock-plan { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; margin: 4px 0 12px; background: var(--surface-2); border-radius: 16px; }
 .mock-plan-title { font-size: 1.02rem; }
 .mock-edit { margin-bottom: 12px; }
+
+/* 오늘 화면: 이번 주 연습한 날 */
+.week-row { display: flex; flex-direction: column; gap: 6px; margin: 4px 0 12px; }
+.week-dots { display: flex; gap: 6px; }
+.week-dot { flex: 1; max-width: 40px; aspect-ratio: 1; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--muted); font-size: 12px; font-weight: 700; }
+.week-dot.on { background: var(--primary-fill); color: var(--on-primary); }
+.week-dot.is-today:not(.on) { box-shadow: inset 0 0 0 2px var(--primary); color: var(--ink); }
+.week-row p { margin: 0; }
+
+/* 보고서: 3분 면접 뒤 매일 알림 권하기 */
+.daily-nudge { display: flex; gap: 12px; align-items: flex-start; }
+.daily-nudge > svg { flex: none; color: var(--primary); margin-top: 2px; }
+.daily-nudge strong { display: block; }
+.daily-nudge p { margin: 2px 0 8px; }
+
+/* 설정: 면접관 목소리 들어 보기 */
+.voice-list { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.voice-list p { margin: 0 0 2px; }
+.voice-row { display: flex; justify-content: space-between; align-items: center; width: 100%; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); border: 0; font: inherit; font-weight: 700; color: var(--ink); cursor: pointer; text-align: left; }
+.voice-row[aria-pressed='true'] { background: var(--primary-soft); }
+/* 결과 화면 안의 경험치 게이지: 무대 밖이라 가운데가 아닌 왼쪽 정렬 */
+.xp.xp--report { align-items: flex-start; margin-top: 14px; }
+.xp.xp--report .xp-row { background: var(--surface-2); box-shadow: none; }
+.xp.xp--report .xp-next { padding: 0 4px; background: none; box-shadow: none; color: var(--muted); }

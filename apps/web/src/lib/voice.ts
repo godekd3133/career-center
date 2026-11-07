@@ -2,11 +2,11 @@ import type { PauseSpan, TimedSegment } from '@cc/core';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
- * 서버에 음성 API 키가 있으면 최신 모델(ElevenLabs, OpenAI)을 쓰고, 없으면 브라우저 음성으로 돌아간다.
+ * 서버에 음성 API 키가 있으면 최신 모델(ElevenLabs, OpenAI, OpenRouter)을 쓰고, 없으면 브라우저 음성으로 돌아간다.
  */
 
 export interface VoiceStatus {
-  tts: 'elevenlabs' | 'openai' | 'browser';
+  tts: 'elevenlabs' | 'openai' | 'openrouter' | 'browser';
   stt: 'elevenlabs' | 'openai' | 'browser';
 }
 
@@ -52,6 +52,31 @@ function speakBrowser(text: string, voice = 0): Promise<void> {
     window.speechSynthesis.speak(u);
     window.setTimeout(resolve, Math.max(4000, text.length * 220));
   });
+}
+
+/**
+ * 다음에 읽을 문장을 미리 만들어 둔다 (서버가 캐시해서 실제로 읽을 때 기다리지 않는다).
+ * 구글 목소리는 만드는 데 10초 안팎 걸려서, 지금 질문에 답하는 동안 다음 질문을 준비한다.
+ */
+const prefetched = new Set<string>();
+export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<void> {
+  const key = `${style}|${voice}|${text}`;
+  if (!text || prefetched.has(key)) return;
+  prefetched.add(key);
+  const status = await voiceStatus();
+  if (status.tts === 'browser') return;
+  fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice }) }).catch(() => prefetched.delete(key));
+}
+
+/** 다대일 면접에서 질문한 면접관마다 다른 목소리 번호. 처음 나온 면접관이 0번, 꼬리질문은 앞 질문의 면접관 목소리 */
+export function askerVoice(questions: { askedBy: string | null }[], index: number): number {
+  const askers: string[] = [];
+  for (const q of questions) if (q.askedBy && !askers.includes(q.askedBy)) askers.push(q.askedBy);
+  for (let i = index; i >= 0; i--) {
+    const who = questions[i]?.askedBy;
+    if (who) return askers.indexOf(who);
+  }
+  return 0;
 }
 
 export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<void> {

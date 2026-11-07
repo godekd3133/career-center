@@ -1,0 +1,60 @@
+/* 이번 지원 돌아보기: 대화와 리포트 */
+
+.retro-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 12px 0 24px; }
+.retro-hero h1 { margin: 4px 0 0; }
+.retro-hamster { animation: retro-rise 0.7s cubic-bezier(0.25, 1.4, 0.5, 1) both; }
+.retro-lead { font-weight: 700; font-size: 1.05rem; line-height: 1.55; max-width: 420px; margin: 0; animation: retro-fade 0.6s ease both 0.25s; }
+.retro-hero .muted { animation: retro-fade 0.6s ease both 0.4s; }
+.retro-start { min-width: 220px; margin-top: 8px; animation: retro-fade 0.6s ease both 0.55s; }
+.retro-thinking { display: flex; align-items: center; gap: 10px; padding: 12px 0; }
+
+.retro-progress { display: flex; gap: 6px; margin: 4px 0 8px; }
+.retro-progress span { flex: 1; height: 6px; border-radius: 999px; background: var(--line); transition: background 0.4s ease; }
+.retro-progress span.done { background: var(--primary); }
+.retro-progress span.now { background: var(--primary-soft); }
+
+.retro-turn { display: flex; flex-direction: column; gap: 12px; animation: retro-fade 0.45s ease both; }
+.retro-skip { align-self: center; margin-top: 6px; }
+.retro-page .composer { display: flex; flex-direction: column; }
+.retro-make { width: 100%; }
+
+.retro-headline { font-weight: 800; font-size: 1.1rem; line-height: 1.5; margin: 0; }
+
+.retro-timeline { list-style: none; margin: 0; padding: 0; position: relative; }
+.retro-timeline::before { content: ''; position: absolute; left: 7px; top: 8px; bottom: 8px; width: 2px; background: var(--line); }
+.retro-timeline li { position: relative; display: flex; gap: 14px; padding: 6px 0 10px; }
+.retro-timeline strong { display: block; }
+.retro-timeline p { margin: 2px 0 0; }
+.rt-dot { flex: none; width: 16px; height: 16px; margin-top: 4px; border-radius: 50%; background: var(--surface); border: 3px solid var(--primary); position: relative; z-index: 1; }
+.rt-round .rt-dot { background: var(--primary); }
+.rt-meta { display: flex; gap: 8px; align-items: center; }
+.rt-kind { font-size: 0.78rem; font-weight: 800; color: var(--primary-ink); background: var(--primary-soft); border-radius: 999px; padding: 1px 8px; }
+
+.retro-gap-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.retro-gap-cols p { margin: 4px 0 0; }
+.retro-lesson { margin: 12px 0 0; padding-top: 10px; border-top: 2px dashed var(--line); font-weight: 700; }
+.retro-worked ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 6px; }
+@media (max-width: 520px) { .retro-gap-cols { grid-template-columns: 1fr; } }
+
+.retro-takeaways { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.retro-takeaways li { display: flex; gap: 12px; align-items: flex-start; }
+.retro-takeaways p { margin: 4px 0 0; }
+.retro-num { flex: none; width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; background: var(--sun); color: var(--ink); }
+
+.retro-next { list-style: none; margin: 0 0 14px; padding: 0; display: grid; gap: 12px; }
+.retro-next li { padding: 12px 14px; border: 2px solid var(--line); border-radius: 18px; }
+.retro-next p { margin: 4px 0 8px; }
+
+.retro-closing { display: flex; align-items: center; gap: 14px; }
+.retro-closing p { margin: 0; font-weight: 700; font-size: 1.05rem; }
+.retro-foot { margin-top: 16px; }
+
+/* 결과 기록 화면의 돌아보기 버튼 */
+.retro-cta { display: flex; align-items: center; gap: 12px; margin-top: 10px; padding: 12px 14px; border-radius: 18px; background: var(--primary-soft); animation: retro-fade 0.5s ease both; }
+.retro-cta p { margin: 0; flex: 1; font-weight: 700; }
+
+@keyframes retro-rise { from { opacity: 0; transform: translateY(18px) scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes retro-fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .retro-hamster, .retro-lead, .retro-hero .muted, .retro-start, .retro-turn, .retro-cta { animation: none; }
+}

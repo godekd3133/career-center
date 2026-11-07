@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
-import { ANSWER_KIND, digestProfile, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
+import { ANSWER_KIND, coverLetterText, digestProfile, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -11,8 +11,8 @@ import { useBusy } from '../lib/useBusy.ts';
 type Mode = 'mock' | 'answers' | 'doc';
 
 /** 목표 ④ 면접 연습: 모의면접, 내 답변 만들기, 자소서에서 나올 질문 */
-export function PracticeArea({ goal, update, makeTarget }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
-  const [mode, setMode] = useState<Mode>('mock');
+export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget; start?: string }) {
+  const [mode, setMode] = useState<Mode>(start === 'answers' || start === 'doc' ? start : 'mock');
   if (!goal.research) return <p className="muted">회사부터 알아보면 이 회사 질문으로 연습할 수 있어요.</p>;
   return (
     <>
@@ -273,7 +273,8 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
   const [settings] = useSettings();
   const j = useJourney();
   const { busy, error, run, cancel } = useBusy();
-  const doc = [j.profile.resumeText, j.profile.portfolioText].filter(Boolean).join('\n\n');
+  // 이 공고용 자소서를 먼저 읽고, 이력서와 포트폴리오를 함께 본다
+  const doc = [coverLetterText(goal), j.profile.resumeText, j.profile.portfolioText].filter(Boolean).join('\n\n');
   const list = goal.docFollowUps ?? [];
   // 질문을 뽑을 때 AI가 함께 본 완성도. 그 뒤로 서류가 바뀌었으면 지난 판단은 보여 주지 않는다
   const readiness = goal.docReadiness?.docKey === docKey(doc) ? goal.docReadiness : undefined;
@@ -309,10 +310,13 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
       <div className="empty-mini">
         <FileText size={28} />
         <p>이력서나 자기소개서를 넣으면, 면접관이 문장마다 물어볼 질문을 미리 보여 드려요.</p>
-        <p className="small">아직 서류가 없다면 이야기를 나누면서 함께 채워요.</p>
+        <p className="small">아직 서류가 없다면 내 경험 카드로 이 공고 양식에 맞춘 자소서부터 써 봐요.</p>
         <div className="row">
-          {toChat(true)}
-          <a className="btn btn--sm" href="#/me/profile">
+          <a className="btn btn--sm btn--primary" href={`#/goal/${goal.id}/form`}>
+            자소서 쓰기
+          </a>
+          {toChat(false)}
+          <a className="btn btn--sm" href="#/me/profile/docs">
             서류 넣으러 가기
           </a>
         </div>

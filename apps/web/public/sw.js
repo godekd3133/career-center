@@ -35,7 +35,8 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          if (res.ok) {
+          // 앱 셸만 저장한다 (privacy.html 같은 다른 페이지가 셸 자리를 덮지 않게)
+          if (res.ok && (url.pathname === '/' || url.pathname === '/index.html')) {
             const copy = res.clone();
             caches.open(SHELL).then((c) => c.put('/index.html', copy));
           }

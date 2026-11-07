@@ -52,6 +52,8 @@ const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
 const ReportPage = page(() => import('./pages/Report.tsx'), 'ReportPage');
 const AptitudePage = page(() => import('./pages/Aptitude.tsx'), 'AptitudePage');
 const PersonalityPage = page(() => import('./pages/Personality.tsx'), 'PersonalityPage');
+const LegalPage = page(() => import('./pages/Legal.tsx'), 'LegalPage');
+const RetroPage = page(() => import('./pages/retro/RetroPage.tsx'), 'RetroPage');
 
 /** 최상위 탭은 4개로 고정한다 (docs/UX.md) */
 const TABS = [
@@ -68,6 +70,7 @@ const TITLES: Record<string, string> = {
   goal: '목표',
   'goal/new': '새 목표',
   report: '모의면접 결과',
+  retro: '이번 지원 돌아보기',
   practice: '연습',
   'practice/personality': '인성검사',
   'practice/aptitude': '적성검사',
@@ -81,15 +84,17 @@ const TITLES: Record<string, string> = {
   'me/profile': '내 정보와 서류',
   'me/settings': '설정',
   'me/plan': '구독',
+  'legal/privacy': '개인정보처리방침',
+  'legal/terms': '이용약관',
   jobs: '채용공고',
   inbox: '알림함',
 };
 
 /** 경로가 어느 탭에 속하는지 */
 function tabOf(page: string): string {
-  if (page === 'goals' || page === 'goal' || page === 'report' || page === 'jobs') return 'goals';
+  if (page === 'goals' || page === 'goal' || page === 'report' || page === 'jobs' || page === 'retro') return 'goals';
   if (page === 'practice') return 'practice';
-  if (page === 'me') return 'me';
+  if (page === 'me' || page === 'legal') return 'me';
   if (page === 'inbox') return '';
   return 'today';
 }
@@ -120,7 +125,7 @@ export function App() {
   // 예전부터 쓰던 사람(목표, 면접 기록, 경험 카드, 이력서가 있으면)은 그대로 둔다
   const fresh = !settings.onboarded && goals.length === 0 && sessions.length === 0 && profile.experiences.length === 0 && !profile.resumeText;
   useEffect(() => {
-    if (!fresh || page === 'start') return;
+    if (!fresh || page === 'start' || page === 'legal') return;
     // 링크로 처음 들어왔으면 그 주소를 기억했다가 시작 흐름을 마치면 보낸다
     rememberRoute([page, ...params].join('/'));
     go('start');
@@ -148,7 +153,7 @@ export function App() {
       body = <GoalsPage />;
       break;
     case 'goal':
-      body = params[0] === 'new' ? <GoalNewPage /> : <GoalPage goalId={params[0]} />;
+      body = params[0] === 'new' ? <GoalNewPage /> : <GoalPage key={params.join('/')} goalId={params[0]} stage={params[1]} tab={params[2]} />;
       break;
     case 'interview':
       body = <InterviewPage sessionId={params[0]} />;
@@ -168,6 +173,9 @@ export function App() {
     case 'report':
       body = <ReportPage sessionId={params[0]} />;
       break;
+    case 'retro':
+      body = <RetroPage goalId={params[0]} />;
+      break;
     case 'practice':
       body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : <PracticeHub />;
       break;
@@ -182,6 +190,9 @@ export function App() {
         params[0] === 'settings' ? <SettingsPage /> :
         params[0] === 'plan' ? <PlanPage /> :
         <MePage />;
+      break;
+    case 'legal':
+      body = <LegalPage doc={params[0]} />;
       break;
     case 'home':
     case 'today':

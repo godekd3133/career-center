@@ -12,6 +12,38 @@ import { useEffect, useState } from 'react';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 
+const SAMPLE_LINE = '안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.';
+
+/** 면접관마다 목소리가 달라요. 하나씩 눌러 들어 본다 */
+const INTERVIEWERS: { label: string; style: 'warm' | 'deep' | 'poker'; voice: number; line: string }[] = [
+  { label: '다정한 면접관', style: 'warm', voice: 0, line: SAMPLE_LINE },
+  { label: '꼬리를 무는 면접관', style: 'deep', voice: 0, line: '방금 말씀하신 부분에서 직접 하신 일은 정확히 어디까지인가요?' },
+  { label: '무표정한 면접관', style: 'poker', voice: 0, line: '네. 다음 질문입니다. 본인의 약점을 하나만 말씀해 주세요.' },
+  { label: '다대일 면접 두 번째 면접관', style: 'warm', voice: 1, line: '저도 하나 여쭤볼게요. 팀에서 의견이 갈렸을 때 어떻게 정리하셨나요?' },
+  { label: '다대일 면접 세 번째 면접관', style: 'warm', voice: 2, line: '마지막으로, 입사하면 처음 석 달 동안 무엇을 해 보고 싶으세요?' },
+];
+
+function InterviewerVoices() {
+  const [playing, setPlaying] = useState<number | null>(null);
+  const play = async (i: number) => {
+    setPlaying(i);
+    const v = INTERVIEWERS[i];
+    await speak(v.line, v.style, v.voice);
+    setPlaying((p) => (p === i ? null : p));
+  };
+  return (
+    <div className="voice-list">
+      <p className="small muted">면접관마다 목소리가 달라요. 처음 들을 때는 목소리를 만드느라 몇 초 걸려요.</p>
+      {INTERVIEWERS.map((v, i) => (
+        <button key={v.label} className="voice-row" onClick={() => void play(i)} aria-pressed={playing === i}>
+          <span>{v.label}</span>
+          <span className="small muted">{playing === i ? '듣는 중' : '들어 보기'}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function SettingsPage() {
   const [settings, setSettings] = useSettings();
   const [theme, setThemeState] = useState<Theme>(readTheme());
@@ -113,6 +145,13 @@ export function SettingsPage() {
         <p className="muted">면접 질문을 만들고 답변을 봐 줄 AI를 골라요. 쓰고 있는 Claude나 ChatGPT 구독이 있으면 그걸로 더 자세히 봐 드려요.</p>
         <ProviderPicker value={settings.provider} onChange={(provider) => setSettings({ ...settings, provider, providerChosen: true })} />
         {settings.provider === 'anthropic-api' && <PlanBox />}
+        {settings.provider === 'demo' ? (
+          <p className="muted small">지금은 AI 없이 쓰고 있어요. 위에서 AI를 고르면 다시 쓸 수 있어요.</p>
+        ) : (
+          <button className="link-btn small" onClick={() => setSettings({ ...settings, provider: 'demo', providerChosen: true })}>
+            AI 없이 쓰기
+          </button>
+        )}
         <a className="small" href="#/me/plan">커리어센터 구독 알아보기</a>
       </section>
       <section className="card stack">
@@ -168,10 +207,13 @@ export function SettingsPage() {
             </p>
             {voice?.stt === 'browser' && !speechRecognitionSupported() && <p className="muted small">이 브라우저는 받아쓰기가 안 돼요. Chrome, Edge, Safari에서 열어 주세요.</p>}
           </div>
-          <button className="btn btn--sm" onClick={() => speak('안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.')}>
-            목소리 들어 보기
-          </button>
+          {(!voice || voice.tts === 'browser') && (
+            <button className="btn btn--sm" onClick={() => speak(SAMPLE_LINE)}>
+              목소리 들어 보기
+            </button>
+          )}
         </div>
+        {voice && voice.tts !== 'browser' && <InterviewerVoices />}
       </section>
       <section className="card stack">
         <h2>알림</h2>
@@ -248,6 +290,11 @@ export function SettingsPage() {
           </p>
         )}
         {persist === 'kept' && <p className="muted small">이 브라우저가 기록을 함부로 지우지 않게 해 뒀어요.</p>}
+      </section>
+      <section className="card stack">
+        <h2>약관과 정책</h2>
+        <a href="#/legal/privacy">개인정보처리방침</a>
+        <a href="#/legal/terms">이용약관</a>
       </section>
     </div>
   );
