@@ -5,21 +5,22 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { DeepSeekProvider } from './providers/deepseek-api.ts';
 import { OpenRouterProvider } from './providers/openrouter-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
 import { companyChecked, logoFor } from './logos.ts';
-import { cleanFeedback, cleanSummary } from './postprocess.ts';
+import { cleanFeedback, cleanFormQuestions, cleanFormRewrite, cleanInsight, cleanQuestions, cleanRoadmap, cleanSummary } from './postprocess.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
-import { answerVersionPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
+import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
+import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
 const providers: Record<Exclude<ProviderId, 'demo'>, AIProvider> = {
   'claude-subscription': new ClaudeSubscriptionProvider(),
@@ -48,6 +49,8 @@ if (process.env.CC_TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.
 // DNS 리바인딩 대비: 루프백 이름과 CC_ALLOWED_HOSTS에 적은 이름으로 온 요청만 받는다
 app.use(hostGuard);
 app.use('/api/sync', express.json({ limit: '9mb' }));
+// 양식 사진을 함께 받는다
+app.use('/api/form-split', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '2mb' }));
 
 // 모바일 앱(capacitor://localhost 등)처럼 다른 주소에서 부를 때 허용할 주소. 쉼표로 여러 개
@@ -140,7 +143,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -205,7 +208,7 @@ app.post(
       web: status.webResearch,
       input: b,
     });
-    return insight;
+    return cleanInsight(insight);
   }),
 );
 
@@ -220,7 +223,7 @@ app.post(
       input: b,
     });
     // id는 서버에서 다시 매겨 중복을 막는다
-    return { questions: out.questions.map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) })) };
+    return { questions: cleanQuestions(out.questions, b.insight).map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) })) };
   }),
 );
 
@@ -315,7 +318,7 @@ app.post(
       cards: z.array(z.object({ title: z.string().max(200), summary: z.string().max(2000) })).max(100),
       weaknesses: z.array(z.string().max(200)).max(10).default([]),
     }),
-    (b, p) => p.run({ kind: 'roadmap', system: SYSTEM_COACH, prompt: roadmapPrompt(b), schema: RoadmapPlan, input: b }),
+    async (b, p) => cleanRoadmap(await p.run({ kind: 'roadmap', system: SYSTEM_COACH, prompt: roadmapPrompt(b), schema: RoadmapPlan, input: b }), b.goal.postingText),
   ),
 );
 
@@ -368,6 +371,83 @@ app.post(
   ),
 );
 
+// ───────── 양식 맞춤 다시 쓰기 ─────────
+const FormImage = z.string().max(4_000_000).regex(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/);
+const CharUnitSchema = z.enum(['withSpaces', 'withoutSpaces']);
+
+// 붙여 넣은 양식 글이나 양식 사진에서 문항과 글자 수를 나눈다
+app.post(
+  '/api/form-split',
+  route(
+    z
+      .object({ provider: ProviderIdSchema, text: z.string().max(30000).default(''), images: z.array(FormImage).max(4).default([]) })
+      .refine((b) => b.text.trim().length >= 5 || b.images.length > 0, '양식 글이나 사진을 넣어 주세요.'),
+    async (b, p) => {
+      const decoded = b.images.map((u) => {
+        const [, mediaType, data] = u.match(/^data:(image\/\w+);base64,(.*)$/)!;
+        return { data: Buffer.from(data, 'base64'), mediaType };
+      });
+      const images = (await Promise.all(decoded.map(sliceTall))).flat().slice(0, 10);
+      const r = await p.run({ kind: 'formSplit', system: SYSTEM_COACH, prompt: formSplitPrompt({ text: b.text, hasImages: images.length > 0 }), schema: FormQuestions, images: images.length ? images : undefined, input: { text: b.text } });
+      return cleanFormQuestions(r);
+    },
+  ),
+);
+
+// 내 이력서, 자소서, 경험 카드로 양식 문항마다 답을 쓴다. 자료에 없는 숫자나 성과는 후처리로 거른다
+app.post(
+  '/api/form-rewrite',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      traits: z.string().max(4000).default(''),
+      profileDigest: z.string().max(60000).default(''),
+      pastWriting: z.string().max(40000).default(''),
+      extraFacts: z.string().max(6000).default(''),
+      questions: z.array(z.object({ question: z.string().min(2).max(1000), limit: z.number().int().min(0).max(5000).default(0), unit: CharUnitSchema.default('withSpaces') })).min(1).max(10),
+    }),
+    async (b, p) => {
+      const draft = await p.run({ kind: 'formRewrite', system: SYSTEM_COACH, prompt: formRewritePrompt(b), schema: FormRewriteDraft, input: b });
+      // 공고에 적힌 숫자(경력 3년 이상 등)는 지원자의 사실이 아니라서 넣지 않는다
+      const source = [b.profileDigest, b.pastWriting, b.extraFacts, ...b.questions.map((q) => q.question)].join('\n');
+      return cleanFormRewrite(draft, b.questions, source);
+    },
+  ),
+);
+
+// ───────── 지원 돌아보기 (프롬프트와 다듬기는 retro.ts) ─────────
+// ChatGPT 구독은 테스트 전용이라 리포트 생성에는 쓰지 않는다
+const RetroProvider = ProviderIdSchema.refine((id) => id !== 'chatgpt-subscription', '돌아보기는 ChatGPT로 만들 수 없어요. 설정에서 다른 AI를 골라 주세요.');
+const RetroBase = { provider: RetroProvider, outcome: z.enum(['pass', 'fail']), digest: z.string().min(1).max(20000) };
+
+app.post(
+  '/api/retro/questions',
+  route(z.object(RetroBase), async (b, p) =>
+    cleanRetroQuestions(await p.run({ kind: 'retroQuestions', system: SYSTEM_RETRO, prompt: retroQuestionsPrompt(b), schema: RetroQuestions, input: b })),
+  ),
+);
+app.post(
+  '/api/retro/report',
+  route(
+    z.object({
+      ...RetroBase,
+      company: z.string().max(200),
+      role: z.string().max(200),
+      answers: z.array(z.object({ question: z.string().max(300), answer: z.string().max(2000) })).max(6),
+      /** 실제 전형에서 있었던 일 (복기 질문과 메모). 지어낸 차이를 걸러 낼 때 쓴다 */
+      real: z.array(z.string().max(2000)).max(80).default([]),
+    }),
+    async (b, p) =>
+      cleanRetroReport(
+        await p.run({ kind: 'retroReport', system: SYSTEM_RETRO, prompt: retroReportPrompt(b), schema: RetroReport, input: b }),
+        [...b.real, ...b.answers.map((a) => a.answer)].join('\n'),
+      ),
+  ),
+);
+
 // ───────── 토론 면접 ─────────
 const Setup = z.object({ topic: z.string().max(400), background: z.string().max(1000), participants: z.array(z.object({ name: z.string().max(40), stance: z.string().max(300), personality: z.string().max(200) })).max(4) });
 const History = z.array(z.object({ speaker: z.string().max(40), text: z.string().max(3000) })).max(40);
@@ -398,7 +478,8 @@ app.post('/api/voice/tts', async (req, res, next) => {
   try {
     const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm'), voice: z.number().int().min(0).max(3).default(0) }).parse(req.body);
     const audio = await synthesize(body.text, body.style, body.voice);
-    res.set('content-type', 'audio/mpeg').set('cache-control', 'private, max-age=86400').send(audio);
+    // OpenRouter 목소리는 WAV, 나머지는 mp3
+    res.set('content-type', audio.subarray(0, 4).toString() === 'RIFF' ? 'audio/wav' : 'audio/mpeg').set('cache-control', 'private, max-age=86400').send(audio);
   } catch (err) {
     next(err);
   }

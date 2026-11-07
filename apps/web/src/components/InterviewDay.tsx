@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
+import { FINAL_ROUND, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -9,6 +9,7 @@ import { go } from '../lib/router.ts';
 import { Coach } from './Character.tsx';
 import { InlineWaiting } from './Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
+import { RetroCta } from '../pages/retro/RetroCta.tsx';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
@@ -243,6 +244,8 @@ function readDraft(key: string): { draft: Debrief; lines: string } | null {
   }
 }
 
+const isFinalPass = (d: Debrief) => d.outcome === 'pass' && (d.final || d.round === FINAL_ROUND);
+
 const emptyDebrief = (): Debrief => ({ id: uid(), date: localDay(), round: '1차 면접', questions: [], outcome: 'waiting', note: '' });
 
 function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
@@ -403,9 +406,9 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
               <Coach pose="cheer" size={64} />
               <div>
                 <p>
-                  축하해요! 다음 전형도 같은 방법으로 준비해 봐요. 다음 면접을 보고 오면 여기서 다시 복기할 수 있어요.
+                  {isFinalPass(d) ? `최종 합격 축하해요! ${goal.company}까지 오는 길, 정말 멋졌어요.` : '축하해요! 다음 전형도 같은 방법으로 준비해 봐요. 다음 면접을 보고 오면 여기서 다시 복기할 수 있어요.'}
                 </p>
-                {i === 0 && (!goal.interviewDate || goal.interviewDate <= d.date) && (
+                {i === 0 && !isFinalPass(d) && (!goal.interviewDate || goal.interviewDate <= d.date) && (
                   <button className="btn btn--primary btn--sm" onClick={() => focusDate(goal.id)}>
                     다음 전형 날짜 넣기
                   </button>
@@ -415,6 +418,7 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
           )}
           {d.outcome === 'fail' && <Recovery goal={goal} hasRetry={retry.length > 0} onRetry={practiceRetry} />}
           {d.outcome === 'fail' && i === 0 && <AskArchive goal={goal} update={update} />}
+          <RetroCta goal={goal} debrief={d} update={update} />
         </div>
       ))}
       {retry.length > 0 && (

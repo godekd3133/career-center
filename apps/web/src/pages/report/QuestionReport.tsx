@@ -1,0 +1,348 @@
+import { Mic, RotateCcw, Square, Timer } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { analyzeSpeech, deliveryCounts, digestProfile, fillersCount, markWritingHabits, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { api } from '../../lib/api.ts';
+import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
+import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
+import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
+import { transcribeAnswer } from '../../lib/voice.ts';
+
+export const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
+
+function highlightWritten(text: string) {
+  return markWritingHabits(text).map((s, i) => (s.kind === 'filler' ? <mark key={i}>{s.text}</mark> : s.kind === 'hedge' ? <mark key={i} className="hedge">{s.text}</mark> : s.text));
+}
+
+function WrittenChips({ text }: { text: string }) {
+  const h = writingHabits(text);
+  return (
+    <div className="chips">
+      <span className="chip static">글로 답했어요</span>
+      <span className={`chip static ${h.fillerTotal >= 2 ? 'warn' : ''}`}>군말 {h.fillerTotal}번</span>
+      <span className={`chip static ${h.hedgeCount >= 2 ? 'warn' : ''}`}>흐린 말끝 {h.hedgeCount}번</span>
+      <span className={`chip static ${h.hasResult ? '' : 'warn'}`}>{h.hasResult ? '결과 문장 있어요' : '결과 문장 없어요'}</span>
+    </div>
+  );
+}
+
+function highlight(text: string, m: SpeechMetrics) {
+  // 말한 그대로 받아 적은 답변만 칠한다. 지시어 "그, 저"는 뒤에 끊김(쉼표, 말줄임)이 있을 때만
+  if (m.wordsMeasured === false) return text;
+  const words = new Set(m.fillers.map((f) => f.word));
+  const isFiller = (tok: string) => {
+    const w = tok.replace(/[.,…]+$/, '');
+    if (w === '그' || w === '저') return words.has(w) && /[,…]$/.test(tok);
+    return words.has(w) || /^(으*음+|어+|아{2,})$/.test(tok);
+  };
+  return text.split(/(\s+)/).map((tok, i) => (isFiller(tok) ? <mark key={i}>{tok}</mark> : tok));
+}
+
+function MetricChips({ m }: { m: SpeechMetrics }) {
+  return (
+    <div className="chips">
+      <span className={`chip static ${m.timeStatus !== 'ok' ? 'warn' : ''}`}>
+        <Timer size={13} /> {m.durationSec}초 / {m.timeLimitSec}초{m.timeStatus === 'over' ? ` (+${m.overBySec})` : m.timeStatus === 'too-short' ? ' (짧음)' : ''}
+      </span>
+      {m.wordsMeasured === false ? (
+        <span className="chip static" title="기기 받아쓰기는 '음, 어'와 더듬은 말을 지워서, 말버릇과 되풀이는 세지 않았어요">
+          말버릇은 세지 않았어요
+        </span>
+      ) : (
+        <>
+          <span className={`chip static ${m.fillerPerMin >= 3 ? 'warn' : ''}`}>말버릇 {m.fillerTotal}번</span>
+          <span className={`chip static ${m.repetitions.length ? 'warn' : ''}`}>반복 {m.repetitions.length}</span>
+        </>
+      )}
+      <span className={`chip static ${m.longPauses ? 'warn' : ''}`}>끊김 {m.longPauses}</span>
+      <span className={`chip static ${m.paceStatus !== 'ok' ? 'warn' : ''}`}>
+        속도 {m.syllablesPerMin}음절/분{m.paceStatus === 'fast' ? ' 빠름' : m.paceStatus === 'slow' ? ' 느림' : ''}
+      </span>
+      <span className="chip static">전달력 {m.measured === false ? '-' : m.deliveryScore}</span>
+    </div>
+  );
+}
+
+export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void }) {
+  const a = attempts[attempts.length - 1];
+  const firstTry = attempts[0];
+  const fb = a.feedback;
+  const [retrying, setRetrying] = useState(false);
+  return (
+    <section className="card qreport">
+      <div className="q-meta">
+        Q{n}
+        {a.question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
+        {attempts.length > 1 && <span className="badge badge--ok">{attempts.length}번째 시도</span>}
+      </div>
+      <h3 className="q-text-sm">{a.question.text}</h3>
+      {a.question.basis && <p className="basis small">{a.question.basis}</p>}
+      <p className="muted small">의도: {a.question.intent}</p>
+      {a.typed ? <WrittenChips text={a.transcript} /> : <MetricChips m={a.metrics} />}
+      {attempts.length > 1 && <Compare before={firstTry} after={a} />}
+      <blockquote className="transcript">
+        {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}
+      </blockquote>
+      {!a.typed && a.metrics.notes.length > 0 && (
+        <ul className="notes">
+          {a.metrics.notes.map((x) => (
+            <li key={x}>{x}</li>
+          ))}
+        </ul>
+      )}
+      {a.feedbackError && <div className="alert">이 답변은 평가하지 못했어요. {a.feedbackError}</div>}
+      {fb && (
+        <div className="feedback">
+          <div className="mini-scores">
+            <span>내용 {fb.contentScore}</span>
+            {/* 글 답변에는 소리가 없어 전달 점수를 보여 주지 않는다 */}
+            {!a.typed && <span>전달 {fb.deliveryScore}</span>}
+            <span>적합도 {fb.fitScore}</span>
+          </div>
+          <p>{fb.summary}</p>
+          <div className="star">
+            <span className={fb.structure.hasSituation ? 'on' : ''}>상황</span>
+            <span className={fb.structure.hasAction ? 'on' : ''}>행동</span>
+            <span className={fb.structure.hasResult ? 'on' : ''}>결과</span>
+            <span className="muted small">{fb.structure.comment}</span>
+          </div>
+          {fb.traitFit.length > 0 && (
+            <ul className="traits">
+              {fb.traitFit.map((t) => (
+                <li key={t.trait}>
+                  <span className={`badge lv-${t.level}`}>{LEVEL_LABEL[t.level]}</span>
+                  <div>
+                    <strong>{t.trait}</strong>: {t.comment}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+          {fb.consistencyIssues.length > 0 && (
+            <div className="block warn-block">
+              <h4>서류와 다른 부분</h4>
+              {fb.consistencyIssues.map((c, i) => (
+                <div key={i} className="diff">
+                  <div>
+                    <b>답변</b> {c.answerSays}
+                  </div>
+                  <div>
+                    <b>서류</b> {c.documentSays}
+                  </div>
+                  <div className="muted small">{c.risk}</div>
+                </div>
+              ))}
+            </div>
+          )}
+          {fb.spokenStyle.soundsMemorized && (
+            <div className="block warn-block">
+              <h4>외운 글처럼 들려요</h4>
+              <p>{fb.spokenStyle.comment}</p>
+            </div>
+          )}
+          {fb.awkwardExpressions.length > 0 && (
+            <div className="block">
+              <h4>표현 다듬기</h4>
+              {fb.awkwardExpressions.map((x, i) => (
+                <div key={i} className="rewrite">
+                  <del>{x.original}</del>
+                  <ins>{x.suggestion}</ins>
+                  <span className="muted small">{x.reason}</span>
+                </div>
+              ))}
+            </div>
+          )}
+          <div className="grid2">
+            <div>
+              <h4>잘한 점</h4>
+              <ul>
+                {fb.strengths.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
+            <div>
+              <h4>보강할 점</h4>
+              <ol>
+                {fb.improvements.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ol>
+            </div>
+          </div>
+          {fb.interviewerNote && (
+            <div className="memo">
+              <div className="memo-head">면접관 메모</div>
+              <p className="memo-line">“{fb.interviewerNote.impression}”</p>
+              <div className="small">
+                <span className="memo-tag good">좋았던 점</span> {fb.interviewerNote.liked}
+              </div>
+              {fb.interviewerNote.concern && (
+                <div className="small">
+                  <span className="memo-tag ask">더 듣고 싶은 점</span> {fb.interviewerNote.concern}
+                </div>
+              )}
+            </div>
+          )}
+          <details>
+            <summary>내 말투 그대로 다듬어 보기</summary>
+            <p className="muted small">내가 쓴 말은 살리고 순서만 바꿨어요. 외우지 말고 흐름만 기억해 주세요.</p>
+            <p className="improved">{fb.improvedAnswer}</p>
+          </details>
+        </div>
+      )}
+      {retrying ? (
+        <RetryPanel
+          base={a}
+          session={session}
+          onDone={(rec) => {
+            setRetrying(false);
+            if (rec) {
+              // 다시 답한 결과도 약점 지도에 반영해 고친 만큼 줄어들게 한다
+              writeWeakness(updateWeaknessMap(readWeakness(), [rec]));
+              onUpdate({ ...session, answers: [...session.answers, rec] });
+            }
+          }}
+        />
+      ) : (
+        <button className="btn btn--sm" onClick={() => setRetrying(true)}>
+          <RotateCcw size={15} /> 이 질문 다시 답하기
+        </button>
+      )}
+    </section>
+  );
+}
+
+function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
+  // 둘 다 말로 답했을 때만 말하기 지표를 견주고, 둘 다 글로 답했으면 글에서도 보이는 습관을 견준다
+  const spoken = !before.typed && !after.typed;
+  const rows: [string, number | string, number | string, boolean | null][] = spoken
+    ? [
+        ...(deliveryCounts(before) && deliveryCounts(after) ? [['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true] as [string, number, number, boolean]] : []),
+        // 말버릇은 둘 다 말한 그대로 받아 적었을 때만 견준다
+        ...(fillersCount(before) && fillersCount(after) ? [['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false] as [string, number, number, boolean]] : []),
+        ['끊김', before.metrics.longPauses, after.metrics.longPauses, false],
+        // 짧다고 좋은 답은 아니라서 좋고 나쁨을 표시하지 않는다
+        ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, null],
+      ]
+    : [];
+  if (before.typed && after.typed) {
+    const b = writingHabits(before.transcript);
+    const a = writingHabits(after.transcript);
+    rows.push(['군말', b.fillerTotal, a.fillerTotal, false], ['흐린 말끝', b.hedgeCount, a.hedgeCount, false]);
+    const result = (h: typeof a) => (h.hasResult ? '있어요' : '없어요');
+    rows.push(['결과 문장', result(b), result(a), b.hasResult === a.hasResult ? null : a.hasResult]);
+  }
+  if (before.feedback && after.feedback) rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, true]);
+  if (!rows.length) return null;
+  return (
+    <table className="compare">
+      <thead>
+        <tr>
+          <th />
+          <th>첫 시도</th>
+          <th>방금</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map(([label, b, a, higherBetter]) => {
+          // 결과 문장처럼 글자로 견주는 줄은 생겼으면 나아진 것으로 본다
+          const better = typeof higherBetter !== 'boolean' ? false : typeof a === 'string' || typeof b === 'string' ? higherBetter : higherBetter ? a > b : a < b;
+          return (
+            <tr key={label}>
+              <td>{label}</td>
+              <td>{b}</td>
+              <td className={a === b ? '' : better ? 'up' : 'down'}>{a}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: InterviewSession; onDone: (r: AnswerRecord | null) => void }) {
+  const [profile] = useProfile();
+  const [settings] = useSettings();
+  const [live, setLive] = useState<RecorderUpdate | null>(null);
+  const [state, setState] = useState<'idle' | 'rec' | 'typing' | 'eval'>('idle');
+  const [err, setErr] = useState('');
+  const rec = useRef<AnswerRecorder | null>(null);
+  // 패널을 닫거나 화면을 떠나면 마이크와 음성 인식을 끈다
+  useEffect(() => () => rec.current?.cancel(), []);
+
+  const start = async () => {
+    const r = new AnswerRecorder(setLive, setErr);
+    rec.current = r;
+    try {
+      await r.start();
+      setState('rec');
+    } catch (e) {
+      // 마이크를 쓸 수 없으면 글로 다시 답한다
+      rec.current = null;
+      setErr(`${micErrorMessage(e)} 지금은 글로 답해 주세요.`);
+      setState('typing');
+    }
+  };
+  const finishRecord = async (record: AnswerRecord) => {
+    setState('eval');
+    try {
+      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript: record.transcript, metrics: record.metrics, profileDigest: digestProfile(profile), tone: settings.coachTone, typed: record.typed });
+    } catch (e) {
+      record.feedbackError = (e as Error).message;
+    }
+    onDone(record);
+  };
+  const stop = async () => {
+    if (!rec.current) return;
+    setState('eval');
+    const r = await rec.current.stop();
+    const server = await transcribeAnswer(r.audio);
+    const transcript = (server?.text || r.transcript).trim();
+    const rawTranscript = server?.text || r.rawTranscript;
+    const segments = server?.segments.length ? server.segments : r.segments;
+    const pauses = server?.segments.length ? server.pauses : r.pauses;
+    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses, segments, verbatim: !!server?.text });
+    // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
+    const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined };
+    try {
+      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript, metrics, profileDigest: digestProfile(profile), tone: settings.coachTone });
+      // 다시 답하기에서는 꼬리질문을 추가하지 않는다
+    } catch (e) {
+      record.feedbackError = (e as Error).message;
+    }
+    onDone(record);
+  };
+
+  return (
+    <div className="retry">
+      {state === 'idle' && (
+        <div className="row">
+          <button className="btn btn--primary btn--sm" onClick={start}>
+            <Mic size={15} /> 다시 답하기
+          </button>
+          <button className="btn btn--ghost btn--sm" onClick={() => setState('typing')}>
+            글로 다시 답하기
+          </button>
+          <button className="btn btn--ghost btn--sm" onClick={() => onDone(null)}>
+            취소
+          </button>
+        </div>
+      )}
+      {state === 'rec' && (
+        <>
+          <p className="live-transcript small">
+            {live?.transcript} <span className="interim">{live?.interim}</span>
+          </p>
+          <button className="btn btn--sm" onClick={stop}>
+            <Square size={13} fill="currentColor" /> 끝내기 ({Math.floor((live?.elapsedMs ?? 0) / 1000)}초 / {base.question.timeLimitSec}초)
+          </button>
+        </>
+      )}
+      {state === 'typing' && (
+        <TypedAnswer compact onSubmit={(text, ms) => void finishRecord({ ...typedRecord(base.question, text, ms), questionId: base.questionId })} onVoice={start} />
+      )}
+      {state === 'eval' && <p className="muted small">답변을 살펴보고 있어요</p>}
+      {err && <div className="alert">{err}</div>}
+    </div>
+  );
+}

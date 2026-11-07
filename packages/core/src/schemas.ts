@@ -134,6 +134,13 @@ export const SessionSummary = z.object({
   ),
   deliveryComment: z.string().describe('말버릇·속도·시간관리 종합'),
   nextPracticePlan: z.array(z.string()),
+  verdict: z
+    .object({
+      level: z.enum(['pass', 'borderline', 'notYet']).describe('이 회사 면접관이 이 답변들만 듣고 내릴 판정. pass=다음 전형에 올릴 만함, borderline=다른 지원자에 따라 갈림, notYet=이대로면 떨어질 가능성이 큼'),
+      reasons: z.array(z.string()).describe('판정 이유 2~3개. 몇 번 답변의 어떤 점 때문인지 구체적으로'),
+      levelUp: z.string().describe('한 단계 올라가려면 고칠 것 하나. pass면 확실히 붙으려면 다듬을 것'),
+    })
+    .describe('면접관 판정. 확률이나 퍼센트로 말하지 말 것'),
 });
 export type SessionSummary = z.infer<typeof SessionSummary>;
 
@@ -247,6 +254,7 @@ export const DocFollowUps = z.object({
 });
 export type DocFollowUps = z.infer<typeof DocFollowUps>;
 
+
 // ───────── 2단계: 토론 면접 ─────────
 
 export const DebateSetup = z.object({
@@ -297,3 +305,34 @@ export const PostingFromImage = z.object({
     .describe('한 공고에 여러 직무를 함께 뽑으면 직무마다 하나씩. 한 직무면 하나'),
 });
 export type PostingFromImage = z.infer<typeof PostingFromImage>;
+
+// ───────── 양식 맞춤 다시 쓰기 ─────────
+
+/** 붙여 넣은 양식 글이나 양식 사진에서 나눈 문항 */
+export const FormQuestions = z.object({
+  questions: z
+    .array(
+      z.object({
+        question: z.string().describe('양식에 적힌 문항을 그대로. 문항 번호와 글자 수 안내는 빼고'),
+        limit: z.number().describe('글자 수 제한. 양식에 없으면 0'),
+        unit: z.enum(['withSpaces', 'withoutSpaces']).describe('"공백 제외"라고 적혀 있으면 withoutSpaces, 그 밖에는 withSpaces'),
+      }),
+    )
+    .describe('양식에 나온 순서대로. 이름, 연락처, 학력 같은 인적 사항 칸은 빼고 글로 답하는 문항만'),
+});
+export type FormQuestions = z.infer<typeof FormQuestions>;
+
+/** 양식 문항마다 다시 쓴 답. 지원자가 준 사실만 쓰고, 모자란 문항은 무엇이 더 필요한지 알려 준다 */
+export const FormRewriteDraft = z.object({
+  items: z
+    .array(
+      z.object({
+        question: z.string().describe('받은 문항 그대로'),
+        text: z.string().describe('문항에 대한 답. 지원자 자료에 있는 사실만, 글자 수 제한 안에서. 쓸 자료가 없으면 빈 문자열'),
+        usedFacts: z.array(z.string()).describe('답에 쓴 경험 카드 제목이나 이력서 항목 이름'),
+        missing: z.string().describe('이 문항에 더 필요한 경험이나 사실 한 문장. 충분하면 빈 문자열'),
+      }),
+    )
+    .describe('받은 문항마다 하나씩, 같은 순서로'),
+});
+export type FormRewriteDraft = z.infer<typeof FormRewriteDraft>;

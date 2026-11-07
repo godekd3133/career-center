@@ -1,0 +1,306 @@
+import { ArrowLeft, Camera, ClipboardList, Copy, Download, FileText, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { countChars, coverLetterText, digestProfile, formRewriteText, type CharUnit, type FormQuestionInput, type FormRewriteItem, type Goal } from '@cc/core';
+import { api } from '../../lib/api.ts';
+import { uid, useSettings } from '../../lib/store.ts';
+import { useJourney } from '../../lib/journey.ts';
+import { toast } from '../../lib/celebrate.ts';
+import { InlineWaiting } from '../../components/Waiting.tsx';
+import { useBusy } from '../../lib/useBusy.ts';
+import { makeDocx, saveFile } from '../../lib/docx.ts';
+import './formRewrite.css';
+
+type Ask = { question: string; limit: string; unit: CharUnit };
+const MAX_PHOTOS = 4;
+
+/** 양식 사진을 AI가 읽을 만한 크기의 JPEG로 줄인다 (너비 1400px, 세로로 긴 양식은 서버가 잘라 읽는다) */
+async function shrinkPhoto(file: File): Promise<string> {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, 1400 / bmp.width, 7000 / bmp.height);
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(bmp.width * scale);
+  canvas.height = Math.round(bmp.height * scale);
+  canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
+  bmp.close();
+  return canvas.toDataURL('image/jpeg', 0.85);
+}
+
+const askOf = (q: FormQuestionInput): Ask => ({ question: q.question, limit: q.limit ? String(q.limit) : '', unit: q.unit });
+
+/**
+ * 회사가 준 자소서·지원서 양식에 맞춰 다시 쓰기 (#/goal/<id>/form).
+ * 양식 글이나 사진에서 문항과 글자 수를 나누고, 내 이력서, 경험 카드, 전에 쓴 자소서로 문항마다 답을 쓴다.
+ * 자료에 없는 숫자나 성과는 서버 후처리가 걸러 내고, 모자란 문항은 무엇이 더 필요한지 알려 준다.
+ */
+export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const [settings] = useSettings();
+  const j = useJourney();
+  const { busy, error, run, cancel } = useBusy();
+  const [making, setMaking] = useState<'split' | 'all' | string | null>(null);
+  const [formText, setFormText] = useState('');
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [asks, setAsks] = useState<Ask[]>([]);
+  const [extraFacts, setExtraFacts] = useState('');
+  const fileRef = useRef<HTMLInputElement>(null);
+  const items = goal.formRewrite?.items ?? [];
+
+  const profileDigest = digestProfile(j.profile);
+  // 전에 쓴 자소서: 다른 목표에서 쓴 글 (이 화면에서 쓴 답은 다시 넣지 않는다)
+  const past = j.goals.filter((g) => g.id !== goal.id).map(coverLetterText).filter(Boolean);
+  const pastWriting = past.join('\n\n').slice(0, 40000);
+  const pastCount = past.length;
+  const hasResume = !!(j.profile.resumeText || j.profile.portfolioText).trim();
+  const thin = j.cards.length === 0 && !hasResume && !pastWriting;
+
+  const addPhotos = async (files: FileList | null) => {
+    if (!files?.length) return;
+    try {
+      const shrunk = await Promise.all([...files].slice(0, MAX_PHOTOS - photos.length).map(shrinkPhoto));
+      setPhotos((p) => [...p, ...shrunk].slice(0, MAX_PHOTOS));
+    } catch {
+      toast('사진을 읽지 못했어요', 'JPG나 PNG 사진으로 다시 넣어 주세요');
+    }
+  };
+
+  const split = () => {
+    setMaking('split');
+    return run(async (signal) => {
+      const r = await api.formSplit({ provider: settings.provider, text: formText, images: photos }, signal);
+      if (!r.questions.length) throw new Error('글로 답하는 문항을 찾지 못했어요. 문항을 직접 넣어 주세요.');
+      setAsks(r.questions.map(askOf));
+    });
+  };
+
+  const write = (questions: FormQuestionInput[], replaceId?: string) => {
+    setMaking(replaceId ?? 'all');
+    return run(async (signal) => {
+      const r = await api.formRewrite(
+        {
+          provider: settings.provider,
+          company: goal.company,
+          role: goal.role,
+          postingText: goal.postingText,
+          traits: goal.research?.talentTraits.map((t) => `${t.trait}: ${t.description}`).join(' | ') ?? '',
+          profileDigest,
+          pastWriting,
+          extraFacts,
+          questions,
+        },
+        signal,
+      );
+      const made: FormRewriteItem[] = questions.map((q, i) => ({ id: uid(), ...q, text: r.items[i]?.text ?? '', usedFacts: r.items[i]?.usedFacts ?? [], missing: r.items[i]?.missing ?? '' }));
+      const next = replaceId ? items.map((it) => (it.id === replaceId ? { ...made[0], id: it.id } : it)) : made;
+      update({ formRewrite: { items: next, updatedAt: new Date().toISOString() } });
+    });
+  };
+
+  const edit = (id: string, text: string) => update({ formRewrite: { items: items.map((it) => (it.id === id ? { ...it, text } : it)), updatedAt: new Date().toISOString() } });
+  const copy = async (text: string, what = '복사했어요') => {
+    try {
+      await navigator.clipboard.writeText(text);
+      toast(what, '지원서 칸에 붙여 넣으면 돼요');
+    } catch {
+      toast('복사하지 못했어요', '글을 길게 눌러 직접 복사해 주세요');
+    }
+  };
+  const download = async () => {
+    const paras = items.flatMap((it, i) => [
+      { text: `${i + 1}. ${it.question}`, bold: true, gapBefore: i > 0 },
+      ...(it.text.trim() ? it.text.trim().split(/\n+/) : ['(아직 쓰지 않았어요)']).map((text) => ({ text })),
+    ]);
+    const r = await saveFile(makeDocx([{ text: `${goal.company} ${goal.role} 지원서`, bold: true }, ...paras]), `${goal.company}_${goal.role}_지원서.docx`.replace(/[\\/:*?"<>|\s]+/g, '_'));
+    if (r !== 'cancelled') toast('Word 파일로 저장했어요', '원래 양식에 옮겨 붙이면 돼요');
+  };
+  const validAsks = asks.filter((a) => a.question.trim().length > 1);
+
+  return (
+    <div className="page narrow form-rewrite">
+      <a href={`#/goal/${goal.id}`} className="back small">
+        <ArrowLeft size={16} /> {goal.company}
+      </a>
+      <h1>양식에 맞춰 쓰기</h1>
+      <p className="muted">
+        {goal.company}에서 받은 자소서 양식을 넣으면 내 이력서와 경험으로 문항마다 다시 써 드려요. 내가 적지 않은 경험이나 숫자는 쓰지 않아요.
+      </p>
+
+      {items.length === 0 ? (
+        <div className="cover-letter">
+          <section className="fr-step">
+            <h2>1. 양식 넣기</h2>
+            <textarea rows={6} value={formText} placeholder={'양식의 문항을 붙여 넣어 주세요\n예) 1. 지원 동기를 적어 주세요. (공백 포함 700자)'} onChange={(e) => setFormText(e.target.value)} aria-label="양식 글" />
+            {photos.length > 0 && (
+              <div className="fr-photos">
+                {photos.map((src, i) => (
+                  <span key={i} className="fr-photo">
+                    <img src={src} alt={`양식 사진 ${i + 1}`} />
+                    <button className="icon-btn" aria-label="이 사진 빼기" onClick={() => setPhotos(photos.filter((_, k) => k !== i))}>
+                      <X size={14} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => void addPhotos(e.currentTarget.files).then(() => fileRef.current && (fileRef.current.value = ''))} />
+            {busy && making === 'split' ? (
+              <InlineWaiting text="양식에서 문항을 나누고 있어요. 30초쯤 걸려요." onCancel={() => cancel()} />
+            ) : (
+              <div className="row">
+                <button className="btn btn--ghost btn--sm" disabled={photos.length >= MAX_PHOTOS || !!busy} onClick={() => fileRef.current?.click()}>
+                  <Camera size={15} /> 사진으로 넣기
+                </button>
+                <button className="btn btn--primary btn--sm" disabled={(formText.trim().length < 5 && !photos.length) || !!busy} onClick={split}>
+                  <ClipboardList size={15} /> 문항 나누기
+                </button>
+              </div>
+            )}
+          </section>
+
+          <section className="fr-step">
+            <h2>2. 문항 확인하기</h2>
+            {asks.length === 0 && <p className="small muted">문항을 나누면 여기 나와요. 직접 넣어도 돼요.</p>}
+            {asks.map((a, i) => (
+              <div key={i} className="cover-ask">
+                <textarea rows={2} value={a.question} placeholder="문항" onChange={(e) => setAsks(asks.map((x, k) => (k === i ? { ...x, question: e.target.value } : x)))} />
+                <div className="row">
+                  <input
+                    className="cover-limit"
+                    inputMode="numeric"
+                    value={a.limit}
+                    placeholder="글자 수 (없으면 비워 두기)"
+                    aria-label="글자 수 제한"
+                    onChange={(e) => setAsks(asks.map((x, k) => (k === i ? { ...x, limit: e.target.value.replace(/\D/g, '') } : x)))}
+                  />
+                  <div className="seg" role="group" aria-label="글자 수 세는 법">
+                    {(['withSpaces', 'withoutSpaces'] as const).map((u) => (
+                      <button key={u} className={a.unit === u ? 'on' : ''} aria-pressed={a.unit === u} onClick={() => setAsks(asks.map((x, k) => (k === i ? { ...x, unit: u } : x)))}>
+                        {u === 'withSpaces' ? '공백 포함' : '공백 제외'}
+                      </button>
+                    ))}
+                  </div>
+                  <button className="icon-btn btn btn--ghost btn--sm" aria-label="이 문항 빼기" onClick={() => setAsks(asks.filter((_, k) => k !== i))}>
+                    <X size={16} />
+                  </button>
+                </div>
+              </div>
+            ))}
+            {asks.length < 10 && (
+              <button className="btn btn--ghost btn--sm" onClick={() => setAsks([...asks, { question: '', limit: '', unit: 'withSpaces' }])}>
+                <Plus size={15} /> 문항 직접 넣기
+              </button>
+            )}
+          </section>
+
+          <section className="fr-step">
+            <h2>3. 내 자료로 쓰기</h2>
+            <p className="small">
+              경험 카드 {j.cards.length}개{hasResume ? ', 이력서' : ''}
+              {pastCount ? `, 전에 쓴 자소서 ${pastCount}개` : ''}로 써요.
+              {thin && (
+                <>
+                  {' '}
+                  아직 쓸 자료가 거의 없어요. <a href={`#/me/discover/doc/${goal.id}`}>대화로 경험 찾기</a>를 먼저 하면 훨씬 내 이야기다워져요.
+                </>
+              )}
+            </p>
+            <textarea rows={3} value={extraFacts} placeholder="이번 양식에만 더 넣고 싶은 사실이 있으면 적어 주세요 (선택)" onChange={(e) => setExtraFacts(e.target.value)} aria-label="더 넣을 사실" />
+          </section>
+
+          {error && <div className="alert">{error}</div>}
+          {busy && making === 'all' ? (
+            <InlineWaiting text="내 자료로 문항마다 쓰고 있어요. 1~2분 걸려요." onCancel={() => cancel()} />
+          ) : (
+            <button
+              className="btn btn--primary"
+              disabled={!validAsks.length || !!busy}
+              onClick={() => write(validAsks.map((a) => ({ question: a.question.trim(), limit: Number(a.limit) || 0, unit: a.unit })))}
+            >
+              <Sparkles size={16} /> 문항마다 쓰기
+            </button>
+          )}
+        </div>
+      ) : (
+        <div className="cover-letter">
+          {error && <div className="alert">{error}</div>}
+          {items.map((it, i) => (
+            <div key={it.id} className="version">
+              <strong className="cover-q">
+                {i + 1}. {it.question}
+              </strong>
+              {busy && making === it.id ? (
+                <InlineWaiting text="이 문항을 다시 쓰고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
+              ) : (
+                <ItemText key={it.text} item={it} onSave={(text) => edit(it.id, text)} />
+              )}
+              <div className="row small">
+                <button className="link-btn small" disabled={!it.text.trim()} onClick={() => copy(it.text)}>
+                  <Copy size={13} /> 복사
+                </button>
+                <button className="link-btn small" disabled={!!busy} onClick={() => write([{ question: it.question, limit: it.limit, unit: it.unit }], it.id)}>
+                  <RotateCcw size={13} /> 다시 쓰기
+                </button>
+              </div>
+              {it.usedFacts.length > 0 && (
+                <div className="chips">
+                  {it.usedFacts.map((c) => (
+                    <span key={c} className="chip static">
+                      {c}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {it.missing && (
+                <p className="small fr-missing">
+                  {it.missing} <a href={`#/me/discover/doc/${goal.id}`}>대화로 채우기</a>
+                </p>
+              )}
+            </div>
+          ))}
+          <div className="row fr-actions">
+            <button className="btn btn--primary btn--sm" onClick={() => copy(formRewriteText(items), '전체를 복사했어요')}>
+              <Copy size={15} /> 전체 복사
+            </button>
+            <button className="btn btn--ghost btn--sm" onClick={() => void download()}>
+              <Download size={15} /> Word로 내려받기
+            </button>
+            <button
+              className="btn btn--ghost btn--sm"
+              disabled={!!busy}
+              onClick={() => {
+                const before = goal.formRewrite;
+                setAsks(items.map(askOf));
+                update({ formRewrite: undefined });
+                toast('답을 치웠어요', '문항을 고친 뒤 다시 써요', { ms: 6000, action: { label: '되돌리기', run: () => update({ formRewrite: before }) } });
+              }}
+            >
+              <FileText size={15} /> 문항부터 다시
+            </button>
+          </div>
+          <p className="muted small">이 기기에만 저장돼요. 내 말로 한 번 더 고친 뒤에 내 주세요.</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** 고치는 동안은 화면에만 두고, 칸을 벗어날 때 저장한다. 글자 수는 공백 포함과 공백 제외를 함께 보여 준다 */
+function ItemText({ item, onSave }: { item: FormRewriteItem; onSave: (text: string) => void }) {
+  const [text, setText] = useState(item.text);
+  const c = countChars(text);
+  const used = c[item.unit];
+  const over = item.limit > 0 && used > item.limit;
+  const unitName = item.unit === 'withSpaces' ? '공백 포함' : '공백 제외';
+  return (
+    <>
+      <textarea rows={8} value={text} placeholder="쓸 자료가 모자라서 비워 뒀어요. 직접 써도 돼요." onChange={(e) => setText(e.target.value)} onBlur={() => text !== item.text && onSave(text)} aria-label={item.question} />
+      <span className="small fr-count">
+        <span className={item.unit === 'withSpaces' ? 'fr-unit' : 'muted'}>공백 포함 {c.withSpaces.toLocaleString()}자</span>
+        <span className={item.unit === 'withoutSpaces' ? 'fr-unit' : 'muted'}>공백 제외 {c.withoutSpaces.toLocaleString()}자</span>
+        {item.limit > 0 && (
+          <span className={over ? 'cover-over' : 'muted'}>
+            {over ? `${unitName} ${item.limit.toLocaleString()}자 제한, ${(used - item.limit).toLocaleString()}자 줄여야 해요` : `${unitName} ${item.limit.toLocaleString()}자까지`}
+          </span>
+        )}
+      </span>
+    </>
+  );
+}

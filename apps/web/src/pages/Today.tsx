@@ -1,18 +1,19 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
-import { hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, type GrowthStats, type TodayTask } from '@cc/core';
+import { hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
 import { useJourney, statDelta, goalStatusLine } from '../lib/journey.ts';
-import { bgSrc, Character, DEFAULT_AVATAR, itemSrc, STAGE_NAMES } from '../components/Character.tsx';
+import { bgSrc, Character, DEFAULT_AVATAR, itemSrc } from '../components/Character.tsx';
 import { Gift } from 'lucide-react';
 import { Dialog } from '../components/Dialog.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { useCelebrationFree } from '../components/Overlays.tsx';
 import type { WardrobeItem } from '@cc/core';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
+import { XpGauge } from '../components/XpGauge.tsx';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -94,8 +95,6 @@ function StatPill({ k, value, delta }: { k: keyof GrowthStats; value: number; de
   );
 }
 
-const STAGE_AT = [0, 60, 140, 230, 320];
-
 /** 할 일 옆에 붙이는 아이템 스티커 (아이콘 타일 대신) */
 const TASK_STICKER: Record<TodayTask['kind'], string> = {
   profile: 'badge',
@@ -136,12 +135,6 @@ export function TodayPage() {
   // 어제는 아무것도 없었다면 오늘 시작한 것
   const firstDay = Object.values(j.yesterday).every((v) => !v);
 
-  const lo = STAGE_AT[j.level.stage];
-  const hi = STAGE_AT[j.level.stage + 1] ?? lo + 100;
-  const maxed = j.level.toNext <= 0 && !STAGE_AT[j.level.stage + 1];
-  // 한 번 자란 단계는 내려가지 않아서, 점수가 그 단계 시작보다 낮을 수 있다
-  const have = maxed ? hi - lo : Math.max(0, Math.min(hi - lo, j.level.total - lo));
-  const progress = Math.round((have / (hi - lo)) * 100);
   // 새로 생긴 아이템이 있으면 선물 상자로 하나씩 보여 준다
   const avatar = j.avatar ?? DEFAULT_AVATAR;
   const seen = new Set(avatar.seen ?? ['room']);
@@ -152,11 +145,6 @@ export function TodayPage() {
     if (!gift) return;
     j.setAvatar({ ...avatar, seen: [...seen, gift.id], equip: wear ? { ...j.equip, [gift.slot]: gift.id } : j.equip });
   };
-  const [bar, setBar] = useState(0);
-  useEffect(() => {
-    const t = window.setTimeout(() => setBar(progress), 150);
-    return () => window.clearTimeout(t);
-  }, [progress]);
 
   return (
     <div className="today">
@@ -192,16 +180,7 @@ export function TodayPage() {
         </div>
         <div className="scene-floor" aria-hidden />
 
-        <div className="xp" role="progressbar" aria-label="다음 모습까지 경험치" aria-valuemin={0} aria-valuemax={hi - lo} aria-valuenow={have}>
-          <div className="xp-row">
-            <span className="xp-tag">EXP</span>
-            <div className="xp-bar">
-              <div className={`xp-fill ${bar >= 100 ? 'is-full' : ''}`} style={{ width: `${bar}%` }} />
-              <span className="xp-num">{maxed ? 'MAX' : `${have} / ${hi - lo}`}</span>
-            </div>
-          </div>
-          <span className="xp-next small">{maxed ? '가장 멋진 모습이에요!' : `다음은 ${STAGE_NAMES[j.level.stage + 1]}`}</span>
-        </div>
+        <XpGauge level={j.level} />
       </section>
 
       <div className="page today-body">
@@ -210,6 +189,7 @@ export function TodayPage() {
             <StatPill key={k} k={k} value={j.stats[k]} delta={delta[k]} />
           ))}
         </div>
+        <WeekRow />
         {grew && <p className="grew-line">{firstDay ? '시작한 첫날부터 자랐어요. 이 기세로 하나만 더 해 봐요!' : '어제보다 자랐어요. 이 기세로 하나만 더 해 봐요!'}</p>}
         <DemoNote />
 
@@ -265,6 +245,34 @@ export function TodayPage() {
           </section>
         )}
       </div>
+    </div>
+  );
+}
+
+const WEEKDAYS = ['월', '화', '수', '목', '금', '토', '일'];
+
+/** 이번 주 연습한 날. 연속 기록 대신 지난주의 나와 비교해서, 하루 쉬어도 잃는 게 없다 */
+function WeekRow() {
+  const j = useJourney();
+  const w = weekPractice(j.sessions);
+  if (!w.thisWeek && !w.lastWeek) return null;
+  const todayIdx = (new Date().getDay() + 6) % 7;
+  const line =
+    w.thisWeek === 0
+      ? `지난주엔 ${w.lastWeek}일 연습했어요. 오늘 한 문제로 이번 주를 시작해요.`
+      : w.lastWeek && w.thisWeek > w.lastWeek
+        ? `이번 주 ${w.thisWeek}일 연습했어요. 벌써 지난주보다 ${w.thisWeek - w.lastWeek}일 더 했어요.`
+        : `이번 주 ${w.thisWeek}일 연습했어요.${w.lastWeek ? ` 지난주는 ${w.lastWeek}일이었어요.` : ''}`;
+  return (
+    <div className="week-row" aria-label={line}>
+      <div className="week-dots" aria-hidden>
+        {w.days.map((on, i) => (
+          <span key={i} className={`week-dot ${on ? 'on' : ''} ${i === todayIdx ? 'is-today' : ''}`}>
+            {WEEKDAYS[i]}
+          </span>
+        ))}
+      </div>
+      <p className="small muted">{line}</p>
     </div>
   );
 }

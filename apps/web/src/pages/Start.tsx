@@ -277,11 +277,19 @@ function InterviewTarget({ look, name, defaultRole, onStart, onLater }: { look: 
  * ChatGPT 구독 연결은 테스트용이라 출시 빌드에서는 보여 주지 않는다.
  */
 function AiPick({ look, value, onPick, onNext }: { look: string; value: ProviderId | null; onPick: (id: ProviderId) => void; onNext: () => void }) {
-  const { list, error } = useProviders();
+  const { list, error, reload } = useProviders();
+  // 서버가 막 다시 뜨는 중이면 한 번 더 물어본다
+  const retried = useRef(false);
+  useEffect(() => {
+    if (!error || retried.current) return;
+    retried.current = true;
+    const t = window.setTimeout(reload, 1500);
+    return () => window.clearTimeout(t);
+  }, [error]);
   const ready = (list ?? []).filter((p) => p.available && (import.meta.env.DEV || p.id !== 'chatgpt-subscription'));
   const options = [
     ...ready.map((p) => ({ id: p.id, label: p.label, detail: p.detail })),
-    { id: 'demo' as const, label: 'AI 없이 둘러볼게요', detail: '예시 질문과 결과로 먼저 써 봐요' },
+    { id: 'demo' as const, label: 'AI 없이 둘러볼게요', detail: '공고 보기와 말하기 연습은 바로 돼요' },
   ];
   const pick = (id: ProviderId) => {
     onPick(id);
@@ -306,7 +314,15 @@ function AiPick({ look, value, onPick, onNext }: { look: string; value: Provider
           ))}
         </div>
         {!list && !error && <p className="muted small">쓸 수 있는 AI를 찾고 있어요</p>}
-        {error && <p className="muted small">지금은 AI 연결을 확인하지 못했어요. 먼저 둘러보고 설정에서 골라도 돼요.</p>}
+        {error && (
+          <p className="muted small">
+            지금은 AI 연결을 확인하지 못했어요. 먼저 둘러보고 설정에서 골라도 돼요.{' '}
+            <button className="link-btn" onClick={reload}>
+              다시 확인하기
+            </button>
+          </p>
+        )}
+        <p className="muted small">AI로 보내는 내용은 <a href="#/legal/privacy">개인정보처리방침</a>에서 볼 수 있어요.</p>
       </div>
       <div className="start-actions">
         <button className="btn btn--primary btn--lg btn--block" onClick={onNext}>

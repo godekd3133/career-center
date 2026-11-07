@@ -9,7 +9,7 @@ import { AnswerRecorder, handsFreeWaitMs, micErrorMessage, speak, speechRecognit
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
-import { transcribeAnswer } from '../lib/voice.ts';
+import { askerVoice, prefetchSpeech, transcribeAnswer } from '../lib/voice.ts';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
 
@@ -112,7 +112,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setError('');
     if (settings.speakQuestions) {
       setPhase('asking');
-      await speak(question.text, session.target.interviewerStyle);
+      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index));
       // 읽는 동안 화면을 떠났으면 녹음을 시작하지 않는다
       if (!alive.current) return;
     }
@@ -321,9 +321,18 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     go(`report/${s0.id}`);
   };
 
+  // 지금 질문과 다음 질문의 목소리를 미리 만들어 둔다 (구글 목소리는 만드는 데 시간이 걸린다)
+  useEffect(() => {
+    if (!settings.speakQuestions) return;
+    for (const k of [index, index + 1]) {
+      const q = session.questions[k];
+      if (q) void prefetchSpeech(q.text, session.target.interviewerStyle, askerVoice(session.questions, k));
+    }
+  }, [index, session.questions.length]);
+
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
   useEffect(() => {
-    if (!settings.handsFree && settings.speakQuestions && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle);
+    if (!settings.handsFree && settings.speakQuestions && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index));
   }, [index]);
 
   // 핸즈프리: 다음 질문 자동 진행
@@ -450,7 +459,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 <Mic size={42} strokeWidth={2.4} />
               </button>
               <div className="row center">
-                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle)}>
+                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index))}>
                   <Volume2 size={16} /> 질문 다시 듣기
                 </button>
                 <button className="btn btn--ghost btn--sm" onClick={() => setTextMode(true)}>

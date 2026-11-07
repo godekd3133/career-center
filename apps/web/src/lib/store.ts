@@ -49,6 +49,8 @@ export interface Settings {
   providerChosen?: boolean;
   /** 나와 맞는 새 공고 알림 (기본 켜짐) */
   jobAlerts?: boolean;
+  /** 3분 면접을 마친 뒤 매일 알림을 권했는지. 한 번 거절하면 다시 묻지 않는다 */
+  dailyAsked?: boolean;
 }
 
 export interface TestRecord {

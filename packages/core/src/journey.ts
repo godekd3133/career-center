@@ -4,6 +4,8 @@ import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
 import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './speech.ts';
 import { daysUntil, localDay } from './date.ts';
+import { formRewriteText, type FormRewriteDoc } from './form.ts';
+import type { Retro } from './retro.ts';
 
 /**
  * 성장 여정의 핵심 고리: 목표 → 갭 → 퀘스트 → 경험 카드 → 면접 → 약점 지도.
@@ -38,6 +40,8 @@ export interface Debrief {
   questions: { text: string; felt: 'good' | 'meh' }[];
   outcome: 'waiting' | 'pass' | 'fail';
   note: string;
+  /** 합격이면서 이 공고의 마지막 전형이었는지 (임원 면접은 따로 표시하지 않아도 마지막으로 본다) */
+  final?: boolean;
 }
 
 export interface Goal {
@@ -70,6 +74,8 @@ export interface Goal {
   reverseQuestions?: { question: string; why: string; picked: boolean }[];
   /** 회사별 답변 버전 (자기소개 30초/1분/2분, 지원 동기) */
   answers?: Partial<Record<AnswerKind, { text: string; keywords: string[]; updatedAt: string }>>;
+  /** 회사가 준 양식 문항에 맞춰 다시 쓴 답 */
+  formRewrite?: FormRewriteDoc;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
   /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
   docReadiness?: { complete: boolean; note: string; missing: string[]; docKey: string };
@@ -79,6 +85,13 @@ export interface Goal {
   application?: { status: 'applied' | 'skipped'; at: string };
   /** 면접 말고 다른 전형 일정 (인적성 검사, 과제 제출, 2차 면접 등) */
   schedule?: GoalEvent[];
+  /** 전형이 끝나고 받은 돌아보기 리포트 */
+  retro?: Retro;
+}
+
+/** 이 목표에 쓴 자소서를 한 덩어리 글로. 자소서 예상 질문이 이력서보다 먼저 읽는다 */
+export function coverLetterText(goal: Pick<Goal, 'formRewrite'>): string {
+  return formRewriteText(goal.formRewrite?.items ?? []);
 }
 
 export type GoalEventKind = '인적성 검사' | 'AI 역량검사' | '과제 제출' | '1차 면접' | '2차 면접' | '최종 면접' | '기타';
@@ -245,24 +258,28 @@ export function quoteInPosting(quote: string | null | undefined, posting: string
 }
 
 // 공고 원문에서 구역을 나누는 머리글. 짧은 줄에서만 찾는다
-const PREFERRED_HEAD = /우대|이런\s*(경험|분)이?\s*(있다면|이라면|면)|있으면\s*좋|preferred|nice\s*to\s*have|bonus\s*points/i;
-const REQUIRED_HEAD = /자격\s*(요건|사항|조건)|지원\s*자격|필수\s*(요건|사항|조건|역량)?|requirements?|qualifications?|must\s*have/i;
-// 요건이 아닌 구역(하는 일, 절차, 조건, 혜택 등). 이 머리글 아래 문장은 필수가 아니다
+const PREFERRED_HEAD = /우대|선호|가점|가산점|더\s*좋|이런\s*(경험|분)이?\s*(있다면|이라면|면)|있으면\s*좋|preferred|nice\s*to\s*have|bonus\s*points|\bplus\b/i;
+// "필수"만 있는 줄은 "상주 근무 필수"처럼 요건 문장일 수 있어 머리글 맨 앞에 올 때만 본다
+const REQUIRED_HEAD =
+  /자격\s*(요건|사항|조건|기준)|지원\s*(자격|요건)|응시\s*자격|^필수|필수\s*(요건|사항|조건|역량|자격)|(필요|요구)\s*(역량|자격|경험|조건|사항|기술|스킬)|이런\s*분을\s*찾|requirements?|qualifications?|must\s*have|who\s*you\s*are|what\s*we('|’)?re\s*looking\s*for/i;
+// 요건이 아닌 구역(하는 일, 회사·조직 소개, 회사가 주는 경험, 절차, 조건, 혜택 등). 이 머리글 아래 문장은 필수가 아니다
 const OTHER_HEAD =
-  /주요\s*업무|담당\s*업무|업무\s*(내용|소개)|이런\s*일을|하는\s*일|합류하면|채용\s*(절차|과정|전형)|전형\s*(절차|과정|방법)|근무\s*(조건|형태|지|지역|환경|시간|장소|요일)|복리\s*후생|복지|혜택|급여|연봉|처우|모집\s*(부문|분야|인원|직무)|제출\s*서류|접수\s*(방법|기간)|지원\s*방법|기타\s*(사항|안내)?|유의\s*사항|회사\s*소개|팀\s*소개|responsibilities|what\s*you('|’)?ll\s*do|benefits|perks|hiring\s*process|interview\s*process/i;
+  /주요\s*업무|담당\s*업무|업무\s*(내용|소개)|이런\s*일을|하는\s*일|합류하면|채용\s*(절차|과정|전형)|전형\s*(절차|과정|방법)|근무\s*(조건|형태|지|지역|환경|시간|장소|요일)|복리\s*후생|복지|혜택|급여|연봉|처우|단가|모집\s*(부문|분야|인원|직무)|제출\s*서류|접수\s*(방법|기간)|지원\s*방법|기타\s*(사항|안내)?|유의\s*사항|참고\s*사항|안내\s*사항|(회사|팀|조직)\s*(소개|문화)|일하는\s*방식|잘\s*맞아요|드리는\s*(말씀|글)|당부|성장을?\s*경험|경험할\s*수\s*있|responsibilities|what\s*you('|’)?ll\s*do|benefits|perks|hiring\s*process|interview\s*process|about\s*(us|the\s*team)|why\s*join/i;
 
 export type PostingSection = 'required' | 'preferred' | 'other';
 
 function headingKind(line: string): PostingSection | null {
   const t = line.trim();
-  // 목록 줄("- ...")은 머리글이 아니다. 머리글은 짧고 문장 끝맺음이 없다
-  if (!t || /^[-•·*]|^\d+[.)]\s/.test(t) || t.length > 24) return null;
-  const head = t.replace(/^[\[【<(■□▶▣◆◇●○#\s]+|[\]】>):：\s]+$/g, '');
+  // 목록 줄("- ...", "ㆍ...")은 머리글이 아니다. 머리글은 짧고 문장 끝맺음이 없다
+  if (!t || /^([-•·ㆍ∘◦▪*]|&bull;)|^\d+[.)]\s/.test(t) || t.length > 24) return null;
+  const head = t.replace(/^[\[【<(■□▶▣◆◇●○#※\s]+|[\]】>):：※\s]+$/g, '').replace(/^\d{1,2}\.?\s*/, '');
   if (PREFERRED_HEAD.test(head)) return 'preferred';
   if (REQUIRED_HEAD.test(head)) return 'required';
-  // 다른 구역 머리글은 괄호로 감쌌거나 콜론으로 끝나거나 아주 짧을 때만 인정한다(요건 문장 오인 방지)
-  const marked = /^[\[【<■□▶▣◆◇●○#]/.test(t) || /[:：]$/.test(t) || head.length <= 8;
-  if (marked && OTHER_HEAD.test(head)) return 'other';
+  // 다른 구역 머리글은 괄호로 감쌌거나 콜론으로 끝나거나 짧은 제목일 때만 인정한다(요건 문장 오인 방지).
+  // 잘못 인정해도 필수가 권장으로 내려갈 뿐이라 넉넉하게 본다
+  const marked = /^[\[【<■□▶▣◆◇●○#※]/.test(t) || /[:：]$/.test(t) || head.length <= 8;
+  const shortTitle = head.length <= 16 && !/[.!?。]$|(분|자|것)$/.test(head);
+  if ((marked || shortTitle) && OTHER_HEAD.test(head)) return 'other';
   return null;
 }
 
@@ -297,17 +314,36 @@ export function postingSectionOf(quote: string | null | undefined, posting: stri
   return found;
 }
 
+// 자격요건 구역 안에 섞여 있는 우대 문장("~ 소지자 우대")과 지원 방법 안내("모집분야 중 1개를 선택하여 지원")
+const PREFERRED_INLINE = /우대|선호|가점|가산점|preferred|nice\s*to\s*have|is\s*a\s*plus/i;
+const HOW_TO_APPLY = /중복\s*지원|선택하여\s*지원|지원\s*(방법|기간)|접수\s*(방법|기간)/;
+// 머리글 없이 줄글로 쓴 공고에서 요건을 밝힌 문장 ("지원 자격은 ~", "~ 경험이 요구된다")
+const REQUIRED_INLINE = /지원\s*자격|자격\s*요건|응시\s*자격|필수\s*(요건|조건|자격)|요구된다|요구됩니다/;
+
+/** 인용이 들어 있는 문장. 줄글 공고에서 문장 단위로 단서를 볼 때 쓴다 */
+function sentenceOf(quote: string, posting: string): string | null {
+  const q = norm(quote);
+  const mid = q.length >= 16 ? q.slice(Math.floor(q.length * 0.2), Math.ceil(q.length * 0.8)) : q;
+  return posting.split(/\n|(?<=[.。!?])\s+/).find((s) => norm(s).includes(q) || norm(s).includes(mid)) ?? null;
+}
+
 /**
- * 공고 자격요건 구역에 있는 인용만 필수로 본다. 모집 인원 줄은 요건이 아니다.
- * 머리글이 하나도 없는 공고(요건만 붙여 넣은 경우)는 공고에 있는 문장을 필수로 본다.
+ * 공고 자격요건 구역에 있는 인용만 필수로 본다. 모집 인원 줄, 우대 문장, 지원 방법 안내는 요건이 아니다.
+ * 머리글이 없는 줄글 공고는 "지원 자격은 ~"처럼 요건이라고 밝힌 문장만 필수로 본다.
  */
 function tierOf(quote: string | null | undefined, posting: string): { verified: boolean; tier: QuestTier } {
   const verified = quoteInPosting(quote, posting);
-  if (!verified || isHeadcountLine(quote)) return { verified, tier: 'recommended' };
-  // 공고의 "자격요건" 구역에 적힌 것만 필수. 구역 머리말이 없는 공고는 무엇이 필수인지 알 수 없어 모두 권장으로 둔다
+  // 괄호 속 덧붙임("학사 이상 (관련 전공 우대)")은 우대 문장으로 보지 않는다
+  const bare = (quote ?? '').replace(/[(（][^)）]*[)）]/g, '');
+  if (!verified || !quote || isHeadcountLine(quote) || PREFERRED_INLINE.test(bare) || HOW_TO_APPLY.test(quote)) return { verified, tier: 'recommended' };
   const section = postingSectionOf(quote, posting);
-  return { verified, tier: section === 'required' ? 'required' : 'recommended' };
+  if (section) return { verified, tier: section === 'required' ? 'required' : 'recommended' };
+  const sentence = sentenceOf(quote, posting);
+  const inline = !!sentence && REQUIRED_INLINE.test(sentence) && !PREFERRED_INLINE.test(sentence);
+  return { verified, tier: inline ? 'required' : 'recommended' };
 }
+
+const CERT_ASKED = /자격|면허|기사|기능사|어학|성적|점수|TOEIC|TEPS|TOEFL|OPIc|certif|licen/i;
 
 /** AI 로드맵 결과를 저장 형태로 바꾸며 필수/권장 라벨과 카드 연결을 검증한다 */
 export function finalizeRoadmap(
@@ -339,7 +375,9 @@ export function finalizeRoadmap(
     // 과제의 필수는 "필수 요건을 직접 채우는 과제"일 때만: 필수 빈 곳을 겨냥하고, 연습(답변 녹음 등)이 아닐 때.
     // 연습 과제가 자격요건 문장을 인용했다고 "공고가 녹음 연습을 요구한다"처럼 보이지 않게
     const fillsRequired = requiredGaps.some((g) => norm(g.target) === norm(q.target ?? '') || (!!g.sourceQuote && verified && norm(g.sourceQuote) === norm(q.sourceQuote ?? '')));
-    const tier: QuestTier = quoteTier === 'required' && fillsRequired && q.category !== 'practice' ? 'required' : 'recommended';
+    // 자격증 과제는 공고가 자격증이나 면허, 어학 점수를 요구할 때만 필수 ("SQL 능력" 요건에 SQLD를 권하는 것은 권장)
+    const certAsked = q.category !== 'cert' || CERT_ASKED.test(q.sourceQuote ?? '');
+    const tier: QuestTier = quoteTier === 'required' && fillsRequired && certAsked && q.category !== 'practice' ? 'required' : 'recommended';
     return {
       id: makeId(),
       goalId: goal.id,
@@ -1047,7 +1085,7 @@ const REVIEW_GAPS = [1, 3, 7];
  * - 그날 앱을 열지 않았어도 지난 차례는 다음에 열 때 묻는다
  * - 다시 답해서 70점을 넘으면 그 질문은 그만 묻는다
  */
-export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date()): { question: InterviewQuestion; reason: string } {
+export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date(), goals: Goal[] = []): { question: InterviewQuestion; reason: string } {
   const scoreOf = (a: AnswerRecord) => a.feedback?.contentScore ?? (deliveryCounts(a) ? a.metrics.deliveryScore : null);
   const key = (q: InterviewQuestion) => q.text.replace(/\s+/g, '');
   const byQuestion = new Map<string, { q: InterviewQuestion; tries: { at: string; score: number | null }[] }>();
@@ -1085,6 +1123,9 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
     };
   }
   const dayMs = 86400000;
+  // 다시 물을 질문이 없으면, 내가 쌓은 질문(실제 면접 복기, 내 자소서) 중 아직 답해 보지 않은 것부터
+  const own = ownQuestion(goals, byQuestion, asked, Math.floor(today.getTime() / dayMs));
+  if (own) return own;
   const top = topWeaknesses(speakingWeakness(weakness), 1)[0];
   const pool = DAILY_BANK[top?.key ?? 'default'] ?? DAILY_BANK.default;
   const seed = Math.floor(today.getTime() / dayMs);
@@ -1093,6 +1134,47 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
     question: { id: 'daily', text, category: 'experience', intent: top ? `${nextOneTip(top)} 연습` : '하루 한 번 감 유지하기', traitsProbed: [], timeLimitSec: 60, fromPastQuestion: false, basis: null, askedBy: null },
     reason: top ? `요즘 자주 나오는 약점을 고쳐 봐요: ${nextOneTip(top)}` : '하루 한 번 감을 유지해요',
   };
+}
+
+/**
+ * 오늘의 3분 면접에 낼 "내 질문". 실제 면접에서 받은 질문(아쉬웠던 것 먼저), 그다음 내 자소서에서 나올 질문.
+ * 한 번이라도 답해 본 질문은 빼고, 보관한 목표의 질문도 뺀다. 같은 무리 안에서는 날마다 돌아가며 고른다.
+ */
+function ownQuestion(goals: Goal[], answered: Map<string, unknown>, asked: Set<string>, seed: number): { question: InterviewQuestion; reason: string } | null {
+  const key = (t: string) => t.replace(/\s+/g, '');
+  const fresh = (t: string) => t.trim().length > 4 && !answered.has(key(t)) && !asked.has(t);
+  const active = goals.filter((g) => !g.archivedAt);
+  const debrief = (felt: 'meh' | 'good') =>
+    active.flatMap((g) => (g.debriefs ?? []).flatMap((d) => d.questions.filter((q) => q.felt === felt && fresh(q.text)).map((q) => ({ g, text: q.text }))));
+  const groups = [
+    { list: debrief('meh'), basis: '실제 면접에서 받은 질문이에요', reason: (c: string) => `${c} 면접에서 아쉬웠던 질문을 다시 풀어 봐요` },
+    { list: debrief('good'), basis: '실제 면접에서 받은 질문이에요', reason: (c: string) => `${c} 면접에서 받은 질문으로 감을 이어 가요` },
+    {
+      list: active.flatMap((g) => (g.docFollowUps ?? []).filter((x) => fresh(x.question)).map((x) => ({ g, text: x.question }))),
+      basis: '내 자소서 문장에서 나온 질문이에요',
+      reason: (c: string) => `${c} 자소서에서 나올 질문을 미리 풀어 봐요`,
+    },
+  ];
+  const group = groups.find((x) => x.list.length);
+  if (!group) return null;
+  const pick = group.list[seed % group.list.length];
+  return {
+    question: { id: 'daily', text: pick.text, category: 'experience', intent: '내가 실제로 받을 질문에 미리 답해 보기', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: group !== groups[2], basis: group.basis, askedBy: null },
+    reason: group.reason(pick.g.company),
+  };
+}
+
+/**
+ * 이번 주에 소리 내어(또는 글로) 답한 날. 월요일부터 센다.
+ * 연속 기록 대신 지난주의 나와 비교해, 하루 빠져도 잃는 게 없게 한다.
+ */
+export function weekPractice(sessions: InterviewSession[], today = new Date()): { days: boolean[]; thisWeek: number; lastWeek: number } {
+  const practiced = new Set(sessions.filter((s) => s.answers.length).map((s) => localDay(s.createdAt)));
+  const monday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - ((today.getDay() + 6) % 7));
+  const dayAt = (offset: number) => localDay(new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + offset));
+  const days = Array.from({ length: 7 }, (_, i) => practiced.has(dayAt(i)));
+  const lastWeek = Array.from({ length: 7 }, (_, i) => practiced.has(dayAt(i - 7))).filter(Boolean).length;
+  return { days, thisWeek: days.filter(Boolean).length, lastWeek };
 }
 
 /** 그날 이미 받은 질문 */
