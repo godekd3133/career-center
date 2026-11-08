@@ -17,6 +17,7 @@ import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
+import { lookupCompany } from './company/index.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
@@ -150,6 +151,7 @@ app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
 app.get('/api/sync/:id', rateLimit('syncRead', LIMITS.syncRead));
 app.put('/api/sync/:id', rateLimit('syncWrite', LIMITS.syncWrite));
 app.use('/api/push', rateLimit('push', LIMITS.push));
+app.use('/api/company', rateLimit('company', LIMITS.company));
 
 // 프롬프트에 들어가는 질문, 말하기 지표, 답변 기록. 필요한 필드만 길이를 정해 받는다
 const num = (max = 1e6) => z.number().finite().min(-max).max(max).default(0);
@@ -609,6 +611,15 @@ app.get('/api/jobs/detail/:id', async (req, res, next) => {
     const job = await jobDetail(z.string().min(1).max(180).parse(req.params.id));
     if (!job) return res.status(404).json({ error: '공고를 찾지 못했어요. 이미 마감됐을 수 있어요.' });
     res.json({ job });
+  } catch (err) {
+    next(err);
+  }
+});
+// 공고 회사의 정보 (국민연금 가입 정보, 금융감독원 전자공시). 이름이 맞는 곳이 여러 곳이면 후보를 돌려주고, 고른 것(pick)으로 다시 묻는다
+app.get('/api/company', async (req, res, next) => {
+  try {
+    const q = z.object({ name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional() }).parse(req.query);
+    res.json(await lookupCompany(q.name, q.pick));
   } catch (err) {
     next(err);
   }

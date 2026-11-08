@@ -1,0 +1,170 @@
+import { matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
+import { dartCorps, dartFinance, dartOverview, dartReady, npsDetail, npsId, npsMonth, npsReady, searchNps, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
+
+/**
+ * 공고 회사 이름으로 회사 정보를 모은다.
+ * - 국민연금: 직원 수(가입자 수), 최근 12개월 입사와 퇴사, 업종, 주소
+ * - DART: 대표자, 설립일, 홈페이지, 상장 여부, 매출과 이익 (있는 회사만)
+ * 이름이 맞는 곳이 여러 곳이면 후보를 돌려주고, 사용자가 고른 것(pick)으로 다시 묻는다.
+ * 매칭 규칙은 ./match.ts 에 있다.
+ */
+
+export interface CompanyInfo {
+  name: string;
+  employees: number | null;
+  /** 자료가 만들어진 달 (YYYY-MM) */
+  asOf: string | null;
+  hires12: number | null;
+  leaves12: number | null;
+  /** 최근 달부터 거꾸로 */
+  months: { ym: string; employees: number | null; hires: number; leaves: number }[];
+  industry: string | null;
+  address: string | null;
+  ceo: string | null;
+  founded: string | null;
+  homepage: string | null;
+  listed: string | null;
+  finance: FinanceYear[];
+  sources: ('nps' | 'dart')[];
+}
+export interface CompanyCandidate {
+  id: string;
+  name: string;
+  address: string | null;
+  employees: number | null;
+}
+export type CompanyLookup = { status: 'found'; info: CompanyInfo } | { status: 'many'; candidates: CompanyCandidate[] } | { status: 'none' };
+
+const MAX_CANDIDATES = 8;
+const LISTED: Record<string, string> = { Y: '유가증권시장 상장', K: '코스닥 상장', N: '코넥스 상장' };
+const ym = (s: string) => (/^\d{6}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4)}` : null);
+
+/** 한쪽이 실패해도 다른 쪽은 보여 준다 */
+const safely = async <T>(job: () => Promise<T>, fallback: T): Promise<T> => {
+  try {
+    return await job();
+  } catch (err) {
+    console.warn('[company]', (err as Error).message);
+    return fallback;
+  }
+};
+
+async function npsFacts(site: NpsSiteMonths) {
+  const recent = site.months.slice(0, 12);
+  const [months, detail] = await Promise.all([
+    Promise.all(recent.map(async (m) => ({ ym: ym(m.ym) ?? m.ym, flow: await safely(() => npsMonth(m.seq), null), detail: await safely(() => npsDetail(m.seq), null) }))),
+    safely(() => npsDetail(site.seq), null),
+  ]);
+  const flows = months.filter((m) => m.flow);
+  return {
+    employees: detail?.employees ?? null,
+    asOf: ym(site.dataCrtYm),
+    industry: detail?.industry ?? null,
+    hires12: flows.length ? flows.reduce((n, m) => n + m.flow!.hires, 0) : null,
+    leaves12: flows.length ? flows.reduce((n, m) => n + m.flow!.leaves, 0) : null,
+    months: months.map((m) => ({ ym: m.ym, employees: m.detail?.employees ?? null, hires: m.flow?.hires ?? 0, leaves: m.flow?.leaves ?? 0 })),
+  };
+}
+
+async function dartFacts(corp: DartCorp, overview?: DartOverview | null) {
+  const [o, finance] = await Promise.all([overview === undefined ? safely(() => dartOverview(corp.corpCode), null) : overview, safely(() => dartFinance(corp.corpCode), [])]);
+  return { overview: o, finance };
+}
+
+/** 이름이 같은 DART 기업이 여러 곳이면, 국민연금 사업장의 사업자번호 앞자리로 하나를 고른다 */
+async function linkDart(dart: Match<DartCorp>, site: NpsSiteMonths | null): Promise<{ corp: DartCorp; overview: DartOverview | null } | null> {
+  if (dart.kind === 'none') return null;
+  if (dart.kind === 'one') {
+    const overview = await safely(() => dartOverview(dart.item.corpCode), null);
+    // 국민연금 쪽과 사업자번호가 다르면 이름만 같은 다른 회사다
+    if (site && sameBusiness(overview?.bizrNo, site.bzowrRgstNo) === false) return null;
+    return { corp: dart.item, overview };
+  }
+  if (!site) return null;
+  const looked = await Promise.all(dart.items.slice(0, MAX_CANDIDATES).map(async (corp) => ({ corp, overview: await safely(() => dartOverview(corp.corpCode), null) })));
+  const same = looked.filter((l) => sameBusiness(l.overview?.bizrNo, site.bzowrRgstNo));
+  return same.length === 1 ? same[0] : null;
+}
+
+/** 국민연금 사업장 하나에 맞는 것: DART에서 고른 회사의 사업자번호와 앞자리가 같은 곳 */
+function linkNps(nps: Match<NpsSiteMonths>, overview: DartOverview | null): NpsSiteMonths | null {
+  if (nps.kind === 'none') return null;
+  const list = nps.kind === 'one' ? [nps.item] : nps.items;
+  const same = list.filter((s) => sameBusiness(overview?.bizrNo, s.bzowrRgstNo));
+  if (same.length === 1) return same[0];
+  return nps.kind === 'one' && sameBusiness(overview?.bizrNo, nps.item.bzowrRgstNo) !== false ? nps.item : null;
+}
+
+export async function lookupCompany(name: string, pick?: string): Promise<CompanyLookup> {
+  const [sites, corps] = await Promise.all([npsReady() ? safely(() => searchNps(searchTerm(name) || name), []) : [], dartReady() ? safely(() => dartCorps(), []) : []]);
+  const nps = matchNps(name, sites);
+  const dart = matchDart(name, corps);
+
+  let site: NpsSiteMonths | null = null;
+  let linked: { corp: DartCorp; overview: DartOverview | null } | null = null;
+  if (pick?.startsWith('nps:')) {
+    const list = nps.kind === 'one' ? [nps.item] : nps.kind === 'many' ? nps.items : [];
+    site = list.find((s) => npsId(s) === pick) ?? null;
+    if (site) linked = await linkDart(dart, site);
+  } else if (pick?.startsWith('dart:')) {
+    const list = dart.kind === 'one' ? [dart.item] : dart.kind === 'many' ? dart.items : [];
+    const corp = list.find((c) => `dart:${c.corpCode}` === pick);
+    if (corp) {
+      linked = { corp, overview: await safely(() => dartOverview(corp.corpCode), null) };
+      site = linkNps(nps, linked.overview);
+    }
+  }
+
+  if (!site && !linked) {
+    if (nps.kind === 'one') {
+      site = nps.item;
+      linked = await linkDart(dart, site);
+    } else if (nps.kind === 'many') {
+      // 국민연금에 여러 곳이면, DART에서 하나로 맞는 회사가 있고 사업자번호로 한 곳이 가려지면 그곳
+      const one = dart.kind === 'one' ? await linkDart(dart, null) : null;
+      const byDart = one ? linkNps(nps, one.overview) : null;
+      if (one && byDart && sameBusiness(one.overview?.bizrNo, byDart.bzowrRgstNo)) {
+        site = byDart;
+        linked = one;
+      } else {
+        const shown = nps.items.slice(0, MAX_CANDIDATES);
+        const details = await Promise.all(shown.map((s) => safely(() => npsDetail(s.seq), null)));
+        return {
+          status: 'many',
+          candidates: shown.map((s, i) => ({ id: npsId(s), name: s.wkplNm, address: s.address || null, employees: details[i]?.employees ?? null })),
+        };
+      }
+    } else if (dart.kind === 'one') {
+      linked = await linkDart(dart, null);
+    } else if (dart.kind === 'many') {
+      const shown = dart.items.slice(0, MAX_CANDIDATES);
+      const overviews = await Promise.all(shown.map((c) => safely(() => dartOverview(c.corpCode), null)));
+      const alive = shown.map((c, i) => ({ c, o: overviews[i] })).filter((x) => x.o);
+      if (alive.length === 1) linked = { corp: alive[0].c, overview: alive[0].o };
+      else if (alive.length > 1) return { status: 'many', candidates: alive.map(({ c, o }) => ({ id: `dart:${c.corpCode}`, name: o!.name || c.corpName, address: o!.address, employees: null })) };
+    }
+  }
+  if (!site && !linked) return { status: 'none' };
+
+  const [n, d] = await Promise.all([site ? npsFacts(site) : null, linked ? dartFacts(linked.corp, linked.overview) : null]);
+  const o = d?.overview ?? null;
+  const info: CompanyInfo = {
+    name: o?.name || site?.wkplNm || linked?.corp.corpName || name,
+    employees: n?.employees ?? null,
+    asOf: n?.asOf ?? null,
+    hires12: n?.hires12 ?? null,
+    leaves12: n?.leaves12 ?? null,
+    months: n?.months ?? [],
+    industry: n?.industry ?? null,
+    address: o?.address ?? (site?.address || null),
+    ceo: o?.ceo ?? null,
+    founded: o?.founded ?? null,
+    homepage: o?.homepage ?? null,
+    listed: (o?.corpCls && LISTED[o.corpCls]) || null,
+    finance: d?.finance ?? [],
+    sources: [...(site ? (['nps'] as const) : []), ...(linked ? (['dart'] as const) : [])],
+  };
+  // 보여 줄 것이 하나도 없으면 없는 것과 같다
+  const empty = info.employees === null && !info.ceo && !info.founded && !info.finance.length && !info.industry;
+  return empty ? { status: 'none' } : { status: 'found', info };
+}
