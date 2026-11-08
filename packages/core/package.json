@@ -5,5 +5,10 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "dependencies": { "zod": "^4.1.0" }
+  "dependencies": {
+    "diff": "9.0.0",
+    "ics": "3.12.1",
+    "ts-fsrs": "5.4.2",
+    "zod": "^4.1.0"
+  }
 }

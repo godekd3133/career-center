@@ -1,4 +1,6 @@
 import type { PauseSpan, TimedSegment } from './types.ts';
+import { analyzeProsody, type ProsodyMetrics, type ProsodyTrack } from './prosody.ts';
+import { analyzeLanguage, tooManyConjunctions, type LanguageMetrics, type Morph } from './language.ts';
 
 /**
  * 발화 분석. AI 없이 결정적으로 계산하는 전달력 지표.
@@ -45,6 +47,10 @@ export interface SpeechMetrics {
   /** 답변 시작까지 걸린 시간 */
   startLatencySec: number;
   hedgeCount: number;
+  /** 목소리 높낮이와 문장 끝 크기. 녹음 정보가 없거나 짧으면 없다 (점수에는 넣지 않는다) */
+  prosody?: ProsodyMetrics;
+  /** 형태소로 센 문장 습관. 형태소 분석을 쓸 수 없었으면 없다 (흐린 말끝은 hedgeCount에 반영한다) */
+  language?: LanguageMetrics;
   deliveryScore: number;
   notes: string[];
 }
@@ -263,6 +269,10 @@ export interface AnalyzeInput {
    * 브라우저 받아쓰기는 말버릇을 지우므로 false로 두고, 말버릇과 되풀이는 세지 않는다.
    */
   verbatim?: boolean;
+  /** 녹음기가 모은 음량과 목소리 높이 */
+  prosody?: ProsodyTrack;
+  /** 받아 적은 답변(transcript)의 형태소 */
+  morphs?: Morph[];
 }
 
 export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
@@ -277,7 +287,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const fillerTotal = sumOf(fillers);
 
   const repetitions = wordsMeasured ? detectRepetitions(transcript) : [];
-  const hedgeCount = countHedges(transcript);
+  const language = input.morphs?.length ? analyzeLanguage(input.morphs) : undefined;
+  const hedgeCount = language ? language.hedgeCount : countHedges(transcript);
 
   const pauses = input.pauses ?? [];
   const startLatencyMs = input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0);
@@ -301,6 +312,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const timeStatus = durationSec > limit + 10 ? 'over' : durationSec < limit * 0.35 ? 'too-short' : 'ok';
 
   const fillerPerMin = Math.round((fillerTotal / minutes) * 10) / 10;
+  const prosody = input.prosody ? analyzeProsody(input.prosody) : undefined;
 
   let score = 100;
   score -= Math.min(30, fillerPerMin * 4);
@@ -325,6 +337,10 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   if (timeStatus === 'too-short') notes.push('답이 많이 짧았어요. 어떤 장면이었는지, 결과가 어땠는지 더 말해 보세요.');
   if (paceStatus === 'fast') notes.push('말이 빨라요. 중요한 문장 뒤에서 한 박자 쉬어 주세요.');
   if (paceStatus === 'slow') notes.push('말이 조금 느려요. 문장을 짧게 끊어 보세요.');
+  if (language?.longSentences) notes.push(`끝맺지 않고 "~는데", "~해서"로 길게 이어 간 문장이 ${language.longSentences}개예요. 한 문장에 한 가지만 말해 보세요.`);
+  if (language && tooManyConjunctions(language)) notes.push(`${language.conjunctions.slice(0, 2).map((c) => `"${c.word}"`).join(', ')}로 문장을 이어 붙인 곳이 ${language.conjunctionTotal}번이에요. 문장을 끝맺고 새로 시작해 보세요.`);
+  if (prosody?.monotone) notes.push('목소리 높낮이가 거의 없었어요. 강조하고 싶은 낱말에서 목소리를 조금 올려 보세요.');
+  if (prosody?.trailOff) notes.push(`말 끝에서 목소리가 작아진 곳이 ${prosody.phrases}번 중 ${prosody.trailedPhrases}번이에요. "~했습니다"까지 또렷하게 말해 보세요.`);
   if (startLatencyMs > 5000) notes.push(`첫마디까지 ${(startLatencyMs / 1000).toFixed(1)}초가 걸렸어요. 첫 문장을 미리 정해 두면 편해요.`);
 
   return {
@@ -346,6 +362,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
     longestPauseSec,
     startLatencySec: Math.round(startLatencyMs / 100) / 10,
     hedgeCount,
+    prosody,
+    language,
     deliveryScore: measured ? Math.max(0, Math.round(score)) : 0,
     notes,
   };
