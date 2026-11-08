@@ -400,7 +400,7 @@ test('실행력: 한 글자 제출은 인정하지 않고, 하루에 세 개까�
   assert.equal(computeGrowth({ sessions: [], cards: [], quests: junk }).execution, 0);
 });
 
-test('오늘의 3분 면접: 아쉬운 질문을 달력 날짜로 1, 3, 7일 뒤 다시 묻고, 놓친 차례는 따라잡고, 좋아지면 그만 묻는다', async () => {
+test('오늘의 3분 면접: 아쉬운 질문을 달력 날짜로 간격 반복해 다시 묻고, 놓친 차례는 따라잡고, 익히면 그만 묻는다', async () => {
   const { dailyQuestion } = await import('../src/index.ts');
   const q = { id: 'q1', text: '갈등을 해결한 경험을 말해 주세요', category: 'experience', intent: '', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: false, basis: null, askedBy: null } as never;
   const tried = (score: number) => ({ ...answer(false, false), question: q, feedback: { contentScore: score } as never });
@@ -410,11 +410,14 @@ test('오늘의 3분 면접: 아쉬운 질문을 달력 날짜로 1, 3, 7일 뒤
   const isReview = (r: { reason: string }) => r.reason.includes('아쉬웠던');
   assert.ok(isReview(dailyQuestion(weak, {}, local(2026, 10, 19, 9))), '다음 날 아침에도 묻는다');
   assert.ok(isReview(dailyQuestion(weak, {}, local(2026, 10, 23, 9))), '그날 안 열었어도 나중에 묻는다');
-  const again = [...weak, at(local(2026, 10, 19, 10).toISOString(), 55)];
-  assert.ok(!isReview(dailyQuestion(again, {}, local(2026, 10, 21, 9))), '두 번째는 3일 뒤');
-  assert.ok(isReview(dailyQuestion(again, {}, local(2026, 10, 22, 9))));
+  const again = [...weak, at(local(2026, 10, 19, 10).toISOString(), 65)];
+  assert.ok(!isReview(dailyQuestion(again, {}, local(2026, 10, 20, 9))), '조금 나아지면 이틀 뒤');
+  assert.ok(isReview(dailyQuestion(again, {}, local(2026, 10, 21, 9))));
   const better = [...weak, at(local(2026, 10, 19, 10).toISOString(), 80)];
-  assert.ok(!isReview(dailyQuestion(better, {}, local(2026, 10, 25, 9))), '좋아지면 그만');
+  assert.ok(!isReview(dailyQuestion(better, {}, local(2026, 10, 21, 9))), '좋아지면 더 길게 둔다');
+  assert.ok(isReview(dailyQuestion(better, {}, local(2026, 10, 22, 9))), '좋아져도 한 번은 잊지 않았는지 다시 본다');
+  const learned = [...better, at(local(2026, 10, 22, 10).toISOString(), 85)];
+  assert.ok(!isReview(dailyQuestion(learned, {}, local(2026, 11, 30, 9))), '두 번 잘 답하면 그만');
 });
 
 test('면접 당일: 맨 위는 워밍업, 복기는 뒤에. 다음 날부터 복기가 맨 앞', async () => {
