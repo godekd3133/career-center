@@ -97,7 +97,7 @@ export function SettingsPage() {
     voiceStatus().then(setVoice);
   }, []);
   const READ_LABEL = (e: VoiceStatus['tts']) => (e === 'browser' ? '기기 기본 목소리' : '사람 같은 목소리');
-  const HEAR_LABEL = (e: VoiceStatus['stt']) => (e === 'browser' ? '기기 기본 받아쓰기' : '꼼꼼한 받아쓰기');
+  const HEAR_LABEL = (e: VoiceStatus['stt']) => (e === 'browser' ? '기기 기본 받아쓰기' : e === 'local' ? '이 컴퓨터 안의 꼼꼼한 받아쓰기' : '꼼꼼한 받아쓰기');
   const download = () => {
     const blob = new Blob([exportAll()], { type: 'application/json' });
     const a = document.createElement('a');

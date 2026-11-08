@@ -1,0 +1,6 @@
+/* 다시 답한 답변에서 바뀐 말 (보고서) */
+.answer-diff { margin: 8px 0 12px; }
+.answer-diff summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.answer-diff-text { line-height: 1.8; margin: 6px 0 0; padding: 12px 14px; background: var(--surface); border-radius: 14px; border: 1px solid var(--line); overflow-wrap: anywhere; }
+.answer-diff ins { text-decoration: none; background: var(--mint-soft); color: var(--mint-dark); border-radius: 4px; padding: 1px 2px; }
+.answer-diff del { color: var(--red); opacity: 0.75; }

@@ -1,9 +1,10 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import { BACKUP_FIELDS, emptyProfile, filled, makeBackup, mergeEntry, parseBackup, MERGE_RULES, pruneClocks, roleTitle, stampClocks, type Bundle, type Clocks, type MergeOptions, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
 import { toast } from './celebrate.ts';
+import { kv, onExternalChange, onPersistFail, openStore } from './kv.ts';
 
 /**
- * 기본 저장소는 이 기기의 브라우저(localStorage). 음성 녹음은 저장하지 않는다.
+ * 기본 저장소는 이 기기의 브라우저 IndexedDB(kv.ts)이고, 못 쓰면 localStorage. 음성 녹음은 저장하지 않는다.
  * 서버는 AI 호출만 중계하고 사용자 데이터를 보관하지 않는다.
  */
 
@@ -64,7 +65,7 @@ export interface TestRecord {
 
 function read<T>(key: string, fallback: T): T {
   try {
-    const raw = localStorage.getItem(key);
+    const raw = kv.getItem(key);
     return raw ? (JSON.parse(raw) as T) : fallback;
   } catch {
     return fallback;
@@ -77,7 +78,7 @@ const CLOCK_KEY = 'cc.clock.v1';
 
 function readJson<T>(key: string, fallback: T): T {
   try {
-    return (JSON.parse(localStorage.getItem(key) || 'null') as T) ?? fallback;
+    return (JSON.parse(kv.getItem(key) || 'null') as T) ?? fallback;
   } catch {
     return fallback;
   }
@@ -120,21 +121,21 @@ function write(key: string, value: unknown, opts: { silent?: boolean; at?: strin
   let prevRaw: string | null = null;
   let prevClockRaw: string | null = null;
   try {
-    prevRaw = localStorage.getItem(key);
-    prevClockRaw = localStorage.getItem(CLOCK_KEY);
+    prevRaw = kv.getItem(key);
+    prevClockRaw = kv.getItem(CLOCK_KEY);
     const allClocks = readJson<Record<string, Clocks>>(CLOCK_KEY, {});
     const clocks = opts.items ?? (rule ? stampClocks(rule, read<unknown>(key, null), next, allClocks[key] ?? {}, at) : null);
-    localStorage.setItem(key, JSON.stringify(next));
-    if (clocks) localStorage.setItem(CLOCK_KEY, JSON.stringify({ ...allClocks, [key]: pruneClocks(clocks) }));
+    kv.setItem(key, JSON.stringify(next));
+    if (clocks) kv.setItem(CLOCK_KEY, JSON.stringify({ ...allClocks, [key]: pruneClocks(clocks) }));
     const m = readJson<Record<string, string>>(MTIME_KEY, {});
-    localStorage.setItem(MTIME_KEY, JSON.stringify({ ...m, [key]: at }));
+    kv.setItem(MTIME_KEY, JSON.stringify({ ...m, [key]: at }));
   } catch (e) {
     console.warn('저장 실패', e);
     try {
-      if (prevRaw === null) localStorage.removeItem(key);
-      else localStorage.setItem(key, prevRaw);
-      if (prevClockRaw === null) localStorage.removeItem(CLOCK_KEY);
-      else localStorage.setItem(CLOCK_KEY, prevClockRaw);
+      if (prevRaw === null) kv.removeItem(key);
+      else kv.setItem(key, prevRaw);
+      if (prevClockRaw === null) kv.removeItem(CLOCK_KEY);
+      else kv.setItem(CLOCK_KEY, prevClockRaw);
     } catch {
       /* noop */
     }
@@ -197,7 +198,7 @@ export function tidyGoals() {
   if (!dirty) return;
   const at = (() => {
     try {
-      return (JSON.parse(localStorage.getItem(MTIME_KEY) || '{}') as Record<string, string>)[KEYS.goals];
+      return (JSON.parse(kv.getItem(MTIME_KEY) || '{}') as Record<string, string>)[KEYS.goals];
     } catch {
       return undefined;
     }
@@ -216,7 +217,13 @@ const notify = (key: string) => {
   subscribers.get(key)?.forEach((fn) => fn());
 };
 window.addEventListener('cc-store', (e) => notify((e as CustomEvent<string>).detail));
-// 다른 탭에서 바꾼 값도 따라간다
+// 다른 탭에서 바꾼 값도 따라간다 (IndexedDB는 kv.ts가 알려 주고, localStorage로 돌 때는 storage 이벤트)
+onExternalChange(notify);
+// 뒤에서 저장하다 실패하면 kv가 값을 되돌렸으니 화면도 다시 읽게 하고 알린다
+onPersistFail((key) => {
+  notify(key);
+  warnFull();
+});
 window.addEventListener('storage', (e) => {
   if (e.key === null) [...subscribers.keys()].forEach(notify);
   else if (e.key.startsWith('cc.')) notify(e.key);
@@ -262,7 +269,8 @@ export interface PaceRecord {
   at: string;
   spm: number;
 }
-export const usePaceLog = () => useStored<PaceRecord[]>('cc.pace.v1', () => []);
+const PACE_KEY = 'cc.pace.v1';
+export const usePaceLog = () => useStored<PaceRecord[]>(PACE_KEY, () => []);
 
 /** 알림함 한 칸 */
 export interface InboxItem {
@@ -396,7 +404,7 @@ export function exportAll(): string {
 export function importAll(text: string): { labels: string[] } {
   const { entries } = parseBackup(text);
   const targets = entries.map(([name, value]) => [KEYS[name as keyof typeof KEYS], value] as const);
-  const before = targets.map(([key]) => [key, localStorage.getItem(key)] as const);
+  const before = targets.map(([key]) => [key, kv.getItem(key)] as const);
   const done: string[] = [];
   for (const [key, value] of targets) {
     if (!write(key, value)) {
@@ -404,7 +412,7 @@ export function importAll(text: string): { labels: string[] } {
         if (!done.includes(k)) continue;
         if (raw !== null) write(k, JSON.parse(raw));
         else {
-          localStorage.removeItem(k);
+          kv.removeItem(k);
           window.dispatchEvent(new CustomEvent('cc-store', { detail: k }));
         }
       }
@@ -417,6 +425,7 @@ export function importAll(text: string): { labels: string[] } {
 
 /** 이 기기에서 이 앱이 쓰는 값(cc.로 시작하는 키)을 모두 지운다. 동기화와 금고는 sync.ts의 deleteEverything이 함께 처리한다 */
 export function clearLocalData() {
+  if (kv.mode === 'idb') for (const k of kv.keys()) if (k.startsWith('cc.')) kv.removeItem(k);
   for (const store of [localStorage, sessionStorage]) {
     try {
       const keys: string[] = [];
@@ -431,5 +440,11 @@ export function clearLocalData() {
   }
   Object.values(KEYS).forEach((k) => window.dispatchEvent(new CustomEvent('cc-store', { detail: k })));
 }
+
+/** 이 저장소가 쓰는 키. 처음 열 때 localStorage에서 IndexedDB로 옮긴다 */
+const RECORD_KEYS = new Set<string>([...Object.values(KEYS), PACE_KEY, MTIME_KEY, CLOCK_KEY]);
+
+/** 앱을 그리기 전에 한 번 부른다 (main.tsx) */
+export const openRecords = () => openStore((key) => RECORD_KEYS.has(key));
 
 export const uid = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36);

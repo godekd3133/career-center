@@ -1,13 +1,16 @@
-import type { PauseSpan, TimedSegment } from '@cc/core';
+import type { Morph, PauseSpan, TimedSegment } from '@cc/core';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
  * 서버에 음성 API 키가 있으면 최신 모델(ElevenLabs, OpenAI, OpenRouter)을 쓰고, 없으면 브라우저 음성으로 돌아간다.
+ * 서버에 한국어 받아쓰기 모델이 있으면(local) 녹음을 16kHz WAV로 바꿔 보낸다. 데스크톱 앱은 서버가 기기 안에 있어 녹음이 밖으로 나가지 않는다.
  */
 
 export interface VoiceStatus {
   tts: 'elevenlabs' | 'openai' | 'openrouter' | 'browser';
-  stt: 'elevenlabs' | 'openai' | 'browser';
+  stt: 'elevenlabs' | 'openai' | 'local' | 'browser';
+  /** 서버에서 형태소 분석을 쓸 수 있는지 (예전 서버는 없다) */
+  morph?: boolean;
 }
 
 let statusPromise: Promise<VoiceStatus> | null = null;
@@ -143,7 +146,8 @@ export async function transcribeAnswer(audio: Blob | null): Promise<ServerTransc
   const status = await voiceStatus();
   if (status.stt === 'browser') return null;
   try {
-    const res = await fetch('/api/voice/stt', { method: 'POST', headers: { 'content-type': audio.type || 'audio/webm' }, body: audio });
+    const body = status.stt === 'local' ? await toWav16k(audio) : audio;
+    const res = await fetch('/api/voice/stt', { method: 'POST', headers: { 'content-type': body.type || 'audio/webm' }, body });
     if (!res.ok) return null;
     const data = (await res.json()) as { text: string; words: { text: string; start: number; end: number }[]; engine: string };
     const words = data.words;
@@ -157,6 +161,56 @@ export async function transcribeAnswer(audio: Blob | null): Promise<ServerTransc
       }
     }
     return { text: data.text, segments, pauses, engine: data.engine };
+  } catch {
+    return null;
+  }
+}
+
+/** 녹음(webm, mp4)을 16kHz 한 채널 16비트 WAV로 바꾼다. 서버 안 받아쓰기 모델이 읽는 꼴 */
+export async function toWav16k(audio: Blob): Promise<Blob> {
+  const ctx = new AudioContext();
+  let decoded: AudioBuffer;
+  try {
+    decoded = await ctx.decodeAudioData(await audio.arrayBuffer());
+  } finally {
+    void ctx.close();
+  }
+  const rate = 16000;
+  const offline = new OfflineAudioContext(1, Math.max(1, Math.ceil(decoded.duration * rate)), rate);
+  const src = offline.createBufferSource();
+  src.buffer = decoded;
+  src.connect(offline.destination);
+  src.start();
+  const pcm = (await offline.startRendering()).getChannelData(0);
+  const buf = new ArrayBuffer(44 + pcm.length * 2);
+  const v = new DataView(buf);
+  const text = (at: number, s: string) => [...s].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
+  text(0, 'RIFF');
+  v.setUint32(4, 36 + pcm.length * 2, true);
+  text(8, 'WAVE');
+  text(12, 'fmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate * 2, true);
+  v.setUint16(32, 2, true);
+  v.setUint16(34, 16, true);
+  text(36, 'data');
+  v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return new Blob([buf], { type: 'audio/wav' });
+}
+
+/** 받아 적은 답변을 서버 형태소 분석기로 나눈다. 쓸 수 없거나 실패하면 null (글자 맞추기로 센다) */
+export async function analyzeMorphs(text: string): Promise<Morph[] | null> {
+  if (!text.trim()) return null;
+  const status = await voiceStatus();
+  if (!status.morph) return null;
+  try {
+    const res = await fetch('/api/speech/morphs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 20000) }) });
+    if (!res.ok) return null;
+    return ((await res.json()) as { morphs: Morph[] }).morphs;
   } catch {
     return null;
   }

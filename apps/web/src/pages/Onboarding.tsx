@@ -4,6 +4,8 @@ import { applyOnboardingAnswer, familiesOf, motivationExample, ONBOARDING_STEPS,
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
+import { saveFile } from '../lib/download.ts';
+import { toast } from '../lib/celebrate.ts';
 
 type Tab = 'quick' | 'docs' | 'resume';
 
@@ -291,10 +293,21 @@ function ResumeDraft({ profile }: { profile: Profile }) {
     }
     if (r.certs.length) lines.push('## 자격증', ...r.certs.map((c) => `- ${c}`), '');
     if (profile.skills.length) lines.push('## 기술', profile.skills.join(', '));
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/markdown' }));
-    a.download = '이력서-초안.md';
-    a.click();
+    void saveFile(new Blob([lines.join('\n')], { type: 'text/markdown' }), '이력서-초안.md');
+  };
+  const [busy, setBusy] = useState(false);
+  const downloadWord = async () => {
+    setBusy(true);
+    try {
+      // Word 파일을 만드는 코드는 커서 누를 때만 불러온다
+      const { resumeDocx } = await import('../lib/resume-docx.ts');
+      await saveFile(await resumeDocx(profile), `${profile.name || '내'}-이력서-초안.docx`);
+    } catch (e) {
+      console.warn(e);
+      toast('Word 파일을 만들지 못했어요', '글자만 받기로 받아 주세요.');
+    } finally {
+      setBusy(false);
+    }
   };
   if (empty)
     return (
@@ -349,11 +362,14 @@ function ResumeDraft({ profile }: { profile: Profile }) {
         </>
       )}
       <div className="row">
-        <button className="btn btn--primary" onClick={download}>
-          문서로 받기
+        <button className="btn btn--primary" disabled={busy} onClick={() => void downloadWord()}>
+          Word 파일로 받기
         </button>
         <button className="btn btn--ghost" onClick={() => window.print()}>
           PDF로 저장하기
+        </button>
+        <button className="link-btn small" onClick={download}>
+          글자만 받기
         </button>
       </div>
       <p className="muted small">내가 적은 사실만 옮겼어요. 실제로 낼 때는 회사 양식에 맞춰 다듬어 주세요.</p>

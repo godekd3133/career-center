@@ -1,11 +1,12 @@
 import { Mic, RotateCcw, Square, Timer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { analyzeSpeech, deliveryCounts, digestProfile, fillersCount, markWritingHabits, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics } from '@cc/core';
+import { answerDiff, diffWorthShowing, deliveryCounts, digestProfile, fillersCount, markWritingHabits, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
 import { api } from '../../lib/api.ts';
 import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
-import { transcribeAnswer } from '../../lib/voice.ts';
+import { measureAnswer } from '../../lib/measure.ts';
+import '../../answer-diff.css';
 
 export const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
 
@@ -233,30 +234,59 @@ function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord 
     rows.push(['결과 문장', result(b), result(a), b.hasResult === a.hasResult ? null : a.hasResult]);
   }
   if (before.feedback && after.feedback) rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, true]);
-  if (!rows.length) return null;
+  const diff = before.transcript && after.transcript ? answerDiff(before.transcript, after.transcript) : null;
+  const showDiff = !!diff && diffWorthShowing(diff);
+  if (!rows.length && !showDiff) return null;
   return (
-    <table className="compare">
-      <thead>
-        <tr>
-          <th />
-          <th>첫 시도</th>
-          <th>방금</th>
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map(([label, b, a, higherBetter]) => {
-          // 결과 문장처럼 글자로 견주는 줄은 생겼으면 나아진 것으로 본다
-          const better = typeof higherBetter !== 'boolean' ? false : typeof a === 'string' || typeof b === 'string' ? higherBetter : higherBetter ? a > b : a < b;
-          return (
-            <tr key={label}>
-              <td>{label}</td>
-              <td>{b}</td>
-              <td className={a === b ? '' : better ? 'up' : 'down'}>{a}</td>
+    <>
+      {rows.length > 0 && (
+        <table className="compare">
+          <thead>
+            <tr>
+              <th />
+              <th>첫 시도</th>
+              <th>방금</th>
             </tr>
-          );
-        })}
-      </tbody>
-    </table>
+          </thead>
+          <tbody>
+            {rows.map(([label, b, a, higherBetter]) => {
+              // 결과 문장처럼 글자로 견주는 줄은 생겼으면 나아진 것으로 본다
+              const better = typeof higherBetter !== 'boolean' ? false : typeof a === 'string' || typeof b === 'string' ? higherBetter : higherBetter ? a > b : a < b;
+              return (
+                <tr key={label}>
+                  <td>{label}</td>
+                  <td>{b}</td>
+                  <td className={a === b ? '' : better ? 'up' : 'down'}>{a}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      )}
+      {showDiff && <AnswerChanges diff={diff} />}
+    </>
+  );
+}
+
+/** 첫 시도에서 방금 답으로 바뀐 말. 넣은 말은 칠하고 뺀 말은 줄을 긋는다 */
+function AnswerChanges({ diff }: { diff: AnswerDiff }) {
+  return (
+    <details className="answer-diff">
+      <summary>
+        바뀐 말 보기 <span className="muted small">새로 넣은 말 {diff.added}개, 뺀 말 {diff.removed}개</span>
+      </summary>
+      <p className="answer-diff-text">
+        {diff.parts.map((p, i) =>
+          p.kind === 'added' ? (
+            <ins key={i}>{p.text}</ins>
+          ) : p.kind === 'removed' ? (
+            <del key={i}>{p.text}</del>
+          ) : (
+            <span key={i}>{p.text}</span>
+          ),
+        )}
+      </p>
+    </details>
   );
 }
 
@@ -296,12 +326,7 @@ function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: In
     if (!rec.current) return;
     setState('eval');
     const r = await rec.current.stop();
-    const server = await transcribeAnswer(r.audio);
-    const transcript = (server?.text || r.transcript).trim();
-    const rawTranscript = server?.text || r.rawTranscript;
-    const segments = server?.segments.length ? server.segments : r.segments;
-    const pauses = server?.segments.length ? server.pauses : r.pauses;
-    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: base.question.timeLimitSec, pauses, segments, verbatim: !!server?.text });
+    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, base.question.timeLimitSec);
     // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
     const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined };
     try {
