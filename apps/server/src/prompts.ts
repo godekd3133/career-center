@@ -109,7 +109,15 @@ ${
     : `- "음", "어" 같은 말버릇 ${metrics.fillerTotal}회 (분당 ${metrics.fillerPerMin}) ${metrics.fillers.map((f) => `${f.word}×${f.count}`).join(', ')}
 - 반복/말 고침 ${metrics.repetitions.length}회`
 }
-- 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})
+- 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})${
+  metrics.prosody
+    ? `\n- 목소리 높낮이 폭 ${metrics.prosody.pitchSpreadSt}반음${metrics.prosody.monotone ? ' (단조로움)' : ''}, 말 끝이 작아진 곳 ${metrics.prosody.phrases}번 중 ${metrics.prosody.trailedPhrases}번`
+    : ''
+}${
+  metrics.language
+    ? `\n- 문장 ${metrics.language.sentences}개 중 연결어미로 길게 이어 간 문장 ${metrics.language.longSentences}개, 접속부사 ${metrics.language.conjunctionTotal}회 ${metrics.language.conjunctions.map((c) => `${c.word}×${c.count}`).join(', ')}`
+    : ''
+}
 - 자동 전달력 점수 ${metrics.deliveryScore}`;
   return `모의면접 답변을 평가하세요.
 

@@ -12,6 +12,7 @@
     "@cc/core": "*",
     "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "kiwi-nlp": "0.24.0",
     "sharp": "^0.33.5",
     "web-push": "^3.6.7",
     "zod": "^4.1.0"
@@ -19,5 +20,8 @@
   "devDependencies": {
     "@types/express": "^5.0.0",
     "@types/web-push": "^3.6.4"
+  },
+  "optionalDependencies": {
+    "sherpa-onnx-node": "1.13.8"
   }
 }
