@@ -5,6 +5,7 @@ import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api, apiUrl } from '../lib/api.ts';
 import { Dialog, DialogCloseButton } from './Dialog.tsx';
+import { CompanyCard } from './CompanyCard.tsx';
 import { careerJobs, jobDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
 
@@ -220,6 +221,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
       ) : (
         !job.hasDetail && !job.images?.length && <p className="muted small">이 공고는 본문을 가져오지 못했어요. 원문에서 자세한 요건을 볼 수 있어요.</p>
       )}
+      <CompanyCard company={job.company} />
       <p className="muted small">
         {job.source}에 올라온 공고예요.
       </p>

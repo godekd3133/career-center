@@ -1559,3 +1559,37 @@ details[open] > summary .posting-chev { transform: rotate(180deg); }
 .xp.xp--report { align-items: flex-start; margin-top: 14px; }
 .xp.xp--report .xp-row { background: var(--surface-2); box-shadow: none; }
 .xp.xp--report .xp-next { padding: 0 4px; background: none; box-shadow: none; color: var(--muted); }
+
+/* 공고 상세의 회사 정보 */
+.co-info { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: 18px; background: var(--surface-2); animation: co-in 0.35s ease-out both; }
+@keyframes co-in { from { opacity: 0; transform: translateY(6px); } }
+@media (prefers-reduced-motion: reduce) { .co-info { animation: none; } }
+.co-info h3 { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 1.02rem; }
+.co-info p { margin: 0; }
+.co-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.co-stats > div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 14px; background: var(--surface); min-width: 0; }
+.co-stats strong { font-size: 1.15rem; font-variant-numeric: tabular-nums; }
+.co-stats .co-in { color: var(--mint-dark); }
+.co-stats .co-out { color: var(--pink-ink); }
+html.dark .co-stats .co-in { color: var(--mint); }
+html.dark .co-stats .co-out { color: var(--pink); }
+.co-trend { margin: 0; display: flex; flex-direction: column; gap: 4px; }
+.co-trend svg { display: block; width: 100%; height: 56px; }
+.co-trend-line { fill: none; stroke: var(--primary); stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.co-trend-fill { fill: var(--primary-soft); opacity: 0.8; }
+.co-facts { display: flex; flex-direction: column; gap: 6px; margin: 0; }
+.co-facts > div { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; font-size: 0.92rem; }
+.co-facts dt { color: var(--muted); font-weight: 700; }
+.co-facts dd { margin: 0; overflow-wrap: anywhere; }
+.co-facts a { display: inline-flex; align-items: center; gap: 3px; color: var(--primary); text-decoration: none; }
+.co-fin { width: 100%; border-collapse: collapse; font-size: 0.88rem; font-variant-numeric: tabular-nums; }
+.co-fin th, .co-fin td { padding: 6px 4px; text-align: right; border-top: 1px solid var(--line); white-space: nowrap; }
+.co-fin thead th { border-top: none; color: var(--muted); font-weight: 700; }
+.co-fin tbody th { text-align: left; color: var(--muted); font-weight: 700; }
+.co-fin td.neg { color: var(--red); }
+.co-src .link-btn { display: inline; padding: 0; border: 0; background: none; color: var(--primary); font: inherit; font-weight: 700; cursor: pointer; }
+.co-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.co-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px; border-radius: 14px; border: 2px solid transparent; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
+.co-pick button:hover { border-color: var(--primary); }
+.co-info > .btn--ghost { align-self: flex-start; }
+@media (max-width: 400px) { .co-fin { font-size: 0.8rem; } .co-fin td { white-space: normal; } .co-stats strong { font-size: 1.02rem; } }

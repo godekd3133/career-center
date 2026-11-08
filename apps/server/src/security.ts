@@ -121,6 +121,7 @@ export const LIMITS = {
   syncRead: [{ max: 30, windowMs: MIN }, { max: 1000, windowMs: DAY }],
   syncWrite: [{ max: 10, windowMs: MIN }, { max: 300, windowMs: DAY }],
   push: [{ max: 10, windowMs: MIN }, { max: 200, windowMs: DAY }],
+  company: [{ max: 30, windowMs: MIN }, { max: 600, windowMs: DAY }],
 } satisfies Record<string, Limit[]>;
 
 export function rateLimit(name: keyof typeof LIMITS | string, limits: Limit[]) {
