@@ -35,6 +35,7 @@ code { background: var(--surface-2); padding: 1px 6px; border-radius: 6px; }
 .grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
 .section-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.goals-head { margin-bottom: 14px; }
 
 .card { padding: 20px; margin: 14px 0; }
 .card--link { text-decoration: none; color: inherit; display: block; margin: 0; font-weight: 400; }

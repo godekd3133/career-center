@@ -66,10 +66,10 @@ export function GoalsPage() {
   const archived = j.goals.filter((g) => g.archivedAt);
   return (
     <div className="page">
-      <div className="section-head">
+      <div className="section-head goals-head">
         <h1>목표</h1>
         {j.goals.length > 0 && (
-          <a className="btn btn--primary" href="#/goal/new">
+          <a className="btn btn--primary btn--sm" href="#/goal/new">
             + 새 목표
           </a>
         )}
