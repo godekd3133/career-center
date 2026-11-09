@@ -6,6 +6,7 @@ import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './s
 import { daysUntil, localDay } from './date.ts';
 import { formRewriteText, type FormRewriteDoc } from './form.ts';
 import type { Retro } from './retro.ts';
+import { reviewState } from './review.ts';
 
 /**
  * 성장 여정의 핵심 고리: 목표 → 갭 → 퀘스트 → 경험 카드 → 면접 → 약점 지도.
@@ -1074,16 +1075,9 @@ const DAILY_BANK: Record<string, string[]> = {
 
 /**
  * 오늘의 3분 면접 질문 하나.
- * 지난 답변 중 점수가 낮았던 질문을 1일, 3일, 7일 간격으로 다시 내고, 없으면 약점 지도에 맞는 질문을 고른다.
- */
-/** 아쉬웠던 질문을 다시 묻는 간격 (달력 날짜 기준): 1일, 3일, 7일 뒤 */
-const REVIEW_GAPS = [1, 3, 7];
-
-/**
- * 오늘의 3분 면접. 아쉬웠던(70점 미만) 질문을 1, 3, 7일 간격으로 다시 묻는다.
- * - 날짜는 달력 날짜로 센다 (밤 11시에 답하고 다음 날 아침에 열어도 다음 날로 본다)
+ * 아쉬웠던(70점 미만) 적이 있는 질문을 간격 반복(review.ts)으로 다시 내고, 차례가 된 게 없으면 약점 지도에 맞는 질문을 고른다.
  * - 그날 앱을 열지 않았어도 지난 차례는 다음에 열 때 묻는다
- * - 다시 답해서 70점을 넘으면 그 질문은 그만 묻는다
+ * - 다시 답해서 충분히 익히면 그 질문은 그만 묻는다
  */
 export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date(), goals: Goal[] = []): { question: InterviewQuestion; reason: string } {
   const scoreOf = (a: AnswerRecord) => a.feedback?.contentScore ?? (deliveryCounts(a) ? a.metrics.deliveryScore : null);
@@ -1099,19 +1093,16 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
   }
   const asked = askedOn(sessions, today);
   const todayDay = localDay(today);
-  const dayDiff = (from: string) => Math.round((Date.parse(`${todayDay}T00:00:00Z`) - Date.parse(`${localDay(from)}T00:00:00Z`)) / 86400000);
+  const dayDiff = (from: string) => Math.round((Date.parse(`${todayDay}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
   const due = [...byQuestion.values()]
     .map(({ q, tries }) => {
       // 오늘 이미 답한 질문은 다시 내지 않는다
       if (asked.has(q.text)) return null;
       const firstWeak = tries.findIndex((t) => t.score !== null && t.score < 70);
       if (firstWeak < 0) return null;
-      const after = tries.slice(firstWeak + 1);
-      const last = tries[tries.length - 1];
-      // 다시 답해서 좋아졌으면 그만 묻는다
-      if (after.some((t) => t.score !== null && t.score >= 70)) return null;
-      if (after.length >= REVIEW_GAPS.length) return null;
-      const overdue = dayDiff(last.at) - REVIEW_GAPS[after.length];
+      const state = reviewState(tries.slice(firstWeak));
+      if (!state || state.mastered) return null;
+      const overdue = dayDiff(state.dueDay);
       return overdue >= 0 ? { q, overdue, score: tries[firstWeak].score ?? 50 } : null;
     })
     .filter((x): x is { q: InterviewQuestion; overdue: number; score: number } => !!x)

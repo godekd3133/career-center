@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Keyboard, Mic, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { analyzeSpeech, countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -9,7 +9,8 @@ import { AnswerRecorder, handsFreeWaitMs, micErrorMessage, speak, speechRecognit
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
-import { askerVoice, prefetchSpeech, transcribeAnswer } from '../lib/voice.ts';
+import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
+import { measureAnswer } from '../lib/measure.ts';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
 
@@ -155,13 +156,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     recorder.current = null;
     setPhase('thinking');
     const r = await rec.stop();
-    // 최신 받아쓰기 모델이 있으면 그 결과(말버릇까지 그대로)를 쓰고, 녹음은 바로 버린다
-    const server = await transcribeAnswer(r.audio);
-    const transcript = (server?.text || r.transcript || typed).trim();
-    const rawTranscript = server?.text || r.rawTranscript;
-    const segments = server?.segments.length ? server.segments : r.segments;
-    const pauses = server?.segments.length ? server.pauses : r.pauses;
-    const metrics = analyzeSpeech({ transcript, rawTranscript, durationMs: r.durationMs, timeLimitSec: question.timeLimitSec, pauses, segments, verbatim: !!server?.text });
+    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, question.timeLimitSec, typed);
     const record: AnswerRecord = {
       questionId: question.id,
       question,

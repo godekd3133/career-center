@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Keyboard, Mic, SkipForward, Square, X } from 'lucide-react';
-import { analyzeSpeech, updateWeaknessMap, type AnswerRecord, type DebateFeedback, type DebateSetup, type Goal } from '@cc/core';
+import { updateWeaknessMap, type AnswerRecord, type DebateFeedback, type DebateSetup, type Goal } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { readWeakness, useGoals, useSettings, writeWeakness, useAvatar } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../lib/recorder.ts';
-import { speak, stopSpeaking, transcribeAnswer } from '../lib/voice.ts';
+import { speak, stopSpeaking } from '../lib/voice.ts';
+import { measureAnswer } from '../lib/measure.ts';
 import { avatarSrc, Coach, DEFAULT_AVATAR } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { Waiting } from '../components/Waiting.tsx';
@@ -159,9 +160,8 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     rec.current = null;
     setRecording(false);
     const r = await r0.stop();
-    const server = await transcribeAnswer(r.audio);
-    const text = (server?.text || r.transcript).trim() || '(말이 잘 들리지 않았어요)';
-    const metrics = analyzeSpeech({ transcript: text, rawTranscript: server?.text || r.rawTranscript, durationMs: r.durationMs, timeLimitSec: MY_TURN_SEC, pauses: server?.segments.length ? server.pauses : r.pauses, verbatim: !!server?.text });
+    const { transcript, metrics } = await measureAnswer(r, MY_TURN_SEC);
+    const text = transcript || '(말이 잘 들리지 않았어요)';
     await afterMine({ questionId: `debate-${step}`, question: debateQuestion(step), transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics });
   };
 

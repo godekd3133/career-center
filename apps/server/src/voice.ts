@@ -2,10 +2,12 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ProviderError } from './providers/types.ts';
+import { localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
 
 /**
  * 음성: 질문 읽어주기(TTS)와 답변 받아쓰기(STT).
- * - 받아쓰기: ElevenLabs Scribe v2(말버릇을 지우지 않는 verbatim, 단어 시간 정보) → OpenAI GPT-Transcribe 순으로 사용
+ * - 받아쓰기: ElevenLabs Scribe v2(말버릇을 지우지 않는 verbatim, 단어 시간 정보) → OpenAI GPT-Transcribe → 서버 안 한국어 모델(local-speech.ts) 순으로 사용
+ *   CC_STT_PREFER=local이면 서버 안 모델을 먼저 쓴다 (녹음이 바깥으로 나가지 않는다)
  * - 읽어주기: ElevenLabs 다국어 음성 → OpenAI gpt-4o-mini-tts → OpenRouter 순으로 사용 (TTS_ENGINE으로 고를 수 있음)
  *   OpenRouter는 기본으로 구글 Gemini TTS를 쓴다 (질문 하나에 약 $0.015, 만드는 데 10초 안팎). 커리어센터 AI 키만 있어도 된다.
  *   OPENROUTER_TTS_MODEL을 openai/gpt-audio-mini로 바꾸면 더 싸고 빠르지만 덜 자연스럽다 (채팅 응답의 소리로 받는다)
@@ -23,13 +25,19 @@ type TtsEngine = 'elevenlabs' | 'openai' | 'openrouter';
 
 export interface VoiceStatus {
   tts: TtsEngine | 'browser';
-  stt: 'elevenlabs' | 'openai' | 'browser';
+  /** local: 이 서버 안의 한국어 모델. 16kHz WAV로 보내야 한다 */
+  stt: 'elevenlabs' | 'openai' | 'local' | 'browser';
+  /** 형태소 분석(/api/speech/morphs)을 쓸 수 있는지 */
+  morph: boolean;
 }
 
 export function voiceStatus(): VoiceStatus {
+  const local = localSttAvailable();
+  const cloud = EL_KEY() ? 'elevenlabs' : OA_KEY() ? 'openai' : null;
   return {
     tts: ttsEngine(),
-    stt: EL_KEY() ? 'elevenlabs' : OA_KEY() ? 'openai' : 'browser',
+    stt: local && (process.env.CC_STT_PREFER === 'local' || !cloud) ? 'local' : (cloud ?? 'browser'),
+    morph: morphAvailable(),
   };
 }
 
@@ -343,12 +351,21 @@ export interface Transcript {
   text: string;
   /** 초 단위 단어 시간. 제공하지 않는 모델이면 빈 배열 */
   words: { text: string; start: number; end: number }[];
-  engine: 'elevenlabs' | 'openai';
+  engine: 'elevenlabs' | 'openai' | 'local';
 }
 
 export async function transcribe(audio: Buffer, mime: string): Promise<Transcript> {
   const status = voiceStatus();
   if (status.stt === 'browser') throw new ProviderError('지금은 꼼꼼한 받아쓰기를 쓸 수 없어요. 기기 기본 받아쓰기를 써 주세요.', 400);
+  if (status.stt === 'local') {
+    if (!mime.includes('wav')) throw new ProviderError('녹음을 WAV로 보내 주세요.', 400);
+    try {
+      return { ...(await transcribeLocal(audio)), engine: 'local' };
+    } catch (err) {
+      console.warn('기기 안 받아쓰기 실패', err);
+      throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
+    }
+  }
   const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
   const blob = new Blob([new Uint8Array(audio)], { type: mime || 'audio/webm' });
   return status.stt === 'elevenlabs' ? elevenStt(blob, ext) : openaiStt(blob, ext);

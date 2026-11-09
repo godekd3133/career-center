@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { Mic, Square } from 'lucide-react';
-import { analyzeSpeech, type SpeechMetrics } from '@cc/core';
+import type { SpeechMetrics } from '@cc/core';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
-import { transcribeAnswer } from '../lib/voice.ts';
+import { measureAnswer } from '../lib/measure.ts';
 import { avatarSrc } from './Character.tsx';
 
 const QUESTION = '1분 자기소개 부탁드립니다.';
@@ -49,24 +49,13 @@ export function SampleInterview({ look, onDone }: { look: string; onDone: () => 
     rec.current = null;
     setPhase('reading');
     const r = await r0.stop();
-    const server = await transcribeAnswer(r.audio);
-    if (r.speechStartMs < 0 && !server?.text) {
+    const m = await measureAnswer(r, LIMIT_SEC);
+    if (r.speechStartMs < 0 && !m.server?.text) {
       setPhase('idle');
       setError('목소리가 잘 들리지 않았어요. 마이크 가까이에서 다시 말해 주세요.');
       return;
     }
-    const transcript = (server?.text || r.transcript).trim();
-    setMetrics(
-      analyzeSpeech({
-        transcript,
-        rawTranscript: server?.text || r.rawTranscript,
-        durationMs: r.durationMs,
-        timeLimitSec: LIMIT_SEC,
-        pauses: server?.segments.length ? server.pauses : r.pauses,
-        segments: server?.segments.length ? server.segments : r.segments,
-        verbatim: !!server?.text,
-      }),
-    );
+    setMetrics(m.metrics);
     setPhase('done');
   };
 

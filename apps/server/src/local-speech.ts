@@ -1,0 +1,188 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isPublic } from './security.ts';
+
+/**
+ * 이 서버 안에서 돌리는 음성 엔진. 바깥 서비스로 녹음이나 글을 보내지 않는다.
+ * - 받아쓰기: sherpa-onnx 한국어 모델(zipformer). "음", "어" 같은 말버릇과 단어 시간까지 그대로 적는다
+ * - 형태소 분석: Kiwi. 흐린 말끝, 이어 붙인 문장을 낱말 품사로 센다
+ * 모델 파일이 있을 때만 켠다 (npm run models로 받는다). 데스크톱 앱은 서버를 기기 안에서 띄우니 완전히 기기 안에서 돈다.
+ * 공개 서버(CC_PUBLIC)는 메모리가 넉넉하지 않아 CC_MODELS_DIR을 직접 정했을 때만 켠다.
+ */
+
+const require = createRequire(import.meta.url);
+
+// 서버를 어느 폴더에서 띄워도(npm -w, 데스크톱 앱) 같은 곳을 보도록 저장소 맨 위의 .cache/models를 기본으로 쓴다
+const modelsRoot = () => process.env.CC_MODELS_DIR || fileURLToPath(new URL('../../../.cache/models', import.meta.url));
+const allowed = () => !isPublic() || !!process.env.CC_MODELS_DIR;
+
+const STT_FILES = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'];
+const sttDir = () => join(modelsRoot(), 'sherpa-ko');
+const kiwiDir = () => join(modelsRoot(), 'kiwi');
+
+export function localSttAvailable(): boolean {
+  return allowed() && STT_FILES.every((f) => existsSync(join(sttDir(), f))) && hasModule('sherpa-onnx-node');
+}
+
+export function morphAvailable(): boolean {
+  return allowed() && existsSync(join(kiwiDir(), 'cong.mdl')) && hasModule('kiwi-nlp');
+}
+
+function hasModule(name: string): boolean {
+  try {
+    require.resolve(name);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ───────── 받아쓰기 ─────────
+
+interface SherpaResult {
+  text: string;
+  tokens?: string[];
+  timestamps?: number[];
+}
+interface SherpaRecognizer {
+  createStream(): { acceptWaveform(w: { samples: Float32Array; sampleRate: number }): void };
+  decodeAsync(stream: unknown): Promise<void>;
+  getResult(stream: unknown): SherpaResult;
+}
+
+let recognizer: SherpaRecognizer | null = null;
+function loadRecognizer(): SherpaRecognizer {
+  if (recognizer) return recognizer;
+  const sherpa = require('sherpa-onnx-node');
+  const dir = sttDir();
+  recognizer = new sherpa.OfflineRecognizer({
+    featConfig: { sampleRate: 16000, featureDim: 80 },
+    modelConfig: {
+      transducer: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), joiner: join(dir, 'joiner.int8.onnx') },
+      tokens: join(dir, 'tokens.txt'),
+      numThreads: 2,
+      provider: 'cpu',
+      debug: 0,
+    },
+  }) as SherpaRecognizer;
+  return recognizer;
+}
+
+/** 16비트 PCM WAV를 -1~1 실수로 읽는다. 여러 채널이면 첫 채널만 쓴다 */
+export function readWav(buf: Buffer): { samples: Float32Array; sampleRate: number } {
+  if (buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') throw new Error('WAV가 아니에요');
+  let at = 12;
+  let sampleRate = 0;
+  let channels = 1;
+  let bits = 16;
+  while (at + 8 <= buf.length) {
+    const id = buf.toString('ascii', at, at + 4);
+    const size = buf.readUInt32LE(at + 4);
+    const body = at + 8;
+    if (id === 'fmt ') {
+      channels = buf.readUInt16LE(body + 2);
+      sampleRate = buf.readUInt32LE(body + 4);
+      bits = buf.readUInt16LE(body + 14);
+    } else if (id === 'data') {
+      if (bits !== 16 || !sampleRate) throw new Error('16비트 PCM WAV만 읽어요');
+      const end = Math.min(buf.length, body + size);
+      const frames = Math.floor((end - body) / (2 * channels));
+      const samples = new Float32Array(frames);
+      for (let i = 0; i < frames; i++) samples[i] = buf.readInt16LE(body + i * 2 * channels) / 32768;
+      return { samples, sampleRate };
+    }
+    at = body + size + (size % 2);
+  }
+  throw new Error('WAV에 소리가 없어요');
+}
+
+export interface LocalWord {
+  text: string;
+  start: number;
+  end: number;
+}
+
+/** 낱말 조각(앞에 빈칸이 있으면 새 낱말)과 조각마다의 시작 시각을 낱말과 낱말 시간으로 묶는다 */
+export function groupWords(tokens: string[], timestamps: number[], durationSec: number): LocalWord[] {
+  const words: LocalWord[] = [];
+  tokens.forEach((tok, i) => {
+    const t = timestamps[i] ?? 0;
+    const last = words[words.length - 1];
+    // 문장부호는 앞 낱말에 붙인다
+    if (last && (!tok.startsWith(' ') || /^[\s.,?!]+$/.test(tok))) {
+      last.text += tok.trim();
+      last.end = t;
+      return;
+    }
+    words.push({ text: tok.trim(), start: t, end: t });
+  });
+  // 조각 시각은 소리가 시작한 때라서, 끝은 마지막 조각 뒤로 조금(0.25초) 잡되 다음 낱말을 넘지 않게 한다
+  return words
+    .filter((w) => w.text)
+    .map((w, i, all) => ({ ...w, end: round2(Math.min(w.end + 0.25, all[i + 1]?.start ?? durationSec, durationSec)), start: round2(w.start) }));
+}
+
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export async function transcribeLocal(wav: Buffer): Promise<{ text: string; words: LocalWord[] }> {
+  const { samples, sampleRate } = readWav(wav);
+  const rec = loadRecognizer();
+  const stream = rec.createStream();
+  stream.acceptWaveform({ samples, sampleRate });
+  await rec.decodeAsync(stream);
+  const r = rec.getResult(stream);
+  const words = groupWords(r.tokens ?? [], r.timestamps ?? [], samples.length / sampleRate);
+  return { text: words.map((w) => w.text).join(' '), words };
+}
+
+// ───────── 형태소 분석 ─────────
+
+export interface Morph {
+  form: string;
+  tag: string;
+  /** 몇 번째 문장인지 */
+  sent: number;
+}
+
+interface KiwiToken {
+  str: string;
+  tag: string;
+  sentPosition: number;
+}
+interface KiwiInstance {
+  analyze(text: string): { tokens: KiwiToken[] };
+}
+
+let kiwi: Promise<KiwiInstance> | null = null;
+function loadKiwi(): Promise<KiwiInstance> {
+  kiwi ??= (async () => {
+    const { KiwiBuilder } = await import('kiwi-nlp');
+    const builder = await KiwiBuilder.create(require.resolve('kiwi-nlp/dist/kiwi-wasm.wasm'));
+    const dir = kiwiDir();
+    const modelFiles = Object.fromEntries(readdirSync(dir).map((f) => [f, readFileSync(join(dir, f))]));
+    return (await builder.build({ modelFiles, modelType: 'cong' } as Parameters<typeof builder.build>[0])) as unknown as KiwiInstance;
+  })().catch((err) => {
+    kiwi = null;
+    throw err;
+  });
+  return kiwi;
+}
+
+export async function analyzeMorphemes(text: string): Promise<Morph[]> {
+  const k = await loadKiwi();
+  return k.analyze(text).tokens.map((t) => ({ form: t.str, tag: t.tag, sent: t.sentPosition }));
+}
+
+/** 처음 쓸 때 기다리지 않게 서버가 켜질 때 미리 불러 둔다 (실패해도 서버는 그대로 돈다) */
+export function warmLocalSpeech() {
+  if (morphAvailable()) loadKiwi().catch((err) => console.warn('형태소 분석 모델을 불러오지 못했어요', err));
+  if (localSttAvailable()) {
+    try {
+      loadRecognizer();
+    } catch (err) {
+      console.warn('받아쓰기 모델을 불러오지 못했어요', err);
+    }
+  }
+}

@@ -23,6 +23,29 @@
 ### 문서
 - 위키 로드맵에 기록해 둔 다음 일(웹 E2E 테스트, 오류 수집과 사용 기록, Decision AI 분리)을 적고, Android 위젯이 이미 있다는 점을 위키에 맞췄어요.
 
+## 2026-10-19 · 기록 저장소를 IndexedDB로, 바뀐 말 보기, 캘린더와 Word 내보내기
+
+### 추가
+- **바뀐 말 보기(jsdiff)**: 같은 질문에 다시 답하면 보고서에서 새로 넣은 말과 뺀 말을 칠해서 보여 줘요 (`packages/core/src/answer-diff.ts`).
+- **내 캘린더에 넣기(ics)**: 목표의 면접, 서류 마감, 전형 일정을 캘린더 파일로 만들어요. 다시 넣어도 겹치지 않고 고쳐져요 (`packages/core/src/calendar.ts`, `calendar-file.ts`).
+- **이력서 초안 Word 파일로 받기(docx)**: 이력서 초안 화면에서 .docx로 받아요. 예전 마크다운 받기는 "글자만 받기"로 남겼어요 (`apps/web/src/lib/resume-docx.ts`).
+
+### 변경
+- **기록 저장소를 IndexedDB로(Dexie)**: localStorage(보통 5MB) 대신 IndexedDB에 둬서 기록이 많이 쌓여도 넘치지 않아요. 처음 열 때 예전 기록을 옮겨요. IndexedDB를 못 쓰는 브라우저에서는 예전처럼 localStorage에 둬요 (`apps/web/src/lib/kv.ts`).
+- 휴대폰에서 파일을 받을 때는 공유 창으로 넘겨요.
+
+## 2026-10-19 · 말투 분석, 간격 반복, 기기 안 받아쓰기
+
+### 추가
+- **말투 분석(pitchy)**: 목소리 높낮이가 단조로운지, 말 끝에서 목소리가 작아지는지 알려 줘요 (`packages/core/src/prosody.ts`).
+- **문장 습관(Kiwi 형태소 분석)**: 연결어미로 길게 이어 간 문장, "그래서/그리고"로 이어 붙인 문장을 세고, 흐린 말끝을 품사로 세요 (`packages/core/src/language.ts`, `POST /api/speech/morphs`).
+- **기기 안 받아쓰기(sherpa-onnx)**: 서버에 한국어 모델이 있으면 말버릇과 단어 시간까지 그대로 받아 적어요. `npm run models`로 모델을 받아요 (`apps/server/src/local-speech.ts`).
+- [오픈소스 고지](docs/wiki/오픈소스.md) 문서
+
+### 변경
+- **오늘의 3분 면접 다시 묻기**: 1, 3, 7일 고정 간격 대신 FSRS(ts-fsrs)로 점수에 따라 간격을 정해요. 좋아진 질문도 한 번은 잊지 않았는지 다시 묻고, 두 번 잘 답하면 그만 물어요 (`packages/core/src/review.ts`).
+- 녹음을 마친 답변을 받아 적고 재는 순서를 `measureAnswer` 한 곳으로 모았어요.
+
 ## 2026-10-19 · 단계별 첫 실행, 목소리 감지, 모의면접 방식 추천, 서류 완성도, EXP 게이지
 
 ### 추가

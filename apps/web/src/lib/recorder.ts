@@ -1,4 +1,5 @@
-import { detectPauses, type PauseSpan, type TimedSegment } from '@cc/core';
+import { detectPauses, type PauseSpan, type ProsodyTrack, type TimedSegment } from '@cc/core';
+import { PitchDetector } from 'pitchy';
 import { startVoiceDetector, type VoiceDetector } from './vad.ts';
 
 /**
@@ -7,6 +8,7 @@ import { startVoiceDetector, type VoiceDetector } from './vad.ts';
  *   (최종 결과에서 "음", "어" 같은 필러가 지워지는 경우가 많아 중간 결과의 가장 긴 버전을 rawTranscript로 쓴다)
  * - 침묵 감지: 목소리 감지 모델(Silero VAD)로 100ms마다 말하는 중인지 기록한다. 소음이 커도 사람 목소리만 말로 친다.
  *   모델이 준비되기 전이나 불러오지 못하면 음량(RMS)을 초반 배경소음과 비교해 판단한다.
+ * - 목소리 높이: 같은 100ms마다 pitchy로 높이(Hz)를 잡아 말투(높낮이, 말끝 흐림) 분석에 넘긴다.
  * - 오디오 자체는 저장하지 않는다.
  */
 
@@ -52,6 +54,7 @@ export interface RecorderResult {
   /** 소리가 처음과 마지막으로 난 때 (말이 없었으면 둘 다 -1). 다 말한 뒤 멈추기까지 걸린 시간을 빼고 재는 데 쓴다 */
   speechStartMs: number;
   speechEndMs: number;
+  prosody: ProsodyTrack;
   audio: Blob | null;
 }
 
@@ -62,6 +65,10 @@ export const handsFreeWaitMs = (vad: boolean) => (vad ? 3000 : 5000);
 /** 말소리 확률이 이 값을 넘으면 말하기 시작, 말하는 중에는 VAD_OFF 아래로 내려가야 멈춘 것으로 본다 */
 const VAD_ON = 0.5;
 const VAD_OFF = 0.35;
+/** 사람 목소리 높이로 볼 범위와, 높이를 믿을 만한 선명도 */
+const PITCH_MIN_HZ = 70;
+const PITCH_MAX_HZ = 500;
+const PITCH_CLARITY = 0.9;
 /** 한 번 녹음하는 동안 음성 인식을 다시 시작하는 최대 횟수 */
 const MAX_RESTARTS = 30;
 /** 이 오류 뒤에는 다시 시작해도 같은 오류가 나므로 멈춘다 */
@@ -111,6 +118,7 @@ export class AnswerRecorder {
   private speaking = false;
   /** levels와 같은 간격. 목소리 감지 결과(모델이 준비되기 전은 null) */
   private voiced: (boolean | null)[] = [];
+  private pitches: (number | null)[] = [];
 
   constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void) {}
 
@@ -142,9 +150,12 @@ export class AnswerRecorder {
     if (this.stopped) throw named('AbortError', '녹음을 멈췄어요.');
     const src = this.audioCtx.createMediaStreamSource(this.stream);
     const analyser = this.audioCtx.createAnalyser();
-    analyser.fftSize = 1024;
+    // 낮은 목소리(70Hz)도 두 번 이상 떨림이 들어오게 2048칸(48kHz에서 약 43ms)으로 잡는다
+    analyser.fftSize = 2048;
     src.connect(analyser);
     const buf = new Float32Array(analyser.fftSize);
+    const pitch = PitchDetector.forFloat32Array(analyser.fftSize);
+    const sampleRate = this.audioCtx.sampleRate;
     this.startedAt = performance.now();
     this.lastSoundAt = this.startedAt;
 
@@ -163,6 +174,8 @@ export class AnswerRecorder {
         voiced = this.speaking;
       }
       this.voiced.push(voiced);
+      const [hz, clarity] = pitch.findPitch(buf, sampleRate);
+      this.pitches.push(clarity >= PITCH_CLARITY && hz >= PITCH_MIN_HZ && hz <= PITCH_MAX_HZ ? Math.round(hz) : null);
       if (voiced ?? rms > this.threshold()) this.lastSoundAt = performance.now();
       this.emit(rms);
     }, SAMPLE_MS);
@@ -308,6 +321,7 @@ export class AnswerRecorder {
       levels: this.levels,
       speechStartMs: firstLoud >= 0 ? firstLoud * SAMPLE_MS : -1,
       speechEndMs: firstLoud >= 0 ? (lastLoud + 1) * SAMPLE_MS : -1,
+      prosody: { intervalMs: SAMPLE_MS, levels: this.levels, pitches: this.pitches, voiced: speech },
       audio,
     };
   }

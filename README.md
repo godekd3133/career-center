@@ -7,6 +7,7 @@
 
 - 위키: [docs/wiki](docs/wiki/README.md) (시작하기, 구조, AI 연결, 채용공고 흐름, 플랫폼, 배포 등)
 - 변경 기록: [CHANGELOG.md](CHANGELOG.md)
+- 오픈소스 고지: [docs/wiki/오픈소스.md](docs/wiki/오픈소스.md) (쓰는 라이브러리와 모델, 라이선스, 쓰는 곳)
 - 설계: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) · 로드맵: [docs/ROADMAP.md](docs/ROADMAP.md) · 화면 규칙: [docs/UX.md](docs/UX.md) · 경쟁 분석: [docs/competitive-analysis.md](docs/competitive-analysis.md)
 
 ---

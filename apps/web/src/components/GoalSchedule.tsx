@@ -1,9 +1,10 @@
 import { useState } from 'react';
-import { Bell, CalendarPlus, Trash2 } from 'lucide-react';
-import { daysUntil, eventName, GOAL_EVENT_KINDS, type Goal, type GoalEvent, type GoalEventKind } from '@cc/core';
+import { Bell, CalendarArrowDown, CalendarPlus, Trash2 } from 'lucide-react';
+import { daysUntil, eventName, goalCalendarItems, GOAL_EVENT_KINDS, type Goal, type GoalEvent, type GoalEventKind } from '@cc/core';
 import { uid, useGoals, useSettings } from '../lib/store.ts';
 import { enableNotifications, notifyEnabled, notifySupported, syncReminders } from '../lib/notify.ts';
 import { toast } from '../lib/celebrate.ts';
+import { saveFile } from '../lib/download.ts';
 
 /**
  * 면접 말고 다른 전형 일정 (인적성 검사, 과제 제출, 2차 면접 등).
@@ -24,6 +25,15 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
     setLabel('');
   };
   const remove = (id: string) => update({ schedule: (goal.schedule ?? []).filter((e) => e.id !== id) });
+  // 면접, 서류 마감, 전형 일정 중 오늘부터 남은 것
+  const upcoming = goalCalendarItems([goal]);
+  const toCalendar = async () => {
+    const { calendarFile } = await import('@cc/core/src/calendar-file.ts');
+    const text = calendarFile(upcoming);
+    if (!text) return;
+    const saved = await saveFile(new Blob([text], { type: 'text/calendar' }), `${goal.company || '커리어센터'}-일정.ics`);
+    if (saved) toast(`일정 ${upcoming.length}개를 캘린더 파일로 만들었어요`, '파일을 열면 캘린더 앱에 들어가요. 다시 넣어도 겹치지 않고 바뀐 날짜로 고쳐져요.');
+  };
 
   return (
     <section className="goal-schedule">
@@ -65,6 +75,13 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
           <CalendarPlus size={16} /> 넣기
         </button>
       </div>
+      {upcoming.length > 0 && (
+        <div className="schedule-add">
+          <button className="btn btn--sm btn--ghost" onClick={() => void toCalendar()}>
+            <CalendarArrowDown size={16} /> 내 캘린더에 넣기
+          </button>
+        </div>
+      )}
     </section>
   );
 }

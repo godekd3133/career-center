@@ -21,6 +21,7 @@
 | 저장 위치, 동기화, 개인정보 | [데이터와 개인정보](데이터와-개인정보.md) |
 | 데스크톱, iOS, 홈 화면 위젯 | [플랫폼](플랫폼.md) |
 | 테스트, 커밋, 새 기능 넣는 법 | [개발 가이드](개발-가이드.md) |
+| 쓰는 오픈소스와 라이선스 | [오픈소스 고지](오픈소스.md) |
 | 단계별 진행 상황 | [로드맵](로드맵.md) |
 
 레포 안의 원본 문서: [ARCHITECTURE.md](../ARCHITECTURE.md), [ROADMAP.md](../ROADMAP.md), [UX.md](../UX.md), [competitive-analysis.md](../competitive-analysis.md). 변경 기록은 [CHANGELOG.md](../../CHANGELOG.md)에 있어요.

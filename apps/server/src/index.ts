@@ -15,6 +15,7 @@ import { companyChecked, logoFor } from './logos.ts';
 import { cleanFeedback, cleanFormQuestions, cleanFormRewrite, cleanInsight, cleanQuestions, cleanRoadmap, cleanSummary } from './postprocess.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
+import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speech.ts';
 import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
@@ -144,10 +145,11 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
+app.use('/api/speech/morphs', rateLimit('morph', LIMITS.ai));
 app.get('/api/sync/:id', rateLimit('syncRead', LIMITS.syncRead));
 app.put('/api/sync/:id', rateLimit('syncWrite', LIMITS.syncWrite));
 app.use('/api/push', rateLimit('push', LIMITS.push));
@@ -185,6 +187,10 @@ const MetricsInput = z.object({
   longestPauseSec: num(),
   startLatencySec: num(),
   hedgeCount: num(),
+  prosody: z.object({ pitchSpreadSt: num(), monotone: z.boolean(), phrases: num(), trailedPhrases: num(), trailOff: z.boolean() }).optional(),
+  language: z
+    .object({ sentences: num(), longSentences: num(), conjunctions: z.array(z.object({ word: z.string().max(40), count: num() })).max(40).default([]), conjunctionTotal: num(), hedgeCount: num() })
+    .optional(),
   deliveryScore: num(),
   notes: z.array(z.string().max(500)).max(20).default([]),
 });
@@ -497,6 +503,17 @@ app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-st
   }
 });
 
+// 받아 적은 답변의 형태소 (흐린 말끝, 이어 붙인 문장 세기). 글은 저장하지 않는다
+app.post('/api/speech/morphs', async (req, res, next) => {
+  try {
+    if (!morphAvailable()) throw new ProviderError('지금은 문장 분석을 쓸 수 없어요.', 404);
+    const body = z.object({ text: z.string().min(1).max(20000) }).parse(req.body);
+    res.json({ morphs: await analyzeMorphemes(body.text) });
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ───────── 공고 검색 (YIO가 모은 공고, 읽기 전용) ─────────
 app.get('/api/jobs/status', async (_req, res) => res.json(await yioStatus()));
 app.get('/api/jobs/search', async (req, res, next) => {
@@ -721,6 +738,7 @@ app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
 const isMain = !!process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
   startScheduler();
+  warmLocalSpeech();
   const host = process.env.CC_API_HOST || '127.0.0.1';
   const port = Number(process.env.CC_API_PORT || 4411);
   app.listen(port, host, () => {
