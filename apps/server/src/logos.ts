@@ -205,9 +205,22 @@ async function squareSiteLogo(url: string): Promise<Logo | null> {
  * 홈페이지 아이콘 중 48px 이상을 먼저 찾고, 없으면 채용 사이트의 회사 로고, 아이콘 모음 서비스의 큰 그림,
  * 그래도 없으면 32px 이상 작은 아이콘을 쓴다 (16px은 흐릿해서 쓰지 않는다).
  */
+/** kr.kpmg.com → https://www.kpmg.com (co.kr 같은 두 마디 끝은 세 마디까지 남긴다). 이미 그 꼴이면 null */
+export function parentHomepage(homepage: string): string | null {
+  const labels = new URL(homepage).hostname.replace(/^www\./, '').split('.');
+  const keep = /^(co|or|go|ac|ne|re|pe)\.[a-z]{2}$/.test(labels.slice(-2).join('.')) ? 3 : 2;
+  return labels.length > keep ? `https://www.${labels.slice(-keep).join('.')}` : null;
+}
+
 async function fetchLogo(homepage: string | null, siteLogo: string | null): Promise<Logo | null> {
   if (!homepage) return siteLogo ? squareSiteLogo(siteLogo) : null;
-  const page = await get(homepage, 'text/html', 3_000_000);
+  let page = await get(homepage, 'text/html', 3_000_000);
+  // 하위 주소(kr.kpmg.com)의 첫 화면이 없으면 본 회사 주소에서 아이콘을 찾는다
+  const parent = page ? null : parentHomepage(homepage);
+  if (parent) {
+    page = await get(parent, 'text/html', 3_000_000);
+    if (page) homepage = parent;
+  }
   const base = page?.finalUrl || homepage;
   const candidates = page ? iconCandidates(page.body.toString('utf8'), base) : [new URL('/apple-touch-icon.png', homepage).toString(), new URL('/favicon.ico', homepage).toString()];
   let small: Logo | null = null;

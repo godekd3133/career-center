@@ -11,7 +11,7 @@ import { DeepSeekProvider } from './providers/deepseek-api.ts';
 import { OpenRouterProvider } from './providers/openrouter-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
-import { companyChecked, logoFor } from './logos.ts';
+import { companyChecked, homepageFor, learnHomepage, logoFor } from './logos.ts';
 import { cleanFeedback, cleanFormQuestions, cleanFormRewrite, cleanInsight, cleanQuestions, cleanRoadmap, cleanSummary } from './postprocess.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
@@ -635,8 +635,12 @@ app.get('/api/jobs/detail/:id', async (req, res, next) => {
 // 공고 회사의 정보 (국민연금 가입 정보, 금융감독원 전자공시). 이름이 맞는 곳이 여러 곳이면 후보를 돌려주고, 고른 것(pick)으로 다시 묻는다
 app.get('/api/company', async (req, res, next) => {
   try {
-    const q = z.object({ name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional() }).parse(req.query);
-    res.json(await lookupCompany(q.name, q.pick));
+    const q = z.object({ name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional(), location: z.string().max(200).optional() }).parse(req.query);
+    const found = await lookupCompany(q.name, q.pick, q.location);
+    // 채용 사이트로 알아봤는데 홈페이지를 못 찾은 회사면, 전자공시에 적힌 홈페이지를 로고 찾는 데 쓴다
+    const dartHome = found.status === 'found' ? found.info.homepage : null;
+    if (dartHome && (await companyChecked(q.name)) && !(await homepageFor(q.name))) await learnHomepage(q.name, dartHome).catch(() => undefined);
+    res.json(found);
   } catch (err) {
     next(err);
   }
