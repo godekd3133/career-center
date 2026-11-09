@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
-import { applyOnboardingAnswer, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
+import { applyOnboardingAnswer, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
@@ -11,8 +11,9 @@ type Tab = 'quick' | 'docs' | 'resume';
 
 export function OnboardingPage({ tab: start }: { tab?: string }) {
   const [profile, setProfile] = useProfile();
-  // 주소로 탭을 바로 열 수 있다 (#/me/profile/docs)
-  const [tab, setTab] = useState<Tab>(start === 'docs' || start === 'resume' ? start : 'quick');
+  // 주소로 탭을 바로 열 수 있다 (#/me/profile/docs). 탭을 정하지 않고 열면 아직 비어 있는 곳부터 보여 준다
+  const [first] = useState(() => profileStart(profile));
+  const [tab, setTab] = useState<Tab>(start === 'docs' || start === 'resume' ? start : start === 'quick' ? 'quick' : first.tab);
   const comp = profileCompleteness(profile);
 
   return (
@@ -36,7 +37,7 @@ export function OnboardingPage({ tab: start }: { tab?: string }) {
           이력서 초안
         </button>
       </div>
-      {tab === 'quick' && <QuickSteps profile={profile} setProfile={setProfile} onDone={() => go('me')} />}
+      {tab === 'quick' && <QuickSteps start={first.step} profile={profile} setProfile={setProfile} onDone={() => go('me')} />}
       {tab === 'docs' && <Docs profile={profile} setProfile={setProfile} />}
       {tab === 'resume' && <ResumeDraft profile={profile} />}
     </div>
@@ -205,8 +206,8 @@ export function hasAnswer(profile: Profile, step: OnboardingStep) {
   return Array.isArray(v) ? v.length > 0 : !!String(v).trim();
 }
 
-function QuickSteps({ profile, setProfile, onDone }: { profile: Profile; setProfile: (p: Profile) => void; onDone: () => void }) {
-  const [i, setI] = useState(0);
+function QuickSteps({ start, profile, setProfile, onDone }: { start: number; profile: Profile; setProfile: (p: Profile) => void; onDone: () => void }) {
+  const [i, setI] = useState(start);
   const step = ONBOARDING_STEPS[i];
   const next = () => (i < ONBOARDING_STEPS.length - 1 ? setI(i + 1) : onDone());
   return (
