@@ -8,7 +8,7 @@ import { companyLookup, won, ym, ymd, type CompanyInfo, type CompanyLookup } fro
  * - 알아본 것이 없으면 아무것도 그리지 않는다.
  * - 이름이 같은 곳이 여러 곳이면 "이 회사가 맞나요?"로 고르게 하고, 고른 것은 이 기기에 둔다.
  */
-export function CompanyCard({ company }: { company: string }) {
+export function CompanyCard({ company, location = '' }: { company: string; location?: string }) {
   const [picks, setPicks] = useCompanyPicks();
   const pick = picks[company];
   const [res, setRes] = useState<CompanyLookup | null>(null);
@@ -16,11 +16,11 @@ export function CompanyCard({ company }: { company: string }) {
     if (pick === 'none') return setRes({ status: 'none' });
     let alive = true;
     setRes(null);
-    void companyLookup(company, pick).then((r) => alive && setRes(r));
+    void companyLookup(company, pick, location).then((r) => alive && setRes(r));
     return () => {
       alive = false;
     };
-  }, [company, pick]);
+  }, [company, pick, location]);
   const choose = (id: string | null) => setPicks((p) => (id ? { ...p, [company]: id } : Object.fromEntries(Object.entries(p).filter(([k]) => k !== company))));
 
   if (!res || res.status === 'none') return null;

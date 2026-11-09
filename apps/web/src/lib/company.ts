@@ -33,11 +33,11 @@ export type CompanyLookup = { status: 'found'; info: CompanyInfo } | { status: '
 
 // 같은 회사를 다시 열면 지난 답을 쓴다 (실패는 기억하지 않는다)
 const memo = new Map<string, Promise<CompanyLookup>>();
-export function companyLookup(name: string, pick?: string): Promise<CompanyLookup> {
-  const key = `${name}\n${pick ?? ''}`;
+export function companyLookup(name: string, pick?: string, location = ''): Promise<CompanyLookup> {
+  const key = `${name}\n${pick ?? ''}\n${location}`;
   const hit = memo.get(key);
   if (hit) return hit;
-  const p = new URLSearchParams({ name, ...(pick ? { pick } : {}) });
+  const p = new URLSearchParams({ name, ...(pick ? { pick } : {}), ...(location ? { location: location.slice(0, 200) } : {}) });
   const job = fetch(apiUrl(`/api/company?${p}`), { signal: AbortSignal.timeout(60_000) })
     .then((r) => (r.ok ? (r.json() as Promise<CompanyLookup>) : Promise.reject(new Error(String(r.status)))))
     .catch((): CompanyLookup => {

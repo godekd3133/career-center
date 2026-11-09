@@ -1,4 +1,4 @@
-import { matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
+import { hangulReading, matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
 import { dartCorps, dartFinance, dartOverview, dartReady, npsDetail, npsId, npsMonth, npsReady, searchNps, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
 
 /**
@@ -95,9 +95,19 @@ function linkNps(nps: Match<NpsSiteMonths>, overview: DartOverview | null): NpsS
   return nps.kind === 'one' && sameBusiness(overview?.bizrNo, nps.item.bzowrRgstNo) !== false ? nps.item : null;
 }
 
-export async function lookupCompany(name: string, pick?: string): Promise<CompanyLookup> {
-  const [sites, corps] = await Promise.all([npsReady() ? safely(() => searchNps(searchTerm(name) || name), []) : [], dartReady() ? safely(() => dartCorps(), []) : []]);
-  const nps = matchNps(name, sites);
+/** 국민연금에서 찾기. 이름 그대로 없으면 영문 약자를 한글로 읽은 이름으로 한 번 더 찾는다 */
+async function findNps(name: string, location: string): Promise<Match<NpsSiteMonths>> {
+  if (!npsReady()) return { kind: 'none' };
+  const sites = await safely(() => searchNps(searchTerm(name) || name), []);
+  const found = matchNps(name, sites, location);
+  const read = found.kind === 'none' ? hangulReading(name) : null;
+  if (!read) return found;
+  return matchNps(read, await safely(() => searchNps(searchTerm(read) || read), []), location);
+}
+
+/** location은 공고의 근무 지역. 이름이 같은 회사가 여러 곳일 때 좁히는 데 쓴다 */
+export async function lookupCompany(name: string, pick?: string, location = ''): Promise<CompanyLookup> {
+  const [nps, corps] = await Promise.all([findNps(name, location), dartReady() ? safely(() => dartCorps(), []) : []]);
   const dart = matchDart(name, corps);
 
   let site: NpsSiteMonths | null = null;
