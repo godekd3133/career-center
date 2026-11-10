@@ -1,5 +1,6 @@
 import type { AnswerFeedback, CompanyInsight, InterviewQuestion, SessionSummary } from './schemas.ts';
 import type { SpeechMetrics } from './speech.ts';
+import type { ResumeInfo } from './resume.ts';
 
 export type ProviderId = 'claude-subscription' | 'chatgpt-subscription' | 'anthropic-api' | 'demo';
 
@@ -57,6 +58,8 @@ export interface Profile {
   certifications?: { name: string; date: string; questId?: string }[];
   /** 사용자가 "이력서에 넣기"로 고른 항목만 모은 이력서 초안 */
   resumeDraft?: ResumeItem[];
+  /** 이력서 디자인에서 고른 템플릿과 따로 적은 연락처, 학력, 소개 */
+  resumeInfo?: ResumeInfo;
   updatedAt: string;
 }
 

@@ -19,3 +19,4 @@ export * from './jobs.ts';
 export * from './sync.ts';
 export * from './backup.ts';
 export * from './form.ts';
+export * from './resume.ts';
