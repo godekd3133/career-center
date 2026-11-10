@@ -10,6 +10,7 @@ import { GoalSchedule, NotifyNudge } from '../components/GoalSchedule.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 import { GoalMenu } from './goal/GoalMenu.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
+import { PostingPage } from './goal/PostingPage.tsx';
 import { ResearchStage } from './goal/ResearchStage.tsx';
 import { CompareStage } from './goal/CompareStage.tsx';
 import { PrepareStage } from './goal/PrepareStage.tsx';
@@ -65,6 +66,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
   // 양식에 맞춰 쓰기는 목표 안의 따로 된 화면이다 (#/goal/<id>/form)
   if (stage === 'form') return <FormRewritePage goal={goal} update={updateGoal} />;
+  // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)
+  if (stage === 'posting') return <PostingPage goal={goal} onPosting={(postingText) => updateGoal({ postingText })} />;
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const deadline = deadlineGuide(goal);
 
@@ -98,9 +101,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
       {goal.posting && (
         <p className="small muted goal-posting">
           {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline} 마감` : ''}.{' '}
-          <a href={goal.posting.url} target="_blank" rel="noreferrer">
-            원문 보기
-          </a>
+          <a href={`#/goal/${goal.id}/posting`}>원문 보기</a>
           {goal.application?.status === 'applied' && <span className="applied-tag">지원했어요</span>}
         </p>
       )}

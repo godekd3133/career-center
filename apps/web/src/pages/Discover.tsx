@@ -1,9 +1,10 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { digestProfile, type CardDraft, type Experience } from '@cc/core';
+import type { CardDraft, Experience } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { uid, useSettings } from '../lib/store.ts';
+import { uid } from '../lib/store.ts';
+import { takeOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
 import { useJourney } from '../lib/journey.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
@@ -25,11 +26,10 @@ function cardParagraph(c: CardDraft) {
  * forDocGoalId가 있으면 면접 연습의 "자소서에서 나올 질문"에서 온 것. 카드를 저장할 때 서류에도 문단으로 넣는다
  */
 export function DiscoverPage({ forDocGoalId }: { forDocGoalId?: string }) {
-  const [settings] = useSettings();
   const j = useJourney();
+  const args = useDiscoveryArgs(forDocGoalId);
   const docGoal = forDocGoalId ? j.goals.find((g) => g.id === forDocGoalId) : undefined;
   const forDoc = !!forDocGoalId;
-  const hintGoal = docGoal ?? j.goals[0];
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -40,19 +40,10 @@ export function DiscoverPage({ forDocGoalId }: { forDocGoalId?: string }) {
 
   const ask = (history: Msg[]) =>
     run(async (signal) => {
-      const turn = await api.discovery(
-        {
-          provider: settings.provider,
-          messages: history.map(({ role, text }) => ({ role, text })),
-          profileDigest: digestProfile({ ...j.profile, resumeText: j.profile.resumeText.slice(0, 3000), portfolioText: '' }),
-          existingTitles: j.cards.map((c) => c.title),
-          goalHint: [hintGoal ? `${hintGoal.company} ${hintGoal.role}` : '', docGoal?.docReadiness?.missing.length ? `서류에 더 채울 내용: ${docGoal.docReadiness.missing.join(', ')}` : '']
-            .filter(Boolean)
-            .join(' / ')
-            .slice(0, 400),
-        },
-        signal,
-      );
+      // 첫 질문은 경험 카드 화면에서 미리 받아 둔 것이 있으면 바로 쓴다
+      const ready = history.length === 0 ? await takeOpening(args)?.catch(() => undefined) : undefined;
+      if (signal.aborted) return;
+      const turn = ready ?? (await api.discovery({ ...args, messages: history.map(({ role, text }) => ({ role, text })) }, signal));
       setMsgs([...history, { role: 'coach', text: turn.reply, cards: turn.cards }]);
       setSuggestions(turn.suggestions);
     });

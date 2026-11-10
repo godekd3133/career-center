@@ -19,7 +19,7 @@ import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speec
 import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
-import { careerBoardJobs, companyJobs, jobDetail, learnLogo, recommendJobs, searchJobs, yioStatus } from './yio.ts';
+import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
@@ -628,6 +628,17 @@ app.get('/api/jobs/detail/:id', async (req, res, next) => {
     const job = await jobDetail(z.string().min(1).max(180).parse(req.params.id));
     if (!job) return res.status(404).json({ error: '공고를 찾지 못했어요. 이미 마감됐을 수 있어요.' });
     res.json({ job });
+  } catch (err) {
+    next(err);
+  }
+});
+// 목표에 담아 둔 공고의 원문을 다시 읽는다 (앱 안 원문 화면). 공고 주소와 회사, 직무만 받는다
+app.get('/api/jobs/original', async (req, res, next) => {
+  try {
+    const q = z.object({ url: z.string().url().max(600), company: z.string().trim().min(1).max(120), role: z.string().trim().max(200).default('') }).parse(req.query);
+    const original = await originalOf(q);
+    if (!original) return res.status(404).json({ error: '원문을 읽어 오지 못했어요. 채용 사이트에서 열어 볼 수 있어요.' });
+    res.json(original);
   } catch (err) {
     next(err);
   }

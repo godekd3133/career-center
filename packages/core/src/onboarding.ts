@@ -176,6 +176,22 @@ export function profileCompleteness(p: Profile): { percent: number; missing: str
   return { percent: Math.round((done / checks.length) * 100), missing: checks.filter(([ok]) => !ok).map(([, l]) => l) };
 }
 
+/** 질문 단계가 비어 있는지 (빈 글이나 빈 목록) */
+export function stepFilled(p: Profile, step: OnboardingStep): boolean {
+  const v = p[step.field];
+  return Array.isArray(v) ? v.length > 0 : !!(typeof v === 'string' ? v.trim() : v);
+}
+
+/**
+ * 내 정보와 서류를 열 때 먼저 보여 줄 곳: 비어 있는 첫 질문, 질문을 다 채웠으면 서류, 서류까지 있으면 처음 질문.
+ */
+export function profileStart(p: Profile): { tab: 'quick' | 'docs'; step: number } {
+  const step = ONBOARDING_STEPS.findIndex((s) => !stepFilled(p, s));
+  if (step >= 0) return { tab: 'quick', step };
+  if (!(p.resumeText.trim() || p.portfolioText.trim())) return { tab: 'docs', step: 0 };
+  return { tab: 'quick', step: 0 };
+}
+
 /**
  * 처음 시작 흐름에서 한 화면에 하나씩 묻는 질문 (이름, 경력 단계, 지금 상황, 관심 분야). 그 뒤에 AI 고르기가 이어진다.
  * 경력 단계는 맞춤 공고의 신입/경력 구분에 바로 쓰인다.

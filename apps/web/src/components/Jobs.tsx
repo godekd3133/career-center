@@ -9,7 +9,7 @@ import { CompanyCard } from './CompanyCard.tsx';
 import { careerJobs, jobDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
 
-type AnyJob = JobPosting & { reasons?: string[] };
+type AnyJob = JobPosting & { reasons?: string[]; strong?: boolean };
 
 /** 회사 동그라미: 회사 이름 첫 글자 */
 // 로고가 없는 회사는 이번에 다시 묻지 않는다
@@ -62,7 +62,7 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
   const meta = shown([job.career, job.location, job.employment]);
   return (
     <button
-      className="job-row"
+      className={`job-row ${job.strong ? 'job-row--strong' : ''}`}
       onClick={(e) => {
         rememberFlight(e.currentTarget);
         onOpen(job);
@@ -70,6 +70,7 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
     >
       <CompanyMark company={job.company} color={job.color} url={job.url} />
       <span className="job-main">
+        {job.strong && <span className="job-strong">가장 잘 맞아요</span>}
         <span className="job-co">{companyName(job.company)}</span>
         <strong className="job-role">{job.role}</strong>
         <span className="job-tags">
@@ -138,7 +139,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
     if (head && sheet) playFlight(sheet, head.querySelector<HTMLElement>('.co-mark'), head.querySelector<HTMLElement>('h2'));
   }, []);
   const isSaved = saved.some((s) => s.id === job.id);
-  const toggle = () => setSaved((list) => (isSaved ? list.filter((s) => s.id !== job.id) : [{ ...job, reasons: undefined } as JobPosting, ...list].slice(0, 100)));
+  const toggle = () => setSaved((list) => (isSaved ? list.filter((s) => s.id !== job.id) : [{ ...job, reasons: undefined, strong: undefined } as JobPosting, ...list].slice(0, 100)));
   const meta = shown([job.career, job.employment, job.location]);
   return (
     <Dialog backdrop="sheet-wrap" className="sheet" label={`${job.company} ${job.role}`} onClose={onClose} closeOnBackdrop>

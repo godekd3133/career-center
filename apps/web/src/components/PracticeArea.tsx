@@ -7,6 +7,7 @@ import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { InlineWaiting, Waiting } from './Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
+import { prefetchOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
@@ -278,8 +279,11 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
   const list = goal.docFollowUps ?? [];
   // 질문을 뽑을 때 AI가 함께 본 완성도. 그 뒤로 서류가 바뀌었으면 지난 판단은 보여 주지 않는다
   const readiness = goal.docReadiness?.docKey === docKey(doc) ? goal.docReadiness : undefined;
+  const chatArgs = useDiscoveryArgs(goal.id);
+  // 누르려고 할 때 첫 질문을 미리 받아 둔다
+  const warm = () => prefetchOpening(chatArgs);
   const toChat = (primary: boolean) => (
-    <a className={`btn btn--sm ${primary ? 'btn--primary' : ''}`} href={`#/me/discover/doc/${goal.id}`}>
+    <a className={`btn btn--sm ${primary ? 'btn--primary' : ''}`} href={`#/me/discover/doc/${goal.id}`} onPointerEnter={warm} onFocus={warm} onTouchStart={warm}>
       <MessageCircle size={15} /> 지금 대화로 완성하러 가기
     </a>
   );

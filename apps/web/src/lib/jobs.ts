@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { companyName, hasInterest, isNewSince, isGoalJob, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
+import { companyName, hasInterest, isNewSince, isGoalJob, jobInterest, markStrong, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
 import { readInbox, writeInbox, type InboxItem } from './store.ts';
 import { toast } from './celebrate.ts';
 
@@ -68,6 +68,13 @@ export async function jobDetail(id: string, budgetMs = 45_000): Promise<JobPosti
   return (await detailOnce(id, left)) ?? first;
 }
 
+/** 목표에 담은 공고의 원문(글과 그림)을 다시 읽어 온다. 원문 서버가 잠들어 있으면 오래 걸릴 수 있다 */
+export async function postingOriginal(p: { url: string; company: string; role: string }, ms = 50_000): Promise<{ text: string; images: string[] }> {
+  const q = new URLSearchParams({ url: p.url, company: p.company, role: p.role });
+  const res = await fetch(`/api/jobs/original?${q}`, { signal: AbortSignal.timeout(ms) });
+  return json<{ text: string; images: string[] }>(res);
+}
+
 export async function recommendJobs(interest: JobInterest): Promise<ScoredJob[]> {
   const res = await fetch('/api/jobs/recommend', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ interest }) });
   return (await json<{ jobs: ScoredJob[] }>(res)).jobs;
@@ -108,7 +115,7 @@ export function useRecommended(profile: Profile, goals: Goal[]) {
     setState((s) => ({ ...s, loading: true, error: '' }));
     recommendCached(interest)
       // 이미 목표로 만든 공고는 다시 추천하지 않는다
-      .then((jobs) => alive && setState({ jobs: jobs.filter((j) => !isGoalJob(j, goals)).map((j) => withExperienceReason(j, profile.experiences)), error: '', loading: false }))
+      .then((jobs) => alive && setState({ jobs: markStrong(jobs.filter((j) => !isGoalJob(j, goals)).map((j) => withExperienceReason(j, profile.experiences))), error: '', loading: false }))
       .catch((e: Error) => alive && setState({ jobs: null, error: e.message, loading: false }));
     return () => {
       alive = false;

@@ -1,0 +1,41 @@
+/* 앱 안 공고 원문 화면 (#/goal/<id>/posting) */
+.posting-head { display: flex; align-items: center; gap: 14px; margin: 6px 0 12px; }
+.posting-head h1 { margin: 2px 0 0; font-size: 1.35rem; line-height: 1.35; }
+.posting-tabs {
+  position: sticky;
+  top: calc(60px + env(safe-area-inset-top));
+  z-index: 5;
+  display: flex;
+  gap: 6px;
+  margin: 16px -16px 4px;
+  padding: 8px 16px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  background: var(--bg);
+}
+.posting-tabs::-webkit-scrollbar { display: none; }
+.posting-tabs button {
+  flex: none;
+  border: 0;
+  border-radius: 999px;
+  padding: 8px 14px;
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 800;
+  color: var(--muted);
+  background: var(--surface-2);
+  cursor: pointer;
+  transition: background 0.2s, color 0.2s, transform 0.2s cubic-bezier(0.3, 1.4, 0.5, 1);
+}
+.posting-tabs button:active { transform: scale(0.95); }
+.posting-tabs button.on { background: var(--primary); color: #fff; }
+.posting-sec { scroll-margin-top: calc(124px + env(safe-area-inset-top)); animation: fadeUp 0.3s both; }
+.posting-sec h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.posting-sec > p { margin: 0; white-space: pre-wrap; line-height: 1.7; font-size: 0.95rem; }
+.posting-reading { display: flex; align-items: center; gap: 8px; margin: 12px 0 0; }
+.posting-reading .dot-pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); animation: postingPulse 1s ease-in-out infinite; }
+@keyframes postingPulse { 50% { opacity: 0.3; transform: scale(0.7); } }
+.posting-out { display: flex; justify-content: center; margin: 18px 0 8px; }
+.posting-paste { display: flex; flex-direction: column; gap: 10px; }
+.posting-paste p { margin: 0; }
+.posting-paste textarea { width: 100%; font: inherit; line-height: 1.6; resize: vertical; }

@@ -96,6 +96,8 @@ export interface ScoredJob extends JobPosting {
   score: number;
   /** 왜 맞는지 사용자에게 보여 줄 짧은 문장들 */
   reasons: string[];
+  /** 추천 중에서도 특히 잘 맞아서 눈에 띄게 보여 줄 공고 */
+  strong?: boolean;
 }
 
 /** 추천에 쓰는 내 정보. 서버에는 이것만 보낸다 */
@@ -412,6 +414,12 @@ export function rankJobs(jobs: JobPosting[], i: JobInterest, now = new Date(), m
     .map((j) => scoreJob(j, i, now))
     .filter((j) => j.score >= min)
     .sort((a, b) => b.score - a.score || Number(b.hasDetail) - Number(a.hasDetail) || Date.parse(b.collectedAt || b.postedAt) - Date.parse(a.collectedAt || a.postedAt));
+}
+
+/** 점수순 추천에서 찾는 직무와 딱 맞는 위쪽 몇 개만 강하게 추천한다. 다 강조하면 아무것도 눈에 띄지 않아서 */
+export function markStrong<T extends ScoredJob>(ranked: T[], n = 2, min = 60): T[] {
+  const top = new Set(ranked.filter((j) => j.score >= min).slice(0, n).map((j) => j.id));
+  return ranked.map((j) => (top.has(j.id) ? { ...j, strong: true } : j));
 }
 
 /** 영어 이름과 한글 이름이 섞여 같은 회사가 두 번 나오지 않게 (Coupang = 쿠팡) */

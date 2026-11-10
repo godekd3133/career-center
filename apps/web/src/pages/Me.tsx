@@ -7,6 +7,7 @@ import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
 import { useStartPractice } from './Practice.tsx';
+import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 
 export function MePage() {
   const j = useJourney();
@@ -75,6 +76,7 @@ const emptyCard = (): Experience => ({ id: uid(), title: '', org: '', period: ''
 
 export function CardsPage() {
   const j = useJourney();
+  usePrefetchOpening();
   const [editing, setEditing] = useState<Experience | null>(null);
   const save = () => {
     if (!editing?.title.trim()) return;
