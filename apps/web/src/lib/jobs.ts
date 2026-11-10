@@ -68,6 +68,13 @@ export async function jobDetail(id: string, budgetMs = 45_000): Promise<JobPosti
   return (await detailOnce(id, left)) ?? first;
 }
 
+/** 목표에 담은 공고의 원문(글과 그림)을 다시 읽어 온다. 원문 서버가 잠들어 있으면 오래 걸릴 수 있다 */
+export async function postingOriginal(p: { url: string; company: string; role: string }, ms = 50_000): Promise<{ text: string; images: string[] }> {
+  const q = new URLSearchParams({ url: p.url, company: p.company, role: p.role });
+  const res = await fetch(`/api/jobs/original?${q}`, { signal: AbortSignal.timeout(ms) });
+  return json<{ text: string; images: string[] }>(res);
+}
+
 export async function recommendJobs(interest: JobInterest): Promise<ScoredJob[]> {
   const res = await fetch('/api/jobs/recommend', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ interest }) });
   return (await json<{ jobs: ScoredJob[] }>(res)).jobs;
