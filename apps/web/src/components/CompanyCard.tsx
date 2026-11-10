@@ -1,7 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Building2, ExternalLink } from 'lucide-react';
 import { useCompanyPicks } from '../lib/store.ts';
-import { companyLookup, won, ym, ymd, type CompanyInfo, type CompanyLookup } from '../lib/company.ts';
+import { companyLookup, won, ym, ymd, type CompanyCandidate, type CompanyInfo, type CompanyLookup } from '../lib/company.ts';
 
 /**
  * 공고 상세의 회사 정보: 국민연금 가입 정보(직원 수, 입사와 퇴사)와 금융감독원 전자공시(개요, 재무).
@@ -24,30 +24,50 @@ export function CompanyCard({ company, location = '' }: { company: string; locat
   const choose = (id: string | null) => setPicks((p) => (id ? { ...p, [company]: id } : Object.fromEntries(Object.entries(p).filter(([k]) => k !== company))));
 
   if (!res || res.status === 'none') return null;
-  if (res.status === 'many') {
-    return (
-      <section className="co-info" aria-label="회사 정보">
-        <h3>
-          <Building2 size={18} /> 이 회사가 맞나요?
-        </h3>
-        <p className="muted small">이름이 같은 회사가 {res.candidates.length}곳 있어요. 맞는 곳을 고르면 직원 수와 입사, 퇴사 흐름을 보여 드릴게요.</p>
-        <ul className="co-pick">
-          {res.candidates.map((c) => (
-            <li key={c.id}>
-              <button onClick={() => choose(c.id)}>
-                <strong>{c.name}</strong>
-                <span className="muted small">{[c.address, c.employees !== null ? `직원 ${c.employees.toLocaleString('ko-KR')}명` : ''].filter(Boolean).join(', ')}</span>
-              </button>
-            </li>
-          ))}
-        </ul>
-        <button className="btn btn--ghost btn--sm" onClick={() => choose('none')}>
+  if (res.status === 'many') return <CompanyPicker candidates={res.candidates} total={res.total ?? res.candidates.length} onChoose={choose} />;
+  return <CompanyFacts info={res.info} picked={!!pick} onRepick={() => choose(null)} />;
+}
+
+const FIRST = 5;
+/** 이름이 같은 회사가 여러 곳일 때: 직원이 많은 곳부터 몇 곳만 먼저, 나머지는 더 보기와 지역 찾기로 */
+function CompanyPicker({ candidates, total, onChoose }: { candidates: CompanyCandidate[]; total: number; onChoose: (id: string) => void }) {
+  const [all, setAll] = useState(false);
+  const [q, setQ] = useState('');
+  const words = q.trim().split(/\s+/).filter(Boolean);
+  const hits = words.length ? candidates.filter((c) => words.every((w) => `${c.name} ${c.address ?? ''}`.includes(w))) : candidates;
+  const shown = all || words.length ? hits : hits.slice(0, FIRST);
+  return (
+    <section className="co-info" aria-label="회사 정보">
+      <h3>
+        <Building2 size={18} /> 이 회사가 맞나요?
+      </h3>
+      <p className="muted small">
+        이름이 같은 회사가 {total.toLocaleString('ko-KR')}곳 있어요.{total > candidates.length ? ` 직원이 많은 ${candidates.length}곳을 보여 드릴게요.` : ''} 맞는 곳을 고르면 직원 수와 입사, 퇴사 흐름을 보여 드릴게요.
+      </p>
+      {candidates.length > FIRST && <input className="co-pick-find" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="지역이나 주소로 찾아요 (예: 성남)" aria-label="후보 회사 찾기" />}
+      <ul className="co-pick">
+        {shown.map((c) => (
+          <li key={c.id}>
+            <button onClick={() => onChoose(c.id)}>
+              <strong>{c.name}</strong>
+              <span className="muted small">{[c.address, c.employees !== null ? `직원 ${c.employees.toLocaleString('ko-KR')}명` : ''].filter(Boolean).join(', ')}</span>
+            </button>
+          </li>
+        ))}
+        {words.length > 0 && !hits.length && <li className="muted small">맞는 곳이 없어요. 다른 말로 찾아보세요.</li>}
+      </ul>
+      <div className="co-pick-actions">
+        {!all && !words.length && hits.length > FIRST && (
+          <button className="btn btn--ghost btn--sm" onClick={() => setAll(true)}>
+            {hits.length - FIRST}곳 더 보기
+          </button>
+        )}
+        <button className="btn btn--ghost btn--sm" onClick={() => onChoose('none')}>
           여기에는 없어요
         </button>
-      </section>
-    );
-  }
-  return <CompanyFacts info={res.info} picked={!!pick} onRepick={() => choose(null)} />;
+      </div>
+    </section>
+  );
 }
 
 function CompanyFacts({ info, picked, onRepick }: { info: CompanyInfo; picked: boolean; onRepick: () => void }) {

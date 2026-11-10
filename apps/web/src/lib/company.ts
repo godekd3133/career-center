@@ -29,7 +29,7 @@ export interface CompanyCandidate {
   address: string | null;
   employees: number | null;
 }
-export type CompanyLookup = { status: 'found'; info: CompanyInfo } | { status: 'many'; candidates: CompanyCandidate[] } | { status: 'none' };
+export type CompanyLookup = { status: 'found'; info: CompanyInfo } | { status: 'many'; candidates: CompanyCandidate[]; total?: number } | { status: 'none' };
 
 // 같은 회사를 다시 열면 지난 답을 쓴다 (실패는 기억하지 않는다)
 const memo = new Map<string, Promise<CompanyLookup>>();
