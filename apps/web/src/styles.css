@@ -1018,6 +1018,9 @@ html.dark .co-mark { filter: brightness(0.85); }
 .job-tags span { font-size: 0.76rem; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); }
 .job-why { display: flex; align-items: center; gap: 4px; margin-top: 4px; font-size: 0.84rem; font-weight: 700; color: var(--primary); }
 .job-why svg { flex: none; }
+.job-row--strong { background: var(--primary-soft); box-shadow: inset 0 0 0 2px var(--primary), var(--shadow); }
+.job-row--strong:hover { box-shadow: inset 0 0 0 2px var(--primary), var(--shadow-lg); }
+.job-strong { align-self: flex-start; margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; background: var(--primary-fill); color: #fff; font-size: 0.76rem; font-weight: 800; }
 .dday { flex: none; font-size: 0.78rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .dday.soon { background: var(--pink-soft); color: var(--pink-ink); }
 .job-browser { display: flex; flex-direction: column; gap: 12px; }

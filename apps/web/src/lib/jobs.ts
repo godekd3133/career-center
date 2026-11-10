@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { companyName, hasInterest, isNewSince, isGoalJob, jobInterest, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
+import { companyName, hasInterest, isNewSince, isGoalJob, jobInterest, markStrong, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
 import { readInbox, writeInbox, type InboxItem } from './store.ts';
 import { toast } from './celebrate.ts';
 
@@ -108,7 +108,7 @@ export function useRecommended(profile: Profile, goals: Goal[]) {
     setState((s) => ({ ...s, loading: true, error: '' }));
     recommendCached(interest)
       // 이미 목표로 만든 공고는 다시 추천하지 않는다
-      .then((jobs) => alive && setState({ jobs: jobs.filter((j) => !isGoalJob(j, goals)).map((j) => withExperienceReason(j, profile.experiences)), error: '', loading: false }))
+      .then((jobs) => alive && setState({ jobs: markStrong(jobs.filter((j) => !isGoalJob(j, goals)).map((j) => withExperienceReason(j, profile.experiences))), error: '', loading: false }))
       .catch((e: Error) => alive && setState({ jobs: null, error: e.message, loading: false }));
     return () => {
       alive = false;
