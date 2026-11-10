@@ -1023,6 +1023,8 @@ html.dark .co-mark { filter: brightness(0.85); }
 .job-strong { align-self: flex-start; margin-bottom: 4px; padding: 2px 9px; border-radius: 999px; background: var(--primary-fill); color: #fff; font-size: 0.76rem; font-weight: 800; }
 .dday { flex: none; font-size: 0.78rem; font-weight: 800; padding: 4px 9px; border-radius: 999px; background: var(--surface-2); color: var(--muted); white-space: nowrap; }
 .dday.soon { background: var(--pink-soft); color: var(--pink-ink); }
+.dday.urgent { background: var(--red); color: #fff; animation: ddayPulse 1.8s ease-in-out infinite; }
+@keyframes ddayPulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--red-soft); } 50% { transform: scale(1.06); box-shadow: 0 0 0 5px var(--red-soft); } }
 .job-browser { display: flex; flex-direction: column; gap: 12px; }
 .search-box { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); color: var(--muted); }
 .search-box input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; box-shadow: none; }
@@ -1595,5 +1597,7 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .co-pick { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
 .co-pick button { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; padding: 10px 12px; border-radius: 14px; border: 2px solid transparent; background: var(--surface); color: var(--ink); font: inherit; text-align: left; cursor: pointer; }
 .co-pick button:hover { border-color: var(--primary); }
-.co-info > .btn--ghost { align-self: flex-start; }
+.co-pick-actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.co-pick-find { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
+.co-pick-find:focus { border-color: var(--primary); outline: none; }
 @media (max-width: 400px) { .co-fin { font-size: 0.8rem; } .co-fin td { white-space: normal; } .co-stats strong { font-size: 1.02rem; } }

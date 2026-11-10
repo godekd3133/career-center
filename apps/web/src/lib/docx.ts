@@ -1,21 +1,54 @@
 /**
  * 글을 Word 문서(.docx)로 만든다. 라이브러리 없이, 압축하지 않은 zip에 최소한의 문서 파일 세 개만 담는다.
- * 문단 단위 글자와 굵게만 쓴다 (양식 맞춤 답을 내려받아 원래 양식에 옮겨 붙이는 용도).
+ * 문단(굵게, 크기, 가운데, 색)과 테두리 있는 표만 쓴다. 양식 맞춤 답과 이력서(표준형, 심플)를 내려받을 때 쓴다.
  */
 
-export type DocParagraph = { text: string; bold?: boolean; gapBefore?: boolean };
+export type DocParagraph =
+  | { text: string; bold?: boolean; gapBefore?: boolean; size?: number; center?: boolean; color?: string }
+  /** 표. 첫 줄을 머리 줄로 칠할지 고를 수 있다. 칸 안의 줄바꿈은 문단으로 나눈다 */
+  | { table: string[][]; headerRow?: boolean; headerCol?: boolean; widths?: number[] };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
-function documentXml(paras: DocParagraph[]): string {
-  const font = '<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="맑은 고딕"/>';
-  const body = paras
-    .map((p) => {
-      const ppr = p.gapBefore ? '<w:pPr><w:spacing w:before="360"/></w:pPr>' : '';
-      const rpr = `<w:rPr>${font}${p.bold ? '<w:b/>' : ''}<w:sz w:val="22"/></w:rPr>`;
-      return `<w:p>${ppr}<w:r>${rpr}<w:t xml:space="preserve">${esc(p.text)}</w:t></w:r></w:p>`;
+const FONT = '<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="맑은 고딕"/>';
+
+function run(text: string, o: { bold?: boolean; size?: number; color?: string } = {}) {
+  const rpr = `<w:rPr>${FONT}${o.bold ? '<w:b/>' : ''}${o.color ? `<w:color w:val="${o.color.replace('#', '')}"/>` : ''}<w:sz w:val="${o.size ?? 22}"/></w:rPr>`;
+  return `<w:r>${rpr}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+}
+
+function para(p: Extract<DocParagraph, { text: string }>) {
+  const props = [p.gapBefore ? '<w:spacing w:before="360"/>' : '', p.center ? '<w:jc w:val="center"/>' : ''].join('');
+  return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${run(p.text, p)}</w:p>`;
+}
+
+function table(t: Extract<DocParagraph, { table: string[][] }>) {
+  const border = (side: string) => `<w:${side} w:val="single" w:sz="6" w:space="0" w:color="9AA0A6"/>`;
+  const cols = Math.max(...t.table.map((r) => r.length));
+  const widths = t.widths ?? Array.from({ length: cols }, () => Math.floor(9000 / cols));
+  const grid = `<w:tblGrid>${widths.map((w) => `<w:gridCol w:w="${w}"/>`).join('')}</w:tblGrid>`;
+  const rows = t.table
+    .map((r, ri) => {
+      const cells = r
+        .map((cell, ci) => {
+          const head = (t.headerRow && ri === 0) || (t.headerCol && ci === 0);
+          const shade = head ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F3F5"/>' : '';
+          // 마지막 칸이 모자라면 남은 칸을 합친다
+          const span = ci === r.length - 1 && r.length < cols ? `<w:gridSpan w:val="${cols - r.length + 1}"/>` : '';
+          const lines = (cell || ' ').split('\n');
+          return `<w:tc><w:tcPr><w:tcW w:w="${widths[ci] ?? 0}" w:type="dxa"/>${span}${shade}</w:tcPr>${lines.map((l) => `<w:p>${run(l, { bold: head, size: 20 })}</w:p>`).join('')}</w:tc>`;
+        })
+        .join('');
+      return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;
     })
     .join('');
+  const props = `<w:tblPr><w:tblW w:w="${widths.reduce((a, b) => a + b, 0)}" w:type="dxa"/><w:tblBorders>${['top', 'left', 'bottom', 'right', 'insideH', 'insideV'].map(border).join('')}</w:tblBorders><w:tblCellMar><w:top w:w="60" w:type="dxa"/><w:left w:w="100" w:type="dxa"/><w:bottom w:w="60" w:type="dxa"/><w:right w:w="100" w:type="dxa"/></w:tblCellMar></w:tblPr>`;
+  // 표 바로 뒤에 빈 문단이 있어야 Word가 표끼리 붙이지 않는다
+  return `<w:tbl>${props}${grid}${rows}</w:tbl><w:p/>`;
+}
+
+function documentXml(paras: DocParagraph[]): string {
+  const body = paras.map((p) => ('table' in p ? table(p) : para(p))).join('');
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:sectPr><w:pgSz w:w="11906" w:h="16838"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
 }
 
