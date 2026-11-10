@@ -28,7 +28,7 @@ const SEARCH: Record<string, object[]> = {
   한빛: [row('(주)한빛', 2000, '202608', '111110****', '서울특별시 강남구 테헤란로'), row('주식회사 한빛', 3000, '202608', '222220****', '부산광역시 해운대구 센텀로'), row('한빛소프트', 4000, '202608', '333330****', '서울특별시 구로구')],
 };
 // 같은 사업자 검색(이름 일부와 사업자번호 앞 6자리)이 돌려주는 줄
-const ALL_ROWS = [...BAGEL, ...NC_OLD, ...NC_NEW, ...SEARCH.한빛];
+const ALL_ROWS = [...BAGEL, ...NC_OLD, ...NC_NEW, ...(SEARCH.한빛 as ReturnType<typeof row>[])];
 const DETAIL = (seq: number) => ({ jnngpCnt: seq >= 6000 ? 3453 : seq >= 5000 ? 3379 : seq >= 3000 ? 12 : seq >= 2000 ? 40 : 180 - (seq - 1000), vldtVlKrnNm: '게임 소프트웨어 개발 및 공급업', adptDt: '20120101' });
 const MONTH = (seq: number) => ({ nwAcqzrCnt: seq >= 1000 && seq < 1013 ? 3 : 1, lssJnngpCnt: 2 });
 
