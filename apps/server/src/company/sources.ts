@@ -73,10 +73,10 @@ const nps = async (op: string, params: Record<string, string | number>) => (awai
 /** 한 쪽에 100줄까지만 와서, 이름이 흔하면 나머지 쪽도 함께 받는다 (사업장이 달마다 한 줄씩이라 1000줄이면 80곳쯤) */
 const PAGE = 100;
 const MAX_PAGES = 10;
-async function npsSearchRows(name: string): Promise<any[]> {
-  const first = await npsPage('getBassInfoSearchV2', { wkplNm: name, numOfRows: PAGE, pageNo: 1 });
+async function npsSearchRows(params: Record<string, string>): Promise<any[]> {
+  const first = await npsPage('getBassInfoSearchV2', { ...params, numOfRows: PAGE, pageNo: 1 });
   const pages = Math.min(MAX_PAGES, Math.ceil(first.total / PAGE));
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => nps('getBassInfoSearchV2', { wkplNm: name, numOfRows: PAGE, pageNo: i + 2 })));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => nps('getBassInfoSearchV2', { ...params, numOfRows: PAGE, pageNo: i + 2 })));
   // 쪽마다 순서가 섞여 오기도 해서 같은 줄은 한 번만
   const seen = new Set<number>();
   return [first.items, ...rest].flat().filter((r) => !seen.has(Number(r.seq)) && !!seen.add(Number(r.seq)));
@@ -84,7 +84,35 @@ async function npsSearchRows(name: string): Promise<any[]> {
 
 /** 이름이 들어간 사업장 검색. 달마다 한 줄씩 나와서 사업장별로 묶는다 */
 export async function searchNps(name: string): Promise<NpsSiteMonths[]> {
-  const rows = await cachedJson(`nps:search:${name}`, () => npsSearchRows(name));
+  return groupSites(await cachedJson(`nps:search:${name}`, () => npsSearchRows({ wkplNm: name })));
+}
+
+/**
+ * 같은 사업자의 사업장만: 이름 일부와 사업자번호 앞 6자리를 함께 물으면 0.1초 만에 그 사업자 줄만 온다.
+ * 이름만으로 찾으면 공사 현장 줄까지 수백 줄이 섞여 와서 최근 달이 빠지기도 해서, 고른 사업장의 달을 이걸로 다시 채운다.
+ */
+export async function npsBusinessSites(term: string, bzowrPrefix: string): Promise<NpsSiteMonths[]> {
+  const rows = await cachedJson(`nps:business:${term}:${bzowrPrefix}`, () => npsSearchRows({ wkplNm: term, bzowrRgstNo: bzowrPrefix }));
+  return groupSites(rows).filter((s) => s.bzowrRgstNo.startsWith(bzowrPrefix));
+}
+
+const siteKey = (s: Pick<NpsSite, 'wkplNm' | 'address'>) => `${s.wkplNm}|${s.address}`;
+const byNewest = (a: { ym: string }, b: { ym: string }) => b.ym.localeCompare(a.ym);
+/**
+ * 고른 사업장에 같은 사업자의 줄을 합친다.
+ * - 이름과 주소가 같은 줄이면 빠진 달을 채운다.
+ * - 이 사업장 자료가 끊긴 뒤에 시작한 사업장이 하나뿐이면, 이름이나 주소를 바꾼 같은 회사로 보고 이어 붙인다 (예: 엔씨소프트(주) → 주식회사 엔씨).
+ */
+export function mergeBusinessMonths(site: NpsSiteMonths, group: NpsSiteMonths[]): NpsSiteMonths {
+  const byYm = new Map([...site.months, ...group.filter((g) => siteKey(g) === siteKey(site)).flatMap((g) => g.months)].map((m) => [m.ym, m]));
+  const months = [...byYm.values()].sort(byNewest);
+  const own: NpsSiteMonths = { ...site, months, seq: months[0].seq, dataCrtYm: months[0].ym };
+  const after = group.filter((g) => siteKey(g) !== siteKey(site) && g.months.every((m) => m.ym > own.dataCrtYm));
+  if (after.length !== 1) return own;
+  return { ...after[0], months: [...after[0].months, ...own.months].sort(byNewest) };
+}
+
+function groupSites(rows: any[]): NpsSiteMonths[] {
   const sites = new Map<string, NpsSiteMonths>();
   for (const r of rows) {
     const key = [r.wkplNm, r.bzowrRgstNo, r.ldongAddrMgplDgCd, r.ldongAddrMgplSgguCd, r.wkplRoadNmDtlAddr].join('|');
