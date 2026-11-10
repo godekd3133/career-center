@@ -49,10 +49,15 @@ export function CompanyMark({ company, color, size = 44, url }: { company: strin
   );
 }
 
+/** 마감 3일 안은 빨간색으로 깜빡이고, 일주일 안은 분홍색 */
+export function ddayTone(d: string) {
+  if (d === '오늘 마감' || /^D-[0-3]$/.test(d)) return 'urgent';
+  return /^D-[4-7]$/.test(d) ? 'soon' : '';
+}
+
 function DDay({ deadline }: { deadline: string | null }) {
   const d = dday(deadline);
-  const soon = d === '오늘 마감' || /^D-[0-7]$/.test(d);
-  return <span className={`dday ${soon ? 'soon' : ''}`}>{d}</span>;
+  return <span className={`dday ${ddayTone(d)}`}>{d}</span>;
 }
 
 // 채용 사이트가 비워 둔 칸에 넣는 말은 보여 주지 않는다 (예전에 저장한 공고에는 남아 있을 수 있다)
