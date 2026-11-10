@@ -50,6 +50,11 @@ export function MePage() {
           <span className="big-num">{j.goals.filter((g) => (g.debriefs ?? []).length).length}</span>
           <span className="muted small">결과와 그 전까지 한 연습</span>
         </a>
+        <a className="card card--link" href="#/me/resume">
+          <img className="sticker" src={itemSrc('redtie')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <strong>이력서 디자인</strong>
+          <span className="muted small">템플릿 8개 중 골라 PDF와 Word로 받기</span>
+        </a>
         <a className="card card--link" href="#/me/profile">
           <img className="sticker" src={itemSrc('laptop')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>내 정보와 서류</strong>

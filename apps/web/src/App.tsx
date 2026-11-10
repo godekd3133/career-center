@@ -42,6 +42,7 @@ const OnboardingPage = page(() => import('./pages/Onboarding.tsx'), 'OnboardingP
 const DiscoverPage = page(() => import('./pages/Discover.tsx'), 'DiscoverPage');
 const MePage = page(() => import('./pages/Me.tsx'), 'MePage');
 const CardsPage = page(() => import('./pages/Me.tsx'), 'CardsPage');
+const ResumeDesignPage = page(() => import('./pages/ResumeDesign.tsx'), 'ResumeDesignPage');
 const WeaknessPage = page(() => import('./pages/Me.tsx'), 'WeaknessPage');
 const AvatarPage = page(() => import('./pages/Me.tsx'), 'AvatarPage');
 const PracticeHub = page(() => import('./pages/Practice.tsx'), 'PracticeHub');
@@ -182,6 +183,7 @@ export function App() {
     case 'me':
       body =
         params[0] === 'cards' ? <CardsPage /> :
+        params[0] === 'resume' ? <ResumeDesignPage /> :
         params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
         params[0] === 'results' ? <ResultsPage /> :

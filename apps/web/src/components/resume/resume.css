@@ -1,0 +1,150 @@
+/* 이력서 한 장 (ResumeSheet). 종이라서 다크 모드여도 늘 밝게 그린다. 폭 720px = A4 비율 */
+.rv-sheet {
+  --rv-accent: #3b5bdb;
+  --rv-ink: #1f2328;
+  --rv-sub: #5c636e;
+  --rv-line: #d9dde3;
+  --rv-soft: color-mix(in srgb, var(--rv-accent) 10%, #fff);
+  box-sizing: border-box;
+  width: 720px;
+  min-height: 1018px;
+  padding: 48px 52px;
+  background: #fff;
+  color: var(--rv-ink);
+  font-family: 'Pretendard Variable', Pretendard, -apple-system, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif;
+  font-size: 13px;
+  line-height: 1.6;
+  text-align: left;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.rv-sheet *, .rv-sheet *::before, .rv-sheet *::after { box-sizing: border-box; }
+.rv-sheet h1, .rv-sheet h2, .rv-sheet p, .rv-sheet ul, .rv-sheet dl, .rv-sheet dd { margin: 0; padding: 0; }
+.rv-sheet ul { list-style: none; }
+.rv-head { display: flex; gap: 20px; align-items: flex-start; margin-bottom: 26px; }
+.rv-who { flex: 1; min-width: 0; }
+.rv-name { font-size: 30px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.2; color: var(--rv-ink); }
+.rv-headline { margin-top: 4px !important; font-size: 15px; color: var(--rv-sub); font-weight: 600; }
+.rv-photo { width: 96px; height: 124px; object-fit: cover; border-radius: 6px; flex: none; }
+.rv-contacts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 12px !important; font-size: 12px; }
+.rv-contacts div { display: flex; gap: 6px; }
+.rv-contacts dt { color: var(--rv-sub); font-weight: 700; }
+.rv-body { display: flex; flex-direction: column; gap: 22px; }
+.rv-sec h2 { font-size: 14px; font-weight: 800; letter-spacing: 0.02em; margin-bottom: 10px; }
+.rv-text { white-space: pre-wrap; }
+.rv-entry { break-inside: avoid; }
+.rv-entry + .rv-entry { margin-top: 14px; }
+.rv-entry-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 12px; }
+.rv-entry-head strong { font-size: 14px; }
+.rv-meta { color: var(--rv-sub); font-size: 12px; }
+.rv-entry ul { margin-top: 4px; }
+.rv-entry li { position: relative; padding-left: 12px; }
+.rv-entry li::before { content: ''; position: absolute; left: 2px; top: 0.72em; width: 4px; height: 4px; border-radius: 50%; background: var(--rv-sub); }
+.rv-link { display: block; margin-top: 2px; font-size: 11.5px; color: var(--rv-accent); }
+.rv-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.rv-tags li { padding: 3px 10px; border-radius: 999px; background: #f1f3f5; font-size: 12px; font-weight: 600; }
+
+/* 1 표준형: 표 */
+.rv-t-standard { padding: 44px 46px; }
+.rv-t-standard .rv-title { text-align: center; font-size: 26px; font-weight: 800; letter-spacing: 0.6em; margin-bottom: 22px; }
+.rv-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.rv-table th, .rv-table td { border: 1px solid #b7bcc4; padding: 7px 10px; vertical-align: top; text-align: left; }
+.rv-table th { background: #f1f3f5; font-weight: 700; white-space: nowrap; width: 1%; }
+.rv-table thead th { text-align: center; width: auto; }
+.rv-personal th { width: 92px; }
+.rv-photo-cell { width: 118px; padding: 6px !important; text-align: center !important; vertical-align: middle !important; color: #9aa0a6; }
+.rv-photo-cell .rv-photo { width: 104px; height: 134px; border-radius: 0; display: block; margin: 0 auto; }
+.rv-t-standard .rv-sec { margin-top: 20px; }
+.rv-t-standard .rv-sec h2 { font-size: 14px; margin-bottom: 6px; padding-left: 8px; border-left: 4px solid var(--rv-ink); line-height: 1.2; }
+.rv-col-period { width: 128px; white-space: nowrap; }
+.rv-col-title { width: 170px; }
+.rv-table tr { break-inside: avoid; }
+
+/* 2 심플: 흑백, 가는 선 */
+.rv-t-simple .rv-head { padding-bottom: 18px; border-bottom: 2px solid var(--rv-ink); }
+.rv-t-simple .rv-sec h2 { text-transform: none; font-size: 13px; color: var(--rv-sub); border-bottom: 1px solid var(--rv-line); padding-bottom: 6px; }
+.rv-t-simple .rv-tags { gap: 0 14px; }
+.rv-t-simple .rv-tags li { background: none; padding: 0; font-weight: 500; }
+
+/* 3 포인트: 제목에만 색 */
+.rv-t-point .rv-name { color: var(--rv-accent); }
+.rv-t-point .rv-sec h2 { color: var(--rv-accent); display: flex; align-items: center; gap: 10px; }
+.rv-t-point .rv-sec h2::after { content: ''; flex: 1; height: 1px; background: color-mix(in srgb, var(--rv-accent) 35%, #fff); }
+.rv-t-point .rv-entry li::before { background: var(--rv-accent); }
+.rv-t-point .rv-tags li { background: var(--rv-soft); color: color-mix(in srgb, var(--rv-accent) 80%, #000); }
+
+/* 4 두 단: 왼쪽 색 띠 */
+.rv-t-twocol { display: grid; grid-template-columns: 220px 1fr; padding: 0; }
+.rv-t-twocol .rv-side { background: var(--rv-accent); color: #fff; padding: 44px 24px; display: flex; flex-direction: column; gap: 22px; }
+.rv-t-twocol .rv-side .rv-photo { width: 120px; height: 150px; border-radius: 10px; border: 3px solid rgba(255, 255, 255, 0.6); }
+.rv-t-twocol .rv-side .rv-contacts { flex-direction: column; margin: 0 !important; }
+.rv-t-twocol .rv-side .rv-contacts div { flex-direction: column; gap: 0; }
+.rv-t-twocol .rv-side .rv-contacts dt { color: rgba(255, 255, 255, 0.75); font-size: 11px; }
+.rv-t-twocol .rv-side h2 { color: #fff; border-bottom: 1px solid rgba(255, 255, 255, 0.4); padding-bottom: 6px; }
+.rv-t-twocol .rv-side .rv-tags li { background: rgba(255, 255, 255, 0.18); color: #fff; }
+.rv-t-twocol .rv-main { padding: 44px 34px; display: flex; flex-direction: column; gap: 22px; }
+.rv-t-twocol .rv-main .rv-head { margin-bottom: 4px; }
+.rv-t-twocol .rv-main .rv-sec h2 { color: var(--rv-accent); }
+
+/* 5 모던: 색 띠 머리글과 카드 */
+.rv-t-modern { padding: 0 0 44px; }
+.rv-t-modern .rv-head { background: var(--rv-accent); color: #fff; padding: 40px 48px 30px; margin-bottom: 28px; align-items: center; }
+.rv-t-modern .rv-name { color: #fff; }
+.rv-t-modern .rv-headline { color: rgba(255, 255, 255, 0.85); }
+.rv-t-modern .rv-contacts dt { color: rgba(255, 255, 255, 0.7); }
+.rv-t-modern .rv-photo { border-radius: 50%; width: 104px; height: 104px; border: 3px solid rgba(255, 255, 255, 0.7); }
+.rv-t-modern .rv-body { padding: 0 48px; }
+.rv-t-modern .rv-sec h2 { font-size: 15px; }
+.rv-t-modern .rv-entry { background: #f6f7f9; border-radius: 10px; padding: 12px 14px; border-left: 4px solid var(--rv-accent); }
+.rv-t-modern .rv-entry + .rv-entry { margin-top: 10px; }
+.rv-t-modern .rv-tags li { background: var(--rv-soft); }
+
+/* 6 타임라인: 경험을 세로 선으로 */
+.rv-t-timeline .rv-name { color: var(--rv-ink); }
+.rv-t-timeline .rv-head { border-left: 6px solid var(--rv-accent); padding-left: 16px; }
+.rv-t-timeline .rv-sec h2 { color: var(--rv-accent); }
+.rv-t-timeline .rv-sec-experience .rv-entry, .rv-t-timeline .rv-sec-education .rv-entry { position: relative; padding-left: 22px; border-left: 2px solid var(--rv-line); margin-left: 6px; padding-bottom: 4px; }
+.rv-t-timeline .rv-sec-experience .rv-entry + .rv-entry, .rv-t-timeline .rv-sec-education .rv-entry + .rv-entry { margin-top: 0; padding-top: 12px; }
+.rv-t-timeline .rv-sec-experience .rv-entry::before, .rv-t-timeline .rv-sec-education .rv-entry::before { content: ''; position: absolute; left: -7px; top: 6px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 3px solid var(--rv-accent); }
+.rv-t-timeline .rv-entry + .rv-entry::before { top: 18px !important; }
+.rv-t-timeline .rv-entry-head { flex-direction: column; gap: 0; }
+.rv-t-timeline .rv-meta { font-weight: 700; color: var(--rv-accent); }
+.rv-t-timeline .rv-tags li { background: none; border: 1px solid var(--rv-line); }
+
+/* 7 클래식: 명조, 가운데 머리글 */
+.rv-t-classic { font-family: 'Nanum Myeongjo', 'AppleMyungjo', 'Noto Serif KR', 'Batang', serif; padding: 56px 64px; }
+.rv-t-classic .rv-head { flex-direction: column; align-items: center; text-align: center; padding-bottom: 18px; border-bottom: 3px double var(--rv-ink); }
+.rv-t-classic .rv-name { font-size: 32px; font-weight: 700; letter-spacing: 0.18em; }
+.rv-t-classic .rv-contacts { justify-content: center; }
+.rv-t-classic .rv-sec h2 { text-align: center; font-size: 14px; letter-spacing: 0.3em; font-weight: 700; }
+.rv-t-classic .rv-tags { justify-content: center; gap: 0 16px; }
+.rv-t-classic .rv-tags li { background: none; padding: 0; font-weight: 500; }
+.rv-t-classic .rv-text { text-align: justify; }
+
+/* 8 자유 구성: 칸 두 줄, 넓은 칸은 한 줄 */
+.rv-t-free { background: color-mix(in srgb, var(--rv-accent) 5%, #fff); }
+.rv-t-free .rv-head { background: #fff; border-radius: 18px; padding: 22px 24px; margin-bottom: 14px; }
+.rv-t-free .rv-name { color: var(--rv-accent); }
+.rv-t-free .rv-photo { border-radius: 14px; }
+.rv-t-free .rv-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
+.rv-t-free .rv-sec { background: #fff; border-radius: 18px; padding: 18px 20px; break-inside: avoid; }
+.rv-t-free .rv-sec.rv-wide { grid-column: 1 / -1; }
+.rv-t-free .rv-sec h2 { display: inline-block; background: var(--rv-soft); color: color-mix(in srgb, var(--rv-accent) 85%, #000); border-radius: 999px; padding: 2px 12px; font-size: 12.5px; }
+.rv-t-free .rv-tags li { background: var(--rv-soft); }
+
+/* PDF 캡처(앱): exportReport가 복제본에 rs-capture를 붙인다 */
+.rv-sheet.rs-capture { width: 720px; margin: 0; box-shadow: none; }
+
+/* 인쇄: resumeExport가 이력서 복제본을 #rv-print-root에 넣고 html에 rv-printing을 붙인다 */
+#rv-print-root { display: none; }
+@media print {
+  html.rv-printing body > *:not(#rv-print-root) { display: none !important; }
+  html.rv-printing body { background: #fff !important; margin: 0; }
+  html.rv-printing #rv-print-root { display: block; }
+  html.rv-printing #rv-print-root .rv-sheet { width: 100%; min-height: 0; box-shadow: none; page: rv; }
+}
+/* 이력서 쪽만 여백 없이 (색 띠가 종이 끝까지). 둘째 쪽부터는 위아래만 띄운다 */
+@page rv { size: A4; margin: 12mm 0; }
+@page rv:first { margin-top: 0; }

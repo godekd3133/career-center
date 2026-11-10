@@ -276,6 +276,9 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
             </button>
           </div>
           <p className="muted small">이 기기에만 저장돼요. 내 말로 한 번 더 고친 뒤에 내 주세요.</p>
+          <p className="muted small">
+            정해진 양식 없이 이력서를 내야 하면 <a href="#/me/resume">이력서 디자인</a>에서 템플릿을 골라 받을 수 있어요.
+          </p>
         </div>
       )}
     </div>

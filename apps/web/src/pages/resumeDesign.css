@@ -1,0 +1,46 @@
+/* 이력서 디자인 화면 (#/me/resume) */
+.resume-design h1 { margin-bottom: 4px; }
+.rd-templates { display: grid; grid-auto-flow: column; grid-auto-columns: 132px; gap: 12px; overflow-x: auto; padding: 14px 2px 12px; margin: 0 -2px; scroll-snap-type: x proximity; }
+.rd-tpl { display: flex; flex-direction: column; gap: 4px; padding: 8px; border: 2px solid transparent; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); cursor: pointer; text-align: left; font: inherit; color: inherit; scroll-snap-align: start; transition: transform 0.25s cubic-bezier(0.3, 1.4, 0.5, 1), border-color 0.2s; }
+.rd-tpl:hover { transform: translateY(-3px); }
+.rd-tpl.on { border-color: var(--primary); }
+.rd-tpl .rd-scaled { border-radius: 8px; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.08); }
+.rd-tpl-name { display: flex; align-items: center; gap: 4px; font-weight: 800; font-size: 0.92rem; margin-top: 4px; }
+.rd-tpl.on .rd-tpl-name { color: var(--primary); }
+.rd-tpl-desc { font-size: 0.74rem; color: var(--muted); line-height: 1.35; }
+.rd-scaled { position: relative; overflow: hidden; width: 100%; background: #fff; }
+.rd-clip { pointer-events: none; }
+
+.rd-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
+/* 좁은 화면은 템플릿 바로 아래에 미리보기를 둔다 */
+@media (max-width: 899px) { .rd-preview { order: -1; } }
+@media (min-width: 900px) {
+  .rd-layout { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
+  .rd-preview { position: sticky; top: 12px; }
+}
+.rd-edit { display: flex; flex-direction: column; gap: 12px; }
+.rd-card { margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.rd-card h2 { font-size: 1.02rem; margin: 0; }
+.rd-sub { font-size: 0.92rem; margin: 6px 0 0; }
+.rd-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.rd-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.84rem; font-weight: 700; color: var(--muted); }
+.rd-field input { min-height: 42px; padding: 8px 12px; color: var(--ink); font-weight: 500; }
+.rd-photo-row { align-items: center; gap: 10px; flex-wrap: wrap; }
+.rd-photo { width: 54px; height: 70px; object-fit: cover; border-radius: 8px; }
+.rd-edu { display: flex; flex-direction: column; gap: 6px; padding-bottom: 10px; border-bottom: 1px dashed var(--line); }
+.rd-swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+.rd-swatch { width: 36px; height: 36px; min-height: 0; border-radius: 50%; border: 3px solid var(--surface); box-shadow: 0 0 0 2px transparent; cursor: pointer; padding: 0; transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.2s; }
+.rd-swatch.on { box-shadow: 0 0 0 2px var(--primary); transform: scale(1.1); }
+.rd-sections { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.rd-sections li { display: flex; align-items: center; gap: 8px; padding: 6px 8px 6px 12px; background: var(--surface-2); border-radius: 14px; }
+.rd-sections li .toggle { flex: 1; }
+.rd-sections li.off .toggle { color: var(--muted); }
+.rd-sections .row { gap: 2px; }
+.rd-wide { border: 0; border-radius: 999px; padding: 4px 10px; min-height: 0; font: inherit; font-size: 0.78rem; font-weight: 800; background: var(--surface); color: var(--muted); cursor: pointer; }
+.rd-wide.on { color: var(--primary); }
+
+.rd-preview { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.rd-preview-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.rd-paper { border-radius: 10px; overflow: hidden; box-shadow: 0 10px 30px rgba(20, 20, 40, 0.14), 0 0 0 1px rgba(0, 0, 0, 0.06); animation: fadeUp 0.4s backwards; }
+.rd-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.rd-actions .btn { flex: 1; min-width: 140px; }
