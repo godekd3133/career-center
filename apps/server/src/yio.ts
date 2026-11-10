@@ -254,6 +254,20 @@ export function learnLogo(company: string, url = ''): Promise<void> {
   return p;
 }
 
+/**
+ * 공고 원문 (글과 그림). 이 공고 주소를 먼저 읽고, 읽을 수 없는 사이트(잡플래닛 등)면 같은 공고가 올라온 다른 사이트에서 읽는다.
+ * 원문 읽기 서버가 없거나 어디서도 못 읽으면 null
+ */
+export async function originalOf(job: Pick<JobPosting, 'company' | 'role' | 'url'> & { id?: string }): Promise<Original | null> {
+  if (!READER()) return null;
+  const original = await readOriginal(job.url);
+  if (original) return original;
+  // YIO 검색은 회사 이름만 넣어야 잘 찾는다
+  const others = await searchJobs(job.company.replace(/\(주\)|㈜|주식회사/g, '').trim(), { limit: 30, keepTwins: true }).catch(() => null);
+  const twin = others?.jobs.find((o) => o.id !== job.id && o.url !== job.url && sameJob(o, job) && READABLE.test(new URL(o.url).hostname));
+  return twin ? readOriginal(twin.url) : null;
+}
+
 /** 공고 하나의 상세. 목록에 없는 자격요건이 붙어 오고, 그래도 본문이 없으면 원문을 읽어 온다 */
 export async function jobDetail(id: string, readOriginals = true): Promise<JobPosting | null> {
   // 회사 채용 사이트에서 읽은 공고는 YIO에 없다. 본문은 원문 읽기 서버가 그 사이트에서 읽어 온다
@@ -266,15 +280,7 @@ export async function jobDetail(id: string, readOriginals = true): Promise<JobPo
   const [sized] = await withSize([job]);
   if (job.hasDetail || !READER() || !readOriginals) return sized;
 
-  // 1) 이 공고 원문
-  let original = await readOriginal(job.url);
-  // 2) 원문을 읽을 수 없는 사이트(잡플래닛 등)면, 같은 공고가 올라온 다른 사이트에서
-  if (!original) {
-    // YIO 검색은 회사 이름만 넣어야 잘 찾는다
-    const others = await searchJobs(job.company.replace(/\(주\)|㈜|주식회사/g, '').trim(), { limit: 30, keepTwins: true }).catch(() => null);
-    const twin = others?.jobs.find((o) => o.id !== job.id && sameJob(o, job) && READABLE.test(new URL(o.url).hostname));
-    if (twin) original = await readOriginal(twin.url);
-  }
+  const original = await originalOf(job);
   if (!original) return sized;
   // 본문을 그림으로만 올린 공고는 글 대신 그림을 붙인다
   const images = original.images.length ? original.images : undefined;
