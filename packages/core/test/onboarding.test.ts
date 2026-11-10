@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { applyOnboardingAnswer, digestProfile, familiesOf, motivationExample, ONBOARDING_STEPS, ROLE_FAMILIES, situationTask, START_STEPS, toolSuggestions, type Profile } from '../src/index.ts';
+import { applyOnboardingAnswer, digestProfile, emptyProfile, familiesOf, motivationExample, ONBOARDING_STEPS, profileStart, ROLE_FAMILIES, situationTask, START_STEPS, toolSuggestions, type Profile } from '../src/index.ts';
 
 test('직군: 개발 말고도 영업관리 같은 직무를 고를 수 있다', () => {
   const sales = ROLE_FAMILIES.find((f) => f.id === 'sales')!;
@@ -44,4 +44,16 @@ test('상황: 오늘 화면 첫 할 일은 상황을 따르고, 목표가 생기
 test('시작 흐름: 처음에는 이름, 지금 상황, 관심 분야 3개만 묻는다', () => {
   assert.deepEqual(START_STEPS.map((s) => s.id), ['name', 'stage', 'situation', 'roles']);
   assert.ok(START_STEPS.every(Boolean));
+});
+
+test('내 정보와 서류: 비어 있는 첫 질문부터, 질문을 다 채웠으면 서류부터 연다', () => {
+  const idx = (id: string) => ONBOARDING_STEPS.findIndex((s) => s.id === id);
+  // 시작 흐름에서 이름, 경력 단계, 상황, 직무만 채운 사람은 그다음 질문부터
+  const started: Profile = { ...emptyProfile(), name: '지우', careerStage: 'new-grad', situation: 'searching', desiredRoles: ['영업관리'] };
+  assert.deepEqual(profileStart(started), { tab: 'quick', step: idx('strengths') });
+  // 공백만 적힌 칸은 빈 칸으로 본다
+  assert.deepEqual(profileStart({ ...started, name: '  ' }), { tab: 'quick', step: idx('name') });
+  const answered: Profile = { ...started, strengths: ['꼼꼼함'], workStyle: ['혼자 깊게'], skills: ['엑셀'], motivation: '영업 숫자를 내 손으로 키우기' };
+  assert.deepEqual(profileStart(answered), { tab: 'docs', step: 0 });
+  assert.deepEqual(profileStart({ ...answered, resumeText: '이력서' }), { tab: 'quick', step: 0 });
 });
