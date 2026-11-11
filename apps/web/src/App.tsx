@@ -84,7 +84,7 @@ const TITLES: Record<string, string> = {
   'me/avatar': '햄스터 꾸미기',
   'me/profile': '내 정보와 서류',
   'me/settings': '설정',
-  'me/plan': '구독',
+  'me/plan': 'AI와 구독',
   'legal/privacy': '개인정보처리방침',
   'legal/terms': '이용약관',
   jobs: '채용공고',

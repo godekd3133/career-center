@@ -63,13 +63,13 @@ export function MePage() {
         </a>
         <a className="card card--link" href="#/me/plan">
           <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>커리어센터 구독</strong>
-          <span className="muted small">햄스터 힘과 한도 리셋권</span>
+          <strong>AI와 구독</strong>
+          <span className="muted small">쓸 AI 고르기, 햄스터 힘, 플랜</span>
         </a>
         <a className="card card--link" href="#/me/settings">
           <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>설정</strong>
-          <span className="muted small">AI 고르기, 면접 진행, 내 데이터</span>
+          <span className="muted small">화면, 면접 진행, 알림, 내 데이터</span>
         </a>
       </div>
     </div>

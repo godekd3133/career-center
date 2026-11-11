@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { BatteryCharging, Check, CircleAlert, X } from 'lucide-react';
-import { buy, formatTokens, isSubscribed, won, type PlanInfo, type ProductId } from '../lib/plan.ts';
+import { buy, isSubscribed, roomLabel, won, type PlanInfo, type ProductId } from '../lib/plan.ts';
 import { STORE_NAME } from '../lib/payments.ts';
 import { useJourney } from '../lib/journey.ts';
 import { confetti } from '../lib/celebrate.ts';
@@ -74,7 +74,7 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
               </>
             ) : (
               <>
-                <li><Check size={18} /> 한 주에 {formatTokens(item!.weeklyTokens)} 토큰만큼 AI 코치와 연습해요</li>
+                <li><Check size={18} /> 한 주 햄스터 힘이 {roomLabel(item!, plan.products.plans)}이에요</li>
                 <li><Check size={18} /> 매주 월요일 0시에 햄스터 힘이 다시 가득 차요</li>
                 {current && !extend && <li><Check size={18} /> 지금 바로 {item!.title} 플랜으로 바뀌고, 오늘부터 한 달이에요</li>}
                 <li><Check size={18} /> 다음 결제일은 {dateLabel(nextBill)}이에요</li>

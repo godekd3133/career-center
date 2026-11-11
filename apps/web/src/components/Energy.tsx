@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { BatteryCharging, Zap } from 'lucide-react';
 import { useJourney } from '../lib/journey.ts';
-import { energyOf, formatTokens, isSubscribed, resetLabel, spendResetTicket, TIRED_EVENT, usePlan, type PlanInfo } from '../lib/plan.ts';
+import { energyOf, isSubscribed, resetLabel, spendResetTicket, TIRED_EVENT, usePlan, type PlanInfo } from '../lib/plan.ts';
 import { go } from '../lib/router.ts';
 import { toast } from '../lib/celebrate.ts';
 import { Character, DEFAULT_AVATAR } from './Character.tsx';
@@ -52,7 +52,7 @@ export function EnergyGauge({ plan, big = false }: { plan: PlanInfo; big?: boole
         <p className="muted small">
           {mood === 'tired'
             ? `${resetLabel(plan.resetAt)}에 다시 힘이 차요`
-            : `${formatTokens(plan.leftTokens)} 토큰 남았어요. ${resetLabel(plan.resetAt)}에 다시 가득 차요`}
+            : `${resetLabel(plan.resetAt)}에 다시 가득 차요`}
         </p>
       </div>
     </div>

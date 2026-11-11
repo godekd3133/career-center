@@ -1601,3 +1601,30 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .co-pick-find { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .co-pick-find:focus { border-color: var(--primary); outline: none; }
 @media (max-width: 400px) { .co-fin { font-size: 0.8rem; } .co-fin td { white-space: normal; } .co-stats strong { font-size: 1.02rem; } }
+/* ── AI와 구독: 쓸 AI 고르기와 플랜을 한 화면에 ── */
+.ai-now { display: flex; flex-direction: column; gap: 8px; }
+.ai-now .eyebrow { align-self: flex-start; }
+.ai-now-name { font-size: 1.35rem; font-weight: 900; }
+.ai-now .energy { margin-top: 4px; }
+.ai-now .muted.small { margin: 0; }
+.ai-now--ours { background: linear-gradient(160deg, var(--primary-soft), var(--surface) 70%); }
+.ai-options { display: flex; flex-direction: column; gap: 10px; margin-bottom: 8px; }
+.ai-option { display: flex; align-items: center; gap: 14px; width: 100%; padding: 14px 16px; border: 2px solid transparent; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); font: inherit; color: var(--ink); text-align: left; cursor: pointer; transition: transform 0.18s cubic-bezier(0.22, 1.2, 0.36, 1), border-color 0.18s, background 0.18s; }
+.ai-option:hover:not(:disabled) { transform: translateY(-2px); }
+.ai-option:active:not(:disabled) { transform: scale(0.98); }
+.ai-option:disabled { opacity: 0.5; cursor: not-allowed; }
+.ai-option.on { border-color: var(--primary); background: var(--primary-soft); }
+.ai-option-icon { flex: none; display: grid; place-items: center; width: 42px; height: 42px; border-radius: 14px; background: var(--surface-2); color: var(--primary); }
+.ai-option--anthropic-api .ai-option-icon { background: var(--primary-fill); color: #fff; box-shadow: 0 3px 0 var(--primary-dark); }
+.ai-option--demo .ai-option-icon { color: var(--muted); }
+.ai-option-body { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ai-option-body strong { display: flex; align-items: center; gap: 6px; }
+.ai-option-check { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--surface-2); color: #fff; transition: background 0.18s, border-color 0.18s; }
+.ai-option.on .ai-option-check { background: var(--primary); border-color: var(--primary); animation: pop 0.3s cubic-bezier(0.22, 1.4, 0.36, 1); }
+.ai-plans { transition: opacity 0.2s; }
+.ai-plans--dim { opacity: 0.6; }
+.ai-plans--dim:hover, .ai-plans--dim:focus-within { opacity: 1; }
+.ai-plans > .muted.small { margin-top: -6px; }
+.settings-ai { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
+.settings-ai .grow { display: flex; flex-direction: column; gap: 2px; }
+@media (prefers-reduced-motion: reduce) { .ai-option, .ai-option.on .ai-option-check { transition: none; animation: none; } }
