@@ -9,10 +9,13 @@ import { zipOf } from './zip.ts';
 
 // 실제 키와 운영 데이터 폴더를 쓰지 않는다. 국민연금과 DART 호출은 아래 가짜가 답한다
 process.env.CC_DATA_HOME = await mkdtemp(join(tmpdir(), 'cc-company-test-'));
-for (const k of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'READER_ORIGIN', 'YIO_API_ORIGIN', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_LIMIT']) process.env[k] = '';
+for (const k of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'YIO_API_ORIGIN', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_LIMIT']) process.env[k] = '';
 process.env.CC_API_HOST = '127.0.0.1';
 process.env.DATA_GO_KR_KEY = 'test+key/=';
 process.env.DART_API_KEY = 'dart-test';
+// 국민연금과 DART에 없는 회사는 원문 읽기 서버(채용 사이트 회사 소개)에 묻는다
+process.env.READER_ORIGIN = 'https://reader.test';
+process.env.READER_TOKEN = 'reader-token';
 
 const nps = (items: object[], total = items.length) => ({ response: { header: { resultCode: '00', resultMsg: 'NORMAL_CODE' }, body: { items: items.length ? { item: items } : '', totalCount: total } } });
 const row = (wkplNm: string, seq: number, ym: string, bzowrRgstNo: string, addr: string) => ({ seq, wkplNm, bzowrRgstNo, dataCrtYm: ym, ldongAddrMgplDgCd: '11', ldongAddrMgplSgguCd: '680', wkplRoadNmDtlAddr: addr, wkplStylDvcd: '1' });
@@ -67,6 +70,24 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
       if (year !== new Date().getFullYear() - 1) return json({ status: '013', message: '조회된 데이타가 없습니다.' });
       return json({ status: '000', list: [{ fs_div: 'OFS', sj_div: 'IS', account_nm: '매출액', thstrm_amount: '150,000,000,000', frmtrm_amount: '120,000,000,000', bfefrmtrm_amount: '' }, { fs_div: 'OFS', sj_div: 'IS', account_nm: '영업이익', thstrm_amount: '20,000,000,000', frmtrm_amount: '-1,000,000,000', bfefrmtrm_amount: '' }] });
     }
+  }
+  if (url.hostname === 'reader.test' && url.pathname === '/v1/company') {
+    calls.push('reader');
+    assert.equal(new Headers(init?.headers).get('authorization'), 'Bearer reader-token');
+    const facts = { industry: null, ceo: null, founded: null, address: null, business: null, revenue: null };
+    if (url.searchParams.get('name') === '(주)작은회사')
+      return json({
+        homepage: 'http://small.example',
+        logo: null,
+        size: '중소기업',
+        employees: 3,
+        factSets: [
+          // 잡코리아에 이름만 같은 다른 지역 회사가 있다
+          { site: 'jobkorea', url: 'https://www.jobkorea.co.kr/Company/1', employees: 50, facts: { ...facts, industry: '건설업', ceo: '박다른', address: '서울 강남구 언주로' } },
+          { site: 'saramin', url: 'https://www.saramin.co.kr/x', employees: 3, facts: { ...facts, industry: '경영 컨설팅업', ceo: '김연주', founded: '20250306', address: '인천 남동구 미래로 6', business: '경영 컨설팅', revenue: '3,774만원' } },
+        ],
+      });
+    return json({ homepage: null, logo: null, size: null, employees: null, factSets: [] });
   }
   if (url.hostname === '127.0.0.1') return realFetch(input, init);
   throw new Error(`unexpected fetch ${url}`);
@@ -153,4 +174,21 @@ test('회사 정보: 이름이 같은 곳이 여러 곳이면 후보를 주고, 
 test('회사 정보: 어디에도 없으면 none, 이름이 비면 400', async () => {
   assert.deepEqual((await get(`/api/company?name=${encodeURIComponent('없는회사')}`)).body, { status: 'none' });
   assert.equal((await get('/api/company?name=')).status, 400);
+});
+
+test('회사 정보: 국민연금과 DART에 없으면 채용 사이트 회사 소개에 적힌 것을 준다', async () => {
+  const { body } = await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}&location=${encodeURIComponent('인천 남동구')}`);
+  assert.equal(body.status, 'found');
+  assert.deepEqual(body.info.sources, ['site']);
+  assert.equal(body.info.industry, '경영 컨설팅업');
+  assert.equal(body.info.ceo, '김연주');
+  assert.equal(body.info.founded, '20250306');
+  assert.equal(body.info.employees, 3);
+  assert.equal(body.info.asOf, null);
+  assert.equal(body.info.business, '경영 컨설팅');
+  assert.equal(body.info.revenueText, '3,774만원');
+  assert.equal(body.info.homepage, 'http://small.example/');
+  // 공고 지역을 모르면 주소로 가리지 못해 첫 회사 소개를 쓴다, 다른 시도뿐이면 없음
+  assert.equal((await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}`)).body.info.ceo, '박다른');
+  assert.equal((await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}&location=${encodeURIComponent('부산 해운대구')}`)).body.status, 'none');
 });
