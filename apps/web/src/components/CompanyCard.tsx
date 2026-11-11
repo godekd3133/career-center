@@ -5,6 +5,7 @@ import { companyLookup, won, ym, ymd, type CompanyCandidate, type CompanyInfo, t
 
 /**
  * 공고 상세의 회사 정보: 국민연금 가입 정보(직원 수, 입사와 퇴사)와 금융감독원 전자공시(개요, 재무).
+ * 둘 다 없는 작은 회사는 채용 사이트 회사 소개에 적힌 업종, 대표자, 사업 내용을 보여 준다.
  * - 알아본 것이 없으면 아무것도 그리지 않는다.
  * - 이름이 같은 곳이 여러 곳이면 "이 회사가 맞나요?"로 고르게 하고, 고른 것은 이 기기에 둔다.
  */
@@ -76,6 +77,8 @@ function CompanyFacts({ info, picked, onRepick }: { info: CompanyInfo; picked: b
   if (info.ceo) facts.push(['대표', info.ceo]);
   if (info.founded) facts.push(['설립', ymd(info.founded)]);
   if (info.listed) facts.push(['상장', info.listed]);
+  if (info.revenueText && !info.finance.length) facts.push(['매출', info.revenueText]);
+  if (info.business) facts.push(['하는 일', info.business]);
   if (info.address) facts.push(['주소', info.address]);
   if (info.homepage)
     facts.push([
@@ -84,7 +87,7 @@ function CompanyFacts({ info, picked, onRepick }: { info: CompanyInfo; picked: b
         {info.homepage.replace(/^https?:\/\//, '').replace(/\/$/, '')} <ExternalLink size={13} />
       </a>,
     ]);
-  const from = [info.sources.includes('nps') && '국민연금 가입 정보', info.sources.includes('dart') && '금융감독원 전자공시'].filter(Boolean).join('와 ');
+  const from = [info.sources.includes('nps') && '국민연금 가입 정보', info.sources.includes('dart') && '금융감독원 전자공시', info.sources.includes('site') && '채용 사이트 회사 소개'].filter(Boolean).join('와 ');
   return (
     <section className="co-info" aria-label="회사 정보">
       <h3>
