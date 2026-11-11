@@ -37,6 +37,20 @@ function JobPeek() {
   );
 }
 
+/** 과제를 점으로 보여 준다: 끝낸 건 채운 점, 하고 있는 건 테두리 점 */
+function QuestDots({ done, active }: { done: number; active: number }) {
+  const dots = [...Array(done).fill('done'), ...Array(active).fill('active')].slice(0, 8);
+  const label = active ? `과제 ${active}개 남았어요` : '과제를 다 끝냈어요';
+  return (
+    <span className="quest-dots" role="img" aria-label={label} title={label}>
+      과제
+      {dots.map((d, i) => (
+        <i key={i} className={d} style={{ animationDelay: `${i * 60}ms` }} />
+      ))}
+    </span>
+  );
+}
+
 function GoalRow({ g }: { g: Goal }) {
   const j = useJourney();
   const qs = j.quests.filter((q) => q.goalId === g.id);
@@ -52,8 +66,8 @@ function GoalRow({ g }: { g: Goal }) {
         <div className="muted">{g.role}</div>
       </div>
       <div className="goal-facts small">
-        {!g.archivedAt && dday !== null && <span className="dday">{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-Day' : '면접 끝'}</span>}
-        <span>과제 {done}개 끝, {active}개 진행 중</span>
+        {!g.archivedAt && dday !== null && <span className={`dday ${dday >= 0 && dday <= 3 ? 'urgent' : ''}`}>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-Day' : '면접 끝'}</span>}
+        {qs.length > 0 && <QuestDots done={done} active={active} />}
         <span>모의면접 {sessions}번</span>
       </div>
     </a>

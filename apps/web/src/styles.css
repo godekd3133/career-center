@@ -886,6 +886,10 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); backgr
 .task--main { background: var(--primary-fill); color: #fff; box-shadow: 0 5px 0 var(--primary-dark); }
 .task--main .muted { color: rgba(255, 255, 255, 0.85); }
 .task--main .sticker { background: rgba(255, 255, 255, 0.22); }
+.task--key { background: var(--primary-soft); box-shadow: inset 0 0 0 2px var(--primary), var(--shadow); }
+.task--key:hover { box-shadow: inset 0 0 0 2px var(--primary), var(--shadow-lg); }
+.task.task--key:nth-child(n) .sticker { background: var(--surface); }
+.task--key .task-body strong, .task--key .task-go { color: var(--primary); opacity: 1; }
 .sticker { flex: none; width: 52px; height: 52px; padding: 6px; box-sizing: border-box; object-fit: contain; border-radius: 18px; background: var(--primary-soft); filter: none; transform: none; }
 .task:nth-child(even) .sticker, .me-links a:nth-child(even) .sticker { transform: none; }
 .task:nth-child(3n + 2) .sticker { background: var(--sun-soft); }
@@ -1025,6 +1029,10 @@ html.dark .co-mark { filter: brightness(0.85); }
 .dday.soon { background: var(--pink-soft); color: var(--pink-ink); }
 .dday.urgent { background: var(--red); color: #fff; animation: ddayPulse 1.8s ease-in-out infinite; }
 @keyframes ddayPulse { 0%, 100% { transform: scale(1); box-shadow: 0 0 0 0 var(--red-soft); } 50% { transform: scale(1.06); box-shadow: 0 0 0 5px var(--red-soft); } }
+.quest-dots { display: inline-flex; align-items: center; gap: 4px; }
+.quest-dots i { width: 9px; height: 9px; border-radius: 50%; animation: popIn 0.35s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.quest-dots i.done { background: var(--mint); }
+.quest-dots i.active { box-shadow: inset 0 0 0 2px var(--primary); }
 .job-browser { display: flex; flex-direction: column; gap: 12px; }
 .search-box { display: flex; align-items: center; gap: 8px; padding: 6px 6px 6px 14px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); color: var(--muted); }
 .search-box input { flex: 1; min-width: 0; border: 0; background: transparent; padding: 8px 0; box-shadow: none; }

@@ -160,6 +160,9 @@ export function TodayPage() {
         <div className="scene-top">
           <span className="lv-badge">Lv.{j.level.level}</span>
           <span className="stage-name">{j.level.stageName}</span>
+          <a className="dress-btn seed-btn" href="#/me/avatar/shop" aria-label={`해바라기씨 ${j.seeds}개, 상점 열기`}>
+            <SeedIcon size={15} /> {j.seeds.toLocaleString('ko-KR')}
+          </a>
           <a className="dress-btn" href="#/me/avatar">
             꾸미기
           </a>
@@ -202,7 +205,8 @@ export function TodayPage() {
             <div className="tasks">
               {rest.slice(0, 2).map((t) => {
                 return (
-                  <a key={`${t.kind}-${t.title}`} href={t.href} className="task">
+                  // 이력서 채우기는 다른 할 일보다 중요해서 보라색으로 눈에 띄게 둔다
+                  <a key={`${t.kind}-${t.title}`} href={t.href} className={t.kind === 'profile' ? 'task task--key' : 'task'}>
                     <img className="sticker" src={itemSrc(TASK_STICKER[t.kind] ?? 'coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
                     <span className="task-body">
                       <strong>{t.title}</strong>
