@@ -121,7 +121,7 @@ function RetroChat({ goal, outcome, debriefId, onDone }: { goal: Goal; outcome: 
           <p className="muted small">햄스터가 짧게 몇 가지만 물어볼게요. 기억나는 만큼만 답해도 괜찮아요.</p>
           {gpt ? (
             <div className="alert">
-              돌아보기는 ChatGPT로 만들 수 없어요. <a href="#/me/settings">설정에서 다른 AI를 골라 주세요.</a>
+              돌아보기는 ChatGPT로 만들 수 없어요. <a href="#/me/plan">AI와 구독에서 다른 AI를 골라 주세요.</a>
             </div>
           ) : busy ? (
             <div className="retro-thinking" role="status">

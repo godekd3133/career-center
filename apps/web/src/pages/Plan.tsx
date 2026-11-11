@@ -1,8 +1,10 @@
 import { useState } from 'react';
-import { ArrowLeft, BatteryCharging, Check } from 'lucide-react';
+import { ArrowLeft, BatteryCharging, Check, KeyRound, PowerOff, Zap, type LucideIcon } from 'lucide-react';
+import type { ProviderId } from '@cc/core';
 import { EnergyGauge } from '../components/Energy.tsx';
 import { PurchaseSheet } from '../components/Purchase.tsx';
-import { formatTokens, isSubscribed, spendResetTicket, usePlan, won, type PlanInfo, type ProductId, type Tier } from '../lib/plan.ts';
+import { useProviders } from '../components/ProviderPicker.tsx';
+import { isSubscribed, roomLabel, spendResetTicket, usePlan, won, type PlanInfo, type ProductId, type Tier } from '../lib/plan.ts';
 import { useSettings } from '../lib/store.ts';
 import { toast } from '../lib/celebrate.ts';
 
@@ -12,16 +14,29 @@ const PLAN_NOTE: Record<Tier, string> = {
   pro: '여러 회사를 한꺼번에 준비할 때',
 };
 
-/** 커리어센터 구독: 햄스터 힘 게이지, 라이트, 플러스, 프로 플랜, 주간 한도 리셋권 */
+const OPTION_ICON: Record<ProviderId, LucideIcon> = {
+  'anthropic-api': Zap,
+  'claude-subscription': KeyRound,
+  'chatgpt-subscription': KeyRound,
+  demo: PowerOff,
+};
+
+/**
+ * AI와 구독: 어떤 AI로 연습할지 고르고, 커리어센터 AI를 고르면 햄스터 힘과 플랜, 리셋권까지 한 화면에서 본다.
+ * 예전 설정의 "AI 고르기"와 "커리어센터 구독" 화면을 합쳤다.
+ */
 export function PlanPage() {
   const { plan, error, reload } = usePlan();
+  const providers = useProviders();
   const [settings, setSettings] = useSettings();
   const [buying, setBuying] = useState<ProductId | null>(null);
   const [busy, setBusy] = useState(false);
+  const choose = (provider: ProviderId) => setSettings({ ...settings, provider, providerChosen: true });
+  const ours = settings.provider === 'anthropic-api';
 
   // 구독을 시작하면 커리어센터 AI로 바꿔 둔다
   const onBought = (next: PlanInfo) => {
-    if (isSubscribed(next) && settings.provider !== 'anthropic-api') setSettings({ ...settings, provider: 'anthropic-api', providerChosen: true });
+    if (isSubscribed(next) && !ours) choose('anthropic-api');
   };
   const applyTicket = async () => {
     setBusy(true);
@@ -35,40 +50,77 @@ export function PlanPage() {
     }
   };
 
+  // 커리어센터 AI를 맨 위에 둔다
+  const options = (providers.list ?? []).filter((p) => p.available || p.id !== 'anthropic-api').sort((a, b) => Number(b.id === 'anthropic-api') - Number(a.id === 'anthropic-api'));
+  const current = options.find((p) => p.id === settings.provider);
+
   return (
-    <div className="page narrow">
+    <div className="page narrow ai-plan">
       <a href="#/me" className="back small">
         <ArrowLeft size={16} /> 나
       </a>
-      <h1>커리어센터 구독</h1>
-      <p className="lead">구독하지 않아도 AI 코치를 조금씩 무료로 써요. 구독하면 더 많이 써요. 햄스터 힘은 한 주 동안 쓸 수 있는 AI 양이에요.</p>
+      <h1>AI와 구독</h1>
+
+      <section className={`card ai-now ${ours ? 'ai-now--ours' : ''}`}>
+        <span className="eyebrow">지금 쓰는 AI</span>
+        <strong className="ai-now-name">{settings.provider === 'demo' ? 'AI 없이 쓰는 중' : current?.label ?? '확인하고 있어요'}</strong>
+        {ours && plan && plan.limitTokens > 0 && <EnergyGauge plan={plan} big />}
+        {ours && plan && (
+          <p className="muted small">
+            {isSubscribed(plan)
+              ? `${plan.products.plans.find((p) => p.id === plan.plan)?.title} 플랜을 쓰고 있어요.${plan.subUntil ? ` ${new Date(plan.subUntil).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 다음 결제가 있어요.` : ''}`
+              : plan.welcome
+                ? '처음 일주일은 넉넉하게 무료로 써 보세요. 그 뒤로는 매주 조금씩 무료로 채워져요.'
+                : '구독하지 않아도 매주 조금씩 무료로 채워져요.'}
+          </p>
+        )}
+        {!ours && settings.provider !== 'demo' && <p className="muted small">내 구독으로 쓰고 있어서 햄스터 힘이 줄지 않아요.</p>}
+        {settings.provider === 'demo' && <p className="muted small">아래에서 AI를 고르면 질문 만들기와 답변 봐 주기를 다시 써요.</p>}
+      </section>
+
+      <h2>어떤 AI로 연습할까요?</h2>
+      {providers.error ? (
+        <div className="alert">
+          {providers.error} <button className="btn btn--sm" onClick={providers.reload}>다시 확인</button>
+        </div>
+      ) : !providers.list ? (
+        <p className="muted">쓸 수 있는 AI를 확인하고 있어요</p>
+      ) : (
+        <div className="ai-options" role="radiogroup" aria-label="쓸 AI">
+          {[...options, { id: 'demo' as const, label: 'AI 없이 쓰기', detail: '연습 문제만 풀고 기록을 남겨요', available: true, webResearch: false }].map((p) => {
+            const Icon = OPTION_ICON[p.id] ?? KeyRound;
+            const on = settings.provider === p.id;
+            return (
+              <button key={p.id} role="radio" aria-checked={on} disabled={!p.available} className={`ai-option ai-option--${p.id} ${on ? 'on' : ''}`} onClick={() => choose(p.id)}>
+                <span className="ai-option-icon" aria-hidden>
+                  <Icon size={20} strokeWidth={2.4} />
+                </span>
+                <span className="ai-option-body">
+                  <strong>
+                    {p.label}
+                    {p.id === 'anthropic-api' && <span className="plan-badge plan-badge--soft">추천</span>}
+                  </strong>
+                  <span className="muted small">{p.detail}</span>
+                  {p.available && p.id !== 'demo' && <span className="small">{p.webResearch ? '회사 채용 페이지까지 찾아봐요' : '웹 검색은 하지 않아요'}</span>}
+                </span>
+                <span className="ai-option-check" aria-hidden>
+                  {on && <Check size={16} strokeWidth={3} />}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       {error && (
         <div className="alert">
           {error} <button className="btn btn--sm" onClick={reload}>다시 확인</button>
         </div>
       )}
-      {!plan && !error && <p className="muted">구독 상태를 확인하고 있어요</p>}
-      {plan && (
-        <>
-          {!isSubscribed(plan) && plan.limitTokens > 0 && (
-            <section className="card">
-              <EnergyGauge plan={plan} big />
-              <p className="muted small center">
-                {plan.welcome ? '처음 일주일은 넉넉하게 무료로 써 보세요. 그 뒤로는 매주 조금씩 무료로 채워져요.' : '구독하지 않아도 매주 조금씩 무료로 채워져요. 더 많이 쓰려면 플랜을 골라 주세요.'}
-              </p>
-            </section>
-          )}
-          {isSubscribed(plan) && (
-            <section className="card">
-              <EnergyGauge plan={plan} big />
-              <p className="muted small center">
-                {plan.products.plans.find((p) => p.id === plan.plan)?.title} 플랜을 쓰고 있어요.
-                {plan.subUntil && ` ${new Date(plan.subUntil).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 다음 결제가 있어요.`}
-              </p>
-            </section>
-          )}
-
-          <h2>플랜 고르기</h2>
+      {plan && options.some((p) => p.id === 'anthropic-api') && (
+        <div className={`ai-plans ${ours ? '' : 'ai-plans--dim'}`}>
+          <h2>커리어센터 AI 플랜</h2>
+          <p className="muted small">구독하지 않아도 조금씩 무료로 써요. 구독하면 한 주 햄스터 힘이 더 넉넉해져요.</p>
           <div className="plan-list">
             {plan.products.plans.map((p) => {
               const mine = plan.plan === p.id;
@@ -91,7 +143,7 @@ export function PlanPage() {
                     <span style={{ width: `${Math.max(8, Math.round((p.weeklyTokens / Math.max(...plan.products.plans.map((x) => x.weeklyTokens))) * 100))}%` }} />
                   </div>
                   <p className="small">
-                    <Check size={15} className="plan-check" /> 한 주에 <b>{formatTokens(p.weeklyTokens)} 토큰</b>
+                    <Check size={15} className="plan-check" /> 한 주 햄스터 힘 <b>{roomLabel(p, plan.products.plans)}</b>
                   </p>
                   <button className={`btn ${mine ? '' : 'btn--primary'}`} onClick={() => setBuying(p.id)}>
                     {mine ? '한 달 더 늘리기' : isSubscribed(plan) ? `${p.title}로 바꾸기` : `${p.title} 시작하기`}
@@ -121,11 +173,9 @@ export function PlanPage() {
             {!isSubscribed(plan) && <p className="muted small">리셋권은 구독 중에 쓸 수 있어요.</p>}
           </section>
 
-          <p className="muted small">
-            {plan.purchaseOpen ? '지금은 테스트 결제예요. 실제로 돈이 나가지 않아요.' : '결제는 곧 열려요.'} 쓰고 있는 Claude나 ChatGPT 구독이 있으면 <a href="#/me/settings">설정</a>에서 골라 쓸 수도 있어요.
-          </p>
+          <p className="muted small">{plan.purchaseOpen ? '지금은 테스트 결제예요. 실제로 돈이 나가지 않아요.' : '결제는 곧 열려요.'}</p>
           {buying && <PurchaseSheet plan={plan} product={buying} onClose={() => setBuying(null)} onBought={onBought} />}
-        </>
+        </div>
       )}
     </div>
   );

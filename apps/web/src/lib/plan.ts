@@ -130,9 +130,12 @@ export function energyOf(p: Pick<PlanInfo, 'limitTokens' | 'leftTokens'>): numbe
   return Math.max(0, Math.min(100, Math.round((p.leftTokens / p.limitTokens) * 100)));
 }
 
-export function formatTokens(n: number): string {
-  if (n >= 10_000) return `${(n / 10_000).toFixed(n >= 1_000_000 ? 0 : 1).replace(/\.0$/, '')}만`;
-  return n.toLocaleString('ko-KR');
+/** 플랜이 쓸 수 있는 양을 토큰 수 대신 가장 작은 플랜에 견줘 말한다: "라이트의 3배" */
+export function roomLabel(p: PlanProduct, plans: PlanProduct[]): string {
+  const base = plans.reduce((a, b) => (b.weeklyTokens < a.weeklyTokens ? b : a), p);
+  if (base.id === p.id) return '가볍게 연습할 만큼';
+  const x = Math.round((p.weeklyTokens / base.weeklyTokens) * 10) / 10;
+  return `${base.title}의 ${String(x).replace(/\.0$/, '')}배`;
 }
 
 /** "월요일 0시" 같은 다음 리셋 시각 */

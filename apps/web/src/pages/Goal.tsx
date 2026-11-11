@@ -74,7 +74,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   const summary: Record<StageKey, string> = {
     research: goal.research?.talentTraits.length ? `${joinWithJosa(goal.research.talentTraits.slice(0, 3).map((t) => t.trait), '을', '를')} 중요하게 봐요` : '',
     compare: goal.roadmap ? `채운 곳 ${goal.roadmap.gaps.filter((g) => g.coverage === 'covered').length}개, 채울 곳 ${goal.roadmap.gaps.filter((g) => g.coverage !== 'covered').length}개` : '',
-    prepare: quests.length ? `과제 ${counts.questsDone}개 끝, ${counts.questsActive}개 진행 중` : '',
+    prepare: !quests.length ? '' : counts.questsActive ? `과제 ${counts.questsActive}개가 남았어요` : counts.questsDone ? '과제를 다 끝냈어요' : '',
     practice: counts.sessionsDone ? `모의면접 ${counts.sessionsDone}번 했어요` : '',
     interview: dday !== null ? (dday > 0 ? `면접까지 ${dday}일` : dday === 0 ? '오늘 면접이에요' : '면접을 봤어요') : '',
   };
@@ -87,7 +87,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
       <div className="goal-head">
         <h1>{goal.company}</h1>
         <span className="muted">{goal.role}</span>
-        {dday !== null && dday >= 0 && <span className="dday">{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
+        {dday !== null && dday >= 0 && <span className={`dday ${dday <= 3 ? 'urgent' : ''}`}>{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
         <GoalMenu goal={goal} />
       </div>
       {goal.archivedAt && (

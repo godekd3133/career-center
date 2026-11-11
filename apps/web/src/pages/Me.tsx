@@ -1,13 +1,14 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ExternalLink, Lock, MessagesSquare, Mic } from 'lucide-react';
 import { useState } from 'react';
-import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, WARDROBE, type Experience, type Slot } from '@cc/core';
-import { uid } from '../lib/store.ts';
+import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
+import { CardWizard } from '../components/CardWizard.tsx';
 
 export function MePage() {
   const j = useJourney();
@@ -63,13 +64,13 @@ export function MePage() {
         </a>
         <a className="card card--link" href="#/me/plan">
           <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>커리어센터 구독</strong>
-          <span className="muted small">햄스터 힘과 한도 리셋권</span>
+          <strong>AI와 구독</strong>
+          <span className="muted small">쓸 AI 고르기, 햄스터 힘, 플랜</span>
         </a>
         <a className="card card--link" href="#/me/settings">
           <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>설정</strong>
-          <span className="muted small">AI 고르기, 면접 진행, 내 데이터</span>
+          <span className="muted small">화면, 면접 진행, 알림, 내 데이터</span>
         </a>
       </div>
     </div>
@@ -77,12 +78,17 @@ export function MePage() {
 }
 
 const ORIGIN_LABEL: Record<string, string> = { discovery: '대화로 찾음', quest: '과제로 만듦', manual: '직접 씀', resume: '서류에서' };
-const emptyCard = (): Experience => ({ id: uid(), title: '', org: '', period: '', situation: '', action: '', result: '', skills: [], origin: 'manual', createdAt: new Date().toISOString() });
 
 export function CardsPage() {
   const j = useJourney();
   usePrefetchOpening();
   const [editing, setEditing] = useState<Experience | null>(null);
+  const [making, setMaking] = useState(false);
+  const add = (card: Experience) => {
+    j.setProfile({ ...j.profile, experiences: [...j.cards, card], updatedAt: new Date().toISOString() });
+    toast('경험 카드가 생겼어요', `"${card.title}"`);
+    setMaking(false);
+  };
   const save = () => {
     if (!editing?.title.trim()) return;
     const others = j.cards.filter((c) => c.id !== editing.id);
@@ -100,17 +106,29 @@ export function CardsPage() {
       </a>
       <div className="section-head">
         <h1>경험 카드</h1>
-        <button className="btn btn--ghost btn--sm" onClick={() => setEditing(emptyCard())}>
-          직접 쓰기
-        </button>
+        {!making && (
+          <button
+            className="btn btn--ghost btn--sm"
+            onClick={() => {
+              setEditing(null);
+              setMaking(true);
+            }}
+          >
+            골라서 만들기
+          </button>
+        )}
       </div>
-      <a href="#/me/discover" className="card card--link discover-cta">
-        <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
-        <span>
-          <strong>대화로 경험 찾기</strong>
-          <span className="muted small"> 이력서에 쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요.</span>
-        </span>
-      </a>
+      {making ? (
+        <CardWizard orgs={[...new Set(j.cards.map((c) => c.org.trim()).filter(Boolean))].slice(0, 3)} onSave={add} onClose={() => setMaking(false)} />
+      ) : (
+        <a href="#/me/discover" className="card card--link discover-cta">
+          <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span>
+            <strong>대화로 경험 찾기</strong>
+            <span className="muted small"> 이력서에 쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요.</span>
+          </span>
+        </a>
+      )}
       {editing && (
         <div className="card form">
           <label>
@@ -143,7 +161,7 @@ export function CardsPage() {
           </div>
         </div>
       )}
-      {(j.profile.certifications?.length ?? 0) > 0 && (
+      {!making && (j.profile.certifications?.length ?? 0) > 0 && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>자격증</h3>
           <p className="muted small">눌러서 이력서에 넣거나 뺄 수 있어요.</p>
@@ -157,7 +175,7 @@ export function CardsPage() {
           </div>
         </div>
       )}
-      <div className="card-grid">
+      <div className="card-grid" style={making ? { display: 'none' } : undefined}>
         {j.cards.map((c) => (
           <div key={c.id} className="card xcard">
             <div className="row spread">
@@ -258,7 +276,10 @@ export function WeaknessPage() {
 export function AvatarPage() {
   const j = useJourney();
   const a = j.avatar ?? DEFAULT_AVATAR;
-  const [tab, setTab] = useState<'closet' | 'fur'>('closet');
+  const [tab, setTab] = useState<'closet' | 'shop' | 'fur'>(() => (location.hash.includes('shop') ? 'shop' : 'closet'));
+  // 상점에서 고른 아이템은 사기 전에 무대에서 먼저 입어 본다
+  const [trying, setTrying] = useState<string | null>(null);
+  const tryItem = trying ? SHOP_ITEMS.find((s) => s.id === trying) : undefined;
   const [slot, setSlot] = useState<Slot>('hat');
   const have = new Set(j.unlocked.map((w) => w.id));
   const equip = j.equip;
@@ -268,7 +289,8 @@ export function AvatarPage() {
     else next[s] = id;
     j.setAvatar({ ...a, equip: next });
   };
-  const bg = equip.bg ?? 'room';
+  const shown = tab === 'shop' && tryItem ? { ...equip, [tryItem.slot]: tryItem.id } : equip;
+  const bg = shown.bg ?? 'room';
   const items = WARDROBE.filter((w) => w.slot === slot);
   return (
     <div className="page narrow">
@@ -276,19 +298,30 @@ export function AvatarPage() {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>햄스터 꾸미기</h1>
-      <p className="muted">준비를 해낼 때마다 아이템이 하나씩 생겨요. 지금 {j.unlocked.length - 1}개를 모았어요.</p>
-      <div className="dress-stage" style={{ ['--stage-bg' as string]: `url(${bgSrc(bg)})` }}>
-        <Character avatar={a} stage={j.level.stage} size={230} equip={equip} />
+      <div className="row dress-head">
+        <p className="muted">준비를 해낼 때마다 아이템이 생기고, 해바라기씨로 상점에서 살 수도 있어요. 지금 {j.unlocked.length - 1}개를 모았어요.</p>
+        <button className="dress-seeds" onClick={() => setTab('shop')} aria-label={`해바라기씨 ${j.seeds}개, 상점 열기`}>
+          <SeedIcon size={16} /> {j.seeds.toLocaleString('ko-KR')}
+        </button>
+      </div>
+      <div className="dress-stage" style={{ ['--stage-bg' as string]: `url(${bgSrc(bg)})`, position: 'relative' }}>
+        {tab === 'shop' && tryItem && <span className="dress-try" key={tryItem.id}>입어 보는 중: {tryItem.name}</span>}
+        <Character avatar={a} stage={j.level.stage} size={230} equip={shown} />
       </div>
       <div className="seg seg--wide" role="tablist">
         <button role="tab" aria-selected={tab === 'closet'} className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>
           옷장
         </button>
+        <button role="tab" aria-selected={tab === 'shop'} className={tab === 'shop' ? 'on' : ''} onClick={() => setTab('shop')}>
+          상점
+        </button>
         <button role="tab" aria-selected={tab === 'fur'} className={tab === 'fur' ? 'on' : ''} onClick={() => setTab('fur')}>
           털 색
         </button>
       </div>
-      {tab === 'fur' ? (
+      {tab === 'shop' ? (
+        <Shop j={j} trying={trying} onTry={setTrying} />
+      ) : tab === 'fur' ? (
         <>
           <div className="looks" role="radiogroup" aria-label="햄스터 털 색">
             {LOOKS.map((l) => (
@@ -336,7 +369,7 @@ export function AvatarPage() {
           </div>
         </>
       )}
-      <p className="muted small">아이템은 결과물을 내거나 말하기가 좋아지는 것처럼 실제로 성장했을 때만 생겨요.</p>
+      {tab !== 'shop' && <p className="muted small">아이템과 해바라기씨는 결과물을 내거나 연습을 끝내는 것처럼 실제로 해냈을 때만 생겨요.</p>}
     </div>
   );
 }
