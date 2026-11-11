@@ -1,0 +1,42 @@
+/* 경험 카드 만들기: 질문 하나씩 고르기 */
+.wiz { max-width: 640px; padding-top: 14px; }
+.wiz-top { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.wiz-top .icon-btn { height: 40px; width: 40px; flex: none; box-shadow: none; }
+.wiz-top .icon-btn:disabled { opacity: 0.3; }
+.wiz-bar { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.wiz-bar span { display: block; height: 100%; border-radius: inherit; background: var(--primary-fill); transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+
+.wiz-body { transition: opacity 0.22s ease, transform 0.22s ease, filter 0.22s ease; }
+.wiz-body.leaving { opacity: 0; transform: translateY(-8px); filter: blur(2px); pointer-events: none; }
+.wiz-q h2 { margin: 0 0 6px; font-size: 1.4rem; line-height: 1.35; }
+.wiz-q > p { margin: 0 0 6px; }
+
+/* 새 질문이 들어올 때: 제목부터 선택지까지 차례로 떠오른다 */
+.wiz-in { animation: wizIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(80ms + var(--i, 0) * 45ms); }
+.wiz-q h2.wiz-in { animation-delay: 0ms; }
+.wiz-q > p.wiz-in { animation-delay: 50ms; }
+@keyframes wizIn { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+
+.wiz .choice { transition: border-color 0.15s, background 0.15s, color 0.15s; }
+.choice--ghost { border-style: dashed; box-shadow: none; color: var(--muted); font-weight: 700; }
+.wiz-custom { display: flex; flex-direction: column; gap: 8px; }
+.wiz-custom textarea { width: 100%; }
+.wiz-custom .btn { align-self: flex-end; }
+.wiz-chips { margin: 14px 0; }
+.wiz-chips .chip { padding: 10px 18px; font-size: 1rem; }
+.wiz-add { flex-wrap: nowrap; }
+.wiz-add input { flex: 1; min-width: 0; }
+.wiz-input { width: 100%; margin: 12px 0 0; }
+.wiz-next { width: 100%; justify-content: center; margin-top: 18px; }
+.wiz .xcard { margin-top: 12px; }
+
+/* 대화로 경험 찾기: 새 말풍선과 고를 답이 부드럽게 떠오른다 */
+.chat .bubble-row { animation: wizIn 0.4s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.composer .chips .chip { animation: wizIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.composer .chips .chip:nth-child(2) { animation-delay: 50ms; }
+.composer .chips .chip:nth-child(3) { animation-delay: 100ms; }
+.composer .chips .chip:nth-child(4) { animation-delay: 150ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  .wiz-body.leaving { transform: none; filter: none; }
+}

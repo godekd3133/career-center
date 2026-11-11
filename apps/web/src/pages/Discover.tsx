@@ -9,6 +9,7 @@ import { useJourney } from '../lib/journey.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { useBusy } from '../lib/useBusy.ts';
+import '../cards.css';
 
 interface Msg {
   role: 'coach' | 'user';
