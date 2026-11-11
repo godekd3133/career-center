@@ -63,7 +63,7 @@ const AREA: Record<string, RegExp> = {
   전남광주: /^광주광역시|^전라남도|^전남/, 경북: /^경상북도|^경북/, 경남: /^경상남도|^경남/, 제주: /^제주/,
 };
 /** 공고 지역("서울 강남구 · 경기 성남시")에 든 시도들 */
-function areasOf(location: string): RegExp[] {
+export function areasOf(location: string): RegExp[] {
   return [...new Set(location.split(/[·,]/).map((p) => p.trim().split(/\s/)[0]))].flatMap((w) => (AREA[w] ? [AREA[w]] : []));
 }
 
@@ -113,4 +113,17 @@ export function sameBusiness(dartBizrNo: string | null | undefined, npsMasked: s
   const full = (dartBizrNo ?? '').replace(/\D/g, '');
   if (shown.length < 5 || full.length !== 10) return null;
   return full.startsWith(shown);
+}
+
+/**
+ * 주소가 공고 지역과 맞는지: 맞으면 true, 다른 시도면 false, 주소나 공고 지역을 모르면 null.
+ * 채용 사이트 주소는 "서울 강남구"처럼 줄여 적어서 시도 이름 앞부분으로 본다.
+ */
+export function inPostingArea(address: string | null | undefined, location: string): boolean | null {
+  const areas = areasOf(location);
+  if (!address || !areas.length) return null;
+  const a = address.normalize('NFKC').trim();
+  const short = a.replace(/^(서울|부산|대구|인천|광주|대전|울산|세종)(특별시|광역시|특별자치시)?/, '$1').replace(/^(경기|강원|제주)(도|특별자치도)?/, '$1');
+  const full = short.replace(/^(서울|부산|대구|인천|대전|울산|세종)/, (m) => m).replace(/^광주/, '광주광역시').replace(/^충북/, '충청북도').replace(/^충남/, '충청남도').replace(/^전북/, '전라북도').replace(/^전남/, '전라남도').replace(/^경북/, '경상북도').replace(/^경남/, '경상남도');
+  return areas.some((re) => re.test(a) || re.test(short) || re.test(full));
 }

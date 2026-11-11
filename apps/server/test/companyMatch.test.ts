@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hangulReading, matchDart, matchNps, normalizeCompany, sameBusiness, searchTerm, type DartCorp, type NpsSite } from '../src/company/match.ts';
+import { hangulReading, inPostingArea, matchDart, matchNps, normalizeCompany, sameBusiness, searchTerm, type DartCorp, type NpsSite } from '../src/company/match.ts';
 import { parseFinance, unzipFirst, parseCorpCodes, homepageUrl } from '../src/company/sources.ts';
 import { zipOf } from './zip.ts';
 
@@ -108,4 +108,14 @@ test('로고: 하위 주소의 본 회사 주소', async () => {
   assert.equal(parentHomepage('https://recruit.samsung.co.kr'), 'https://www.samsung.co.kr');
   assert.equal(parentHomepage('https://www.bagelcode.com'), null);
   assert.equal(parentHomepage('https://naver.co.kr'), null);
+});
+
+test('주소가 공고 지역인지', () => {
+  assert.equal(inPostingArea('인천 남동구 미래로 6', '인천 남동구'), true);
+  assert.equal(inPostingArea('서울 강남구 언주로', '인천'), false);
+  assert.equal(inPostingArea('경남 창원시 마산회원구', '경남 창원시'), true);
+  assert.equal(inPostingArea('경상남도 창원시', '경남'), true);
+  assert.equal(inPostingArea('광주 동구', '전남광주 동구'), true);
+  assert.equal(inPostingArea(null, '서울'), null);
+  assert.equal(inPostingArea('서울 강남구', ''), null);
 });

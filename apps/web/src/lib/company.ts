@@ -21,7 +21,9 @@ export interface CompanyInfo {
   homepage: string | null;
   listed: string | null;
   finance: FinanceYear[];
-  sources: ('nps' | 'dart')[];
+  business?: string | null;
+  revenueText?: string | null;
+  sources: ('nps' | 'dart' | 'site')[];
 }
 export interface CompanyCandidate {
   id: string;

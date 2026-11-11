@@ -8,6 +8,7 @@ import type { DartCorp, NpsSite } from './match.ts';
  * 회사 정보를 주는 공공 API 두 곳. 키는 서버에만 둔다 (DATA_GO_KR_KEY, DART_API_KEY).
  * - 국민연금 가입 사업장 내역 (공공데이터포털): 사업장 검색, 가입자 수, 달마다 새로 가입하고 잃은 사람 수
  * - DART (금융감독원 전자공시): 기업 목록, 기업 개요, 주요 재무
+ * 둘 다 없는 작은 회사는 원문 읽기 서버가 채용 사이트(잡코리아, 사람인) 회사 소개에서 읽은 기업 정보를 쓴다.
  * 국민연금 검색은 한 번에 7초쯤 걸려서, 받은 답은 모두 서버에 30일 저장해 두고 다시 쓴다.
  * 실패한 호출은 저장하지 않는다 (다음에 다시 묻는다).
  */
@@ -282,4 +283,51 @@ export async function dartFinance(corpCode: string, now = new Date()): Promise<F
     if (Array.isArray(list) && list.length) return parseFinance(list, year);
   }
   return [];
+}
+
+// ───────── 채용 사이트 회사 소개 (원문 읽기 서버) ─────────
+
+export interface SiteFacts {
+  site: 'jobkorea' | 'saramin';
+  industry: string | null;
+  ceo: string | null;
+  founded: string | null;
+  address: string | null;
+  business: string | null;
+  revenue: string | null;
+  employees: number | null;
+}
+export const siteReady = () => !!process.env.READER_ORIGIN;
+
+/**
+ * 회사 이름으로 잡코리아, 사람인 회사 소개를 찾아 읽은 기업 정보 (사이트마다 따로, 이름만 같은 다른 회사일 수 있다).
+ * homepage는 원문 읽기 서버가 찾은 홈페이지.
+ */
+export async function siteFacts(name: string): Promise<{ homepage: string | null; sets: SiteFacts[] }> {
+  return cachedJson(`site:company:v2:${name}`, async () => {
+    const res = await fetch(`${process.env.READER_ORIGIN}/v1/company?name=${encodeURIComponent(name.slice(0, 80))}`, {
+      headers: process.env.READER_TOKEN ? { Authorization: `Bearer ${process.env.READER_TOKEN}` } : {},
+      signal: AbortSignal.timeout(90_000),
+    });
+    // 이름이 이상하거나 읽을 수 없는 경우(4xx)는 없는 것으로 기억하고, 서버 문제(5xx)는 다음에 다시 묻는다
+    if (res.status >= 400 && res.status < 500) return { homepage: null, sets: [] };
+    if (!res.ok) throw new Error(`reader company ${res.status}`);
+    const j = (await res.json()) as { homepage?: string | null; factSets?: { site?: string; facts?: Record<string, unknown>; employees?: unknown }[] };
+    const text = (v: unknown, max: number) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+    const sets = (Array.isArray(j.factSets) ? j.factSets : []).slice(0, 4).flatMap((x): SiteFacts[] => {
+      const f = x.facts ?? {};
+      if (x.site !== 'jobkorea' && x.site !== 'saramin') return [];
+      return [{
+        site: x.site,
+        industry: text(f.industry, 80),
+        ceo: text(f.ceo, 30),
+        founded: typeof f.founded === 'string' && /^\d{8}$/.test(f.founded) ? f.founded : null,
+        address: text(f.address, 120),
+        business: text(f.business, 200),
+        revenue: text(f.revenue, 30),
+        employees: typeof x.employees === 'number' && x.employees >= 0 ? x.employees : null,
+      }];
+    });
+    return { homepage: homepageUrl(j.homepage), sets };
+  });
 }

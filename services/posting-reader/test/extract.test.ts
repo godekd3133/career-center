@@ -120,3 +120,15 @@ test('회사 규모: 기업구분이 있으면 그대로, 없으면 사원 수�
   assert.deepEqual(findCompanySize('<span>사원수 1,520명</span>'), { size: '대기업', employees: 1520 });
   assert.deepEqual(findCompanySize('<p>회사 소개</p>'), { size: null, employees: null });
 });
+
+test('회사 소개의 기업 정보: 잡코리아 칸 뒤 값, 사람인 설립 문장과 값 뒤 매출액', async () => {
+  const { findCompanyFacts } = await import('../src/homepage.ts');
+  const jk = '<dl><dt>산업</dt><dd>컴퓨터시스템 통합 자문 및 구축 서비스업</dd><dt>설립일</dt><dd>1999.06.17</dd><dt>자본금</dt><dd>-</dd><dt>매출액</dt><dd>165억 9천만원</dd><dt>대표자</dt><dd>최승관</dd><dt>주소</dt><dd>서울 영등포구 문래동3가 54-66</dd></dl>';
+  assert.deepEqual(findCompanyFacts(jk), { industry: '컴퓨터시스템 통합 자문 및 구축 서비스업', ceo: '최승관', founded: '19990617', address: '서울 영등포구 문래동3가 54-66', business: null, revenue: '165억 9천만원' });
+  const sr =
+    '<p>업력 13년차</p><p>2014년 7월 17일 설립</p><strong>3,774만원</strong><span>매출액</span>' +
+    '<dt>업종</dt><dd>솔루션&#183;SI&#183;ERP</dd><dt>대표자명</dt><dd>최성우</dd>' +
+    '<dt>사업내용</dt><dd><p class="ellipsis" title="경영 컨설팅, 교육 사업">경영 컨설팅…</p></dd><dt>주소</dt><dd>서울 종로구 종로12길 23</dd>';
+  assert.deepEqual(findCompanyFacts(sr), { industry: '솔루션, SI, ERP', ceo: '최성우', founded: '20140717', address: '서울 종로구 종로12길 23', business: '경영 컨설팅, 교육 사업', revenue: '3,774만원' });
+  assert.deepEqual(findCompanyFacts('<p>회사 소개</p><dt>매출액</dt><dd>툴팁</dd>'), { industry: null, ceo: null, founded: null, address: null, business: null, revenue: null });
+});

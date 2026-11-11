@@ -1,10 +1,11 @@
-import { hangulReading, matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
-import { dartCorps, dartFinance, dartOverview, dartReady, mergeBusinessMonths, npsBusinessSites, npsDetail, npsId, npsMonth, npsReady, searchNps, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
+import { hangulReading, inPostingArea, matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
+import { dartCorps, dartFinance, dartOverview, dartReady, mergeBusinessMonths, npsBusinessSites, npsDetail, npsId, npsMonth, npsReady, searchNps, siteFacts, siteReady, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
 
 /**
  * 공고 회사 이름으로 회사 정보를 모은다.
  * - 국민연금: 직원 수(가입자 수), 최근 12개월 입사와 퇴사, 업종, 주소
  * - DART: 대표자, 설립일, 홈페이지, 상장 여부, 매출과 이익 (있는 회사만)
+ * - 둘 다 없으면 채용 사이트 회사 소개: 업종, 대표자, 설립일, 주소, 사업 내용, 매출액
  * 이름이 맞는 곳이 여러 곳이면 후보를 돌려주고, 사용자가 고른 것(pick)으로 다시 묻는다.
  * 매칭 규칙은 ./match.ts 에 있다.
  */
@@ -25,7 +26,11 @@ export interface CompanyInfo {
   homepage: string | null;
   listed: string | null;
   finance: FinanceYear[];
-  sources: ('nps' | 'dart')[];
+  /** 사업 내용 (채용 사이트 회사 소개) */
+  business: string | null;
+  /** 채용 사이트에 적힌 매출액 그대로 ("165억 9천만원"). 전자공시 재무가 없을 때만 */
+  revenueText: string | null;
+  sources: ('nps' | 'dart' | 'site')[];
 }
 export interface CompanyCandidate {
   id: string;
@@ -182,7 +187,7 @@ export async function lookupCompany(name: string, pick?: string, location = ''):
       else if (alive.length > 1) return { status: 'many', total: Math.max(total - (shown.length - alive.length), alive.length), candidates: alive.map(({ c, o }) => ({ id: `dart:${c.corpCode}`, name: o!.name || c.corpName, address: o!.address, employees: null })) };
     }
   }
-  if (!site && !linked) return { status: 'none' };
+  if (!site && !linked) return fromSite(name, location);
   if (site) site = await completeSite(site);
   else if (linked) site = await siteByBizrNo(linked.overview);
 
@@ -202,9 +207,44 @@ export async function lookupCompany(name: string, pick?: string, location = ''):
     homepage: o?.homepage ?? null,
     listed: (o?.corpCls && LISTED[o.corpCls]) || null,
     finance: d?.finance ?? [],
+    business: null,
+    revenueText: null,
     sources: [...(site ? (['nps'] as const) : []), ...(linked ? (['dart'] as const) : [])],
   };
   // 보여 줄 것이 하나도 없으면 없는 것과 같다
   const empty = info.employees === null && !info.ceo && !info.founded && !info.finance.length && !info.industry;
   return empty ? { status: 'none' } : { status: 'found', info };
+}
+
+/**
+ * 국민연금과 전자공시에 없는 회사: 채용 사이트 회사 소개에 적힌 것.
+ * 사이트마다 이름만 같은 다른 회사일 수 있어서, 주소가 공고 지역과 다른 시도인 것은 쓰지 않고 공고 지역에 있는 것을 먼저 쓴다.
+ */
+async function fromSite(name: string, location: string): Promise<CompanyLookup> {
+  const got = siteReady() ? await safely(() => siteFacts(name), null) : null;
+  const useful = (got?.sets ?? []).filter((f) => f.industry || f.ceo || f.founded || f.business || f.employees !== null);
+  const near = useful.filter((f) => inPostingArea(f.address, location) === true);
+  const f = near[0] ?? useful.find((f) => inPostingArea(f.address, location) === null);
+  if (!f) return { status: 'none' };
+  return {
+    status: 'found',
+    info: {
+      name,
+      employees: f.employees,
+      asOf: null,
+      hires12: null,
+      leaves12: null,
+      months: [],
+      industry: f.industry,
+      address: f.address,
+      ceo: f.ceo,
+      founded: f.founded,
+      homepage: got?.homepage ?? null,
+      listed: null,
+      finance: [],
+      business: f.business,
+      revenueText: f.revenue,
+      sources: ['site'],
+    },
+  };
 }
