@@ -14,6 +14,8 @@ import { useCelebrationFree } from '../components/Overlays.tsx';
 import type { WardrobeItem } from '@cc/core';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { XpGauge } from '../components/XpGauge.tsx';
+import { SceneFx } from '../components/SceneFx.tsx';
+import { SeedIcon } from '../components/Shop.tsx';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -150,6 +152,7 @@ export function TodayPage() {
     <div className="today">
       {gift && giftFree && <GiftModal item={gift} onWear={() => openGift(true)} onLater={() => openGift(false)} />}
       <section className="stage-scene has-bg" aria-label="내 햄스터" style={{ ['--stage-bg' as string]: `url(${bgSrc(j.equip.bg ?? 'room')})` }}>
+        <SceneFx bg={j.equip.bg ?? 'room'} />
         <div className="scene-sky" aria-hidden>
           <span className="cloud c1" />
           <span className="cloud c2" />
