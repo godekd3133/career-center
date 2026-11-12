@@ -15,7 +15,6 @@ import type { WardrobeItem } from '@cc/core';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { XpGauge } from '../components/XpGauge.tsx';
 import { SceneFx } from '../components/SceneFx.tsx';
-import { SeedIcon } from '../components/Shop.tsx';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -160,9 +159,6 @@ export function TodayPage() {
         <div className="scene-top">
           <span className="lv-badge">Lv.{j.level.level}</span>
           <span className="stage-name">{j.level.stageName}</span>
-          <a className="dress-btn seed-btn" href="#/me/avatar/shop" aria-label={`해바라기씨 ${j.seeds}개, 상점 열기`}>
-            <SeedIcon size={15} /> {j.seeds.toLocaleString('ko-KR')}
-          </a>
           <a className="dress-btn" href="#/me/avatar">
             꾸미기
           </a>
