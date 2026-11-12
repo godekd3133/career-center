@@ -16,6 +16,7 @@ export * from './journey.ts';
 export * from './notifyCopy.ts';
 export * from './retro.ts';
 export * from './wardrobe.ts';
+export * from './shop.ts';
 export * from './jobs.ts';
 export * from './sync.ts';
 export * from './backup.ts';
