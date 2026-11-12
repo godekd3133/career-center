@@ -2,7 +2,7 @@ import webpush, { type PushSubscription } from 'web-push';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { companyName, isNewSince, type JobInterest } from '@cc/core';
+import { isNewSince, newJobsCopy, type JobInterest } from '@cc/core';
 import { recommendJobs } from './yio.ts';
 import { ProviderError } from './providers/types.ts';
 
@@ -153,10 +153,10 @@ async function checkNewJobs() {
     d.seenJobs = [...fresh.map((j) => j.id), ...(d.seenJobs ?? [])].slice(0, 500);
     changed = true;
     if (!fresh.length) continue;
-    const top = fresh[0];
-    const title = fresh.length === 1 ? '나와 맞는 새 공고가 올라왔어요' : `나와 맞는 새 공고 ${fresh.length}개가 올라왔어요`;
+    // 같은 말만 오면 금방 무시하게 되니 몇 가지 말 중 하나로
+    const { title, body } = newJobsCopy(fresh, `${id}-${d.jobsCheckedAt}`);
     try {
-      await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body: `${companyName(top.company)}, ${top.role}`, url: '/#/inbox' }));
+      await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body, url: '/#/inbox' }));
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode;
       if (code === 404 || code === 410) delete s.devices[id];
