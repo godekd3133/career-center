@@ -1094,6 +1094,8 @@ html.dark .why-list li { color: #cfc6ff; }
 .inbox-icon { flex: none; width: 44px; height: 44px; border-radius: 15px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
 .kind-reminder .inbox-icon { background: var(--sun-soft); color: var(--sun-deep); }
 .kind-info .inbox-icon { background: var(--mint-soft); color: var(--mint-dark); }
+.inbox-icon:has(.co-mark) { background: none; }
+.inbox-sticker { width: 34px; height: 34px; object-fit: contain; }
 .inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .inbox-main strong { font-size: 0.98rem; line-height: 1.4; word-break: keep-all; }
 .inbox-when { font-size: 0.76rem; color: var(--muted); font-weight: 700; }

@@ -1,4 +1,4 @@
-import { hasInterest, planReminders, type Goal, type JobInterest } from '@cc/core';
+import { DAILY_COPY, hasInterest, jobDigestCopy, localDay, planReminders, type Goal, type JobInterest } from '@cc/core';
 
 /**
  * 앱 밖 알림. 서비스 워커로 웹 푸시를 구독하고, 계산한 예약 알림을 서버에 맞춰 둔다.
@@ -11,7 +11,7 @@ interface LocalNotificationsPlugin {
   requestPermissions(): Promise<{ display: string }>;
   getPending(): Promise<{ notifications: { id: number }[] }>;
   cancel(o: { notifications: { id: number }[] }): Promise<void>;
-  schedule(o: { notifications: { id: number; title: string; body: string; schedule: { at?: Date; on?: { hour: number; minute: number }; allowWhileIdle?: boolean }; extra?: unknown }[] }): Promise<void>;
+  schedule(o: { notifications: { id: number; title: string; body: string; schedule: { at?: Date; on?: { weekday?: number; hour: number; minute: number }; allowWhileIdle?: boolean }; extra?: unknown }[] }): Promise<void>;
 }
 const cap = () => (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { LocalNotifications?: LocalNotificationsPlugin } } }).Capacitor;
 const isNative = () => !!cap()?.isNativePlatform?.();
@@ -75,6 +75,7 @@ export async function enableNotifications(): Promise<void> {
     if (r.display !== 'granted') throw new Error('휴대폰 설정에서 커리어센터 알림을 허용해 주세요.');
     localStorage.setItem(ENABLED_KEY, 'on');
     lastSent = '';
+    lastDigest = '';
     return;
   }
   if (isElectron()) {
@@ -98,6 +99,7 @@ export async function enableNotifications(): Promise<void> {
 export async function disableNotifications(): Promise<void> {
   localStorage.removeItem(ENABLED_KEY);
   lastSent = '';
+  lastDigest = '';
   if (isNative()) {
     const p = await localPlugin()!.getPending();
     if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
@@ -144,11 +146,14 @@ export async function syncReminders(goals: Goal[], dailyTime: string | null | un
   lastSent = key;
   if (isNative()) {
     try {
+      // 아침 추천 공고 알림은 따로 맞추니 남겨 둔다
       const p = await localPlugin()!.getPending();
-      if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
+      const mine = p.notifications.filter((n) => n.id !== DIGEST_ID);
+      if (mine.length) await localPlugin()!.cancel({ notifications: mine.map((n) => ({ id: n.id })) });
       const daily = dailyTime?.match(/^(\d{1,2}):(\d{2})$/);
+      // 매일 알림은 요일마다 하나씩 되풀이해서, 같은 말이 매일 오지 않게 한다 (weekday 1 = 일요일)
       const repeat = daily
-        ? [{ id: numId('daily-repeat'), title: '오늘의 3분 면접', body: '딱 한 문제만 답해 봐요. 햄스터가 기다리고 있어요.', schedule: { on: { hour: Number(daily[1]), minute: Number(daily[2]) }, allowWhileIdle: true }, extra: { url: '/#/practice' } }]
+        ? DAILY_COPY.map((c, k) => ({ id: numId(`daily-repeat-${k}`), title: c.title, body: c.body, schedule: { on: { weekday: k + 1, hour: Number(daily[1]), minute: Number(daily[2]) }, allowWhileIdle: true }, extra: { url: '/#/practice' } }))
         : [];
       const once = reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at), allowWhileIdle: true }, extra: { url: r.url } }));
       if (once.length || repeat.length) await localPlugin()!.schedule({ notifications: [...repeat, ...once] });
@@ -174,6 +179,31 @@ export async function syncReminders(goals: Goal[], dailyTime: string | null | un
   await post('/api/push/reminders', { deviceId: deviceId(), reminders }).catch(() => {
     lastSent = '';
   });
+}
+
+const DIGEST_ID = numId('job-digest');
+const DIGEST_HOUR = 8;
+const DIGEST_MINUTE = 30;
+let lastDigest = '';
+/**
+ * 휴대폰 앱: 아침 8시 30분에 오늘의 추천 공고를 알린다. 새로 올라온 공고가 있을 때만.
+ * 앱은 꺼져 있으면 공고를 확인할 수 없어서, 열 때마다 지금 고른 공고로 다음 아침 알림을 다시 맞춘다.
+ * (웹 푸시는 서버가 새 공고를 확인해 보낸다)
+ */
+export async function syncJobDigest(jobs: { id: string; company: string; role: string; isNew: boolean }[], on: boolean, now = new Date()): Promise<void> {
+  if (!isNative() || !localPlugin()) return;
+  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), DIGEST_HOUR, DIGEST_MINUTE);
+  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
+  const copy = on && notifyEnabled() ? jobDigestCopy(jobs, `${localDay(at)}-${jobs[0]?.id ?? ''}`) : null;
+  const key = JSON.stringify([copy, at.toISOString()]);
+  if (key === lastDigest) return;
+  lastDigest = key;
+  try {
+    await localPlugin()!.cancel({ notifications: [{ id: DIGEST_ID }] });
+    if (copy) await localPlugin()!.schedule({ notifications: [{ id: DIGEST_ID, title: copy.title, body: copy.body, schedule: { at, allowWhileIdle: true }, extra: { url: '/#/jobs' } }] });
+  } catch {
+    lastDigest = '';
+  }
 }
 
 let lastInterest = '';

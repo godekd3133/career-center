@@ -170,7 +170,7 @@ export function App() {
       body = params[0] === 'warmup' ? <WarmupPage /> : <StartPage />;
       break;
     case 'jobs':
-      body = <JobsPage />;
+      body = <JobsPage pick={params[0]} />;
       break;
     case 'inbox':
       body = <InboxPage />;
