@@ -1609,6 +1609,16 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .co-pick-find { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .co-pick-find:focus { border-color: var(--primary); outline: none; }
 @media (max-width: 400px) { .co-fin { font-size: 0.8rem; } .co-fin td { white-space: normal; } .co-stats strong { font-size: 1.02rem; } }
+
+/* 터치 화면: 칩 줄을 옆으로 밀 때 손가락이 카드에 걸려 떠오름·눌림 효과가 켜졌다 꺼지며 카드가 떨리지 않게 한다 */
+.chip-row { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.sort-bar { margin-bottom: 4px; }
+@media (hover: none) {
+  .job-row:hover, .card--link:hover, .task:hover { transform: none; box-shadow: var(--shadow); }
+  .job-row--strong:hover { box-shadow: inset 0 0 0 2px var(--primary), var(--shadow); }
+  .job-row:active, .goal-row:active, .inbox-item:active, .card--link:active { transform: none; }
+}
+
 /* ── AI와 구독: 쓸 AI 고르기와 플랜을 한 화면에 ── */
 .ai-now { display: flex; flex-direction: column; gap: 8px; }
 .ai-now .eyebrow { align-self: flex-start; }
