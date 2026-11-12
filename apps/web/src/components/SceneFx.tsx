@@ -323,7 +323,7 @@ function Falling({ kind, n, seed }: { kind: 'petal' | 'leaf' | 'snow'; n: number
             {kind === 'snow' ? (
               <circle r="3.2" fill="#fff" />
             ) : (
-              <path d={kind === 'petal' ? 'M0 -6 C5 -4 5 3 0 6 C-5 3 -5 -4 0 -6Z' : 'M0 -8 L3 -3 L8 -3 L4 1 L6 7 L0 4 L-6 7 L-4 1 L-8 -3 L-3 -3Z'} fill={colors[i % colors.length]} stroke={kind === 'leaf' ? '#7a3a1c' : 'none'} strokeWidth="1" />
+              <path d={kind === 'petal' ? 'M0 -6 C5 -4 5 3 0 6 C-5 3 -5 -4 0 -6Z' : 'M0 -8 C7 -5 7 4 0 8 C-7 4 -7 -5 0 -8Z M0 -8 V8'} fill={colors[i % colors.length]} stroke={kind === 'leaf' ? '#7a3a1c' : 'none'} strokeWidth="1" />
             )}
           </g>
         </g>
@@ -348,7 +348,7 @@ function Beach() {
       <Cloud cls="cloud drift-c" x={-60} y={40} s={0.7} />
       <Bird cls="bird fly-a" x={-20} y={110} />
       <Bird cls="bird fly-b" x={-20} y={90} s={0.8} />
-      {[[180, 300], [330, 320], [520, 296], [700, 316], [860, 302], [430, 336], [620, 342]].map(([x, y], i) => (
+      {[[180, 236], [330, 262], [520, 230], [700, 254], [860, 240], [430, 282], [620, 276]].map(([x, y], i) => (
         <path key={i} className={`sparkle sp-${i % 3}`} d={`M${x - 9} ${y} H${x + 9}`} />
       ))}
     </>

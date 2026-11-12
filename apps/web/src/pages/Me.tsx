@@ -1,7 +1,8 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ExternalLink, Lock, MessagesSquare, Mic } from 'lucide-react';
 import { useState } from 'react';
-import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
@@ -275,7 +276,10 @@ export function WeaknessPage() {
 export function AvatarPage() {
   const j = useJourney();
   const a = j.avatar ?? DEFAULT_AVATAR;
-  const [tab, setTab] = useState<'closet' | 'fur'>('closet');
+  const [tab, setTab] = useState<'closet' | 'shop' | 'fur'>(() => (location.hash.includes('shop') ? 'shop' : 'closet'));
+  // 상점에서 고른 아이템은 사기 전에 무대에서 먼저 입어 본다
+  const [trying, setTrying] = useState<string | null>(null);
+  const tryItem = trying ? SHOP_ITEMS.find((s) => s.id === trying) : undefined;
   const [slot, setSlot] = useState<Slot>('hat');
   const have = new Set(j.unlocked.map((w) => w.id));
   const equip = j.equip;
@@ -285,7 +289,8 @@ export function AvatarPage() {
     else next[s] = id;
     j.setAvatar({ ...a, equip: next });
   };
-  const bg = equip.bg ?? 'room';
+  const shown = tab === 'shop' && tryItem ? { ...equip, [tryItem.slot]: tryItem.id } : equip;
+  const bg = shown.bg ?? 'room';
   const items = WARDROBE.filter((w) => w.slot === slot);
   return (
     <div className="page narrow">
@@ -293,19 +298,30 @@ export function AvatarPage() {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>햄스터 꾸미기</h1>
-      <p className="muted">준비를 해낼 때마다 아이템이 하나씩 생겨요. 지금 {j.unlocked.length - 1}개를 모았어요.</p>
-      <div className="dress-stage" style={{ ['--stage-bg' as string]: `url(${bgSrc(bg)})` }}>
-        <Character avatar={a} stage={j.level.stage} size={230} equip={equip} />
+      <div className="row dress-head">
+        <p className="muted">준비를 해낼 때마다 아이템이 생기고, 해바라기씨로 상점에서 살 수도 있어요. 지금 {j.unlocked.length - 1}개를 모았어요.</p>
+        <button className="dress-seeds" onClick={() => setTab('shop')} aria-label={`해바라기씨 ${j.seeds}개, 상점 열기`}>
+          <SeedIcon size={16} /> {j.seeds.toLocaleString('ko-KR')}
+        </button>
+      </div>
+      <div className="dress-stage" style={{ ['--stage-bg' as string]: `url(${bgSrc(bg)})`, position: 'relative' }}>
+        {tab === 'shop' && tryItem && <span className="dress-try" key={tryItem.id}>입어 보는 중: {tryItem.name}</span>}
+        <Character avatar={a} stage={j.level.stage} size={230} equip={shown} />
       </div>
       <div className="seg seg--wide" role="tablist">
         <button role="tab" aria-selected={tab === 'closet'} className={tab === 'closet' ? 'on' : ''} onClick={() => setTab('closet')}>
           옷장
         </button>
+        <button role="tab" aria-selected={tab === 'shop'} className={tab === 'shop' ? 'on' : ''} onClick={() => setTab('shop')}>
+          상점
+        </button>
         <button role="tab" aria-selected={tab === 'fur'} className={tab === 'fur' ? 'on' : ''} onClick={() => setTab('fur')}>
           털 색
         </button>
       </div>
-      {tab === 'fur' ? (
+      {tab === 'shop' ? (
+        <Shop j={j} trying={trying} onTry={setTrying} />
+      ) : tab === 'fur' ? (
         <>
           <div className="looks" role="radiogroup" aria-label="햄스터 털 색">
             {LOOKS.map((l) => (
@@ -353,7 +369,7 @@ export function AvatarPage() {
           </div>
         </>
       )}
-      <p className="muted small">아이템은 결과물을 내거나 말하기가 좋아지는 것처럼 실제로 성장했을 때만 생겨요.</p>
+      {tab !== 'shop' && <p className="muted small">아이템과 해바라기씨는 결과물을 내거나 연습을 끝내는 것처럼 실제로 해냈을 때만 생겨요.</p>}
     </div>
   );
 }

@@ -1,6 +1,8 @@
 import { Heart, Music2, Sparkle, Star } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { Avatar } from '../lib/store.ts';
+// 상점 아이템을 입힐 자리도 여기 있어서 캐릭터와 함께 불러온다
+import '../shop.css';
 
 /** 내 캐릭터 햄스터. 털 색 6가지 중에서 고른다. 이미지는 scripts/gen-assets.mjs(이미지 생성 도구)로 만든다 */
 export const LOOKS = [
