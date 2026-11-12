@@ -785,7 +785,7 @@ h2::before { display: none !important; }
 .top-title { font-size: 1.25rem; flex: 1; }
 .bell { position: relative; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--ink); }
 .bell:hover, .bell.on { background: var(--surface); color: var(--primary); }
-.bell-dot { position: absolute; top: 5px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--pink-fill); color: #fff; font-size: 0.7rem; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--bg); }
+.bell-dot { position: absolute; top: 5px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--pink-fill); color: #fff; font-size: 0.7rem; font-weight: 800; line-height: 1; display: grid; place-items: center; border: 2px solid var(--bg); }
 
 .side { position: fixed; z-index: 60; top: 0; bottom: 0; left: 0; width: min(300px, 84vw); background: var(--surface); border-right: 0; box-shadow: var(--shadow-lg); padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; transform: translateX(-105%); transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1); overflow-y: auto; }
 .side.open { transform: none; }
