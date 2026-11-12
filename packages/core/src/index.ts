@@ -13,6 +13,7 @@ export * from './exams.ts';
 export * from './games.ts';
 export * from './onboarding.ts';
 export * from './journey.ts';
+export * from './notifyCopy.ts';
 export * from './retro.ts';
 export * from './wardrobe.ts';
 export * from './jobs.ts';

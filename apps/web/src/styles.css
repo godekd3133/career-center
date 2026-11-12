@@ -785,7 +785,7 @@ h2::before { display: none !important; }
 .top-title { font-size: 1.25rem; flex: 1; }
 .bell { position: relative; width: 44px; height: 44px; border-radius: 14px; display: grid; place-items: center; color: var(--ink); }
 .bell:hover, .bell.on { background: var(--surface); color: var(--primary); }
-.bell-dot { position: absolute; top: 5px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--pink-fill); color: #fff; font-size: 0.7rem; font-weight: 800; display: grid; place-items: center; border: 2px solid var(--bg); }
+.bell-dot { position: absolute; top: 5px; right: 4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px; background: var(--pink-fill); color: #fff; font-size: 0.7rem; font-weight: 800; line-height: 1; display: grid; place-items: center; border: 2px solid var(--bg); }
 
 .side { position: fixed; z-index: 60; top: 0; bottom: 0; left: 0; width: min(300px, 84vw); background: var(--surface); border-right: 0; box-shadow: var(--shadow-lg); padding: calc(16px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; transform: translateX(-105%); transition: transform 0.28s cubic-bezier(0.2, 0.9, 0.3, 1); overflow-y: auto; }
 .side.open { transform: none; }
@@ -1094,6 +1094,8 @@ html.dark .why-list li { color: #cfc6ff; }
 .inbox-icon { flex: none; width: 44px; height: 44px; border-radius: 15px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
 .kind-reminder .inbox-icon { background: var(--sun-soft); color: var(--sun-deep); }
 .kind-info .inbox-icon { background: var(--mint-soft); color: var(--mint-dark); }
+.inbox-icon:has(.co-mark) { background: none; }
+.inbox-sticker { width: 34px; height: 34px; object-fit: contain; }
 .inbox-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .inbox-main strong { font-size: 0.98rem; line-height: 1.4; word-break: keep-all; }
 .inbox-when { font-size: 0.76rem; color: var(--muted); font-weight: 700; }
@@ -1609,6 +1611,16 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .co-pick-find { width: 100%; min-height: 42px; padding: 0 12px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; }
 .co-pick-find:focus { border-color: var(--primary); outline: none; }
 @media (max-width: 400px) { .co-fin { font-size: 0.8rem; } .co-fin td { white-space: normal; } .co-stats strong { font-size: 1.02rem; } }
+
+/* 터치 화면: 칩 줄을 옆으로 밀 때 손가락이 카드에 걸려 떠오름·눌림 효과가 켜졌다 꺼지며 카드가 떨리지 않게 한다 */
+.chip-row { overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+.sort-bar { margin-bottom: 4px; }
+@media (hover: none) {
+  .job-row:hover, .card--link:hover, .task:hover { transform: none; box-shadow: var(--shadow); }
+  .job-row--strong:hover { box-shadow: inset 0 0 0 2px var(--primary), var(--shadow); }
+  .job-row:active, .goal-row:active, .inbox-item:active, .card--link:active { transform: none; }
+}
+
 /* ── AI와 구독: 쓸 AI 고르기와 플랜을 한 화면에 ── */
 .ai-now { display: flex; flex-direction: column; gap: 8px; }
 .ai-now .eyebrow { align-self: flex-start; }

@@ -4,6 +4,7 @@ import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
 import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './speech.ts';
 import { daysUntil, localDay } from './date.ts';
+import { dailyCopy, deadlineCopy, eventCopy, interviewCopy, type NotifyCopy } from './notifyCopy.ts';
 import { formRewriteText, type FormRewriteDoc } from './form.ts';
 import type { Retro } from './retro.ts';
 import { reviewState } from './review.ts';
@@ -1246,39 +1247,39 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
     d.setMinutes(d.getMinutes() + addMin);
     return d;
   };
-  const push = (id: string, d: Date, title: string, body: string, url: string) => {
-    if (d.getTime() > now.getTime() && d.getTime() < week) out.push({ id, at: d.toISOString(), title, body, url });
+  const push = (id: string, d: Date, copy: NotifyCopy, url: string) => {
+    if (d.getTime() > now.getTime() && d.getTime() < week) out.push({ id, at: d.toISOString(), title: copy.title, body: copy.body, url });
   };
   for (const g of goals) {
     // 서류 마감: 3일 전, 전날 저녁, 당일 아침 (지원 표시를 하면 그만 알린다)
     const deadline = g.posting?.deadline;
     if (deadline && !g.application && !g.interviewDate) {
       const url = `/#/goal/${g.id}`;
-      push(`doc3-${g.id}`, at(deadline, '20:00', -3 * 24 * 60), `${g.company} 서류 마감 3일 전`, '자격요건에 맞춰 자소서를 한 번 더 다듬어 봐요.', url);
-      push(`doc1-${g.id}`, at(deadline, '20:00', -24 * 60), `내일 ${g.company} 서류 마감이에요`, '오늘 밤에 미리 제출해 두면 마음이 편해요.', url);
-      push(`doc0-${g.id}`, at(deadline, '09:00'), `오늘 ${g.company} 서류 마감`, '마감 시각 전에 제출하고, 냈다면 앱에 표시해 주세요.', url);
+      push(`doc3-${g.id}`, at(deadline, '20:00', -3 * 24 * 60), deadlineCopy(g.company, 3, `doc3-${g.id}`), url);
+      push(`doc1-${g.id}`, at(deadline, '20:00', -24 * 60), deadlineCopy(g.company, 1, `doc1-${g.id}`), url);
+      push(`doc0-${g.id}`, at(deadline, '09:00'), deadlineCopy(g.company, 0, `doc0-${g.id}`), url);
     }
     // 다른 전형: 전날 밤과 시작 90분 전
     for (const e of g.schedule ?? []) {
       const name = eventName(e);
       const url = eventHref(g, e).replace(/^#/, '/#');
-      push(`ev-eve-${e.id}`, at(e.date, '21:00', -24 * 60), `내일 ${g.company} ${name}`, e.kind.includes('검사') ? '문제 유형만 한 번 훑고 일찍 자요.' : '핵심 카드 한 장만 보고 푹 자요.', url);
-      push(`ev-warm-${e.id}`, at(e.date, e.time || '10:00', -90), `${g.company} ${name} 곧 시작해요`, e.kind.includes('검사') ? '조용한 곳에서 기기와 신분증을 확인해요.' : '자기소개부터 소리 내어 한 번 해 봐요.', url);
+      push(`ev-eve-${e.id}`, at(e.date, '21:00', -24 * 60), eventCopy(g.company, name, e.kind.includes('검사'), 'eve', `ev-eve-${e.id}`), url);
+      push(`ev-warm-${e.id}`, at(e.date, e.time || '10:00', -90), eventCopy(g.company, name, e.kind.includes('검사'), 'warm', `ev-warm-${e.id}`), url);
     }
     if (!g.interviewDate) continue;
     const time = g.interviewTime || '10:00';
     const url = `/#/goal/${g.id}`;
     const eve = at(g.interviewDate, '21:00', -24 * 60);
-    push(`eve-${g.id}`, eve, `내일 ${g.company} 면접이에요`, '핵심 카드 한 장만 보고 푹 자요.', url);
-    push(`warm-${g.id}`, at(g.interviewDate, time, -90), `${g.company} 면접 전 워밍업`, '30분이면 충분해요. 자기소개부터 소리 내어 해 봐요.', url);
+    push(`eve-${g.id}`, eve, interviewCopy(g.company, 'eve', `eve-${g.id}`), url);
+    push(`warm-${g.id}`, at(g.interviewDate, time, -90), interviewCopy(g.company, 'warm', `warm-${g.id}`), url);
     if (!(g.debriefs ?? []).some((d) => d.date >= g.interviewDate)) {
-      push(`debrief-${g.id}`, at(g.interviewDate, time, 90), `${g.company} 면접 어땠어요?`, '기억날 때 받은 질문을 적어 두면 다음 면접이 쉬워져요.', url);
+      push(`debrief-${g.id}`, at(g.interviewDate, time, 90), interviewCopy(g.company, 'debrief', `debrief-${g.id}`), url);
     }
   }
   if (opts.dailyTime) {
     for (let k = 0; k < (opts.dailyDays ?? 7); k++) {
       const day = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + k));
-      push(`daily-${day}`, at(day, opts.dailyTime), '오늘의 3분 면접', '딱 한 문제만 답해 봐요. 햄스터가 기다리고 있어요.', '/#/practice');
+      push(`daily-${day}`, at(day, opts.dailyTime), dailyCopy(at(day, opts.dailyTime)), '/#/practice');
     }
   }
   return out.sort((a, b) => a.at.localeCompare(b.at));

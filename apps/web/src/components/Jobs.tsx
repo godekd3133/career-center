@@ -6,7 +6,7 @@ import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api, apiUrl } from '../lib/api.ts';
 import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import { CompanyCard } from './CompanyCard.tsx';
-import { careerJobs, jobDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
+import { careerJobs, jobDetail, prefetchDetails, readyDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
 
 type AnyJob = JobPosting & { reasons?: string[]; strong?: boolean };
@@ -68,6 +68,9 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
   return (
     <button
       className={`job-row ${job.strong ? 'job-row--strong' : ''}`}
+      // 손가락이 닿거나 마우스가 올라오면 상세를 미리 받아, 열었을 때 기다리는 시간을 줄인다
+      onPointerEnter={() => void prefetchDetails([job.id])}
+      onPointerDown={() => void prefetchDetails([job.id])}
       onClick={(e) => {
         rememberFlight(e.currentTarget);
         onOpen(job);
@@ -97,11 +100,20 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
 }
 
 /** 공고 상세: 아래에서 올라오는 시트 */
+/** 목록에서 받은 공고에 상세를 합친다 */
+function withDetail(base: AnyJob, d: JobPosting): AnyJob {
+  // 회사 채용 사이트 공고(career-)는 목록에서 받은 정보가 더 정확해서 본문(글, 그림)만 합친다
+  if (base.id.startsWith('career-')) return d.postingText || d.images?.length ? { ...base, postingText: d.postingText || base.postingText, images: d.images ?? base.images, hasDetail: d.hasDetail } : base;
+  return d.postingText.length > base.postingText.length ? { ...base, ...d, reasons: base.reasons } : base;
+}
+
 export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose: () => void; action?: { label: string; run: (j: AnyJob) => void } }) {
   const [saved, setSaved] = useSavedJobs();
   // 열면 상세와 원문을 읽어 와 본문을 채운다
-  const [job, setJob] = useState<AnyJob>(base);
-  const [reading, setReading] = useState(!base.hasDetail);
+  // 미리 받아 둔 상세가 있으면 열자마자 본문을 보여 준다
+  const early = readyDetail(base.id);
+  const [job, setJob] = useState<AnyJob>(() => (early ? withDetail(base, early) : base));
+  const [reading, setReading] = useState(!base.hasDetail && !early);
   // 그림으로 올린 공고: AI가 그림을 글로 옮긴다
   const [settings] = useSettings();
   const [ocr, setOcr] = useState<{ busy: boolean; error: string; positions: PostingFromImage['positions'] }>({ busy: false, error: '', positions: [] });
@@ -122,13 +134,10 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
   useEffect(() => {
     let alive = true;
     const slowTimer = window.setTimeout(() => alive && setSlow(true), 6000);
+    if (early) return window.clearTimeout(slowTimer);
     void jobDetail(base.id).then((d) => {
       if (!alive) return;
-      if (!d) return setReading(false);
-      // 회사 채용 사이트 공고(career-)는 목록에서 받은 정보가 더 정확해서 본문(글, 그림)만 합친다
-      if (base.id.startsWith('career-')) {
-        if (d.postingText || d.images?.length) setJob({ ...base, postingText: d.postingText || base.postingText, images: d.images ?? base.images, hasDetail: d.hasDetail });
-      } else if (d.postingText.length > base.postingText.length) setJob({ ...base, ...d, reasons: base.reasons });
+      if (d) setJob(withDetail(base, d));
       setReading(false);
     });
     return () => {

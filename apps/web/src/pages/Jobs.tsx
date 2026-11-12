@@ -1,16 +1,23 @@
 import { useEffect, useState } from 'react';
-import { Bell, BriefcaseBusiness, CalendarClock, ChevronRight } from 'lucide-react';
-import { JobBrowser, JobSheet, type AnyJob } from '../components/Jobs.tsx';
-import { jobsAvailable } from '../lib/jobs.ts';
+import { ChevronRight } from 'lucide-react';
+import { CompanyMark, JobBrowser, JobSheet, type AnyJob } from '../components/Jobs.tsx';
+import { jobsAvailable, prefetchDetails } from '../lib/jobs.ts';
+import { useJourney } from '../lib/journey.ts';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { go } from '../lib/router.ts';
 import { useInbox, type InboxItem } from '../lib/store.ts';
-import { Coach } from '../components/Character.tsx';
+import { widgetJob } from '../lib/widget.ts';
+import { Coach, itemSrc } from '../components/Character.tsx';
 
 
 /** 채용공고: 나에게 맞는 공고, 찾기, 저장 */
-export function JobsPage() {
+export function JobsPage({ pick }: { pick?: string }) {
   const [open, setOpen] = useState<AnyJob | null>(null);
+  // 홈 화면 위젯에서 공고 카드를 눌러 들어오면(#/jobs/<id>) 그 공고를 바로 연다
+  useEffect(() => {
+    const job = pick ? widgetJob(decodeURIComponent(pick)) : null;
+    if (job) setOpen(job);
+  }, [pick]);
   const toGoal = { label: '목표로 만들기', run: useGoalFromJob() };
   const [available, setAvailable] = useState<boolean | null>(null);
   useEffect(() => {
@@ -21,7 +28,17 @@ export function JobsPage() {
       <h1>채용공고</h1>
       <p className="lead">여러 채용 사이트의 공고를 모아, 내 직무와 기술에 맞는 것부터 보여 드려요.</p>
       {available === false ? <div className="empty-card">지금은 공고를 불러올 수 없어요. 잠시 후 다시 열어 주세요.</div> : <JobBrowser onOpen={setOpen} />}
-      {open && <JobSheet job={open} onClose={() => setOpen(null)} action={toGoal} />}
+      {open && (
+        <JobSheet
+          job={open}
+          onClose={() => {
+            setOpen(null);
+            // 위젯에서 다시 같은 공고를 눌러도 열리게 주소를 되돌린다
+            if (pick) go('jobs');
+          }}
+          action={toGoal}
+        />
+      )}
     </div>
   );
 }
@@ -37,7 +54,16 @@ function when(at: string) {
   return d < 7 ? `${d}일 전` : new Date(at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' });
 }
 
-const ICON = { job: BriefcaseBusiness, reminder: CalendarClock, info: Bell } as const;
+/** 알림 그림: 공고와 목표 알림은 그 회사 로고, 그 밖의 알림은 내용에 맞는 아이템 스티커 */
+function InboxMark({ item }: { item: InboxItem }) {
+  const { goals } = useJourney();
+  if (item.job) return <CompanyMark company={item.job.company} color={item.job.color} url={item.job.url} />;
+  const goalId = item.url?.match(/#\/goal\/([^/?]+)/)?.[1];
+  const goal = goalId ? goals.find((g) => g.id === goalId) : undefined;
+  if (goal) return <CompanyMark company={goal.company} url={goal.posting?.url || undefined} />;
+  const sticker = item.url?.includes('#/jobs') ? 'laptop' : item.kind === 'reminder' ? 'certframe' : 'badge';
+  return <img className="inbox-sticker" src={itemSrc(sticker)} alt="" />;
+}
 
 /** 알림함: 새 공고, 면접 알림 */
 export function InboxPage() {
@@ -45,6 +71,11 @@ export function InboxPage() {
   const [items, setItems] = useInbox();
   const [open, setOpen] = useState<AnyJob | null>(null);
   const unread = items.filter((i) => !i.read).length;
+  // 알림함을 열면 공고 상세를 미리 받아 두어, 누르자마자 본문이 보이게 한다
+  const jobIds = items.filter((i) => i.job).map((i) => i.job!.id).slice(0, 12).join(',');
+  useEffect(() => {
+    if (jobIds) void prefetchDetails(jobIds.split(','));
+  }, [jobIds]);
   const markRead = (id: string) => setItems((list) => list.map((i) => (i.id === id ? { ...i, read: true } : i)));
   const tap = (i: InboxItem) => {
     markRead(i.id);
@@ -82,11 +113,10 @@ export function InboxPage() {
           <h2 className="group-label">{g.label}</h2>
           <div className="inbox-list">
             {g.list.map((i) => {
-              const Icon = ICON[i.kind];
               return (
                 <button key={i.id} className={`inbox-item kind-${i.kind} ${i.read ? '' : 'unread'}`} onClick={() => tap(i)}>
                   <span className="inbox-icon" aria-hidden>
-                    <Icon size={20} />
+                    <InboxMark item={i} />
                   </span>
                   <span className="inbox-main">
                     <strong>{i.title}</strong>

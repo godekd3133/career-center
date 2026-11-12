@@ -25,6 +25,10 @@ function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
   prefetchers.push(load);
   return lazy(() => load().then((m) => ({ default: m[name] as ComponentType<any> })));
 }
+/** 시작 로딩 동안 나머지 화면 코드를 받아 둔다 */
+export function preloadPages() {
+  return Promise.all(prefetchers.map((load) => load().catch(() => undefined)));
+}
 function prefetchPages() {
   const run = () => prefetchers.forEach((load) => void load().catch(() => undefined));
   const idle = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
@@ -166,7 +170,7 @@ export function App() {
       body = params[0] === 'warmup' ? <WarmupPage /> : <StartPage />;
       break;
     case 'jobs':
-      body = <JobsPage />;
+      body = <JobsPage pick={params[0]} />;
       break;
     case 'inbox':
       body = <InboxPage />;

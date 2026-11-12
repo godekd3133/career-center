@@ -1,11 +1,13 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { App } from './App.tsx';
+import { App, preloadPages } from './App.tsx';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 import { applyTheme, watchSystemTheme } from './lib/theme.ts';
 import { autoSync } from './lib/sync.ts';
-import { openRecords, tidyGoals } from './lib/store.ts';
+import { openRecords, readGoals, readInbox, readProfile, tidyGoals } from './lib/store.ts';
+import { bootDone, bootStep, capped, screenImages } from './lib/boot.ts';
+import { prefetchDetails, warmJobs } from './lib/jobs.ts';
 import { toast } from './lib/celebrate.ts';
 
 // 앱(휴대폰 앱 래퍼) 안에서는 웹처럼 확대되거나 옆으로 밀리지 않게, 확대를 막고 앱 표시를 단다
@@ -30,6 +32,8 @@ if (API_BASE) {
   window.fetch = (input, init) => (typeof input === 'string' && input.startsWith('/api/') ? original(API_BASE.replace(/\/$/, '') + input, init) : original(input, init));
 }
 
+const startedAt = performance.now();
+bootStep('기록을 불러오고 있어요', 0.1);
 // 기록 저장소(IndexedDB)를 연 뒤에 기록을 읽는 일을 시작한다. 처음이면 localStorage의 기록을 옮긴다
 const ready = openRecords().then(({ unavailable }) => {
   // 예전에 저장한 목표를 다듬는다 (직무 앞 [신입] 꼬리표 등)
@@ -45,10 +49,25 @@ registerServiceWorker();
 // 탭이 미끄러지고, 아래 카드가 떠오르고, 앱 안에서는 누를 때 가볍게 떨린다
 startMotion();
 
-void ready.then(() =>
-  createRoot(document.getElementById('root')!).render(
+// 시작 로딩: 기록을 연 뒤, 들어가서 하나씩 늦게 뜨던 것을 여기서 미리 받는다
+void ready.then(async () => {
+  bootStep('맞는 공고를 찾고 있어요', 0.35);
+  const jobs = warmJobs(readProfile(), readGoals());
+  const pages = preloadPages();
+  await capped(jobs, 3500);
+  bootStep('화면을 준비하고 있어요', 0.65);
+  await capped(pages, 2000);
+  // 로딩 화면 뒤에서 첫 화면을 그려 두고, 보이는 그림(햄스터, 배경, 회사 로고)이 다 뜰 때까지 기다린다
+  const root = document.getElementById('root')!;
+  createRoot(root).render(
     <React.StrictMode>
       <App />
     </React.StrictMode>,
-  ),
-);
+  );
+  bootStep('화면을 준비하고 있어요', 0.85);
+  await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
+  await capped(screenImages(root), 2500);
+  await bootDone(startedAt);
+  // 알림함 공고 상세는 오래 걸릴 수 있어서, 화면을 연 뒤 뒤에서 이어 받는다
+  void prefetchDetails(readInbox().filter((i) => i.job).slice(0, 12).map((i) => i.job!.id));
+});

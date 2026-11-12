@@ -59,7 +59,43 @@ async function detailOnce(id: string, ms: number): Promise<JobPosting | null> {
  * 공고 상세. 목록에는 없던 자격요건이 붙어 오기도 한다.
  * 원문 서버가 잠들어 있으면 첫 읽기가 빈손으로 끝날 수 있어서, 45초 안에서 한 번 더 읽어 본다.
  */
-export async function jobDetail(id: string, budgetMs = 45_000): Promise<JobPosting | null> {
+export function jobDetail(id: string, budgetMs = 45_000): Promise<JobPosting | null> {
+  const hit = details.get(id);
+  if (hit) return hit;
+  const promise = readDetail(id, budgetMs).then((d) => {
+    if (d) ready.set(id, { job: d, at: Date.now() });
+    // 원문까지 못 읽었으면 다음에 다시 읽는다
+    if (!d?.hasDetail) details.delete(id);
+    return d;
+  });
+  details.set(id, promise);
+  return promise;
+}
+
+// 공고 상세는 한 번 받으면 다시 묻지 않는다. 받고 있는 중이면 그 요청을 같이 기다린다
+const details = new Map<string, Promise<JobPosting | null>>();
+const ready = new Map<string, { job: JobPosting; at: number }>();
+
+/**
+ * 이미 받아 둔 상세. 시트를 열자마자 본문을 바로 보여 줄 때 쓴다.
+ * 원문을 못 읽은 상세도 몇 분은 그대로 써서, 방금 실패한 읽기를 또 기다리게 하지 않는다
+ */
+export function readyDetail(id: string): JobPosting | null {
+  const r = ready.get(id);
+  if (!r) return null;
+  return r.job.hasDetail || Date.now() - r.at < 3 * 60_000 ? r.job : null;
+}
+
+/** 누르기 전에 상세를 미리 받아 둔다. 원문 서버를 한꺼번에 깨우지 않게 몇 개씩 차례로 */
+export async function prefetchDetails(ids: string[], at = 2) {
+  const queue = ids.filter((id) => !details.has(id));
+  const worker = async () => {
+    for (let id = queue.shift(); id; id = queue.shift()) await jobDetail(id);
+  };
+  await Promise.all(Array.from({ length: at }, worker));
+}
+
+async function readDetail(id: string, budgetMs: number): Promise<JobPosting | null> {
   const until = Date.now() + budgetMs;
   const first = await detailOnce(id, budgetMs);
   if (first?.hasDetail) return first;
@@ -105,6 +141,13 @@ function recommendCached(interest: JobInterest, fresh = false): Promise<ScoredJo
 const goalKey = (goals: Goal[]) => goals.map((g) => g.posting?.url ?? `${g.company}|${g.role}`).join('\n');
 
 /** 나에게 맞는 공고 목록 */
+/** 앱을 열 때 맞는 공고를 미리 받아 둔다. 오늘 화면과 알림 확인이 이 결과를 같이 쓴다 */
+export function warmJobs(profile: Profile, goals: Goal[]): Promise<unknown> {
+  const interest = jobInterest(profile, goals);
+  if (!hasInterest(interest)) return Promise.resolve();
+  return recommendCached(interest).catch(() => undefined);
+}
+
 export function useRecommended(profile: Profile, goals: Goal[]) {
   const interest = jobInterest(profile, goals);
   const key = JSON.stringify(interest);
