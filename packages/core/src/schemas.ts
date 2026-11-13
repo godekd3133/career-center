@@ -316,6 +316,8 @@ export const FormQuestions = z.object({
         question: z.string().describe('양식에 적힌 문항을 그대로. 문항 번호와 글자 수 안내는 빼고'),
         limit: z.number().describe('글자 수 제한. 양식에 없으면 0'),
         unit: z.enum(['withSpaces', 'withoutSpaces']).describe('"공백 제외"라고 적혀 있으면 withoutSpaces, 그 밖에는 withSpaces'),
+        min: z.number().describe('최소 글자 수. "최소 300자"처럼 적혀 있을 때만, 없으면 0'),
+        limitText: z.string().describe('양식에 적힌 글자 수 안내를 그대로 (예: "1000 bytes", "최소 300자, 최대 700자"). 없으면 빈 문자열'),
       }),
     )
     .describe('양식에 나온 순서대로. 이름, 연락처, 학력 같은 인적 사항 칸은 빼고 글로 답하는 문항만'),

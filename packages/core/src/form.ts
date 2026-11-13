@@ -11,6 +11,10 @@ export interface FormQuestionInput {
   /** 글자 수 제한. 없으면 0 */
   limit: number;
   unit: CharUnit;
+  /** 최소 글자 수. 없으면 0 (예전 기록에는 없다) */
+  min?: number;
+  /** 양식에 적힌 글자 수 안내 그대로 (예: "1000 bytes", "최소 300자, 최대 700자"). 바이트를 글자로 바꿨는지 보여 주려고 둔다 */
+  limitText?: string;
 }
 
 export interface FormRewriteItem extends FormQuestionInput {
@@ -20,6 +24,8 @@ export interface FormRewriteItem extends FormQuestionInput {
   usedFacts: string[];
   /** 자료가 모자라 더 알려 주면 좋은 것. 충분하면 빈 문자열 */
   missing: string;
+  /** AI가 이 답을 쓴 때. 내가 고쳐도 바뀌지 않는다 (예전 기록에는 없다) */
+  writtenAt?: string;
 }
 
 /** 목표에 저장하는 양식 맞춤 결과 */
@@ -33,6 +39,14 @@ export function countChars(text: string): { withSpaces: number; withoutSpaces: n
   const chars = [...text.replace(/\r\n/g, '\n')];
   return { withSpaces: chars.length, withoutSpaces: chars.filter((c) => !/\s/.test(c)).length };
 }
+
+/** 한글처럼 ASCII가 아닌 글자는 2바이트, 영문, 숫자, 공백은 1바이트로 센다 (국내 채용 사이트 대부분의 셈법) */
+export function countBytes(text: string): number {
+  return [...text.replace(/\r\n/g, '\n')].reduce((n, c) => n + (c.charCodeAt(0) < 128 ? 1 : 2), 0);
+}
+
+/** 양식 안내가 바이트로 적혀 있는지 */
+export const isByteLimit = (limitText = '') => /byte|바이트/i.test(limitText);
 
 export function charCount(text: string, unit: CharUnit): number {
   return countChars(text)[unit];
