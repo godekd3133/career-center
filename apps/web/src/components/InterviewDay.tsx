@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
 import { useRef, useState } from 'react';
-import { FINAL_ROUND, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound } from '@cc/core';
+import { FINAL_ROUND, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -10,6 +10,7 @@ import { Coach } from './Character.tsx';
 import { InlineWaiting } from './Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import { RetroCta } from '../pages/retro/RetroCta.tsx';
+import { FormatPick, FormatStrategyCard } from './StageCheck.tsx';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
@@ -49,6 +50,15 @@ export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Par
           <input type="time" value={goal.interviewTime ?? ''} onChange={(e) => update({ interviewTime: e.target.value })} />
         </label>
       </div>
+      {goal.interviewTbd && !goal.interviewDate && <p className="small muted">{goal.interviewRound ?? '면접'} 날짜가 아직 안 나왔어요. 정해지면 위에 넣어 주세요. 며칠마다 여쭤볼게요.</p>}
+      {/* 다음 면접의 종류: 종류마다 보는 것이 달라서 준비법을 따로 알려 준다 */}
+      {(goal.interviewDate || goal.interviewTbd) && (
+        <section className="day-sec">
+          <h3>{goal.interviewRound ? `${withJosa(goal.interviewRound, '은', '는')} 어떤 방식인가요?` : '어떤 방식의 면접인가요?'}</h3>
+          <FormatPick value={goal.interviewFormat} onChange={(f) => update({ interviewFormat: f })} />
+          {goal.interviewFormat && <FormatStrategyCard format={goal.interviewFormat} />}
+        </section>
+      )}
       {sections}
     </>
   );

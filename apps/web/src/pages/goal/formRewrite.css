@@ -17,3 +17,7 @@
 .fr-unit { font-weight: 800; }
 .fr-missing { background: var(--surface); border-radius: 12px; padding: 8px 10px; margin: 2px 0 0; }
 .fr-actions { flex-wrap: wrap; gap: 8px; }
+.fr-limit { display: inline-flex; align-items: center; gap: 6px; }
+.fr-limit-note { margin: 2px 0 0; }
+.fr-answer { resize: vertical; overflow: hidden; min-height: 120px; }
+.fr-refill { display: flex; margin-top: 8px; }

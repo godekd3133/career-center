@@ -10,8 +10,11 @@ type DiscoveryArgs = Omit<Parameters<typeof api.discovery>[0], 'messages'>;
 const KEEP_MS = 30 * 60 * 1000;
 const opening = new Map<string, { at: number; turn: Promise<DiscoveryTurn> }>();
 
-/** 대화로 경험 찾기에 넘기는 내 정보. 면접 연습에서 왔으면 그 공고를 함께 넘긴다 */
-export function useDiscoveryArgs(forDocGoalId?: string): DiscoveryArgs {
+/**
+ * 대화로 경험 찾기에 넘기는 내 정보. 면접 연습에서 왔으면 그 공고를 함께 넘긴다.
+ * focus: 양식 맞춤 쓰기에서 모자란 문항 때문에 왔으면 그 문항과 모자란 것. 그 경험부터 묻게 맨 앞에 둔다
+ */
+export function useDiscoveryArgs(forDocGoalId?: string, focus?: string): DiscoveryArgs {
   const [settings] = useSettings();
   const j = useJourney();
   const docGoal = forDocGoalId ? j.goals.find((g) => g.id === forDocGoalId) : undefined;
@@ -20,7 +23,7 @@ export function useDiscoveryArgs(forDocGoalId?: string): DiscoveryArgs {
     provider: settings.provider,
     profileDigest: digestProfile({ ...j.profile, resumeText: j.profile.resumeText.slice(0, 3000), portfolioText: '' }),
     existingTitles: j.cards.map((c) => c.title),
-    goalHint: [hintGoal ? `${hintGoal.company} ${hintGoal.role}` : '', docGoal?.docReadiness?.missing.length ? `서류에 더 채울 내용: ${docGoal.docReadiness.missing.join(', ')}` : '']
+    goalHint: [focus ? `지금은 이 자소서 문항에 쓸 경험을 찾고 있어요. 이것부터 물어 주세요: ${focus}` : '', hintGoal ? `${hintGoal.company} ${hintGoal.role}` : '', docGoal?.docReadiness?.missing.length ? `서류에 더 채울 내용: ${docGoal.docReadiness.missing.join(', ')}` : '']
       .filter(Boolean)
       .join(' / ')
       .slice(0, 400),

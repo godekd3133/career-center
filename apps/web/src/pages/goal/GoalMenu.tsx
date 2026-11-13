@@ -1,4 +1,4 @@
-import { Archive, FilePenLine, MoreHorizontal, Trash2 } from 'lucide-react';
+import { Archive, FilePenLine, MoreHorizontal, Trash2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Goal } from '@cc/core';
 import { toast } from '../../lib/celebrate.ts';
@@ -7,7 +7,7 @@ import { Dialog, DialogCloseButton } from '../../components/Dialog.tsx';
 import { go } from '../../lib/router.ts';
 import { cancelPrep } from '../../lib/goalPrep.ts';
 
-/** 목표 메뉴: 양식에 맞춰 쓰기, 보관하기, 지우기 */
+/** 목표 메뉴: 양식에 맞춰 쓰기, 공고에 맞춰 고치기, 보관하기, 지우기 */
 export function GoalMenu({ goal }: { goal: Goal }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -50,6 +50,15 @@ export function GoalMenu({ goal }: { goal: Goal }) {
             }}
           >
             <FilePenLine size={17} /> 양식에 맞춰 쓰기
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              go(`goal/${goal.id}/tailor`);
+            }}
+          >
+            <WandSparkles size={17} /> 공고에 맞춰 고치기
           </button>
           <button role="menuitem" onClick={archive}>
             <Archive size={17} /> {goal.archivedAt ? '보관 풀기' : '보관하기'}

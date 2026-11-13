@@ -10,6 +10,7 @@ import { GoalSchedule, NotifyNudge } from '../components/GoalSchedule.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 import { GoalMenu } from './goal/GoalMenu.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
+import { TailorPage } from './goal/Tailor.tsx';
 import { PostingPage } from './goal/PostingPage.tsx';
 import { ResearchStage } from './goal/ResearchStage.tsx';
 import { CompareStage } from './goal/CompareStage.tsx';
@@ -66,6 +67,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
   // 양식에 맞춰 쓰기는 목표 안의 따로 된 화면이다 (#/goal/<id>/form)
   if (stage === 'form') return <FormRewritePage goal={goal} update={updateGoal} />;
+  // 공고에 맞춰 고치기도 따로 된 화면이다 (#/goal/<id>/tailor)
+  if (stage === 'tailor') return <TailorPage goal={goal} update={updateGoal} />;
   // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)
   if (stage === 'posting') return <PostingPage goal={goal} onPosting={(postingText) => updateGoal({ postingText })} />;
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;

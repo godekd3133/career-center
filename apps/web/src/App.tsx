@@ -16,6 +16,7 @@ import { autoPickProvider } from './lib/ai.ts';
 import { LevelUp, Toaster } from './components/Overlays.tsx';
 import { EnergyChip, TiredSheet } from './components/Energy.tsx';
 import { useHomeWidget } from './lib/widget.ts';
+import { StageCheckHost } from './components/StageCheck.tsx';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
 
 // 첫 화면(오늘, 시작)만 먼저 받고, 나머지 화면은 열 때 받는다.
@@ -188,7 +189,7 @@ export function App() {
       body =
         params[0] === 'cards' ? <CardsPage /> :
         params[0] === 'resume' ? <ResumeDesignPage /> :
-        params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} /> :
+        params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
         params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :
@@ -242,6 +243,8 @@ export function App() {
           </a>
         </header>
       )}
+      {/* 날짜가 지났는데 소식이 없는 목표에 서류 냈는지, 결과, 면접 날짜를 묻는다 */}
+      {!inRoom && !fresh && page !== 'legal' && <StageCheckHost />}
       <main className="main">
         <div key={`${page}/${params[0] ?? ''}`} className="route">
           <RouteBoundary>
