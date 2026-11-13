@@ -1,0 +1,76 @@
+/* ── 햄스터 상점 (해바라기씨로 꾸미기 아이템 사기) ── */
+.shop { display: flex; flex-direction: column; gap: 12px; padding-bottom: 96px; }
+.shop h3 { margin: 12px 0 0; }
+.shop > .muted.small { margin: -6px 0 0; }
+.seed-icon { flex: none; vertical-align: -3px; }
+
+.seed-wallet { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 14px 16px; border-radius: 22px; background: #fff4d6; box-shadow: var(--shadow); }
+html.dark .seed-wallet { background: #3a3122; }
+.seed-wallet-main { display: flex; align-items: center; gap: 12px; }
+.seed-wallet-main > div { display: flex; flex-direction: column; }
+.seed-wallet-icon { display: grid; place-items: center; width: 48px; height: 48px; border-radius: 50%; background: #ffd75e; box-shadow: 0 3px 0 #e0a92a; animation: seed-bob 3.2s ease-in-out infinite; }
+.seed-count { font-size: 1.5rem; font-weight: 900; font-variant-numeric: tabular-nums; }
+.seed-wallet .link-btn { display: inline-flex; align-items: center; gap: 2px; }
+.seed-wallet .flip { transform: rotate(180deg); }
+.seed-how { width: 100%; margin: 4px 0 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 4px 16px; animation: popIn 0.25s ease-out; }
+.seed-how li { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px dashed rgba(0, 0, 0, 0.1); }
+@keyframes seed-bob { 0%, 100% { transform: translateY(0) rotate(-6deg); } 50% { transform: translateY(-3px) rotate(6deg); } }
+
+.shop-season { padding: 16px; border-radius: 24px; box-shadow: var(--shadow); }
+.shop-season--spring { background: #ffe8ef; }
+.shop-season--summer { background: #dff3ff; }
+.shop-season--autumn { background: #ffe9d6; }
+.shop-season--winter { background: #e6ecff; }
+html.dark .shop-season { background: var(--surface); }
+.shop-season-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; margin-bottom: 12px; }
+.shop-season-head h3 { margin: 6px 0 0; }
+.shop-left { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.8); font-weight: 800; white-space: nowrap; }
+html.dark .shop-left { background: rgba(0, 0, 0, 0.25); }
+
+.shop-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+@media (min-width: 640px) { .shop-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.shop-item { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 12px 6px 10px; border: 2px solid transparent; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); font: inherit; color: var(--ink); text-align: center; cursor: pointer; transition: transform 0.18s cubic-bezier(0.22, 1.2, 0.36, 1), border-color 0.18s; }
+.shop-item:hover { transform: translateY(-3px); }
+.shop-item:hover .item-img img { animation: shop-wiggle 0.6s ease-in-out; }
+.shop-item:active { transform: scale(0.96); }
+.shop-item.on { border-color: var(--primary); background: var(--primary-soft); }
+.shop-item.later .item-img img { filter: grayscale(0.9) opacity(0.45); }
+.shop-item.owned .item-img img { filter: none; }
+.shop-slot { position: absolute; top: 6px; left: 6px; padding: 1px 7px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 0.7rem; font-weight: 800; }
+.shop-price { display: inline-flex; align-items: center; gap: 3px; font-weight: 900; font-variant-numeric: tabular-nums; }
+.shop-have { color: var(--mint-dark); font-size: 0.8rem; }
+@keyframes shop-wiggle { 0%, 100% { transform: rotate(0); } 30% { transform: rotate(-8deg) scale(1.06); } 60% { transform: rotate(6deg) scale(1.06); } }
+
+/* 고른 아이템을 사는 막대: 화면 아래에 붙는다 */
+.shop-bar { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; display: flex; align-items: center; gap: 12px; padding: 12px 12px 12px 18px; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow-lg); animation: shop-bar-in 0.32s cubic-bezier(0.22, 1.2, 0.36, 1); }
+.shop-bar-text { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.shop-bar .btn { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+@keyframes shop-bar-in { from { transform: translateY(24px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* 꾸미기 화면 위쪽의 씨앗 수 */
+.dress-seeds { display: inline-flex; align-items: center; gap: 4px; padding: 4px 12px; border-radius: 999px; background: #fff4d6; color: var(--ink); font-weight: 900; text-decoration: none; box-shadow: var(--shadow); font-variant-numeric: tabular-nums; }
+html.dark .dress-seeds { background: #3a3122; }
+.dress-try { position: absolute; top: 12px; left: 12px; padding: 4px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.92); font-size: 0.8rem; font-weight: 800; box-shadow: var(--shadow); animation: shop-bar-in 0.25s ease-out; }
+html.dark .dress-try { background: var(--surface); }
+
+@media (prefers-reduced-motion: reduce) {
+  .seed-wallet-icon, .shop-item:hover .item-img img, .shop-bar, .dress-try { animation: none; }
+  .shop-item { transition: none; }
+}
+.dress-head { align-items: center; justify-content: space-between; flex-wrap: nowrap; gap: 10px; }
+.dress-head p { margin: 0; }
+.dress-seeds { border: 0; font: inherit; cursor: pointer; flex: none; }
+.seed-btn { display: inline-flex; align-items: center; gap: 4px; font-variant-numeric: tabular-nums; }
+.seed-btn + .dress-btn { margin-left: 8px; }
+
+/* 상점 아이템을 햄스터에 입힐 자리 (기본 자리는 styles.css의 .wear-슬롯) */
+.wear-crown { top: -6%; left: 31%; width: 38%; }
+.wear-bunnyband { top: -16%; left: 24%; width: 52%; }
+.wear-strawhat { top: -6%; left: 13%; width: 74%; }
+.wear-pumpkinhat { top: -7%; left: 19%; width: 62%; }
+.wear-santahat { top: -10%; left: 17%; width: 66%; }
+.wear-earmuffs { top: 6%; left: 10%; width: 80%; }
+.wear-cherrypin { top: 2%; left: 54%; width: 28%; }
+.wear-bowtie { top: 48%; left: 36%; width: 28%; }
+.wear-checkscarf { top: 45%; left: 26%; width: 48%; }
+.wear-heartpin, .wear-acornpin, .wear-snowpin { top: 54%; left: 55%; width: 18%; }

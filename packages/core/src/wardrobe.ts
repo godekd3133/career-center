@@ -2,6 +2,7 @@ import type { Goal, Quest } from './journey.ts';
 import { localDay } from './date.ts';
 import type { InterviewSession, Profile } from './types.ts';
 import { deliveryCounts, fillersCount } from './speech.ts';
+import { SHOP_ITEMS } from './shop.ts';
 
 /**
  * 햄스터 꾸미기. 아이템은 실제 성장에서만 얻는다(접속이나 클릭만으로는 얻지 않는다).
@@ -93,6 +94,8 @@ export const WARDROBE: WardrobeItem[] = [
   { id: 'park', name: '산책 공원', slot: 'bg', how: '목표 회사를 정하면 받아요', story: '목표가 생겼어요. 바람 쐬며 천천히 가 봐요.', unlocked: (i) => i.goals.length >= 1 },
   { id: 'cafe', name: '단골 카페', slot: 'bg', how: '모의면접을 세 번 하면 받아요', story: '연습이 습관이 되고 있어요. 단골 카페가 생겼어요.', unlocked: (i) => finished(i).length >= 3 },
   { id: 'office', name: '면접 대기실', slot: 'bg', how: '면접 날짜를 정하면 받아요', story: '면접 날짜가 잡혔어요. 대기실에서 미리 마음을 가다듬어요.', unlocked: (i) => i.goals.some((g) => !!g.interviewDate) },
+  // 상점에서 해바라기씨로 사는 아이템 (shop.ts)
+  ...SHOP_ITEMS,
 ];
 
 export function unlockedItems(input: WardrobeInput): WardrobeItem[] {

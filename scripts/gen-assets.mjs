@@ -97,6 +97,31 @@ const ITEMS = {
   certframe: 'a small wooden picture frame holding a certificate with a gold seal, upright',
   mic: 'a small handheld microphone, upright',
   badge: 'a small round enamel pin badge with a star, front view',
+  // 상점 아이템 (해바라기씨로 사는 것). 상시
+  crown: 'a small cute golden crown with three rounded points and tiny pink gems, front view, sized to sit on top of a chibi head',
+  bunnyband: 'a white bunny ears headband with pink inner ears, front view, sized to sit on top of a chibi head',
+  sunglasses: 'a pair of cute rounded black sunglasses with a thin frame, front view',
+  bowtie: 'a small navy blue bow tie with white polka dots, front view',
+  heartpin: 'a small round enamel pin badge with a pink heart, front view',
+  balloon: 'a single round pastel purple balloon on a short string, upright',
+  book: 'a small closed hardcover book with a mint cover and a bookmark ribbon, upright, seen slightly from the front',
+  // 봄
+  cherrypin: 'a cluster of three pink cherry blossom flowers with two small green leaves as a hair clip, front view',
+  tulip: 'a single yellow tulip flower with a green stem and leaf, upright',
+  // 여름
+  strawhat: 'a small straw sun hat with a red ribbon band, front view, sized to sit on top of a chibi head',
+  watermelon: 'a single triangular slice of watermelon with black seeds, upright',
+  icecream: 'a small ice cream cone with one pink strawberry scoop, upright',
+  // 가을
+  pumpkinhat: 'a small orange pumpkin shaped knit beanie with a tiny green stem on top, front view, sized to sit on top of a chibi head',
+  maple: 'a single red-orange maple leaf held by its stem, upright',
+  acornpin: 'a small round enamel pin badge shaped like a brown acorn, front view',
+  checkscarf: 'a short cozy red and beige plaid scarf wrapped as a collar, front view',
+  // 겨울
+  santahat: 'a small red santa hat with white fluffy trim and a white pompom flopping to one side, front view, sized to sit on top of a chibi head',
+  earmuffs: 'a pair of fluffy white earmuffs on a pink headband, front view, wide enough to cover two ears of a chibi head',
+  snowglobe: 'a small snow globe with a tiny pine tree inside on a wooden base, upright',
+  snowpin: 'a small round enamel pin badge with a white snowflake on light blue, front view',
 };
 for (const [id, desc] of Object.entries(ITEMS)) {
   jobs.push({
@@ -112,6 +137,11 @@ const BACKGROUNDS = {
   cafe: 'a warm cafe corner with a window, pendant lights, plants and a wooden counter',
   office: 'a bright modern interview waiting area with a sofa, a plant and large windows',
   park: 'a sunny park with soft green trees, a bench and a few clouds',
+  // 상점 시즌 배경
+  cherry: 'a spring path lined with pink cherry blossom trees, a few petals on the ground, a soft blue sky',
+  beach: 'a sunny summer beach with gentle blue sea, a striped parasol, a sand castle and a clear sky',
+  autumn: 'an autumn forest path with orange and red maple trees, fallen leaves on the ground and a wooden fence',
+  snow: 'a quiet snowy village evening with small houses with warm lit windows, snowy pine trees and snow on the ground',
 };
 for (const [id, desc] of Object.entries(BACKGROUNDS)) {
   jobs.push({
@@ -134,7 +164,7 @@ function run(cmd, argv, opts) {
 
 async function generate(job) {
   const target = join(OUT, job.out);
-  if (existsSync(target) && !force) return 'skip';
+  if ((existsSync(target) || existsSync(target.replace(/\.(png|jpg)$/, '.webp'))) && !force) return 'skip';
   const dir = mkdtempSync(join(tmpdir(), 'cc-asset-'));
   try {
     const argv = ['exec', '--skip-git-repo-check', '--ephemeral', '-s', 'workspace-write'];
@@ -158,7 +188,7 @@ async function generate(job) {
 const selected = jobs.filter((j) => !only || j.group === only);
 // 참고 이미지가 필요한 작업은 참고 이미지가 만들어진 뒤에 시작
 const pending = [...selected];
-const done = new Set(selected.filter((j) => existsSync(join(OUT, j.out)) && !force).map((j) => j.out));
+const done = new Set(selected.filter((j) => (existsSync(join(OUT, j.out)) || existsSync(join(OUT, j.out.replace(/\.(png|jpg)$/, '.webp')))) && !force).map((j) => j.out));
 let active = 0;
 let failed = 0;
 
