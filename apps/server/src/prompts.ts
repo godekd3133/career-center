@@ -363,6 +363,8 @@ ${args.text ? `\n[양식 글]\n${args.text.slice(0, 20000)}\n` : ''}
 - 문항은 양식에 적힌 문장 그대로 옮기세요. 고치거나 새 문항을 만들지 마세요.
 - 문항 앞 번호와 "(500자 이내)" 같은 글자 수 안내는 문항에서 빼고 limit에 숫자로 넣으세요. "1,000자"는 1000입니다.
 - "공백 제외"라고 적혀 있으면 unit을 withoutSpaces로, 그 밖에는 withSpaces로 하세요. 바이트(byte)로 적힌 제한은 2로 나눈 값을 글자 수로 넣으세요.
+- "최소 300자, 최대 700자"처럼 최소가 있으면 min에 넣고, 없으면 0으로 두세요.
+- limitText에는 양식에 적힌 글자 수 안내를 고치지 말고 그대로 옮기세요 (예: "1000 bytes", "최소 300자, 최대 700자"). 없으면 빈 문자열.
 - 이름, 연락처, 학력, 경력 연월 같은 인적 사항 칸과 서약, 동의 문구는 빼세요.
 - 하위 질문이 붙은 한 문항(예: "~을 쓰고, 그 과정에서 배운 점을 쓰시오")은 하나로 두세요.`;
 }
@@ -375,12 +377,12 @@ export function formRewritePrompt(args: {
   profileDigest: string;
   pastWriting: string;
   extraFacts: string;
-  questions: { question: string; limit: number; unit: 'withSpaces' | 'withoutSpaces' }[];
+  questions: { question: string; limit: number; unit: 'withSpaces' | 'withoutSpaces'; min?: number }[];
 }): string {
   return `지원자가 ${args.company || '지원하는 회사'}${args.role ? ` ${args.role}` : ''}에 낼 지원서 양식의 문항마다 답을 써 주세요. 지원자가 이미 가진 이력서, 자소서, 경험 기록을 이 양식에 맞게 다시 쓰는 일입니다.
 
 [문항]
-${args.questions.map((q, i) => `${i + 1}. ${q.question}${q.limit ? ` (${q.unit === 'withoutSpaces' ? '공백 제외' : '공백 포함'} ${q.limit}자 이내)` : ''}`).join('\n')}
+${args.questions.map((q, i) => `${i + 1}. ${q.question}${q.limit ? ` (${q.unit === 'withoutSpaces' ? '공백 제외' : '공백 포함'} ${q.min ? `${q.min}자 이상 ` : ''}${q.limit}자 이내)` : ''}`).join('\n')}
 
 ${args.traits ? `[회사가 찾는 모습] ${args.traits}\n` : ''}${args.postingText ? `[공고]\n${args.postingText.slice(0, 6000)}\n` : ''}
 [지원자 정보, 이력서, 경험 카드]
@@ -394,7 +396,8 @@ ${args.pastWriting ? `\n[지원자가 전에 쓴 자소서]\n${args.pastWriting.
 - 쓸 만한 자료가 없거나 모자라면 지어내지 말고, 있는 사실로만 짧게 쓰세요. 자료가 아예 없으면 text를 빈 문자열로 두세요. 그리고 missing에 "이 문항엔 ~한 경험이 더 필요해요"처럼 무엇을 더 알려 주면 되는지 한 문장으로 적으세요.
 - 글자 수 제한이 있으면 그 단위(공백 포함 또는 공백 제외)로 제한의 85~95%를 목표로 하되 절대 넘기지 마세요. 자료가 모자라면 짧아도 됩니다. 제한이 없으면 600자 안팎.
 - 문항끼리 같은 문장이나 같은 문단을 되풀이하지 마세요. 같은 경험을 두 문항에 써야 하면 서로 다른 면을 쓰세요.
-- 모든 문장은 "~습니다"체로 쓰세요. 상투적인 첫 문장("저는 어려서부터")과 회사 칭찬만 늘어놓는 문장은 피하세요.
+- 최소 글자 수가 있는 문항은 자료가 허락하는 한 최소를 넘기세요. 사실이 모자라 못 넘기면 지어내지 말고 missing에 무엇이 더 필요한지 적으세요.
+- text는 "~습니다"체로 쓰세요. missing은 지원자에게 하는 말이라 "~이 더 필요해요", "~을 알려 주세요"처럼 "~해요"체로 쓰세요. 상투적인 첫 문장("저는 어려서부터")과 회사 칭찬만 늘어놓는 문장은 피하세요.
 - usedFacts에는 답에 실제로 쓴 경험 카드 제목이나 이력서 항목 이름을 자료에 적힌 그대로 넣으세요.
 - 이 앱의 과제나 연습을 했다는 말은 쓰지 마세요.`;
 }
