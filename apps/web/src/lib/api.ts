@@ -23,6 +23,7 @@ import type {
   RetroReport,
 } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
+import type { CompanyReport } from './company.ts';
 
 
 /** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
@@ -117,6 +118,9 @@ export const api = {
     return res.json();
   },
   /** 그림으로 올린 채용공고를 AI가 글로 옮긴다 */
+  /** 회사 정보를 AI가 풀어 쓴 보고서. 자료는 서버가 회사 이름으로 다시 모은다 */
+  companyReport: (args: { provider: ProviderId; name: string; pick?: string; location: string; role: string }, signal?: AbortSignal) =>
+    post<CompanyReport>('/api/company/report', args, signal),
   postingImage: (provider: ProviderId, company: string, role: string, images: string[], signal?: AbortSignal) =>
     post<PostingFromImage>('/api/posting-image', { provider, company, role, images: images.slice(0, 6) }, signal),
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal) =>

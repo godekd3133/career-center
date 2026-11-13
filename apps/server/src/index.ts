@@ -19,6 +19,7 @@ import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speec
 import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
+import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
@@ -154,6 +155,7 @@ app.get('/api/sync/:id', rateLimit('syncRead', LIMITS.syncRead));
 app.put('/api/sync/:id', rateLimit('syncWrite', LIMITS.syncWrite));
 app.use('/api/push', rateLimit('push', LIMITS.push));
 app.use('/api/company', rateLimit('company', LIMITS.company));
+app.use('/api/company/report', rateLimit('ai', LIMITS.ai));
 
 // 프롬프트에 들어가는 질문, 말하기 지표, 답변 기록. 필요한 필드만 길이를 정해 받는다
 const num = (max = 1e6) => z.number().finite().min(-max).max(max).default(0);
@@ -644,6 +646,19 @@ app.get('/api/jobs/original', async (req, res, next) => {
   }
 });
 // 공고 회사의 정보 (국민연금 가입 정보, 금융감독원 전자공시). 이름이 맞는 곳이 여러 곳이면 후보를 돌려주고, 고른 것(pick)으로 다시 묻는다
+// 회사 보고서: 회사 정보(국민연금 가입 정보, 전자공시 재무)를 AI가 풀어 쓴다. 누를 때만 쓰고, 자료는 화면이 아니라 서버가 다시 모은다
+app.post(
+  '/api/company/report',
+  route(
+    z.object({ provider: ProviderIdSchema, name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional(), location: z.string().max(200).default(''), role: z.string().max(200).default('') }),
+    async (b, p) => {
+      const found = await lookupCompany(b.name, b.pick, b.location);
+      if (found.status !== 'found') throw new ProviderError('이 회사는 알아본 자료가 없어서 보고서를 쓸 수 없어요.', 404);
+      const report = await p.run({ kind: 'companyReport', system: SYSTEM_COMPANY_REPORT, prompt: companyReportPrompt(found.info, b.role), schema: CompanyReport, input: b });
+      return cleanCompanyReport(report, found.info);
+    },
+  ),
+);
 app.get('/api/company', async (req, res, next) => {
   try {
     const q = z.object({ name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional(), location: z.string().max(200).optional() }).parse(req.query);

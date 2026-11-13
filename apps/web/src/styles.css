@@ -1648,3 +1648,32 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .settings-ai { display: flex; align-items: center; gap: 14px; margin-bottom: 16px; }
 .settings-ai .grow { display: flex; flex-direction: column; gap: 2px; }
 @media (prefers-reduced-motion: reduce) { .ai-option, .ai-option.on .ai-option-check { transition: none; animation: none; } }
+
+/* 회사 정보: 이름, 직원 수 흐름 양 끝, 재무 한 줄 요약 */
+.co-info h3 .co-name { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: 0.84rem; font-weight: 700; }
+.co-trend figcaption { display: flex; align-items: center; gap: 6px; font-size: 0.92rem; }
+.co-rate { padding: 1px 8px; border-radius: 999px; font-size: 0.78rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.co-rate.up { background: var(--mint-soft); color: var(--mint-dark); }
+.co-rate.down { background: var(--pink-soft); color: var(--pink-ink); }
+.co-trend svg { height: 64px; }
+.co-trend-ends { display: flex; justify-content: space-between; gap: 8px; font-variant-numeric: tabular-nums; }
+.co-fin-wrap { display: flex; flex-direction: column; gap: 6px; }
+.co-fin-sum { font-weight: 700; font-size: 0.92rem; }
+.co-fin tbody td:last-child { font-weight: 800; color: var(--ink); }
+.co-fin tbody td.neg:last-child { color: var(--red); }
+/* AI 회사 보고서 */
+.co-report-btn { align-self: stretch; justify-content: center; gap: 6px; }
+.co-report { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: 16px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--primary-soft); animation: co-in 0.35s ease-out both; }
+.co-report h4 { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--primary); font-size: 0.95rem; }
+.co-report h5 { margin: 0 0 4px; font-size: 0.86rem; color: var(--muted); }
+.co-report p { margin: 0; line-height: 1.6; }
+.co-report-head { font-weight: 800; font-size: 1.02rem; line-height: 1.5; }
+.co-report-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
+.co-report-list li { position: relative; padding-left: 16px; line-height: 1.55; }
+.co-report-list li::before { content: ''; position: absolute; left: 2px; top: 0.6em; width: 7px; height: 7px; border-radius: 50%; }
+.co-report-list.good li::before { background: var(--mint); }
+.co-report-list.watch li::before { background: var(--sun-deep); }
+.co-report-ask { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
+.co-report-ask li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); line-height: 1.5; }
+.co-report-wait { display: flex; flex-direction: column; gap: 8px; }
+.co-report-err { color: var(--red); font-weight: 700; }

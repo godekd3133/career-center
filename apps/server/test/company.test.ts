@@ -146,6 +146,14 @@ test('회사 정보: 이름을 바꾼 회사는 같은 사업자의 새 사업�
   assert.equal(body.info.months.at(-1).ym, '2025-09');
 });
 
+test('회사 보고서: AI를 고르기 전이면 막고, 자료가 없는 회사면 AI에 묻지 않고 404', async () => {
+  const post = (body: object) => fetch(`${base}/api/company/report`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  assert.equal((await post({ provider: 'demo', name: '베이글코드' })).status, 403);
+  const none = await post({ provider: 'claude-subscription', name: '없는회사' });
+  assert.equal(none.status, 404);
+  assert.match(((await none.json()) as { error: string }).error, /보고서를 쓸 수 없어요/);
+});
+
 test('회사 정보: 다시 물으면 저장해 둔 답을 써서 바깥에 묻지 않는다', async () => {
   calls.length = 0;
   const { body } = await get(`/api/company?name=${encodeURIComponent('베이글코드')}`);

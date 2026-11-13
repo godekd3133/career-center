@@ -68,3 +68,44 @@ export function won(n: number): string {
 export const ymd = (s: string) => `${s.slice(0, 4)}년 ${Number(s.slice(4, 6))}월 ${Number(s.slice(6, 8))}일`;
 /** 2026-08 → 2026년 8월 */
 export const ym = (s: string) => `${s.slice(0, 4)}년 ${Number(s.slice(5, 7))}월`;
+
+/** AI 회사 보고서 (apps/server/src/company/report.ts 와 같은 모양) */
+export interface CompanyReport {
+  headline: string;
+  money: string;
+  people: string;
+  good: string[];
+  watch: string[];
+  ask: { question: string; why: string }[];
+}
+
+// 받은 보고서는 이 기기에 두고, 같은 회사를 다시 열면 바로 보여 준다 (최근 30곳)
+const REPORT_KEY = 'cc.companyReport.v1';
+type SavedReports = Record<string, { at: string; report: CompanyReport }>;
+const reportKey = (company: string, pick?: string) => `${company}\n${pick ?? ''}`;
+function readReports(): SavedReports {
+  try {
+    return JSON.parse(localStorage.getItem(REPORT_KEY) || '{}') as SavedReports;
+  } catch {
+    return {};
+  }
+}
+export function savedReport(company: string, pick?: string): { at: string; report: CompanyReport } | null {
+  return readReports()[reportKey(company, pick)] ?? null;
+}
+export function saveReport(company: string, pick: string | undefined, report: CompanyReport): void {
+  const all = { ...readReports(), [reportKey(company, pick)]: { at: new Date().toISOString(), report } };
+  const kept = Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 30);
+  try {
+    localStorage.setItem(REPORT_KEY, JSON.stringify(Object.fromEntries(kept)));
+  } catch {
+    // 저장 공간이 차도 보고서는 화면에 보여 준다
+  }
+}
+
+/** 처음 해와 마지막 해 사이 변화율 ("+74%") */
+export function change(from: number | null, to: number | null): string | null {
+  if (from === null || to === null || from <= 0) return null;
+  const p = Math.round(((to - from) / from) * 100);
+  return `${p > 0 ? '+' : ''}${p}%`;
+}
