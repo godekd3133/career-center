@@ -1,7 +1,7 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
-import { hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
+import { rehearsalGoal, hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
@@ -10,12 +10,14 @@ import { bgSrc, Character, DEFAULT_AVATAR, itemSrc } from '../components/Charact
 import { Gift } from 'lucide-react';
 import { Dialog } from '../components/Dialog.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
+import { EveNotice } from '../components/Energy.tsx';
 import { useCelebrationFree } from '../components/Overlays.tsx';
 import type { WardrobeItem } from '@cc/core';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { XpGauge } from '../components/XpGauge.tsx';
 import { SceneFx } from '../components/SceneFx.tsx';
 import { SeedIcon } from '../components/Shop.tsx';
+import '../rehearsal.css';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -132,6 +134,9 @@ export function TodayPage() {
   }
   // 아직 소리 내서 연습한 적이 없으면, 원할 때 해 볼 수 있게 1분 말하기를 뒤쪽에 둔다 (첫 실행에는 묻지 않는다)
   if (!j.sessions.length && !tasks.some((t) => t.href === '#/start/warmup')) tasks.push({ kind: 'daily', title: '1분 말하기 습관 재 보기', detail: 'AI 없이 바로 재 드려요. 녹음은 저장하지 않아요.', href: '#/start/warmup' });
+  // 내일 면접이면 맨 위 30분 연습 버튼이 그 일을 맡는다. 같은 할 일이 두 번 보이지 않게 목록에서는 뺀다
+  const rehearsal = rehearsalGoal(j.goals);
+  if (rehearsal) tasks.splice(0, tasks.length, ...tasks.filter((t) => t.href !== `#/goal/${rehearsal.id}/rehearsal`));
   const [main, ...rest] = tasks;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것
@@ -148,8 +153,21 @@ export function TodayPage() {
     j.setAvatar({ ...avatar, seen: [...seen, gift.id], equip: wear ? { ...j.equip, [gift.slot]: gift.id } : j.equip });
   };
 
+  // 면접이 내일이면 맨 위에 그 회사 30분 연습 버튼 하나 (아래 할 일 목록에는 같은 일을 다시 넣지 않았다)
+  const soon = rehearsal;
+
   return (
     <div className="today">
+      {soon && (
+        <a className="today-rehearsal" href={`#/goal/${soon.id}/rehearsal`}>
+          <Mic size={22} />
+          <span>
+            <strong>{soon.company} 면접 연습</strong>
+            <span className="small">내일 면접이에요. 30분이면 끝나요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
+      )}
       {gift && giftFree && <GiftModal item={gift} onWear={() => openGift(true)} onLater={() => openGift(false)} />}
       <section className="stage-scene has-bg" aria-label="내 햄스터" style={{ ['--stage-bg' as string]: `url(${bgSrc(j.equip.bg ?? 'room')})` }}>
         <SceneFx bg={j.equip.bg ?? 'room'} />
@@ -198,6 +216,7 @@ export function TodayPage() {
         <WeekRow />
         {grew && <p className="grew-line">{firstDay ? '시작한 첫날부터 자랐어요. 이 기세로 하나만 더 해 봐요!' : '어제보다 자랐어요. 이 기세로 하나만 더 해 봐요!'}</p>}
         <DemoNote />
+        <EveNotice />
 
         {rest.length > 0 && (
           <section>

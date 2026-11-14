@@ -1,4 +1,4 @@
-import type { CompanyInsight } from '@cc/core';
+import { cleanCompanySummary, pastQuestionNote, type CompanyInsight } from '@cc/core';
 
 /**
  * 회사 조사 결과. 근거가 확인된 항목에만 "OO 맞춤"을 붙이고,
@@ -8,7 +8,7 @@ export function InsightView({ insight, company, compact = false }: { insight: Co
   const grounded = insight.talentTraits.filter((t) => t.verified);
   return (
     <div className="insight">
-      <p>{insight.companySummary}</p>
+      {cleanCompanySummary(insight.companySummary) && <p>{cleanCompanySummary(insight.companySummary)}</p>}
       <h3>이번 면접에서 보여줄 모습</h3>
       <ul className="traits">
         {insight.talentTraits.map((t) => (
@@ -39,11 +39,15 @@ export function InsightView({ insight, company, compact = false }: { insight: Co
             <>
               <h3>실제로 나왔던 질문</h3>
               <ul className="list">
-                {insight.pastQuestions.map((q) => (
-                  <li key={q.question}>
-                    {q.question} <span className="muted small">({q.source})</span>
-                  </li>
-                ))}
+                {insight.pastQuestions.map((q) => {
+                  const note = pastQuestionNote(q);
+                  return (
+                    <li key={q.question}>
+                      {q.question}
+                      {note && <div className="muted small">{note}</div>}
+                    </li>
+                  );
+                })}
               </ul>
             </>
           )}

@@ -25,7 +25,8 @@ export function useBusy() {
     try {
       await fn(mine.signal);
     } catch (e) {
-      if ((e as Error).name !== 'AbortError' && !mine.signal.aborted) setError((e as Error).message);
+      // 이번 주 AI 몫을 다 쓴 것(RestError)은 따로 뜨는 창이 안내하므로 오류로 보여 주지 않는다
+      if ((e as Error).name !== 'AbortError' && (e as Error).name !== 'RestError' && !mine.signal.aborted) setError((e as Error).message);
     } finally {
       if (ctrl.current === mine) setBusy(false);
     }

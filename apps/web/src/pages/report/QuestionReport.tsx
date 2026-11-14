@@ -100,6 +100,13 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
             <span>적합도 {fb.fitScore}</span>
           </div>
           <p>{fb.summary}</p>
+          {fb.improvements[0] && (
+            <p className="fb-top">
+              <strong>먼저 고칠 것</strong> {fb.improvements[0]}
+            </p>
+          )}
+          <details className="fb-more">
+          <summary>이 답변 평가 더 보기</summary>
           <div className="star">
             <span className={fb.structure.hasSituation ? 'on' : ''}>상황</span>
             <span className={fb.structure.hasAction ? 'on' : ''}>행동</span>
@@ -162,7 +169,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
               </ul>
             </div>
             <div>
-              <h4>보강할 점</h4>
+              <h4>더 채우면 좋은 점</h4>
               <ol>
                 {fb.improvements.map((x) => (
                   <li key={x}>{x}</li>
@@ -189,6 +196,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
             <p className="muted small">내가 쓴 말은 살리고 순서만 바꿨어요. 외우지 말고 흐름만 기억해 주세요.</p>
             <p className="improved">{fb.improvedAnswer}</p>
           </details>
+          </details>
         </div>
       )}
       {retrying ? (
@@ -213,7 +221,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
   );
 }
 
-function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
+export function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
   // 둘 다 말로 답했을 때만 말하기 지표를 견주고, 둘 다 글로 답했으면 글에서도 보이는 습관을 견준다
   const spoken = !before.typed && !after.typed;
   const rows: [string, number | string, number | string, boolean | null][] = spoken
@@ -290,7 +298,7 @@ function AnswerChanges({ diff }: { diff: AnswerDiff }) {
   );
 }
 
-function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: InterviewSession; onDone: (r: AnswerRecord | null) => void }) {
+export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; session: InterviewSession; onDone: (r: AnswerRecord | null) => void }) {
   const [profile] = useProfile();
   const [settings] = useSettings();
   const [live, setLive] = useState<RecorderUpdate | null>(null);

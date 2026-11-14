@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
-import { useRef, useState } from 'react';
-import { FINAL_ROUND, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, warmupQuestions, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
+import { useEffect, useRef, useState } from 'react';
+import { FINAL_ROUND, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, recentInterviewFor, warmupQuestions, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -14,8 +14,12 @@ import { FormatPick, FormatStrategyCard } from './StageCheck.tsx';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
-/** 목표 ⑤ 면접 보기: 날짜, 전날 핵심 카드, 역질문, 실제 면접 복기와 결과 */
-export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+/**
+ * 목표 ⑤ 면접 보기: 날짜, 전날 핵심 카드, 역질문, 실제 면접 복기와 결과.
+ * start="debrief"면 면접 날 저녁 알림으로 들어온 것이라 받은 질문 적기를 바로 연다
+ */
+export function InterviewDay({ goal, update, start }: { goal: Goal; update: (patch: Partial<Goal>) => void; start?: string }) {
+  const quick = start === 'debrief';
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const after = dday !== null && dday < 0;
   const debriefs = goal.debriefs ?? [];
@@ -31,12 +35,12 @@ export function InterviewDay({ goal, update }: { goal: Goal; update: (patch: Par
       <ReverseQuestionsView goal={goal} update={update} />
     </section>,
     <section key="debrief" className="day-sec">
-      <DebriefView goal={goal} update={update} />
+      <DebriefView goal={goal} update={update} quick={quick} />
     </section>,
   ];
   // 면접이 지났거나 복기가 있으면 복기를 먼저, D-day 표는 면접 전에만
   if (after) sections.shift();
-  if (after || debriefs.length) sections.unshift(sections.pop()!);
+  if (after || debriefs.length || quick) sections.unshift(sections.pop()!);
 
   return (
     <>
@@ -258,12 +262,25 @@ const isFinalPass = (d: Debrief) => d.outcome === 'pass' && (d.final || d.round 
 
 const emptyDebrief = (): Debrief => ({ id: uid(), date: localDay(), round: '1차 면접', questions: [], outcome: 'waiting', note: '' });
 
-function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (patch: Partial<Goal>) => void; quick?: boolean }) {
   const [settings] = useSettings();
   // 쓰던 복기는 이 기기에 초안으로 남겨 둔다 (다른 화면에 다녀오거나 새로고침해도 이어서 쓴다)
   const draftKey = `cc.draft.debrief.${goal.id}`;
   const saved = readDraft(draftKey);
-  const [draft, setDraftState] = useState<Debrief | null>(saved?.draft ?? null);
+  // 복기 알림으로 들어왔고 그 면접의 복기가 아직 없으면, 날짜와 전형을 채운 빈 복기를 바로 연다
+  const [draft, setDraftState] = useState<Debrief | null>(() => {
+    if (saved?.draft) return saved.draft;
+    if (!quick) return null;
+    const recent = recentInterviewFor(goal);
+    if ((goal.debriefs ?? []).some((d) => d.date >= recent.date)) return null;
+    return { ...emptyDebrief(), ...recent };
+  });
+  const linesRef = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!quick || !linesRef.current) return;
+    linesRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    linesRef.current.focus({ preventScroll: true });
+  }, [quick]);
   const [lines, setLinesState] = useState(saved?.lines ?? '');
   // 한 번의 입력에서 setLines와 setDraft를 잇달아 불러도 둘 다 최신 값으로 남게 ref로 들고 있는다
   const latest = useRef({ draft, lines });
@@ -316,8 +333,22 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
   if (draft)
     return (
       <div className="debrief-form">
-        <h3>면접 복기하기</h3>
-        <p className="muted small">기억이 생생할 때 받은 질문을 적어 두면, 다음 면접에서 똑같이 아쉬워하지 않아요.</p>
+        <h3>받은 질문 적어 두기</h3>
+        <p className="muted small">결과 나오기 전에 받은 질문만 적어 두면 돼요. 나머지는 안 써도 괜찮아요.</p>
+        <label className="small">
+          받은 질문을 한 줄에 하나씩 적어 주세요
+          <textarea
+            ref={linesRef}
+            rows={4}
+            value={lines}
+            placeholder={'자기소개 해 주세요\n왜 우리 회사인가요?'}
+            onChange={(e) => {
+              setLines(e.target.value);
+              const texts = e.target.value.split('\n').map((t) => t.trim()).filter(Boolean);
+              setDraft({ ...draft, questions: texts.map((text) => draft.questions.find((q) => q.text === text) ?? { text, felt: 'good' }) });
+            }}
+          />
+        </label>
         <div className="grid2">
           <label className="small">
             어떤 전형이었나요?
@@ -332,22 +363,9 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
             <input type="date" value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
           </label>
         </div>
-        <label className="small">
-          받은 질문을 한 줄에 하나씩 적어 주세요
-          <textarea
-            rows={4}
-            value={lines}
-            placeholder={'자기소개 해 주세요\n왜 우리 회사인가요?'}
-            onChange={(e) => {
-              setLines(e.target.value);
-              const texts = e.target.value.split('\n').map((t) => t.trim()).filter(Boolean);
-              setDraft({ ...draft, questions: texts.map((text) => draft.questions.find((q) => q.text === text) ?? { text, felt: 'good' }) });
-            }}
-          />
-        </label>
         {draft.questions.length > 0 && (
           <>
-            <p className="small">아쉬웠던 질문을 눌러 주세요. 다시 연습할 수 있게 모아 둘게요.</p>
+            <p className="small">아쉬웠던 질문이 있으면 눌러 두세요. 다시 연습할 수 있게 모아 둘게요.</p>
             <div className="chips">
               {draft.questions.map((q, i) => (
                 <button
@@ -368,7 +386,7 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
         </label>
         <div className="row">
           <button className="btn btn--primary btn--sm" disabled={!draft.questions.length} onClick={save}>
-            복기 저장하기
+            {quick ? '질문 저장하기' : '복기 저장하기'}
           </button>
           <button className="btn btn--ghost btn--sm" onClick={() => setDraft(null)}>
             나중에 하기
@@ -384,7 +402,7 @@ function DebriefView({ goal, update }: { goal: Goal; update: (patch: Partial<Goa
           <h3>면접 보고 왔어요</h3>
           <p className="muted small">받은 질문을 적어 두면 내 기출이 되고, 아쉬운 질문은 바로 다시 연습할 수 있어요.</p>
         </div>
-        <button className="btn btn--primary btn--sm" onClick={() => setDraft(emptyDebrief())}>
+        <button className="btn btn--primary btn--sm" onClick={() => setDraft({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>
           복기하기
         </button>
       </div>
@@ -491,6 +509,7 @@ const WHERE: Record<string, string> = {
   deep: '④ 면접 연습에서 "꼬리를 무는 면접관"으로',
   doc: '④ 면접 연습의 "자소서에서 나올 질문"에서',
   eve: '아래 핵심 카드와 역질문에서',
+  rehearsal: '',
   warmup: '',
 };
 
@@ -534,6 +553,11 @@ function DdayView({ goal }: { goal: Goal }) {
                 <div className="small muted">
                   {s.detail} {WHERE[s.action] && !s.done ? `${WHERE[s.action]} 할 수 있어요.` : ''}
                 </div>
+                {s.action === 'rehearsal' && plan.daysLeft === 1 && !s.done && (
+                  <a className="btn btn--primary btn--sm" href={`#/goal/${goal.id}/rehearsal`}>
+                    30분 연습 시작하기
+                  </a>
+                )}
                 {s.action === 'warmup' && plan.daysLeft === 0 && goal.research && (
                   <button className="btn btn--primary btn--sm" onClick={startWarmup}>
                     워밍업 시작하기

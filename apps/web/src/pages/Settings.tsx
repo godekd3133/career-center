@@ -5,7 +5,8 @@ import { ArrowLeft, ChevronRight, Zap } from 'lucide-react';
 import { exportAll, importAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { ANSWER_KIND, localDay, parseBackup, type AnswerKind } from '@cc/core';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 
@@ -305,6 +306,19 @@ function SyncSection() {
     window.addEventListener('cc-sync', on);
     return () => window.removeEventListener('cc-sync', on);
   }, []);
+  // 보관함 안내에서 켜고 넘어왔으면 코드를 보여 주며 이 칸으로 내려온다
+  const sectionRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    try {
+      if (!sessionStorage.getItem(SYNC_FOCUS_KEY)) return;
+      sessionStorage.removeItem(SYNC_FOCUS_KEY);
+    } catch {
+      return;
+    }
+    setReveal(true);
+    const t = window.setTimeout(() => sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 120);
+    return () => window.clearTimeout(t);
+  }, []);
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     setMsg('');
@@ -317,7 +331,7 @@ function SyncSection() {
     }
   };
   return (
-    <section className="card stack">
+    <section ref={sectionRef} id="sync" className="card stack">
       <h2>기기 간 동기화</h2>
       <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 내용은 이 기기에서 잠근 뒤에 보내서, 저희도 읽을 수 없어요.</p>
       {state ? (

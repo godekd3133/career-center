@@ -899,6 +899,7 @@ input:focus, textarea:focus, select:focus { border-color: var(--primary); backgr
 .me-links .sticker { position: absolute; right: 12px; top: 12px; width: 46px; height: 46px; }
 .me-links .big-num { position: static; font-size: 1.8rem; color: var(--ink); }
 .discover-cta { background: var(--primary-soft); }
+.me-import > svg { flex: 0 0 auto; color: var(--primary); }
 
 /* ── 연습 모드: 말해보카처럼 색이 꽉 찬 큰 카드 ── */
 .drill { position: relative; color: #fff !important; border: 0; box-shadow: none; min-height: 132px; align-items: flex-start !important; overflow: hidden; }
@@ -1677,3 +1678,20 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .co-report-ask li { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); line-height: 1.5; }
 .co-report-wait { display: flex; flex-direction: column; gap: 8px; }
 .co-report-err { color: var(--red); font-weight: 700; }
+
+/* 남은 AI 연습을 모의면접 횟수로, 면접 전날 미리 알림, 쉬는 동안 할 수 있는 것 */
+.energy-left { margin: 0 0 2px; font-weight: 800; font-size: 0.95rem; }
+.free-note { display: flex; align-items: center; justify-content: center; gap: 6px; margin: 4px 0; font-size: 0.9rem; font-weight: 700; color: var(--primary-ink); }
+.free-note svg { color: var(--primary); flex: none; }
+.eve-note { display: flex; align-items: flex-start; gap: 10px; padding: 14px 12px 14px 16px; margin: 8px 0; border-radius: 18px; background: var(--sun-soft); animation: pop 0.45s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.eve-note > svg { flex: none; margin-top: 2px; color: var(--sun-deep); }
+.eve-note strong { display: block; font-weight: 850; }
+.eve-note p { margin: 4px 0 6px; line-height: 1.5; }
+.no-ai { text-align: left; margin: 0 0 14px; }
+.no-ai-title { margin: 0 0 6px; font-weight: 800; font-size: 0.92rem; }
+.no-ai ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.no-ai a { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); color: var(--ink); text-decoration: none; font-weight: 700; font-size: 0.92rem; }
+.no-ai a span { flex: 1; }
+.no-ai a svg:first-child { color: var(--primary); }
+.no-ai a svg:last-child { color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { .eve-note { animation: none; } }

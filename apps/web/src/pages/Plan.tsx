@@ -143,7 +143,7 @@ export function PlanPage() {
                     <span style={{ width: `${Math.max(8, Math.round((p.weeklyTokens / Math.max(...plan.products.plans.map((x) => x.weeklyTokens))) * 100))}%` }} />
                   </div>
                   <p className="small">
-                    <Check size={15} className="plan-check" /> 한 주 햄스터 힘 <b>{roomLabel(p, plan.products.plans)}</b>
+                    <Check size={15} className="plan-check" /> 한 주에 <b>{roomLabel(p, plan.products.plans)}</b>
                   </p>
                   <button className={`btn ${mine ? '' : 'btn--primary'}`} onClick={() => setBuying(p.id)}>
                     {mine ? '한 달 더 늘리기' : isSubscribed(plan) ? `${p.title}로 바꾸기` : `${p.title} 시작하기`}

@@ -74,7 +74,7 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
               </>
             ) : (
               <>
-                <li><Check size={18} /> 한 주 햄스터 힘이 {roomLabel(item!, plan.products.plans)}이에요</li>
+                <li><Check size={18} /> 한 주에 {roomLabel(item!, plan.products.plans)}</li>
                 <li><Check size={18} /> 매주 월요일 0시에 햄스터 힘이 다시 가득 차요</li>
                 {current && !extend && <li><Check size={18} /> 지금 바로 {item!.title} 플랜으로 바뀌고, 오늘부터 한 달이에요</li>}
                 <li><Check size={18} /> 다음 결제일은 {dateLabel(nextBill)}이에요</li>

@@ -1,5 +1,5 @@
 import { toast } from '../lib/celebrate.ts';
-import { Keyboard, Mic, Square, Volume2, X } from 'lucide-react';
+import { Mic, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { api } from '../lib/api.ts';
@@ -11,6 +11,9 @@ import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
 import { measureAnswer } from '../lib/measure.ts';
+import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
+import { AnswerModePick } from '../components/AnswerModePick.tsx';
+import { RehearsalSteps } from './goal/Rehearsal.tsx';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
 
@@ -72,7 +75,12 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [error, setError] = useState('');
   const [typed, setTyped] = useState('');
   // 글로 답하기: 마이크를 쓸 수 없거나 소리 내기 어려운 곳에서
-  const [textMode, setTextMode] = useState(false);
+  const [textMode, setTextModeState] = useState(prefersTyped);
+  // 고른 방법은 다음 면접에도 이어 간다
+  const setTextMode = (typed: boolean) => {
+    setTextModeState(typed);
+    setPrefersTyped(typed);
+  };
   const [notice, setNotice] = useState('');
   const recorder = useRef<AnswerRecorder | null>(null);
   const sessionRef = useRef(session);
@@ -134,7 +142,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       // 마이크를 쓸 수 없으면 멈추지 않고 글로 답하도록 바꾼다
       recorder.current = null;
       if (!alive.current) return;
-      setTextMode(true);
+      // 이번만 글로 바꾼다. 다음 면접은 다시 말로 시작한다
+      setTextModeState(true);
       setNotice(`${micErrorMessage(e)} 그동안은 글로 답하도록 바꿨어요.`);
       setPhase('ready');
     }
@@ -210,7 +219,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const s0 = sessionRef.current!;
     const isFollowUp = record.question.id.includes('-f');
     let text: string | null = null;
-    if (!isFollowUp && countSyllables(record.transcript) >= 10) {
+    // 전날 30분 연습은 질문 5개로 시간을 맞춰서 꼬리질문을 붙이지 않는다
+    if (!isFollowUp && !s0.rehearsal && countSyllables(record.transcript) >= 10) {
       const ctrl = new AbortController();
       const timer = window.setTimeout(() => ctrl.abort(), FOLLOW_UP_WAIT_MS);
       try {
@@ -260,7 +270,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   }, []);
   const leave = () => {
     if (isBusy() && !confirm(phase === 'recording' ? '지금 말하던 답은 저장되지 않아요. 나갈까요?' : '아직 답변을 평가하고 있어요. 나가면 이 답은 다음에 다시 열 때 평가해요. 나갈까요?')) return;
-    go(session.goalId ? `goal/${session.goalId}` : isDrill(session) ? 'practice' : 'today');
+    go(session.goalId ? `goal/${session.goalId}${session.rehearsal ? '/rehearsal' : ''}` : isDrill(session) ? 'practice' : 'today');
   };
 
   // 평가를 기다리다 나갔거나 새로고침한 답은 다시 열 때 평가한다
@@ -308,12 +318,14 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       }
     }
     if (!summarized) commit({ ...sessionRef.current!, status: 'completed' });
+    // 전날 30분 연습이면 결과 보기 단계로 넘어간다
+    if (sessionRef.current!.rehearsal) commit({ ...sessionRef.current!, rehearsal: { ...sessionRef.current!.rehearsal, step: 'result' } });
     // 다른 화면으로 떠났으면 보고서로 끌고 가지 않는다
     if (!alive.current) return;
     if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
     else if (ctrl.signal.aborted) toast('모의면접 끝! 수고했어요', '전체 정리는 보고서에서 다시 할 수 있어요');
     else toast('전체 정리를 하지 못했어요', '보고서에서 "전체 정리하기"를 눌러 주세요');
-    go(`report/${s0.id}`);
+    go(s0.rehearsal && s0.goalId ? `goal/${s0.goalId}/rehearsal` : `report/${s0.id}`);
   };
 
   // 지금 질문과 다음 질문의 목소리를 미리 만들어 둔다 (구글 목소리는 만드는 데 시간이 걸린다)
@@ -343,6 +355,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   return (
     <div className="room">
+      {session.rehearsal && <RehearsalSteps step="answer" />}
       <div className="room-top">
         <button className="btn btn--ghost btn--sm" onClick={leave}>
           <X size={16} /> 나가기
@@ -433,16 +446,20 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </div>
           )}
 
+          {phase === 'ready' && (
+            <AnswerModePick
+              compact={session.answers.length > 0}
+              typed={textMode}
+              onChange={(typed) => {
+                setTextMode(typed);
+                setNotice('');
+              }}
+            />
+          )}
+
           {phase === 'ready' && textMode && (
             <>
-              <TypedAnswer
-                key={question.id}
-                onSubmit={submitTyped}
-                onVoice={() => {
-                  setTextMode(false);
-                  setNotice('');
-                }}
-              />
+              <TypedAnswer key={question.id} onSubmit={submitTyped} />
               {notice && <p className="muted small typed-note">{notice}</p>}
               <DemoNote what={isDrill(session) ? '답변 내용 평가와 꼬리질문을 받아요' : '이 회사 질문과 꼬리질문을 받아요'} />
             </>
@@ -456,9 +473,6 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               <div className="row center">
                 <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index))}>
                   <Volume2 size={16} /> 질문 다시 듣기
-                </button>
-                <button className="btn btn--ghost btn--sm" onClick={() => setTextMode(true)}>
-                  <Keyboard size={16} /> 글로 답하기
                 </button>
                 {index === session.answers.length && session.answers.length === 0 && settings.handsFree && (
                   <button className="btn btn--sm" onClick={ask}>

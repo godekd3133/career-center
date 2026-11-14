@@ -1,0 +1,25 @@
+/* 예전 자소서로 경험 카드 만들기 (#/me/import). 단계 상자는 goal/formRewrite.css를 함께 쓴다 */
+.letter-import .li-tools { align-items: center; }
+.letter-import .li-tools label.btn { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; }
+.li-card { display: flex; flex-direction: column; gap: 8px; background: var(--surface); border: 2px solid transparent; border-radius: 16px; padding: 12px; transition: border-color 0.15s, opacity 0.15s; animation: fadeUp 0.35s backwards; }
+.li-card.on { border-color: var(--primary-soft); }
+.li-card:not(.on) { opacity: 0.72; }
+.li-card p { margin: 0; }
+.li-card label { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+.li-card-head { display: flex; align-items: center; gap: 10px; }
+.li-title { flex: 1; font-weight: 800; font-size: 1rem; }
+.li-check { flex: 0 0 auto; width: 30px; height: 30px; min-height: 0; padding: 0; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); color: transparent; display: grid; place-items: center; cursor: pointer; transition: background 0.15s, border-color 0.15s, transform 0.12s; }
+.li-check:active { transform: scale(0.92); }
+.li-check.on { background: var(--primary); border-color: var(--primary); color: #fff; }
+.li-same { color: var(--primary-ink); background: var(--primary-soft); border-radius: 10px; padding: 6px 10px; }
+.li-dropped { color: var(--pink-ink); }
+.li-quotes summary { cursor: pointer; color: var(--muted); font-weight: 700; }
+.li-quotes p { margin: 4px 0 0; }
+.li-letter { display: flex; align-items: flex-start; gap: 10px; background: var(--surface); border-radius: 14px; padding: 10px 12px; animation: fadeUp 0.35s backwards; }
+.li-letter:not(.on) { opacity: 0.6; }
+.li-letter .grow { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.li-company { font-weight: 700; padding: 6px 10px; min-height: 0; }
+.li-preview { overflow-wrap: anywhere; }
+@media (prefers-reduced-motion: reduce) {
+  .li-card, .li-letter { animation: none; }
+}

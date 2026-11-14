@@ -17,6 +17,7 @@ import { LevelUp, Toaster } from './components/Overlays.tsx';
 import { EnergyChip, TiredSheet } from './components/Energy.tsx';
 import { useHomeWidget } from './lib/widget.ts';
 import { StageCheckHost } from './components/StageCheck.tsx';
+import { SyncNudgeHost } from './components/SyncNudge.tsx';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
 
 // 첫 화면(오늘, 시작)만 먼저 받고, 나머지 화면은 열 때 받는다.
@@ -60,6 +61,7 @@ const AptitudePage = page(() => import('./pages/Aptitude.tsx'), 'AptitudePage');
 const PersonalityPage = page(() => import('./pages/Personality.tsx'), 'PersonalityPage');
 const LegalPage = page(() => import('./pages/Legal.tsx'), 'LegalPage');
 const RetroPage = page(() => import('./pages/retro/RetroPage.tsx'), 'RetroPage');
+const LetterImportPage = page(() => import('./pages/letterImport/LetterImport.tsx'), 'LetterImportPage');
 
 /** 최상위 탭은 4개로 고정한다 (docs/UX.md) */
 const TABS = [
@@ -84,6 +86,7 @@ const TITLES: Record<string, string> = {
   me: '나',
   'me/cards': '경험 카드',
   'me/discover': '대화로 경험 찾기',
+  'me/import': '예전 자소서로 카드 만들기',
   'me/weakness': '약점 지도',
   'me/results': '지원 기록',
   'me/avatar': '햄스터 꾸미기',
@@ -189,6 +192,7 @@ export function App() {
       body =
         params[0] === 'cards' ? <CardsPage /> :
         params[0] === 'resume' ? <ResumeDesignPage /> :
+        params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :
         params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
         params[0] === 'results' ? <ResultsPage /> :
@@ -245,6 +249,8 @@ export function App() {
       )}
       {/* 날짜가 지났는데 소식이 없는 목표에 서류 냈는지, 결과, 면접 날짜를 묻는다 */}
       {!inRoom && !fresh && page !== 'legal' && <StageCheckHost />}
+      {/* 경험 카드가 쌓이면 보관함(기기 간 동기화)을 켜 두자고 두 번까지만 권한다. 조용한 화면에서만 */}
+      {!inRoom && !fresh && (page === 'today' || page === 'home' || page === 'goals' || (page === 'me' && !params[0])) && <SyncNudgeHost />}
       <main className="main">
         <div key={`${page}/${params[0] ?? ''}`} className="route">
           <RouteBoundary>

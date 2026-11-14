@@ -1,4 +1,4 @@
-import { ArrowLeft, Check } from 'lucide-react';
+import { ArrowLeft, Check, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, type Goal } from '@cc/core';
 import { clearReturnGoal, readReturnGoal, setGoalArchived } from '../lib/store.ts';
@@ -16,6 +16,7 @@ import { ResearchStage } from './goal/ResearchStage.tsx';
 import { CompareStage } from './goal/CompareStage.tsx';
 import { PrepareStage } from './goal/PrepareStage.tsx';
 import { KnownQuestions } from './goal/KnownQuestions.tsx';
+import { RehearsalPage } from './goal/Rehearsal.tsx';
 
 export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: string; tab?: string }) {
   const j = useJourney();
@@ -70,6 +71,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   // 공고에 맞춰 고치기도 따로 된 화면이다 (#/goal/<id>/tailor)
   if (stage === 'tailor') return <TailorPage goal={goal} update={updateGoal} />;
   // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)
+  // 면접 전날 30분 연습도 따로 된 화면이다 (#/goal/<id>/rehearsal)
+  if (stage === 'rehearsal') return <RehearsalPage goal={goal} />;
   if (stage === 'posting') return <PostingPage goal={goal} onPosting={(postingText) => updateGoal({ postingText })} />;
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const deadline = deadlineGuide(goal);
@@ -93,6 +96,12 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
         {dday !== null && dday >= 0 && <span className={`dday ${dday <= 3 ? 'urgent' : ''}`}>{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
         <GoalMenu goal={goal} />
       </div>
+      {!goal.archivedAt && (
+        <a className={`btn ${dday !== null && dday >= 0 && dday <= 1 ? 'btn--primary btn--lg' : ''} rehearsal-btn`} href={`#/goal/${goal.id}/rehearsal`}>
+          <Mic size={18} /> 이 회사 면접 연습
+          <span className="small">30분</span>
+        </a>
+      )}
       {goal.archivedAt && (
         <div className="archived-note">
           <span className="small">보관한 목표예요. 오늘 할 일에 나오지 않아요.</span>
@@ -162,7 +171,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
                   {s.key === 'practice' && <PracticeArea goal={goal} update={updateGoal} makeTarget={(extra) => targetOf(goal, extra)} start={tab} />}
                   {s.key === 'interview' && (
                     <>
-                      <InterviewDay goal={goal} update={updateGoal} />
+                      <InterviewDay goal={goal} update={updateGoal} start={stage === 'interview' ? tab : undefined} />
                       <GoalSchedule goal={goal} update={updateGoal} />
                     </>
                   )}

@@ -218,3 +218,18 @@ export async function syncJobInterest(interest: JobInterest): Promise<void> {
     lastInterest = '';
   });
 }
+
+/**
+ * 휴대폰 앱: 예약 알림을 누르면 알림에 담아 둔 화면으로 바로 간다 (면접 날 저녁 복기 알림이면 받은 질문 적기로).
+ * 웹 푸시는 서비스 워커가 같은 일을 한다(offline.ts)
+ */
+export function listenNotificationTaps(): void {
+  const c = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; addListener?: (plugin: string, event: string, fn: (data: unknown) => void) => unknown } }).Capacitor;
+  if (!c?.isNativePlatform?.() || !c.addListener) return;
+  c.addListener('LocalNotifications', 'localNotificationActionPerformed', (data) => {
+    const url = (data as { notification?: { extra?: { url?: unknown } } } | null)?.notification?.extra?.url;
+    if (typeof url !== 'string') return;
+    const hash = url.replace(/^\/?(?=#)/, '');
+    if (hash.startsWith('#/')) window.location.hash = hash;
+  });
+}
