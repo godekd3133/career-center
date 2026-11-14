@@ -13,7 +13,7 @@ for (const k of ['ANTHROPIC_API_KEY', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_
 for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
-const { chargeUsage, planState, usageMicros, verifyPass, weekOf } = await import('../src/plan.ts');
+const { admit, chargeUsage, interviewMicros, planState, products, setCostModel, usageMicros, verifyPass, weekOf } = await import('../src/plan.ts');
 
 let server: Server;
 let base = '';
@@ -152,4 +152,82 @@ test('공개 서버에서는 결제 연동 전까지 시험 구매를 받지 않
   } finally {
     process.env.CC_API_HOST = '127.0.0.1';
   }
+});
+
+test('남은 몫을 모의면접 횟수로 센다', () => {
+  setCostModel('deepseek/deepseek-v4.1-flash');
+  // 입력 12.6만 $0.3/100만 + 출력 4만 $1.2/100만 = $0.0858
+  assert.equal(interviewMicros(), 85_800);
+  // 라이트($1)는 모의면접 약 11번
+  assert.equal(products().plans[0].weeklyInterviews, 11.6);
+  // 모르는 모델은 비싼 값으로 넉넉히 센다
+  setCostModel('');
+  assert.ok(interviewMicros() > 1_000_000);
+  setCostModel('deepseek/deepseek-v4.1-flash');
+});
+
+test('이미 시작한 모의면접과 대화는 몫이 떨어져도 끝까지 마치고, 새로 시작하지는 않는다', async () => {
+  process.env.CC_FREE_FIRST_WEEK_USD = '0.8';
+  process.env.CC_FREE_WEEKLY_USD = '0.2';
+  process.env.CC_FREE_POOL_WEEKLY_USD = '20';
+  setCostModel('deepseek/deepseek-v4.1-flash');
+  try {
+    const { pass } = (await call('POST', '/api/plan/pass')).body;
+    const id = (await verifyPass(pass))!;
+    const fresh = await planState(id);
+    assert.equal(fresh.leftInterviews, 9.3);
+    assert.equal(fresh.limitInterviews, 9.3);
+    assert.equal(await admit(id, false), 'ok');
+
+    // 이번 주 몫을 다 쓰면 새 면접은 시작하지 않지만, 하던 면접은 이어 간다
+    await chargeUsage(id, 800_000);
+    const empty = await planState(id);
+    assert.equal(empty.leftTokens, 0);
+    assert.equal(empty.leftInterviews, 0);
+    assert.equal(await admit(id, false), 'tired');
+    assert.equal(await admit(id, true), 'ok');
+    // 서버도 같은 판단: 첫 대화는 지쳤다고 막고, 오류 대신 다시 차는 때와 AI 없이 되는 것을 알려 준다
+    const start = await call('POST', '/api/discovery', pass, { provider: 'anthropic-api', messages: [] });
+    assert.equal(start.status, 402);
+    assert.equal(start.body.code, 'tired');
+    assert.match(start.body.error, /월요일 0시/);
+    assert.doesNotMatch(start.body.error, /토큰/);
+
+    // 넘겨 주는 양에도 끝이 있다 (모의면접 1.5번 값)
+    await chargeUsage(id, Math.ceil(1.5 * interviewMicros()));
+    assert.equal(await admit(id, true), 'tired');
+    const going = await call('POST', '/api/discovery', pass, { provider: 'anthropic-api', messages: [{ role: 'coach', text: '안녕하세요' }, { role: 'user', text: '네' }] });
+    assert.equal(going.body.code, 'tired');
+
+    // 다음 주에는 다시 새로 시작할 수 있다
+    assert.equal(await admit(id, false, Date.now() + 8 * 86_400_000), 'ok');
+  } finally {
+    for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
+  }
+});
+
+test('무료 몫 전체 상한은 이어 하는 대화도 넘지 못하고, 상한 가까이에서는 새 시작을 먼저 막는다', async () => {
+  process.env.CC_FREE_FIRST_WEEK_USD = '0.8';
+  process.env.CC_FREE_WEEKLY_USD = '0.2';
+  process.env.CC_FREE_POOL_WEEKLY_USD = '1';
+  try {
+    const ids: string[] = [];
+    for (let i = 0; i < 3; i++) ids.push((await verifyPass((await call('POST', '/api/plan/pass')).body.pass))!);
+    await chargeUsage(ids[2], 10_000);
+    // 무료 몫 $1 중 $0.96를 쓰면 새로 시작은 못 하고, 이미 시작한 대화는 이어 간다
+    await chargeUsage(ids[0], 500_000);
+    await chargeUsage(ids[1], 450_000);
+    assert.equal(await admit(ids[2], false), 'tired');
+    assert.equal(await admit(ids[2], true), 'ok');
+    // 상한에 닿으면 이어 하는 대화도 멈춘다
+    await chargeUsage(ids[1], 40_000);
+    assert.equal(await admit(ids[2], true), 'tired');
+  } finally {
+    for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
+  }
+});
+
+test('구독하지 않고 무료 몫도 없는 서버에서는 이어 하는 요청도 구독부터 안내한다', async () => {
+  const id = (await verifyPass((await call('POST', '/api/plan/pass')).body.pass))!;
+  assert.equal(await admit(id, true), 'need-plan');
 });

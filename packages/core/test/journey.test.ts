@@ -433,10 +433,12 @@ test('면접 당일: 맨 위는 워밍업, 복기는 뒤에. 다음 날부터 �
   assert.equal(after[0].kind, 'debrief');
 });
 
-test('일정: 전날엔 핵심 카드부터, 서류 마감 안내와 알림, 지원 표시하면 멈춘다', async () => {
+test('일정: 전날엔 30분 연습부터, 서류 마감 안내와 알림, 지원 표시하면 멈춘다', async () => {
   const { ddayPlan, deadlineGuide, planReminders } = await import('../src/index.ts');
   const goal = { id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: '2026-10-19', createdAt: '' };
-  assert.equal(ddayPlan(goal, [], new Date(2026, 9, 18, 9))!.todayStep?.action, 'eve', '전날은 밀린 일보다 핵심 카드');
+  assert.equal(ddayPlan(goal, [], new Date(2026, 9, 18, 9))!.todayStep?.action, 'rehearsal', '전날은 밀린 일보다 30분 연습');
+  const rehearsed = [{ id: 's', goalId: 'g', createdAt: '2026-10-18T10:00:00.000Z', questions: [], answers: [], rehearsal: { step: 'done' } }] as never;
+  assert.equal(ddayPlan(goal, rehearsed, new Date(2026, 9, 18, 9))!.steps.find((s) => s.offset === 1)?.done, true, '30분 연습을 끝내면 전날 할 일도 끝');
   const posted = { ...goal, interviewDate: '', posting: { source: 'x', url: 'u', deadline: '2026-10-22' } };
   assert.match(deadlineGuide(posted, new Date(2026, 9, 19, 9))!.title, /D-3 자소서/);
   assert.equal(deadlineGuide(posted, new Date(2026, 9, 23, 9))!.daysLeft, -1);
