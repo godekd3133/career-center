@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from './providers/anthropic-api.ts';
 import { DeepSeekProvider } from './providers/deepseek-api.ts';
 import { OpenRouterProvider } from './providers/openrouter-api.ts';
@@ -22,6 +22,7 @@ import { lookupCompany } from './company/index.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
+import { cleanTailor, tailorPrompt } from './tailor.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
@@ -146,7 +147,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite', '/api/tailor'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -417,7 +418,10 @@ app.post(
       profileDigest: z.string().max(60000).default(''),
       pastWriting: z.string().max(40000).default(''),
       extraFacts: z.string().max(6000).default(''),
-      questions: z.array(z.object({ question: z.string().min(2).max(1000), limit: z.number().int().min(0).max(5000).default(0), unit: CharUnitSchema.default('withSpaces') })).min(1).max(10),
+      questions: z
+        .array(z.object({ question: z.string().min(2).max(1000), limit: z.number().int().min(0).max(5000).default(0), unit: CharUnitSchema.default('withSpaces'), min: z.number().int().min(0).max(5000).default(0), limitText: z.string().max(80).default('') }))
+        .min(1)
+        .max(10),
     }),
     async (b, p) => {
       const draft = await p.run({ kind: 'formRewrite', system: SYSTEM_COACH, prompt: formRewritePrompt(b), schema: FormRewriteDraft, input: b });
@@ -425,6 +429,26 @@ app.post(
       const source = [b.profileDigest, b.pastWriting, b.extraFacts, ...b.questions.map((q) => q.question)].join('\n');
       return cleanFormRewrite(draft, b.questions, source);
     },
+  ),
+);
+
+// 내가 쓴 자소서를 공고와 인재상에 맞춰 고칠 곳을 고른다. 새로 써 주지 않는다 (프롬프트와 다듬기는 tailor.ts)
+app.post(
+  '/api/tailor',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      traits: z.string().max(4000).default(''),
+      question: z.string().max(1000).default(''),
+      limit: z.number().int().min(0).max(5000).default(0),
+      unit: CharUnitSchema.default('withSpaces'),
+      text: z.string().min(20, '고칠 글을 조금 더 넣어 주세요.').max(8000),
+      cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+    }),
+    async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
   ),
 );
 

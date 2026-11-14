@@ -25,11 +25,13 @@ function cardParagraph(c: CardDraft) {
 /**
  * 경험 발굴 인터뷰: 대화로 경험을 끌어내 경험 카드로 만든다.
  * forDocGoalId가 있으면 면접 연습의 "자소서에서 나올 질문"에서 온 것. 카드를 저장할 때 서류에도 문단으로 넣는다
+ * fromForm이면 양식 맞춤 쓰기의 "대화로 채우기"에서 온 것이라 끝나면 양식으로 돌려보낸다
  */
-export function DiscoverPage({ forDocGoalId }: { forDocGoalId?: string }) {
+export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoalId?: string; fromForm?: boolean; formItemId?: string }) {
   const j = useJourney();
-  const args = useDiscoveryArgs(forDocGoalId);
   const docGoal = forDocGoalId ? j.goals.find((g) => g.id === forDocGoalId) : undefined;
+  const formItem = formItemId ? docGoal?.formRewrite?.items.find((it) => it.id === formItemId) : undefined;
+  const args = useDiscoveryArgs(forDocGoalId, formItem ? `"${formItem.question.slice(0, 120)}" ${formItem.missing.slice(0, 160)}` : undefined);
   const forDoc = !!forDocGoalId;
   const [msgs, setMsgs] = useState<Msg[]>([]);
   const [input, setInput] = useState('');
@@ -80,8 +82,8 @@ export function DiscoverPage({ forDocGoalId }: { forDocGoalId?: string }) {
   return (
     <div className="page narrow chat-page">
       {forDoc ? (
-        <a href={`#/goal/${forDocGoalId}`} className="back small">
-          <ArrowLeft size={16} /> {docGoal ? `${docGoal.company} 면접 연습` : '면접 연습'}
+        <a href={fromForm ? `#/goal/${forDocGoalId}/form` : `#/goal/${forDocGoalId}`} className="back small">
+          <ArrowLeft size={16} /> {fromForm ? '양식에 맞춰 쓰기' : docGoal ? `${docGoal.company} 면접 연습` : '면접 연습'}
         </a>
       ) : (
         <a href="#/me/cards" className="back small">
@@ -139,8 +141,8 @@ export function DiscoverPage({ forDocGoalId }: { forDocGoalId?: string }) {
           </div>
         )}
         {forDoc && saved.size > 0 && !busy && (
-          <a className="btn btn--sm doc-back" href={`#/goal/${forDocGoalId}`}>
-            이 서류로 나올 질문 보러 가기
+          <a className="btn btn--sm doc-back" href={fromForm ? `#/goal/${forDocGoalId}/form` : `#/goal/${forDocGoalId}`}>
+            {fromForm ? '양식으로 돌아가 다시 쓰기' : '이 서류로 나올 질문 보러 가기'}
           </a>
         )}
         <div ref={endRef} />

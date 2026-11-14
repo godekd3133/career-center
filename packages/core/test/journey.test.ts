@@ -442,7 +442,8 @@ test('일정: 전날엔 핵심 카드부터, 서류 마감 안내와 알림, 지
   assert.equal(deadlineGuide(posted, new Date(2026, 9, 23, 9))!.daysLeft, -1);
   assert.equal(deadlineGuide({ ...posted, application: { status: 'applied', at: '' } }, new Date(2026, 9, 19, 9)), null);
   const ids = planReminders([posted], {}, new Date(2026, 9, 18, 9)).map((r) => r.id);
-  assert.deepEqual(ids, ['doc3-g', 'doc1-g', 'doc0-g']);
+  // 마감 뒤에는 냈는지 묻는 알림이 이어진다
+  assert.deepEqual(ids, ['doc3-g', 'doc1-g', 'doc0-g', 'stage-applied-g-0', 'stage-applied-g-1']);
   const tasks = todayTasks({ goals: [{ ...posted, posting: { ...posted.posting, deadline: localDayOf(2) } }], cards: [], quests: [], sessions: [], weakness: {} });
   assert.equal(tasks[0].kind, 'deadline');
 });

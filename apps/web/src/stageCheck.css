@@ -1,0 +1,19 @@
+/* 전형 확인 (서류 냈는지, 결과, 면접 날짜) */
+.stage-sheet { gap: 16px; }
+.stage-ask { display: flex; align-items: center; gap: 14px; padding-right: 44px; }
+.stage-ask h2 { margin: 0 0 4px; font-size: 1.3rem; line-height: 1.3; word-break: keep-all; }
+.stage-ask p { margin: 0; word-break: keep-all; }
+.stage-ask .coach { flex: none; }
+.stage-title { margin: 4px 44px 0 0; font-size: 1.3rem; word-break: keep-all; }
+.stage-field { display: flex; flex-direction: column; gap: 2px; }
+.stage-field .chips { margin: 6px 0 0; }
+.stage-formats .chip { padding: 7px 14px; }
+.stage-when { display: flex; gap: 8px; }
+.stage-when input { flex: 1; min-width: 0; }
+.stage-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.stage-actions .grow { flex: 1 1 0; justify-content: center; white-space: nowrap; }
+.format-strategy { padding: 16px; border-radius: 18px; background: var(--primary-soft); display: flex; flex-direction: column; gap: 6px; }
+.format-strategy strong { color: var(--primary); }
+.format-strategy p { margin: 0; }
+.format-strategy ul { margin: 4px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; word-break: keep-all; }
+html.dark .format-strategy strong { color: #cfc6ff; }

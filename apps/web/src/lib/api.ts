@@ -1,4 +1,6 @@
 import type {
+  CharUnit,
+  TailorReview,
   DebateFeedback,
   DebateSetup,
   CardDraft,
@@ -144,6 +146,11 @@ export const api = {
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; profileDigest: string; pastWriting: string; extraFacts: string; questions: FormQuestionInput[] },
     signal?: AbortSignal,
   ) => post<FormRewriteDraft>('/api/form-rewrite', args, signal, LONG_TIMEOUT_MS),
+  /** 내가 쓴 자소서를 공고와 인재상에 맞춰 고칠 곳을 고른다 */
+  tailor: (
+    args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; question: string; limit: number; unit: CharUnit; text: string; cards: { title: string; detail: string }[] },
+    signal?: AbortSignal,
+  ) => post<TailorReview>('/api/tailor', args, signal, LONG_TIMEOUT_MS),
   debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }, signal?: AbortSignal) =>
     post<DebateSetup>('/api/debate/setup', args, signal),
   debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }, signal?: AbortSignal) =>

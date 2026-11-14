@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net';
 import type { Server } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { charCount, countChars, fitToLimit } from '@cc/core';
+import { charCount, countBytes, countChars, fitToLimit, isByteLimit } from '@cc/core';
 import { cleanFormQuestions, cleanFormRewrite, NEED_MORE, unsupportedClaims } from '../src/postprocess.ts';
 
 // 실제 키와 운영 데이터 폴더를 쓰지 않는다
@@ -116,19 +116,23 @@ test('글자 수 제한을 넘긴 답은 제한 안으로 줄인다', () => {
 });
 
 test('나눈 문항: 같은 문항과 빈 문항은 빼고 글자 수는 정수로', () => {
+  const q = (question: string, limit: number, unit: 'withSpaces' | 'withoutSpaces', min = 0, limitText = '') => ({ question, limit, unit, min, limitText });
   const r = cleanFormQuestions({
-    questions: [
-      { question: '지원 동기를 쓰시오.', limit: 700.4, unit: 'withSpaces' },
-      { question: '지원 동기를 쓰시오', limit: 700, unit: 'withSpaces' },
-      { question: ' ', limit: 0, unit: 'withSpaces' },
-      { question: '입사 후 포부', limit: -3, unit: 'withoutSpaces' },
-    ],
+    questions: [q('지원 동기를 쓰시오.', 700.4, 'withSpaces', 300, ' 최소 300자, 최대 700자 '), q('지원 동기를 쓰시오', 700, 'withSpaces'), q(' ', 0, 'withSpaces'), q('입사 후 포부', -3, 'withoutSpaces')],
   });
-  assert.deepEqual(r.questions, [
-    { question: '지원 동기를 쓰시오.', limit: 700, unit: 'withSpaces' },
-    { question: '입사 후 포부', limit: 0, unit: 'withoutSpaces' },
-  ]);
+  assert.deepEqual(r.questions, [q('지원 동기를 쓰시오.', 700, 'withSpaces', 300, '최소 300자, 최대 700자'), q('입사 후 포부', 0, 'withoutSpaces')]);
 });
+
+test('나눈 문항: 최소가 최대보다 크면 잘못 읽은 것이라 버린다', () => {
+  const r = cleanFormQuestions({ questions: [{ question: '성장 과정', limit: 500, unit: 'withSpaces', min: 800, limitText: '' }] });
+  assert.equal(r.questions[0].min, 0);
+});
+
+test('바이트 세기: 한글은 2바이트, 영문과 공백은 1바이트', () => {
+  assert.equal(countBytes('가나 ab'), 7);
+  assert.ok(isByteLimit('1000 bytes') && isByteLimit('2,000바이트') && !isByteLimit('700자'));
+});
+
 // ───────── 엔드포인트: AI가 지어낸 답을 줘도 화면에 닿기 전에 걸러지는지 ─────────
 
 const post = (path: string, body: unknown) => fetch(base + path, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -155,5 +159,5 @@ test('/api/form-split: 글이나 사진이 없으면 받지 않고, 사진은 da
   assert.equal((await post('/api/form-split', { provider: 'claude-subscription', images: ['https://example.com/a.png'] })).status, 400);
   const res = await post('/api/form-split', { provider: 'claude-subscription', text: '1. 지원 동기 (300자)' });
   assert.equal(res.status, 200);
-  assert.deepEqual(await res.json(), { questions: [{ question: '지원 동기', limit: 300, unit: 'withSpaces' }] });
+  assert.deepEqual(await res.json(), { questions: [{ question: '지원 동기', limit: 300, unit: 'withSpaces', min: 0, limitText: '' }] });
 });

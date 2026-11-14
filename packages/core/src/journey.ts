@@ -7,6 +7,8 @@ import { daysUntil, localDay } from './date.ts';
 import { dailyCopy, deadlineCopy, eventCopy, interviewCopy, type NotifyCopy } from './notifyCopy.ts';
 import { formRewriteText, type FormRewriteDoc } from './form.ts';
 import type { Retro } from './retro.ts';
+import type { TailoredLetter } from './tailor.ts';
+import { stageReminders, type InterviewFormat, type StageCheckKind } from './stageCheck.ts';
 import { reviewState } from './review.ts';
 
 /**
@@ -44,6 +46,8 @@ export interface Debrief {
   note: string;
   /** 합격이면서 이 공고의 마지막 전형이었는지 (임원 면접은 따로 표시하지 않아도 마지막으로 본다) */
   final?: boolean;
+  /** 면접 종류 (실무진, 팀, 임원 등) */
+  format?: InterviewFormat;
 }
 
 export interface Goal {
@@ -55,6 +59,13 @@ export interface Goal {
   interviewDate: string;
   /** 면접 시작 시각 HH:MM (알림 계산용) */
   interviewTime?: string;
+  /** 다음 면접의 차수와 종류. 면접이 여러 번이면 하나 끝날 때마다 다음 것으로 바뀐다 */
+  interviewRound?: InterviewRound;
+  interviewFormat?: InterviewFormat;
+  /** 면접은 잡혔는데 날짜를 아직 모른다 */
+  interviewTbd?: boolean;
+  /** 전형 확인 질문에 "아직이에요"라고 답하면 이날까지 다시 묻지 않는다 */
+  stageSnooze?: { kind: StageCheckKind; until: string };
   /** 공고에서 골랐다면 출처, 원문 링크, 마감일 */
   posting?: {
     source: string;
@@ -78,13 +89,15 @@ export interface Goal {
   answers?: Partial<Record<AnswerKind, { text: string; keywords: string[]; updatedAt: string }>>;
   /** 회사가 준 양식 문항에 맞춰 다시 쓴 답 */
   formRewrite?: FormRewriteDoc;
+  /** 내가 쓴 자소서를 이 공고에 맞춰 고친 글 */
+  tailored?: TailoredLetter[];
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
   /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
   docReadiness?: { complete: boolean; note: string; missing: string[]; docKey: string };
   debates?: { id: string; date: string; topic: string; score: number }[];
   debriefs?: Debrief[];
   /** 서류를 냈는지. 공고 마감 안내는 지원하기 전까지만 한다 */
-  application?: { status: 'applied' | 'skipped'; at: string };
+  application?: { status: 'applied' | 'skipped'; at: string; result?: 'pass' | 'fail' };
   /** 면접 말고 다른 전형 일정 (인적성 검사, 과제 제출, 2차 면접 등) */
   schedule?: GoalEvent[];
   /** 전형이 끝나고 받은 돌아보기 리포트 */
@@ -1282,6 +1295,8 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
       push(`daily-${day}`, at(day, opts.dailyTime), dailyCopy(at(day, opts.dailyTime)), '/#/practice');
     }
   }
+  // 서류 냈는지, 결과 나왔는지, 면접 날짜와 결과를 묻는 알림
+  for (const r of stageReminders(goals, now)) if (Date.parse(r.at) < week) out.push(r);
   return out.sort((a, b) => a.at.localeCompare(b.at));
 }
 

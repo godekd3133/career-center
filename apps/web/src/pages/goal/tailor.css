@@ -1,0 +1,40 @@
+/* 공고에 맞춰 고치기 (#/goal/<id>/tailor). 단계 상자와 글자 수는 formRewrite.css를 함께 쓴다 */
+.tailor .tl-saved { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+.tailor .tl-saved .chip { display: inline-flex; align-items: center; gap: 4px; }
+.tl-picks { display: flex; flex-direction: column; gap: 6px; }
+.tl-pick { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; background: var(--surface); border: 2px solid transparent; border-radius: 14px; padding: 10px 12px; cursor: pointer; transition: border-color 0.15s, transform 0.12s; }
+.tl-pick:active { transform: scale(0.98); }
+.tl-pick.on { border-color: var(--primary); }
+.tl-pick strong { font-size: 0.9rem; }
+.tl-pick .muted { font-weight: 500; }
+
+.tl-group { display: flex; flex-direction: column; gap: 6px; }
+.tl-group + .tl-group { margin-top: 6px; }
+.tl-group-title { display: flex; align-items: center; gap: 4px; font-weight: 800; margin: 0; }
+.tl-group--shown .tl-group-title { color: var(--mint-dark); }
+.tl-group--weak .tl-group-title { color: var(--orange-fill); }
+.tl-group--missing .tl-group-title { color: var(--pink-ink); }
+.tl-group ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.tl-group li { display: flex; flex-direction: column; gap: 3px; background: var(--surface); border-radius: 12px; padding: 9px 11px; animation: fadeUp 0.35s backwards; }
+.tl-label { font-weight: 700; }
+.tl-kind { display: inline-block; font-size: 0.74rem; font-weight: 700; color: var(--primary-ink); background: var(--primary-soft); border-radius: 999px; padding: 1px 8px; margin-left: 4px; vertical-align: 1px; }
+.tl-edit > .tl-kind { margin-left: 0; align-self: flex-start; }
+.tl-quote { color: var(--muted); }
+.tl-card { color: var(--primary-ink); }
+.tl-group a { display: inline-flex; align-items: center; gap: 2px; }
+
+.tl-edit { display: flex; flex-direction: column; gap: 5px; background: var(--surface); border-radius: 14px; padding: 11px 12px; border: 2px solid transparent; transition: border-color 0.15s; animation: fadeUp 0.35s backwards; }
+.tl-edit.on { border-color: var(--primary-soft); }
+.tl-edit del { text-decoration-color: var(--pink); }
+.tl-edit ins { text-decoration: none; font-weight: 700; background: var(--mint-soft); border-radius: 6px; padding: 2px 6px; }
+.tl-edit:not(.on) ins { background: var(--surface-2); font-weight: 500; }
+.tl-edit .btn { align-self: flex-end; }
+.tl-confirm { background: var(--surface); border-radius: 14px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; }
+.tl-confirm p { margin: 0; }
+.tl-confirm .row { justify-content: flex-end; gap: 8px; }
+@media (prefers-reduced-motion: reduce) {
+  .tl-group li, .tl-edit { animation: none; }
+}
+.tl-more summary { cursor: pointer; color: var(--muted); font-weight: 700; margin-top: 4px; }
+.tl-more[open] summary { margin-bottom: 6px; }
+.tl-room { flex-basis: 100%; color: var(--primary-ink); }

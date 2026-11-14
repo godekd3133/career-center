@@ -179,7 +179,12 @@ export function cleanFormRewrite(draft: FormRewriteDraft, questions: FormQuestio
 export function cleanFormQuestions(r: FormQuestions): FormQuestions {
   const seen = new Set<string>();
   const questions = unescapeDeep(r)
-    .questions.map((q) => ({ ...q, question: q.question.trim().replace(/^(문항\s*)?(\d{1,2}|[①-⑩])\s*[.)]?\s+/, ''), limit: Math.max(0, Math.min(5000, Math.round(q.limit || 0))) }))
+    .questions.map((q) => {
+      const limit = Math.max(0, Math.min(5000, Math.round(q.limit || 0)));
+      // 최소가 최대보다 크면 잘못 읽은 것이라 버린다
+      const min = Math.max(0, Math.round(q.min || 0));
+      return { ...q, question: q.question.trim().replace(/^(문항\s*)?(\d{1,2}|[①-⑩])\s*[.)]?\s+/, ''), limit, min: limit && min >= limit ? 0 : Math.min(min, 5000), limitText: (q.limitText ?? '').trim().slice(0, 80) };
+    })
     .filter((q) => {
       const key = squash(q.question);
       if (key.length < 2 || seen.has(key)) return false;

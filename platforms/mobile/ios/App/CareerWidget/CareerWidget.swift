@@ -292,12 +292,12 @@ struct LargeTodayView: View {
         if let s = entry.summary {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .bottom, spacing: 12) {
-                    Hamster(image: entry.avatar).frame(width: 84, height: 98)
+                    Hamster(image: entry.avatar).frame(width: 116, height: 136)
                     VStack(alignment: .leading, spacing: 6) {
                         LevelBadge(summary: s)
                         Text(s.stageName).font(.system(size: 13, weight: .semibold)).foregroundColor(.secondary)
                         if let i = s.interview, let d = daysLeft(i.date), d >= 0 {
-                            Text(ddayLabel(d)).font(.system(size: 28, weight: .heavy, design: .rounded)).foregroundColor(brand)
+                            Text(ddayLabel(d)).font(.system(size: 34, weight: .heavy, design: .rounded)).foregroundColor(brand)
                             Text("\(i.company) 면접").font(.system(size: 13, weight: .bold)).lineLimit(1)
                         }
                     }
@@ -577,19 +577,21 @@ struct SmallJobView: View {
     let job: Summary.Job
     let fresh: Int
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top) {
-                CompanyDot(job: job, size: 34)
+        VStack(alignment: .leading, spacing: 3) {
+            // 회사 동그라미와 햄스터를 같은 높이 가운데에 맞춘다
+            HStack(alignment: .center) {
+                CompanyDot(job: job, size: 32)
                 Spacer(minLength: 0)
-                Hamster(image: entry.avatar).frame(width: 50, height: 60)
+                Hamster(image: entry.avatar).frame(width: 40, height: 48)
             }
-            Spacer(minLength: 0)
+            Spacer(minLength: 4)
             Text(job.company).font(.system(size: 12, weight: .semibold)).foregroundColor(.secondary).lineLimit(1)
             Text(job.role)
                 .font(.system(size: 15, weight: .bold))
                 .lineLimit(2)
                 .minimumScaleFactor(0.8)
-            JobTags(job: job)
+                .fixedSize(horizontal: false, vertical: true)
+            JobTags(job: job).padding(.top, 3)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .widgetURL(jobURL(job.id))
