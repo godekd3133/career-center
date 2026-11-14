@@ -5,8 +5,9 @@ import { join } from 'node:path';
 
 /**
  * 커리어센터 구독: 서버 키로 쓰는 커리어센터 AI의 주간 사용량.
- * - 사용량은 실제로 쓴 토큰을 모델 가격으로 바꿔 센다. 화면에는 "토큰"으로 보이고,
- *   1토큰은 Opus 입력 토큰 하나 값($4 / 100만)이다.
+ * - 사용량은 실제로 쓴 토큰을 모델 가격으로 바꿔 센다. 안에서 세는 단위는 "토큰"이고
+ *   1토큰은 Opus 입력 토큰 하나 값($4 / 100만)이다. 화면에는 모의면접 몇 번으로 보여 준다.
+ * - 이미 시작한 모의면접과 대화는 몫이 떨어져도 끝까지 마치게 조금 넘겨 준다 (admit).
  * - 플랜은 라이트, 플러스, 프로 세 가지이고 주간 한도가 다르다 (프로는 $10 = 250만 토큰).
  * - 한 주는 한국 시간 월요일 0시에 시작한다.
  * - 한도 리셋권을 쓰면 이번 주 사용량이 0으로 돌아간다.
@@ -44,6 +45,11 @@ const freeFirstWeekUsd = () => usdEnv('CC_FREE_FIRST_WEEK_USD', 0.8);
 const freeWeeklyUsd = () => usdEnv('CC_FREE_WEEKLY_USD', 0.2);
 /** 구독하지 않은 기기 전체가 한 주에 쓸 수 있는 양. 다 쓰면 다음 주 월요일까지 무료 사용이 멈춘다 */
 const freePoolUsd = () => usdEnv('CC_FREE_POOL_WEEKLY_USD', 20);
+/**
+ * 무료 몫 전체에서 이미 시작한 대화를 마치게 남겨 두는 비율.
+ * 남은 무료 몫이 이만큼 아래로 내려가면 새 대화는 시작하지 않고, 이어 하는 대화만 상한까지 받는다
+ */
+const POOL_RESERVE = 0.05;
 const SUB_DAYS = 30;
 const MAX_PASSES = () => Number(process.env.CC_MAX_PASSES || 50_000);
 
@@ -65,7 +71,7 @@ export const PRODUCT_IDS = ['lite', 'plus', 'pro', 'reset'] as const satisfies r
 /** 화면에 보여 줄 상품 목록 */
 export function products() {
   return {
-    plans: TIERS.map((id) => ({ id, title: PLANS[id].title, price: PLANS[id].price, weeklyTokens: toTokens(PLANS[id].weeklyUsd) })),
+    plans: TIERS.map((id) => ({ id, title: PLANS[id].title, price: PLANS[id].price, weeklyTokens: toTokens(PLANS[id].weeklyUsd), weeklyInterviews: interviewsOf(PLANS[id].weeklyUsd * 1e6) })),
     reset: { id: 'reset' as const, title: '주간 한도 리셋권', price: RESET_PRICE },
   };
 }
@@ -95,6 +101,31 @@ export function addUsage(model: string, u: Usage | null | undefined) {
   const m = meter.getStore();
   if (m && u) m.micros += usageMicros(model, u);
 }
+
+// ───────── 모의면접 몇 번 ─────────
+
+/**
+ * 모의면접 한 번(질문 6개)에 드는 평균 양. 남은 몫을 토큰 대신 "모의면접 약 N번"으로 보여 줄 때 쓴다.
+ * prompts.ts의 실제 프롬프트에 이력서 3천 자, 회사 조사 결과, 90초 답변(약 500자)을 넣어 재 보면
+ * (시스템 프롬프트와 JSON 스키마 포함) 질문 만들기 약 1.1만 자, 답변 평가 약 0.9만 자, 꼬리질문 약 0.2만 자, 마무리 정리 약 1.05만 자다.
+ * 질문 6개에 꼬리질문 답 3개를 더하면 평가 9번, 꼬리질문 6번이라 입력은 약 11.5만 자.
+ * 한국어는 1자를 1토큰으로 넉넉히 잡고 스키마가 틀려 다시 묻는 경우를 10% 더해 입력 12.6만.
+ * 출력은 평가 한 번에 답 약 1,500과 생각(effort medium) 약 1,500, 질문 만들기와 정리가 각 4천쯤이라 10%를 더해 약 4만.
+ * 회사 조사는 목표마다 한 번이라 넣지 않았다.
+ */
+export const INTERVIEW_USAGE = { input_tokens: 126_000, output_tokens: 40_000 } satisfies Usage;
+/** 이미 시작한 대화는 몫을 다 써도 이만큼(모의면접 1.5번 값)까지는 넘겨 끝까지 마치게 한다. 길게 하는 면접도 덮게 평균보다 넉넉히 */
+const GRACE_INTERVIEWS = 1.5;
+
+/** 커리어센터 AI가 쓰는 모델. 모르면 가장 비싼 값으로 센다 (index.ts가 정한다) */
+let costModel = '';
+export function setCostModel(model: string) {
+  costModel = model;
+}
+/** 지금 모델로 모의면접 한 번 값 (마이크로달러) */
+export const interviewMicros = () => usageMicros(costModel || 'unknown', INTERVIEW_USAGE);
+/** 이 값(마이크로달러)으로 모의면접 몇 번을 하는지. 소수 첫째 자리까지 */
+const interviewsOf = (micros: number) => Math.floor((Math.max(0, micros) / interviewMicros()) * 10) / 10;
 
 /** 토큰이 아닌 값(검색 같은)을 이 요청에 더한다 (마이크로달러) */
 export function addMicros(micros: number) {
@@ -230,6 +261,9 @@ export interface PlanState {
   limitTokens: number;
   usedTokens: number;
   leftTokens: number;
+  /** 남은 몫으로 모의면접 몇 번을 하는지 (소수 첫째 자리) */
+  leftInterviews: number;
+  limitInterviews: number;
   resetAt: string;
   tickets: number;
 }
@@ -263,16 +297,19 @@ function stateOf(s: Store, p: Pass, now: number): PlanState {
   const tier = sub ? (p.tier ?? 'pro') : null;
   const welcome = !tier && weekOf(p.createdAt).week === p.week;
   const limitTokens = toTokens(tier ? PLANS[tier].weeklyUsd : welcome ? freeFirstWeekUsd() : freeWeeklyUsd());
-  // 무료 몫 전체가 바닥나면 구독하지 않은 기기는 다음 주까지 쉰다
-  const poolEmpty = !tier && freePool(s, now).usedMicros >= freePoolUsd() * 1e6;
+  // 무료 몫 전체가 바닥나면(이어 하는 대화 몫만 남으면) 구독하지 않은 기기는 다음 주까지 새로 시작하지 않는다
+  const poolEmpty = !tier && freePool(s, now).usedMicros >= freePoolUsd() * 1e6 * (1 - POOL_RESERVE);
   const usedTokens = poolEmpty ? limitTokens : Math.min(limitTokens, Math.ceil(p.usedMicros / MICROS_PER_TOKEN));
+  const leftTokens = Math.max(0, limitTokens - usedTokens);
   return {
     plan: tier ?? 'free',
     welcome,
     subUntil: sub ? new Date(p.subUntil!).toISOString() : null,
     limitTokens,
     usedTokens,
-    leftTokens: Math.max(0, limitTokens - usedTokens),
+    leftTokens,
+    leftInterviews: interviewsOf(leftTokens * MICROS_PER_TOKEN),
+    limitInterviews: interviewsOf(limitTokens * MICROS_PER_TOKEN),
     resetAt: new Date(weekOf(now).resetAt).toISOString(),
     tickets: p.tickets,
   };
@@ -280,6 +317,27 @@ function stateOf(s: Store, p: Pass, now: number): PlanState {
 
 export function planState(id: string, now = Date.now()): Promise<PlanState> {
   return exclusive((s) => stateOf(s, current(s, id, now), now));
+}
+
+export type Admit = 'ok' | 'need-plan' | 'tired';
+
+/**
+ * 커리어센터 AI 요청을 받을지.
+ * - 새로 시작하는 일(질문 만들기, 첫 대화 등)은 이번 주 몫이 남아 있어야 한다.
+ * - 이미 시작한 모의면접과 대화(continuing)는 몫을 다 써도 모의면접 1.5번 값까지 넘겨 끝까지 마치게 한다.
+ *   넘긴 양도 쓴 양에 들어가고 다음 주 월요일에 함께 비워진다.
+ * - 구독하지 않은 기기 전체의 주간 상한은 넘기지 않는다. 새 시작은 상한의 95%에서 막아 이어 하는 대화 몫을 남겨 둔다.
+ */
+export function admit(id: string, continuing: boolean, now = Date.now()): Promise<Admit> {
+  return exclusive((s) => {
+    const p = current(s, id, now);
+    const st = stateOf(s, p, now);
+    if (st.limitTokens === 0) return 'need-plan';
+    if (!continuing) return st.leftTokens > 0 ? 'ok' : 'tired';
+    const sub = !!p.subUntil && p.subUntil > now;
+    if (!sub && freePool(s, now).usedMicros >= freePoolUsd() * 1e6) return 'tired';
+    return p.usedMicros < st.limitTokens * MICROS_PER_TOKEN + GRACE_INTERVIEWS * interviewMicros() ? 'ok' : 'tired';
+  });
 }
 
 /** 쓴 만큼 더한다 */

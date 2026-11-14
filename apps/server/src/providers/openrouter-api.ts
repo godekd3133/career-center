@@ -5,7 +5,7 @@ import { addMicros, addUsage } from '../plan.ts';
 
 const BASE = () => (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
 /** 기본은 DeepSeek V4.1 Flash. 싸고 그림도 읽는다 */
-const MODEL = () => process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash';
+export const MODEL = () => process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4.1-flash';
 /** 짧고 빨라야 하는 일 (꼬리질문) */
 const FAST_MODEL = () => process.env.OPENROUTER_FAST_MODEL || MODEL();
 const list = (v: string | undefined, fallback: string[]) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : fallback);
