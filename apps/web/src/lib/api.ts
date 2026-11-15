@@ -126,7 +126,7 @@ export const api = {
   },
   /** 그림으로 올린 채용공고를 AI가 글로 옮긴다 */
   /** 회사 정보를 AI가 풀어 쓴 보고서. 자료는 서버가 회사 이름으로 다시 모은다 */
-  companyReport: (args: { provider: ProviderId; name: string; pick?: string; location: string; role: string }, signal?: AbortSignal) =>
+  companyReport: (args: { provider: ProviderId; name: string; pick?: string; location: string; role: string; posting?: string }, signal?: AbortSignal) =>
     post<CompanyReport>('/api/company/report', args, signal),
   postingImage: (provider: ProviderId, company: string, role: string, images: string[], signal?: AbortSignal) =>
     post<PostingFromImage>('/api/posting-image', { provider, company, role, images: images.slice(0, 6) }, signal),

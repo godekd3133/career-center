@@ -7,11 +7,11 @@ import { change, companyLookup, saveReport, savedReport, won, ym, ymd, type Comp
 /**
  * 공고 상세의 회사 정보: 국민연금 가입 정보(직원 수, 입사와 퇴사)와 금융감독원 전자공시(개요, 재무).
  * 둘 다 없는 작은 회사는 채용 사이트 회사 소개에 적힌 업종, 대표자, 사업 내용을 보여 준다.
- * - 알아본 것이 없으면 아무것도 그리지 않는다.
+ * - 어디에서도 못 찾으면 공고에 적힌 회사 이름과 지역만 담은 작은 카드를 보여 준다 (AI 보고서는 공고 글로 쓴다).
  * - 이름이 같은 곳이 여러 곳이면 "이 회사가 맞나요?"로 고르게 하고, 고른 것은 이 기기에 둔다.
  * - AI 회사 보고서는 버튼을 누를 때만 쓴다. 받은 보고서는 이 기기에 두고 다시 열면 바로 보여 준다.
  */
-export function CompanyCard({ company, location = '', role = '' }: { company: string; location?: string; role?: string }) {
+export function CompanyCard({ company, location = '', role = '', posting = '' }: { company: string; location?: string; role?: string; posting?: string }) {
   const [picks, setPicks] = useCompanyPicks();
   const pick = picks[company];
   const [res, setRes] = useState<CompanyLookup | null>(null);
@@ -26,12 +26,54 @@ export function CompanyCard({ company, location = '', role = '' }: { company: st
   }, [company, pick, location]);
   const choose = (id: string | null) => setPicks((p) => (id ? { ...p, [company]: id } : Object.fromEntries(Object.entries(p).filter(([k]) => k !== company))));
 
-  if (!res || res.status === 'none') return null;
+  if (!res) return null;
+  const report = <CompanyReportBox company={company} pick={pick} location={location} role={role} posting={posting} />;
+  if (res.status === 'none')
+    return (
+      <CompanyUnknown company={company} location={location} onRepick={pick === 'none' ? () => choose(null) : undefined}>
+        {report}
+      </CompanyUnknown>
+    );
   if (res.status === 'many') return <CompanyPicker candidates={res.candidates} total={res.total ?? res.candidates.length} onChoose={choose} />;
   return (
     <CompanyFacts info={res.info} picked={!!pick} onRepick={() => choose(null)}>
-      <CompanyReportBox company={company} pick={pick} location={location} role={role} />
+      {report}
     </CompanyFacts>
+  );
+}
+
+/** 공개된 회사 정보를 못 찾은 회사: 공고에 적힌 이름과 지역만 */
+function CompanyUnknown({ company, location, onRepick, children }: { company: string; location: string; onRepick?: () => void; children?: ReactNode }) {
+  return (
+    <section className="co-info" aria-label="회사 정보">
+      <h3>
+        <Building2 size={18} /> 회사 정보
+      </h3>
+      <dl className="co-facts">
+        <div>
+          <dt>회사</dt>
+          <dd>{company}</dd>
+        </div>
+        {location && (
+          <div>
+            <dt>지역</dt>
+            <dd>{location}</dd>
+          </div>
+        )}
+      </dl>
+      <p className="muted small co-src">
+        공개된 회사 정보를 찾지 못했어요. 국민연금 가입 정보, 금융감독원 전자공시, 채용 사이트 회사 소개를 찾아봤어요.
+        {onRepick && (
+          <>
+            {' '}
+            <button className="link-btn" onClick={onRepick}>
+              다시 고르기
+            </button>
+          </>
+        )}
+      </p>
+      {children}
+    </section>
   );
 }
 
@@ -243,7 +285,7 @@ function FinanceTable({ finance }: { finance: CompanyInfo['finance'] }) {
 }
 
 /** AI 회사 보고서: 누를 때만 쓴다. 이 기기에 둔 것이 있으면 바로 연다 */
-function CompanyReportBox({ company, pick, location, role }: { company: string; pick?: string; location: string; role: string }) {
+function CompanyReportBox({ company, pick, location, role, posting }: { company: string; pick?: string; location: string; role: string; posting: string }) {
   const [settings] = useSettings();
   const saved = savedReport(company, pick);
   const [open, setOpen] = useState(false);
@@ -256,7 +298,7 @@ function CompanyReportBox({ company, pick, location, role }: { company: string; 
     setOpen(true);
     setState((s) => ({ ...s, busy: true, error: '' }));
     try {
-      const report = await api.companyReport({ provider: settings.provider, name: company, pick, location, role }, ctrl.current.signal);
+      const report = await api.companyReport({ provider: settings.provider, name: company, pick, location, role, posting: posting.slice(0, 8000) }, ctrl.current.signal);
       saveReport(company, pick, report);
       setState({ busy: false, error: '', report });
     } catch (e) {
