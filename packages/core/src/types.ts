@@ -1,7 +1,8 @@
-import type { AnswerFeedback, CompanyInsight, InterviewQuestion, SessionSummary } from './schemas.ts';
+import type { AnswerFeedback, CompanyInsight, FollowUpProbe, InterviewQuestion, SessionSummary } from './schemas.ts';
 import type { SpeechMetrics } from './speech.ts';
 import type { ResumeInfo } from './resume.ts';
 import type { PastLetter } from './letterImport.ts';
+import type { PtState } from './pt.ts';
 
 export type ProviderId = 'claude-subscription' | 'chatgpt-subscription' | 'anthropic-api' | 'demo';
 
@@ -91,9 +92,12 @@ export interface PauseSpan {
   durationMs: number;
 }
 
+/** 면접 중 질문. 꼬리질문이면 앞 답변에서 집은 말(quote)과 묻는 종류(probe)를 함께 둔다 */
+export type SessionQuestion = InterviewQuestion & { followUp?: { quote: string | null; probe: FollowUpProbe | null } };
+
 export interface AnswerRecord {
   questionId: string;
-  question: InterviewQuestion;
+  question: SessionQuestion;
   transcript: string;
   /** 음성 인식 중간 결과까지 포함한 원문(필러가 최종 결과에서 지워지는 경우 대비) */
   rawTranscript: string;
@@ -113,21 +117,23 @@ export interface InterviewSession {
   provider: ProviderId;
   target: InterviewTarget;
   insight: CompanyInsight;
-  questions: InterviewQuestion[];
+  questions: SessionQuestion[];
   answers: AnswerRecord[];
   summary?: SessionSummary;
   status: 'in-progress' | 'completed';
   goalId?: string;
   /** 'drill'은 연습 탭에서 한 연습이에요. 약점 지도와 말하기 성장에는 들어가고, 목표 단계와 지원 기록에는 들어가지 않아요 */
   kind?: 'goal' | 'drill';
-  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문 */
-  drill?: 'daily' | 'unknown' | 'weakness';
+  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문 */
+  drill?: 'daily' | 'unknown' | 'weakness' | 'tough';
   /** 이 면접을 시작할 때 지난번에 정해 둔 한 가지 */
   focus?: NextOne;
   /** 이 면접을 마치고 정한 다음 한 가지 */
   nextOne?: NextOne;
   /** 면접 전날 30분 연습으로 시작한 면접이면 지금 어느 단계인지. 나갔다 와도 여기서 이어 간다 */
   rehearsal?: { step: RehearsalStep; retryQuestionId?: string };
+  /** PT 면접을 주제 보기, 준비, 발표, 질의응답 순서로 하는 중이면 지금 단계와 주제. 나갔다 와도 여기서 이어 간다 */
+  pt?: PtState;
 }
 
 /** 면접 전날 30분 연습의 단계: 회사와 질문 훑기, 질문 답하기, 결과 보기, 한 번 더 답하기, 끝 */

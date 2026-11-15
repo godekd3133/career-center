@@ -29,3 +29,6 @@ export * from './resume.ts';
 export * from './pastQuestion.ts';
 export * from './rehearsal.ts';
 export * from './syncNudge.ts';
+export * from './docText.ts';
+export * from './tough.ts';
+export * from './pt.ts';
