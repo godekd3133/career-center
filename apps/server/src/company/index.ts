@@ -1,4 +1,4 @@
-import { hangulReading, inPostingArea, matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
+import { cleanName, hangulReading, headOffice, inPostingArea, renamedTo, matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
 import { dartCorps, dartFinance, dartOverview, dartReady, mergeBusinessMonths, npsBusinessSites, npsDetail, npsId, npsMonth, npsReady, searchNps, siteFacts, siteReady, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
 
 /**
@@ -137,6 +137,16 @@ async function findNps(name: string, location: string): Promise<Match<NpsSiteMon
 
 /** location은 공고의 근무 지역. 이름이 같은 회사가 여러 곳일 때 좁히는 데 쓴다 */
 export async function lookupCompany(name: string, pick?: string, location = ''): Promise<CompanyLookup> {
+  // 잘려 온 괄호를 떼고, 옛 이름이 남은 회사는 지금 이름으로 찾는다
+  const clean = cleanName(name);
+  const found = await lookupOnce(renamedTo(clean) ?? clean, pick, location);
+  // 지점 이름으로 못 찾으면 본사 이름으로
+  const head = found.status === 'none' ? headOffice(clean) : null;
+  return head ? lookupOnce(head, pick, location) : found;
+}
+
+async function lookupOnce(name: string, pick: string | undefined, location: string): Promise<CompanyLookup> {
+  if (pick?.startsWith('site:')) return fromSite(name, location, pick);
   const [nps, corps] = await Promise.all([findNps(name, location), dartReady() ? safely(() => dartCorps(), []) : []]);
   const dart = matchDart(name, corps);
 
@@ -218,14 +228,19 @@ export async function lookupCompany(name: string, pick?: string, location = ''):
 
 /**
  * 국민연금과 전자공시에 없는 회사: 채용 사이트 회사 소개에 적힌 것.
- * 사이트마다 이름만 같은 다른 회사일 수 있어서, 주소가 공고 지역과 다른 시도인 것은 쓰지 않고 공고 지역에 있는 것을 먼저 쓴다.
+ * 사이트마다 이름만 같은 다른 회사일 수 있어서, 공고 지역에 있는 것(주소를 모르면 그것)을 먼저 쓴다.
+ * 주소가 모두 다른 시도면 고르지 않고 후보로 보여 준다 (근무지와 본사 주소가 다른 회사도 있다).
  */
-async function fromSite(name: string, location: string): Promise<CompanyLookup> {
+async function fromSite(name: string, location: string, pick?: string): Promise<CompanyLookup> {
   const got = siteReady() ? await safely(() => siteFacts(name), null) : null;
   const useful = (got?.sets ?? []).filter((f) => f.industry || f.ceo || f.founded || f.business || f.employees !== null);
+  const picked = pick ? useful.find((f) => `site:${f.site}` === pick) : undefined;
   const near = useful.filter((f) => inPostingArea(f.address, location) === true);
-  const f = near[0] ?? useful.find((f) => inPostingArea(f.address, location) === null);
-  if (!f) return { status: 'none' };
+  const f = picked ?? near[0] ?? useful.find((f) => inPostingArea(f.address, location) === null);
+  if (!f) {
+    if (!useful.length) return { status: 'none' };
+    return { status: 'many', total: useful.length, candidates: useful.map((x) => ({ id: `site:${x.site}`, name, address: x.address, employees: x.employees })) };
+  }
   return {
     status: 'found',
     info: {

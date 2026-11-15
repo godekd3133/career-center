@@ -127,3 +127,31 @@ export function inPostingArea(address: string | null | undefined, location: stri
   const full = short.replace(/^(서울|부산|대구|인천|대전|울산|세종)/, (m) => m).replace(/^광주/, '광주광역시').replace(/^충북/, '충청북도').replace(/^충남/, '충청남도').replace(/^전북/, '전라북도').replace(/^전남/, '전라남도').replace(/^경북/, '경상북도').replace(/^경남/, '경상남도');
   return areas.some((re) => re.test(a) || re.test(short) || re.test(full));
 }
+
+// 이름을 바꾼 회사 (공고에 옛 이름이 그대로 남아 있는 경우가 있다). 옛 이름 → 지금 이름
+const RENAMED: Record<string, string> = {
+  기아자동차: '기아',
+  두산중공업: '두산에너빌리티',
+  대우조선해양: '한화오션',
+  현대중공업: 'HD현대중공업',
+  한국조선해양: 'HD한국조선해양',
+  lg상사: 'LX인터내셔널',
+  한화테크윈: '한화비전',
+};
+/** 옛 이름이면 지금 이름, 아니면 null */
+export function renamedTo(name: string): string | null {
+  return RENAMED[normalizeCompany(name)] ?? null;
+}
+
+/** 공고에서 잘려 온 이름의 닫히지 않은 괄호를 뗀다: "베네펀㈜(benefun Co" → "베네펀㈜" */
+export function cleanName(name: string): string {
+  return name.normalize('NFKC').replace(/\s*\([^()]*$/, '').trim() || name.trim();
+}
+
+const AREA_WORD = '(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주|수도권|호남|영남)';
+const BRANCH = new RegExp(`(${AREA_WORD}\\s*)*(영업소|지점|지사|출장소)$`);
+/** 지점 이름이면 본사 이름: "신진마스타대구경북영업소" → "신진마스타". 아니면 null */
+export function headOffice(name: string): string | null {
+  const base = cleanName(name).replace(BRANCH, '').trim();
+  return base !== cleanName(name) && normalizeCompany(base).length >= 2 ? base : null;
+}
