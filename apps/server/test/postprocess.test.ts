@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFeedback, cleanSummary, unescapeDeep } from '../src/postprocess.ts';
+import { cleanFeedback, cleanSummary, cleanTopFix, isVagueAdvice, unescapeDeep } from '../src/postprocess.ts';
 
 const base = {
   contentScore: 80,
@@ -41,4 +41,35 @@ test('이스케이프된 따옴표를 지우고, 다음 한 가지가 없으면 
   assert.equal(unescapeDeep({ a: ['\\"음\\" 같은 말'] }).a[0], '"음" 같은 말');
   const s = cleanSummary({ overallScore: 70, headline: '', topPriorities: ['결론부터 말하기. 배경은 짧게, 숫자를 넣고, 마지막에 배운 점을 말하세요.'], traitCoverage: [] } as never);
   assert.equal(s.nextOne, '결론부터 말하기.');
+});
+
+test('고칠 점 인용: 그 답변에 있는 말만 남기고, 다른 답변에 있으면 번호를 고치고, 없으면 인용 없이', () => {
+  const ts = ['저는 카페에서 일했습니다. 그래서 열심히 했습니다.', '음 제가 지원한 이유는 음 브랜드가 좋아서요.'];
+  const fix = { answerNumber: 1, quote: '"그래서 열심히 했습니다"', problem: '결과가 빠졌어요', rewrite: '재방문 손님이 늘었습니다' };
+  assert.deepEqual(cleanTopFix(fix, ts), { ...fix, quote: '그래서 열심히 했습니다' });
+  assert.equal(cleanTopFix({ ...fix, quote: '브랜드가 좋아서요' }, ts)?.answerNumber, 2);
+  assert.equal(cleanTopFix({ ...fix, quote: '말하지 않은 문장' }, ts)?.quote, '');
+  assert.equal(cleanTopFix({ ...fix, answerNumber: 9, quote: '' }, ts)?.answerNumber, 0);
+  const s = cleanSummary({ overallScore: 70, headline: '', nextOne: '', topPriorities: ['자신감 있게 말하세요.', '3번 답변 "열심히 했습니다" 뒤에 결과를 붙이기'], traitCoverage: [], topFix: { ...fix, quote: '없는 말' } } as never, ts.map((transcript) => ({ transcript })));
+  assert.equal(s.topFix?.quote, '');
+  assert.deepEqual(s.topPriorities, ['3번 답변 "열심히 했습니다" 뒤에 결과를 붙이기']);
+});
+
+test('막연한 조언: 실제로 한 말을 짚지 않은 "자신감 있게", "구체적으로"는 뺀다', () => {
+  assert.equal(isVagueAdvice('좀 더 자신감 있게 말해 보세요'), true);
+  assert.equal(isVagueAdvice('경험을 구체적으로 설명하세요'), true);
+  assert.equal(isVagueAdvice('"열심히 했다"를 구체적으로 말하면 "손님이 20% 늘었다"처럼'), false);
+  assert.equal(isVagueAdvice('결론을 첫 문장에 말하기'), false);
+  const out = cleanFeedback({ ...base, improvements: ['자신감 있게 말하세요', '"그냥 했어요" 대신 한 일을 말하기'] } as never, '');
+  assert.deepEqual(out.improvements, ['"그냥 했어요" 대신 한 일을 말하기']);
+});
+
+test('회사 요약에서 조사 한계를 말하는 문장은 뺀다', async () => {
+  const { cleanCompanySummary } = await import('@cc/core');
+  assert.equal(
+    cleanCompanySummary('토끼코스메틱은 브랜드 마케팅 직무 채용을 진행하는 회사입니다. 이번 조사에는 회사 공식 소개와 사업 내용을 담은 자료가 없어 구체적인 사업 요약은 포함하지 않았습니다.'),
+    '토끼코스메틱은 브랜드 마케팅 직무 채용을 진행하는 회사입니다.',
+  );
+  assert.equal(cleanCompanySummary('공식 자료를 찾지 못해 추정한 내용입니다.'), '');
+  assert.equal(cleanCompanySummary('화장품을 만들고 온라인으로 팔아요. 20대 고객이 많아요.'), '화장품을 만들고 온라인으로 팔아요. 20대 고객이 많아요.');
 });

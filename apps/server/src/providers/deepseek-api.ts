@@ -5,7 +5,7 @@ import { addMicros, addUsage } from '../plan.ts';
 
 const BASE = () => (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
 /** 기본은 V4.1 Flash. 싸고 그림도 읽는다 (더 깊게 생각해야 하면 DEEPSEEK_MODEL=deepseek-v4-pro) */
-const MODEL = () => process.env.DEEPSEEK_MODEL || 'deepseek-flash';
+export const MODEL = () => process.env.DEEPSEEK_MODEL || 'deepseek-flash';
 /** 짧고 빨라야 하는 일 (꼬리질문, 검색어 만들기) */
 const FAST_MODEL = () => process.env.DEEPSEEK_FAST_MODEL || 'deepseek-flash';
 /** 그림을 볼 수 있는 모델 (Pro를 기본으로 바꿔도 그림은 Flash로 읽는다) */

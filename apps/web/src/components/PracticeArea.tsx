@@ -8,6 +8,8 @@ import { go } from '../lib/router.ts';
 import { InlineWaiting, Waiting } from './Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import { prefetchOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
+import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
+import { AnswerModePick } from './AnswerModePick.tsx';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
@@ -65,6 +67,8 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>(plan.style);
   const [type, setType] = useState<InterviewTarget['interviewType']>(plan.type);
   const [count, setCount] = useState(plan.count);
+  // 말로 답할지 글로 답할지 시작 전에 고른다. 면접 화면이 이 값으로 시작한다
+  const [typed, setTyped] = useState(prefersTyped);
   const { busy, error, run, cancel } = useBusy();
   // 시작만 하고 한 문항도 답하지 않은 면접은 지난 연습에 보이지 않는다
   const sessions = j.sessions.filter((s) => s.goalId === goal.id && s.answers.length > 0);
@@ -155,6 +159,15 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
             </>
           )}
         </div>
+      )}
+      {!debate && (
+        <AnswerModePick
+          typed={typed}
+          onChange={(t) => {
+            setTyped(t);
+            setPrefersTyped(t);
+          }}
+        />
       )}
       <div className="row">
         <button className="btn btn--primary" onClick={start}>

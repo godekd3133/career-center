@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import type { CharUnit } from './form.ts';
 import type { Goal } from './journey.ts';
+import type { PastLetter } from './letterImport.ts';
 
 /**
  * 공고에 맞춰 고치기: 내가 이미 쓴 자소서를 지원하는 회사의 인재상, 하는 일, 자격요건, 우대사항에 맞게 고친다.
@@ -129,7 +130,10 @@ export function applyTailorEdits(text: string, edits: TailorEdit[], accepted: st
 // ───────── 예전에 쓴 답 찾기 ─────────
 
 export interface PastAnswer {
+  /** 목표에서 쓴 답이면 그 목표 id. 예전 자소서로 넣은 답이면 빈 문자열 */
   goalId: string;
+  /** 예전 자소서로 넣은 답이면 그 답 id */
+  letterId?: string;
   company: string;
   question: string;
   text: string;
@@ -157,10 +161,13 @@ export function questionSimilarity(a: string, b: string): number {
 
 /**
  * 여러 목표에 흩어진 내 답을 모아, 지금 문항과 비슷한 순서로 돌려준다.
- * 양식에 맞춰 쓴 답과 공고에 맞춰 고친 글을 함께 본다. 문항이 비어 있으면 최근 글부터.
+ * 양식에 맞춰 쓴 답, 공고에 맞춰 고친 글, 예전 자소서로 넣은 답(프로필 pastLetters)을 함께 본다. 문항이 비어 있으면 최근 글부터.
  */
-export function findPastAnswers(goals: Pick<Goal, 'id' | 'company' | 'formRewrite' | 'tailored'>[], question: string, limit = 6): PastAnswer[] {
+export function findPastAnswers(goals: Pick<Goal, 'id' | 'company' | 'formRewrite' | 'tailored'>[], question: string, limit = 6, pastLetters: PastLetter[] = []): PastAnswer[] {
   const all: (PastAnswer & { at: string })[] = [];
+  for (const l of pastLetters) {
+    if (l.text.trim()) all.push({ goalId: '', letterId: l.id, company: l.company, question: l.question, text: l.text.trim(), score: 0, at: l.importedAt });
+  }
   for (const g of goals) {
     for (const it of g.formRewrite?.items ?? []) {
       if (it.text.trim()) all.push({ goalId: g.id, company: g.company, question: it.question, text: it.text.trim(), formItemId: it.id, score: 0, at: g.formRewrite?.updatedAt ?? '' });

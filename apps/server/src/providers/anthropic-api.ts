@@ -5,7 +5,7 @@ import type { ProviderStatus } from '@cc/core';
 import { ProviderError, type AIProvider, type StructuredTask } from './types.ts';
 import { addUsage } from '../plan.ts';
 
-const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
+export const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
 /** 짧고 빨라야 하는 일 (꼬리질문) */
 const FAST_MODEL = process.env.CLAUDE_FAST_MODEL || 'claude-haiku-5-5';
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';

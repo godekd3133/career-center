@@ -39,3 +39,20 @@ test('다른 회사에 쓴 비슷한 문항의 답을 먼저 찾는다', () => {
   assert.equal(found[0].company, '거북상사');
   assert.equal(found.length, 2);
 });
+
+test('예전 자소서로 넣은 답도 다른 회사에 쓴 답으로 찾는다', () => {
+  const goals = [
+    { id: 'a', company: '토끼전자', formRewrite: { updatedAt: '2026-10-01', items: [{ id: 'i1', question: '입사 후 포부', limit: 0, unit: 'withSpaces', text: '포부 답', usedFacts: [], missing: '' }] } },
+  ] as Pick<Goal, 'id' | 'company' | 'formRewrite' | 'tailored'>[];
+  const letters = [
+    { id: 'l1', company: '다람쥐은행', question: '지원 동기를 적어 주세요', text: '예전에 낸 동기 답', importedAt: '2026-09-01' },
+    { id: 'l2', company: '다람쥐은행', question: '성격의 장단점', text: '장단점 답', importedAt: '2026-09-01' },
+  ];
+  const found = findPastAnswers(goals, '지원하게 된 동기', 6, letters);
+  assert.equal(found[0].company, '다람쥐은행');
+  assert.equal(found[0].letterId, 'l1');
+  assert.equal(found[0].goalId, '');
+  assert.equal(found.length, 3);
+  // 보관한 답을 넘기지 않으면 예전처럼 목표 답만 본다
+  assert.equal(findPastAnswers(goals, '지원 동기').length, 1);
+});

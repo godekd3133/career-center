@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Copy, FilePlus2, MessageCircle, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, FilePlus2, FileText, MessageCircle, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   applyTailorEdits,
@@ -148,12 +148,22 @@ function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraf
   const j = useJourney();
   const mine = (goal.formRewrite?.items ?? []).filter((it) => it.text.trim());
   const others = j.goals.filter((g) => g.id !== goal.id);
-  const past = useMemo(() => findPastAnswers(others, draft.question, 4), [others, draft.question]);
+  const past = useMemo(() => findPastAnswers(others, draft.question, 4, j.profile.pastLetters), [others, draft.question, j.profile.pastLetters]);
   const set = (patch: Partial<Draft>) => setDraft({ ...draft, ...patch });
   const noPosting = !goal.postingText.trim() && !goal.research;
 
   return (
     <div className="cover-letter">
+      {/* 경험 카드가 거의 없으면 회사가 보는 것마다 "대화로 찾아보기"만 뜬다. 예전 자소서에서 한 번에 뽑는 길을 먼저 권한다 */}
+      {j.cards.length <= 1 && (
+        <a href={`#/me/import/${goal.id}`} className="card card--link discover-cta tl-import">
+          <FileText size={22} aria-hidden />
+          <span>
+            <strong>예전 자소서로 경험 카드 만들기</strong>
+            <span className="muted small"> 다른 회사에 낸 자소서를 한꺼번에 넣으면 경험 카드가 생겨요. 카드가 있어야 글에 없는 경험도 꺼내 쓸 수 있어요.</span>
+          </span>
+        </a>
+      )}
       <section className="fr-step">
         <h2>1. 고칠 글 고르기</h2>
         {mine.length > 0 && (
@@ -189,7 +199,7 @@ function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraf
             <p className="small muted">{draft.question.trim() ? '다른 회사에 쓴 비슷한 문항' : '다른 회사에 쓴 답'}</p>
             <div className="tl-picks">
               {past.map((a) => (
-                <button key={`${a.goalId}-${a.question}-${a.text.slice(0, 20)}`} className="tl-pick" onClick={() => set({ question: draft.question || a.question, original: a.text, formItemId: undefined })}>
+                <button key={`${a.letterId ?? a.goalId}-${a.question}-${a.text.slice(0, 20)}`} className="tl-pick" onClick={() => set({ question: draft.question || a.question, original: a.text, formItemId: undefined })}>
                   <strong>
                     {a.company} <span className="muted">{a.question}</span>
                   </strong>
@@ -207,9 +217,9 @@ function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraf
           공고 원문이 있으면 하는 일과 우대사항까지 맞춰 볼 수 있어요. <a href={`#/goal/${goal.id}/posting`}>공고 원문 넣기</a>
         </p>
       )}
-      {j.cards.length === 0 && (
+      {j.cards.length <= 1 && (
         <p className="small muted">
-          경험 카드가 있으면 글에 없는 경험도 꺼내 쓸 수 있어요. <a href={`#/me/discover/doc/${goal.id}`}>대화로 경험 찾기</a>
+          예전 자소서가 없으면 <a href={`#/me/discover/doc/${goal.id}`}>대화로 경험 찾기</a>로 카드를 만들 수 있어요.
         </p>
       )}
     </div>
@@ -316,7 +326,10 @@ function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; 
 
 /** 회사가 보는 것 한 묶음. 안 보이는 것은 꺼내 쓸 경험 카드를 함께 보여 준다 */
 function TargetGroup({ title, tone, list, goal }: { title: string; tone: 'shown' | 'weak' | 'missing'; list: TailorTarget[]; goal: Goal }) {
+  const j = useJourney();
   if (!list.length) return null;
+  // 카드가 거의 없으면 대화보다 예전 자소서에서 한 번에 뽑는 길이 빠르다
+  const few = j.cards.length <= 1;
   return (
     <div className={`tl-group tl-group--${tone}`}>
       <p className="tl-group-title small">
@@ -336,7 +349,12 @@ function TargetGroup({ title, tone, list, goal }: { title: string; tone: 'shown'
                 </span>
               ) : (
                 <span className="small muted">
-                  내 경험 카드에는 아직 없어요. <a href={`#/me/discover/doc/${goal.id}`}><MessageCircle size={12} /> 대화로 찾아보기</a>
+                  내 경험 카드에는 아직 없어요.{' '}
+                  {few ? (
+                    <a href={`#/me/import/${goal.id}`}><FileText size={12} /> 예전 자소서에서 찾기</a>
+                  ) : (
+                    <a href={`#/me/discover/doc/${goal.id}`}><MessageCircle size={12} /> 대화로 찾아보기</a>
+                  )}
                 </span>
               ))}
           </li>

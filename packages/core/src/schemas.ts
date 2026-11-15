@@ -29,7 +29,9 @@ export const CompanyInsight = z.object({
     .array(
       z.object({
         question: z.string(),
-        source: z.string().describe('출처 이름 또는 "사용자 입력"'),
+        source: z.string().describe('질문이 실린 곳의 이름 (예: "잡플래닛 면접 후기"). 사용자 메모에서 왔으면 "사용자 입력"'),
+        // 예전에 저장한 조사 결과에는 없으니 optional도 함께 둔다
+        year: z.number().nullable().optional().describe('후기를 쓴 해(예: 2025). 후기에 적혀 있지 않으면 null'),
       }),
     )
     .describe('확인된 기출/후기 질문. 없으면 빈 배열. 만들어내지 말 것'),
@@ -101,7 +103,9 @@ export const AnswerFeedback = z.object({
     comment: z.string(),
   }),
   strengths: z.array(z.string()),
-  improvements: z.array(z.string()).describe('우선순위 순 보강점'),
+  improvements: z
+    .array(z.string())
+    .describe('우선순위 순 보강점. 항목마다 답변에서 실제로 한 말을 따옴표로 짧게 짚고, 무엇을 어떻게 바꿀지 한 줄로. "자신감 있게", "구체적으로", "명확하게" 같은 막연한 말만으로 쓰지 말 것'),
   improvedAnswer: z
     .string()
     .describe('지원자가 실제로 쓴 단어와 말투(어미, 자주 쓰는 표현)를 최대한 살리고 순서와 구조만 다듬은 답변. 사용자가 말한 사실만 쓰고, 문어체로 바꾸지 말 것'),
@@ -123,7 +127,15 @@ export type FollowUp = z.infer<typeof FollowUp>;
 export const SessionSummary = z.object({
   overallScore: z.number().describe('0~100'),
   headline: z.string().describe('한 줄 총평'),
-  topPriorities: z.array(z.string()).describe('다음 연습까지 고칠 3가지, 구체적으로'),
+  topFix: z
+    .object({
+      answerNumber: z.number().describe('고칠 점이 나온 답변 번호 (문항별 결과의 n)'),
+      quote: z.string().describe('그 답변에서 지원자가 실제로 한 말을 글자 그대로 짧게 (40자 안쪽). 고칠 말이 딱 집히지 않으면 빈 문자열'),
+      problem: z.string().describe('그 말에서 무엇이 빠졌거나 넘쳤는지 한 문장. "자신감", "구체적으로", "명확하게" 같은 막연한 말 금지'),
+      rewrite: z.string().describe('그 말을 이렇게 바꾸면 된다는 문장 예시 한두 문장. 지원자가 말한 사실 안에서만'),
+    })
+    .describe('이번 면접에서 가장 먼저 고칠 점 딱 하나'),
+  topPriorities: z.array(z.string()).describe('다음 연습까지 고칠 3가지. 각각 실제로 한 말을 짚고 바꿀 행동으로'),
   nextOne: z.string().describe('다음 연습에서 할 행동 딱 하나. 40자 안팎의 한 문장 (예: "첫 문장에 결론부터 말하기")'),
   traitCoverage: z.array(
     z.object({

@@ -1,4 +1,4 @@
-import { fitToLimit, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
+import { cleanCompanySummary, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -22,8 +22,25 @@ function contains(text: string, part: string): boolean {
   return p.length >= 2 && squash(text).includes(p);
 }
 
+// 실제로 한 말을 짚지 않고 태도만 말하는 막연한 조언. 이것만 있는 항목은 보여 주지 않는다
+const VAGUE = /자신감\s*(있게|을\s*가지)|구체적으로\s*(말|설명|답|해)|명확하게\s*(말|전달|답)|논리적으로\s*(말|답)|열정을\s*(보여|드러)|진정성\s*있게|더\s*노력/;
+// 따옴표로 답변 속 말을 짚었는지
+const QUOTED = /["“”'‘’「」]/;
+
+/** 막연한 조언만 있는 항목인지 (답변 속 말을 따옴표로 짚었으면 막연하지 않다) */
+export function isVagueAdvice(line: string): boolean {
+  return VAGUE.test(line) && !QUOTED.test(line);
+}
+
+/** 막연한 조언을 뺀다. 다 빠지면 원래대로 둔다 (아무것도 안 보이는 것보다 낫다) */
+function dropVague(lines: string[]): string[] {
+  const kept = lines.filter((l) => !isVagueAdvice(l));
+  return kept.length ? kept : lines;
+}
+
 export function cleanFeedback(fb: AnswerFeedback, transcript: string): AnswerFeedback {
   const f = unescapeDeep(fb);
+  f.improvements = dropVague(f.improvements ?? []);
   const flagged = f.consistencyIssues.map((c) => c.answerSays);
   const seen = new Set<string>();
   const awkwardExpressions = f.awkwardExpressions.filter((a) => {
@@ -38,12 +55,35 @@ export function cleanFeedback(fb: AnswerFeedback, transcript: string): AnswerFee
   return { ...f, awkwardExpressions };
 }
 
-/** 보고서: "다음 한 가지"가 없으면(예전 응답) 첫 우선순위의 첫 문장으로 채운다 */
-export function cleanSummary(s: SessionSummary): SessionSummary {
+/**
+ * 보고서 맨 위 고칠 점 하나를 확인한다.
+ * - 인용은 그 번호 답변에 실제로 있는 말일 때만 남긴다. 다른 답변에 있으면 번호를 고치고, 어디에도 없으면 인용 없이 둔다
+ * - 번호가 범위를 벗어나면 0 (어느 답변인지 모름)
+ */
+export function cleanTopFix(fix: SessionSummary['topFix'] | undefined, transcripts: string[]): SessionSummary['topFix'] | undefined {
+  if (!fix) return undefined;
+  const quote = fix.quote.trim().replace(/^["“'‘]+|["”'’]+$/g, '').trim();
+  let n = Math.round(fix.answerNumber);
+  if (!(n >= 1 && n <= transcripts.length)) n = 0;
+  if (!quote) return { ...fix, answerNumber: n, quote: '' };
+  if (n && contains(transcripts[n - 1], quote)) return { ...fix, answerNumber: n, quote };
+  const at = transcripts.findIndex((t) => contains(t, quote));
+  return at >= 0 ? { ...fix, answerNumber: at + 1, quote } : { ...fix, answerNumber: n, quote: '' };
+}
+
+/**
+ * 보고서를 다듬는다.
+ * - nextOne이 없으면(예전 응답) 첫 우선순위의 첫 문장으로 채운다
+ * - 고칠 점 인용이 실제 답변에 있는지 확인한다 (answers를 줄 때)
+ * - 막연한 조언만 있는 우선순위는 뺀다
+ */
+export function cleanSummary(s: SessionSummary, answers?: { transcript: string }[]): SessionSummary {
   const out = unescapeDeep(s);
-  const first = out.topPriorities[0] ?? '';
+  const topPriorities = dropVague(out.topPriorities ?? []);
+  const first = topPriorities[0] ?? '';
   const nextOne = (out.nextOne || first.split(/(?<=[.!?。])\s|\n/)[0] || '').trim();
-  return { ...out, nextOne };
+  const topFix = answers ? cleanTopFix(out.topFix, answers.map((a) => a.transcript)) : out.topFix;
+  return { ...out, topPriorities, nextOne, ...(topFix ? { topFix } : {}) };
 }
 
 /** 면접 연습 과제는 앱의 모의면접에서 세 문항 이상 답하면 끝난다 (core practiceDoneBy) */
@@ -90,14 +130,24 @@ const OFF_LIMITS = /결혼|배우자|자녀|출산|임신|나이|종교|가족\s
 /**
  * 회사 조사 결과를 다듬는다.
  * - 판매용 예상 질문 자료에서 온 질문과 물어서는 안 되는 질문은 기출에서 뺀다
+ * - 출처가 비었거나 추정인 질문은 기출이 아니니 뺀다 (사용자가 적은 질문은 남긴다)
+ * - 웹 검색 없이 조사했으면 바깥 후기를 확인할 수 없으니 사용자가 적은 질문만 남긴다
+ * - 후기 연도는 2000년부터 올해까지만 남긴다
  */
-export function cleanInsight(insight: CompanyInsight): CompanyInsight {
+export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = {}): CompanyInsight {
   const i = unescapeDeep(insight);
   // 기출 출처 이름이 판매 자료 페이지 제목과 같으면 그 주소로도 판단한다
   const urlOf = new Map(i.sources.map((s) => [s.title.trim(), s.url ?? '']));
-  const pastQuestions = i.pastQuestions.filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question));
-  return { ...i, pastQuestions };
+  const pastQuestions = i.pastQuestions
+    .filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question))
+    .filter((q) => isUserPastQuestion(q) || (opts.web !== false && hasRealSource(q)))
+    .map((q) => ({ question: q.question, source: q.source.trim(), year: isUserPastQuestion(q) ? null : cleanYear(q.year) }));
+  return { ...i, companySummary: cleanCompanySummary(i.companySummary), pastQuestions };
 }
+
+
+// 기출이나 후기에서 나왔다고만 하고 어디서 나왔는지는 말하지 않는 표시
+const PAST_CLAIM = /기출|후기|실제로\s*(나온|받은)|면접에서\s*나온/;
 
 const nameKey = (s: string) => s.replace(/[\s()'"·.,]/g, '').toLowerCase();
 
@@ -117,7 +167,11 @@ export function cleanQuestions(questions: InterviewQuestion[], insight: CompanyI
     const category = q.category === 'past' && !hasPast ? 'experience' : q.category;
     const traitBacked = q.traitsProbed.some(isVerified) || (!!q.basis && verified.some((v) => nameKey(q.basis!).includes(v)));
     const generic = category === 'intro' || category === 'motivation';
-    const basis = q.basis && (fromPast || (traitBacked && !generic)) ? q.basis : null;
+    // 기출에서 온 질문은 그 기출의 출처를 한 줄로 붙이고, 출처를 모르면 기출이라는 표시를 하지 않는다
+    const past = fromPast ? matchPastQuestion(q.text, insight.pastQuestions) : null;
+    const pastNote = past ? pastQuestionNote(past) : null;
+    const claimed = !!q.basis && PAST_CLAIM.test(q.basis);
+    const basis = pastNote ?? (q.basis && !claimed && traitBacked && !generic ? q.basis : null);
     return { ...q, category, fromPastQuestion: fromPast, basis };
   });
 }

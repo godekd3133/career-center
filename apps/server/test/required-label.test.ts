@@ -175,7 +175,7 @@ test('cleanQuestions: 근거 표시는 확인된 인재상이나 기출로 이�
       q({ category: 'intro', traitsProbed: ['Professional'], basis: '이 질문은 전문성 인재상에서 나왔어요.' }),
       q({ traitsProbed: ['Professional'], basis: '이 질문은 Professional(전문성) 인재상에서 나왔어요.' }),
       q({ traitsProbed: ['협업'], basis: '이 질문은 협업 인재상에서 나왔어요.' }),
-      q({ category: 'motivation', fromPastQuestion: true, basis: '면접 후기에 나온 질문이에요.' }),
+      q({ category: 'motivation', text: '지원 동기는 무엇인가요?', fromPastQuestion: true, basis: '면접 후기에 나온 질문이에요.' }),
     ],
     insight,
   );
@@ -188,4 +188,38 @@ test('cleanQuestions: 근거 표시는 확인된 인재상이나 기출로 이�
   assert.equal(noPast[0].category, 'experience');
   assert.equal(noPast[0].fromPastQuestion, false);
   assert.equal(noPast[0].basis, null);
+});
+
+test('cleanInsight: 출처가 없거나 추정인 기출은 빼고, 웹 검색 없이 조사했으면 사용자가 적은 질문만 남긴다', () => {
+  const raw: CompanyInsight = {
+    ...insight,
+    pastQuestions: [
+      { question: '지원 동기는?', source: '잡플래닛 면접 후기', year: 2025 },
+      { question: '갈등을 해결한 경험은?', source: '', year: null },
+      { question: '입사 후 포부는?', source: '비슷한 회사 면접에서 추정', year: null },
+      { question: '최근 본 광고는?', source: '사용자 입력', year: 2024 },
+      { question: '협업 경험은?', source: '블라인드 면접 후기', year: 1890 },
+    ],
+  };
+  const out = cleanInsight(raw);
+  assert.deepEqual(
+    out.pastQuestions.map((q) => [q.question, q.year]),
+    [
+      ['지원 동기는?', 2025],
+      ['최근 본 광고는?', null],
+      ['협업 경험은?', null],
+    ],
+  );
+  assert.deepEqual(
+    cleanInsight(raw, { web: false }).pastQuestions.map((q) => q.question),
+    ['최근 본 광고는?'],
+  );
+});
+
+test('cleanQuestions: 기출에서 온 질문은 그 기출의 출처를 붙이고, 출처를 모르면 기출 표시를 지운다', () => {
+  const q = (o: Partial<InterviewQuestion>): InterviewQuestion => ({ id: 'q', text: '질문', category: 'past', intent: '', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: true, basis: '면접 후기에서 나온 질문이에요', askedBy: null, ...o });
+  const withYear: CompanyInsight = { ...insight, pastQuestions: [{ question: '우리 회사에 지원한 동기는 무엇인가요?', source: '잡플래닛 면접 후기', year: 2025 }] };
+  const [matched, unmatched] = cleanQuestions([q({ text: '우리 회사에 지원한 동기는 무엇인가요' }), q({ text: '가장 힘들었던 프로젝트를 말해 주세요' })], withYear);
+  assert.equal(matched.basis, '2025년 잡플래닛 면접 후기에서 나온 질문이에요');
+  assert.equal(unmatched.basis, null);
 });

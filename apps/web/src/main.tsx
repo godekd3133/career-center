@@ -19,6 +19,7 @@ if (native) {
   for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }
 import { registerServiceWorker } from './lib/offline.ts';
+import { listenNotificationTaps } from './lib/notify.ts';
 import { startMotion } from './lib/motion.ts';
 
 // 첫 화면이 그려지기 전에 테마를 맞춘다 (깜빡임 방지)
@@ -45,6 +46,8 @@ const ready = openRecords().then(({ unavailable }) => {
 
 // 연결이 없어도 앱과 기록을 볼 수 있게 화면을 기기에 저장해 둔다
 registerServiceWorker();
+// 휴대폰 앱에서 예약 알림을 누르면 그 알림의 화면으로 간다
+listenNotificationTaps();
 
 // 탭이 미끄러지고, 아래 카드가 떠오르고, 앱 안에서는 누를 때 가볍게 떨린다
 startMotion();

@@ -38,7 +38,7 @@ export function NextStep({ session, nextOne }: { session: InterviewSession; next
               <li key={w.key}>
                 <span>
                   <strong>{w.label}</strong>
-                  <span className="muted small">{i === 0 && nextOne?.key === w.key ? `다음 한 가지: ${nextOneTip(w)}` : practiceQuestFor(w).title}</span>
+                  <span className="muted small">{i === 0 && nextOne?.key === w.key ? `다음 면접에서 지킬 것: ${nextOneTip(w)}` : practiceQuestFor(w).title}</span>
                 </span>
                 {goalId ? (
                   has(w.key) ? (

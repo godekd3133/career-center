@@ -132,7 +132,7 @@ export function retroTimeline(goal: Goal, sessions: InterviewSession[], quests: 
   if (goal.application?.status === 'applied') items.push({ date: day(goal.application.at), kind: 'apply', title: '서류 냈어요', detail: '' });
   for (const s of goalSessions(sessions, goal.id).filter((s) => s.answers.length)) {
     const scored = s.answers.filter((a) => a.feedback);
-    const detail = s.summary?.nextOne ? `다음 한 가지: ${s.summary.nextOne}` : `${s.answers.length}문항 답했어요`;
+    const detail = s.summary?.nextOne ? `다음에 고칠 점: ${s.summary.nextOne}` : `${s.answers.length}문항 답했어요`;
     items.push({ date: day(s.createdAt), kind: 'practice', title: scored.length ? `모의면접 ${s.answers.length}문항` : '모의면접', detail });
   }
   for (const d of goal.debates ?? []) items.push({ date: d.date.slice(0, 10), kind: 'debate', title: '토론 면접 연습', detail: d.topic });
@@ -174,7 +174,7 @@ export function retroDigest(goal: Goal, sessions: InterviewSession[], quests: Qu
         const imp = a.feedback?.improvements[0];
         return `- ${a.question.text}${imp ? ` (보강점: ${imp})` : ''}`;
       });
-      out.push(`${localDay(s.createdAt)}${s.summary?.nextOne ? ` 다음 한 가지: ${s.summary.nextOne}` : ''}\n${qs.join('\n')}`);
+      out.push(`${localDay(s.createdAt)}${s.summary?.nextOne ? ` 다음에 고칠 점: ${s.summary.nextOne}` : ''}\n${qs.join('\n')}`);
     }
   }
   for (const d of goal.debates ?? []) out.push(`[토론 면접 연습] ${d.topic}`);

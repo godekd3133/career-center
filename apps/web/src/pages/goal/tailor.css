@@ -38,3 +38,4 @@
 .tl-more summary { cursor: pointer; color: var(--muted); font-weight: 700; margin-top: 4px; }
 .tl-more[open] summary { margin-bottom: 6px; }
 .tl-room { flex-basis: 100%; color: var(--primary-ink); }
+.tl-import > svg { flex: 0 0 auto; color: var(--primary); }

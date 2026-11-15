@@ -1,6 +1,7 @@
 import type {
   CharUnit,
   TailorReview,
+  LetterImportResult,
   DebateFeedback,
   DebateSetup,
   CardDraft,
@@ -100,7 +101,11 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
     if (ctrl.signal.aborted) throw new DOMException('Aborted', 'AbortError');
     if (!res.ok) {
       const { error, code } = data as { error?: string; code?: string };
-      if (code === 'tired' || code === 'need-plan') window.dispatchEvent(new CustomEvent(TIRED_EVENT, { detail: code }));
+      if (code === 'tired' || code === 'need-plan') {
+        window.dispatchEvent(new CustomEvent(TIRED_EVENT, { detail: code }));
+        // 오류가 아니라 안내라서, 창(TiredSheet)이 설명하는 동안 화면에는 빨간 오류로 띄우지 않게 이름을 붙인다 (useBusy)
+        throw Object.assign(new Error(error || statusMessage(res.status)), { name: 'RestError' });
+      }
       throw new Error(error || statusMessage(res.status));
     }
     return data as T;
@@ -151,6 +156,9 @@ export const api = {
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; question: string; limit: number; unit: CharUnit; text: string; cards: { title: string; detail: string }[] },
     signal?: AbortSignal,
   ) => post<TailorReview>('/api/tailor', args, signal, LONG_TIMEOUT_MS),
+  /** 예전에 낸 자소서를 회사, 문항별 답으로 나누고 경험 카드 초안을 뽑는다 */
+  letterImport: (args: { provider: ProviderId; text: string; cards: { title: string; detail: string }[] }, signal?: AbortSignal) =>
+    post<LetterImportResult>('/api/letter-import', args, signal, LONG_TIMEOUT_MS),
   debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }, signal?: AbortSignal) =>
     post<DebateSetup>('/api/debate/setup', args, signal),
   debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }, signal?: AbortSignal) =>

@@ -20,6 +20,8 @@ export interface PlanProduct {
   title: string;
   price: number;
   weeklyTokens: number;
+  /** 한 주 몫으로 모의면접 몇 번을 하는지 (예전 서버에는 없다) */
+  weeklyInterviews?: number;
 }
 
 export interface PlanInfo {
@@ -30,6 +32,9 @@ export interface PlanInfo {
   limitTokens: number;
   usedTokens: number;
   leftTokens: number;
+  /** 남은 몫으로 모의면접 몇 번을 하는지 (예전 서버에는 없다) */
+  leftInterviews?: number;
+  limitInterviews?: number;
   resetAt: string;
   tickets: number;
   products: { plans: PlanProduct[]; reset: { id: 'reset'; title: string; price: number } };
@@ -130,8 +135,24 @@ export function energyOf(p: Pick<PlanInfo, 'limitTokens' | 'leftTokens'>): numbe
   return Math.max(0, Math.min(100, Math.round((p.leftTokens / p.limitTokens) * 100)));
 }
 
-/** 플랜이 쓸 수 있는 양을 토큰 수 대신 가장 작은 플랜에 견줘 말한다: "라이트의 3배" */
+/** 모의면접 횟수를 쉬운 말로: "모의면접 약 9번" */
+export function interviewsLabel(n: number): string {
+  return n >= 1 ? `모의면접 약 ${Math.floor(n)}번` : '모의면접 1번';
+}
+
+/**
+ * 이번 주 남은 몫을 모의면접 횟수로: "모의면접 약 9번 더 할 수 있어요".
+ * 조금이라도 남았으면 1번은 끝까지 할 수 있다 (시작한 면접은 몫이 떨어져도 서버가 마치게 해 준다)
+ */
+export function leftLabel(p: Pick<PlanInfo, 'leftTokens' | 'leftInterviews'>): string | null {
+  if (p.leftTokens <= 0) return '이번 주 AI 연습을 다 썼어요';
+  if (p.leftInterviews === undefined) return null;
+  return `${interviewsLabel(p.leftInterviews)} 더 할 수 있어요`;
+}
+
+/** 플랜이 쓸 수 있는 양을 모의면접 횟수로 말한다: "모의면접 약 11번". 예전 서버면 가장 작은 플랜에 견준다: "라이트의 3배" */
 export function roomLabel(p: PlanProduct, plans: PlanProduct[]): string {
+  if (p.weeklyInterviews !== undefined) return interviewsLabel(p.weeklyInterviews);
   const base = plans.reduce((a, b) => (b.weeklyTokens < a.weeklyTokens ? b : a), p);
   if (base.id === p.id) return '가볍게 연습할 만큼';
   const x = Math.round((p.weeklyTokens / base.weeklyTokens) * 10) / 10;

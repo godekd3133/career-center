@@ -5,10 +5,10 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
-import { AnthropicApiProvider } from './providers/anthropic-api.ts';
-import { DeepSeekProvider } from './providers/deepseek-api.ts';
-import { OpenRouterProvider } from './providers/openrouter-api.ts';
+import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
+import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
+import { OpenRouterProvider, MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
 import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './providers/subscription-cli.ts';
 import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
 import { companyChecked, homepageFor, learnHomepage, logoFor } from './logos.ts';
@@ -16,13 +16,14 @@ import { cleanFeedback, cleanFormQuestions, cleanFormRewrite, cleanInsight, clea
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speech.ts';
-import { chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
+import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanTailor, tailorPrompt } from './tailor.ts';
+import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
@@ -34,6 +35,21 @@ const providers: Record<Exclude<ProviderId, 'demo'>, AIProvider> = {
 };
 
 const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
+// 남은 몫을 모의면접 횟수로 셀 때 커리어센터 AI가 실제로 쓰는 모델 값으로 센다
+setCostModel(process.env.OPENROUTER_API_KEY ? OPENROUTER_MODEL() : process.env.DEEPSEEK_API_KEY ? DEEPSEEK_MODEL() : CLAUDE_MODEL);
+const TIRED = '이번 주 AI 연습을 다 썼어요. 월요일 0시에 다시 차요. 그동안 말하기 연습과 인적성은 그대로 할 수 있어요.';
+/**
+ * 이미 시작한 모의면접과 대화를 이어 가는 요청. 몫이 떨어져도 끝까지 마치게 한다 (plan.ts admit).
+ * 질문을 받은 뒤의 답변 평가, 꼬리질문, 마무리 정리, 두 번째 말부터의 경험 찾기 대화, 시작한 토론
+ */
+const CONTINUES: Record<string, (body: Record<string, unknown>) => boolean> = {
+  '/api/evaluate': () => true,
+  '/api/follow-up': () => true,
+  '/api/summary': () => true,
+  '/api/discovery': (b) => Array.isArray(b.messages) && b.messages.length > 0,
+  '/api/debate/turn': () => true,
+  '/api/debate/evaluate': () => true,
+};
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
 const Target = z.object({
@@ -86,9 +102,9 @@ const route =
       if (provider.id !== 'anthropic-api') return res.json(await handler(body, provider));
       // 커리어센터 AI는 커리어센터 구독의 주간 한도 안에서만 쓴다
       const pass = await verifyPass(req.get('x-cc-pass'));
-      const plan = pass ? await planState(pass) : null;
-      if (!pass || !plan || plan.limitTokens === 0) throw new ProviderError('커리어센터 AI는 구독하면 쓸 수 있어요. 나 화면의 구독에서 시작해 주세요.', 403, 'need-plan');
-      if (plan.leftTokens <= 0) throw new ProviderError('햄스터가 이번 주에 너무 열심히 달려서 지쳤어요. 월요일 0시에 다시 힘이 차요.', 402, 'tired');
+      const verdict = pass ? await admit(pass, CONTINUES[req.path]?.(body as Record<string, unknown>) ?? false) : 'need-plan';
+      if (!pass || verdict === 'need-plan') throw new ProviderError('커리어센터 AI는 구독하면 쓸 수 있어요. 나 화면의 구독에서 시작해 주세요.', 403, 'need-plan');
+      if (verdict === 'tired') throw new ProviderError(TIRED, 402, 'tired');
       res.json(await metered(() => handler(body, provider), (micros) => chargeUsage(pass, micros)));
     } catch (err) {
       next(err);
@@ -147,7 +163,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite', '/api/tailor'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -219,7 +235,7 @@ app.post(
       web: status.webResearch,
       input: b,
     });
-    return cleanInsight(insight);
+    return cleanInsight(insight, { web: status.webResearch });
   }),
 );
 
@@ -301,6 +317,7 @@ app.post(
         schema: SessionSummary,
         input: b,
       }),
+      b.answers,
     ),
   ),
 );
@@ -449,6 +466,19 @@ app.post(
       cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
     }),
     async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
+  ),
+);
+
+// 예전에 낸 자소서를 한꺼번에 받아 회사, 문항별 답으로 나누고 경험 카드 초안을 뽑는다 (프롬프트와 다듬기는 letterImport.ts)
+app.post(
+  '/api/letter-import',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      text: z.string().min(50, '자소서를 조금 더 넣어 주세요.').max(MAX_IMPORT_CHARS, '한 번에 6만 자까지 넣을 수 있어요. 나눠서 넣어 주세요.'),
+      cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(60).default([]),
+    }),
+    async (b, p) => cleanLetterImport(await p.run({ kind: 'letterImport', system: SYSTEM_COACH, prompt: letterImportPrompt(b), schema: LetterImport, input: b }), b),
   ),
 );
 

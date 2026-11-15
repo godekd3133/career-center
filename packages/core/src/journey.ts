@@ -849,7 +849,7 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   for (const g of goals) {
     const plan = ddayPlan(g, sessions, now);
     if (plan?.todayStep && plan.daysLeft <= 7) {
-      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
+      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: plan.todayStep.action === 'rehearsal' ? `#/goal/${g.id}/rehearsal` : `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
   }
   // 다른 전형 일정이 사흘 안이면 알린다 (인적성은 모의검사로, 면접은 목표 화면으로)
@@ -871,7 +871,7 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   const today = localDay(now);
   for (const g of goals) {
     if (!g.interviewDate || g.interviewDate > today || (g.debriefs ?? []).some((d) => d.date >= g.interviewDate!)) continue;
-    const debrief = { kind: 'debrief' as const, title: `${g.company} 면접 어땠어요?`, detail: '받은 질문을 적어 두면 다음 면접에서 똑같이 아쉬워하지 않아요.', href: `#/goal/${g.id}` };
+    const debrief = { kind: 'debrief' as const, title: `${g.company} 면접 어땠어요?`, detail: '받은 질문만 먼저 적어 두면 돼요. 1분이면 끝나요.', href: debriefHref(g.id) };
     // 면접 당일에는 워밍업이 먼저, 복기는 뒤에 (면접 보기 전 맨 위에 "어땠어요?"가 뜨지 않게). 다음 날부터는 맨 앞에
     if (g.interviewDate === today) tasks.push(debrief);
     else tasks.unshift(debrief);
@@ -1236,6 +1236,38 @@ export const PACE_SENTENCES: string[] = [
 
 // ───────── 알림 예약 ─────────
 
+/** 면접 날 저녁 "받은 질문 적어 두기"를 바로 여는 주소 (목표 ⑤ 면접 보기의 복기 칸) */
+export const debriefHref = (goalId: string) => `#/goal/${goalId}/interview/debrief`;
+
+/**
+ * 복기 알림을 눌러 들어왔을 때 미리 채워 둘 날짜와 전형. 오늘까지 본 면접 중 가장 최근 것
+ * (목표의 면접 날짜와 전형 일정의 면접 모두). 없으면 오늘.
+ */
+export function recentInterviewFor(goal: Pick<Goal, 'interviewDate' | 'interviewRound' | 'schedule'>, today = localDay()): { date: string; round: InterviewRound } {
+  const fallback: InterviewRound = goal.interviewRound ?? '1차 면접';
+  const roundOf = (kind: GoalEventKind): InterviewRound => (kind === '최종 면접' ? '임원 면접' : kind === '1차 면접' || kind === '2차 면접' ? kind : fallback);
+  const seen = [
+    ...(goal.interviewDate ? [{ date: goal.interviewDate, round: fallback }] : []),
+    ...(goal.schedule ?? []).filter((e) => e.kind.includes('면접')).map((e) => ({ date: e.date, round: roundOf(e.kind) })),
+  ].filter((x) => x.date && x.date <= today);
+  return seen.sort((a, b) => b.date.localeCompare(a.date))[0] ?? { date: today, round: fallback };
+}
+
+/**
+ * 면접 날 복기 알림 시각. 결과가 나오기 전, 집에 가는 길쯤에 한 번.
+ * - 시작 시각을 알면 2시간 30분 뒤 (면접이 늦게 끝나도 밤 10시는 넘기지 않되, 시작 1시간 뒤보다 이르지 않게)
+ * - 모르면 저녁 7시
+ */
+export function debriefReminderAt(date: string, time?: string | null): Date {
+  const [y, m, d] = date.split('-').map(Number);
+  const hm = time?.match(/^(\d{1,2}):(\d{2})$/);
+  if (!hm) return new Date(y, m - 1, d, 19, 0);
+  const start = new Date(y, m - 1, d, Number(hm[1]), Number(hm[2]));
+  const late = new Date(y, m - 1, d, 22, 0);
+  const at = new Date(start.getTime() + 150 * 60000);
+  return at > late ? new Date(Math.max(late.getTime(), start.getTime() + 60 * 60000)) : at;
+}
+
 export interface ReminderPlan {
   id: string;
   at: string;
@@ -1286,7 +1318,14 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
     push(`eve-${g.id}`, eve, interviewCopy(g.company, 'eve', `eve-${g.id}`), url);
     push(`warm-${g.id}`, at(g.interviewDate, time, -90), interviewCopy(g.company, 'warm', `warm-${g.id}`), url);
     if (!(g.debriefs ?? []).some((d) => d.date >= g.interviewDate)) {
-      push(`debrief-${g.id}`, at(g.interviewDate, time, 90), interviewCopy(g.company, 'debrief', `debrief-${g.id}`), url);
+      push(`debrief-${g.id}`, debriefReminderAt(g.interviewDate, g.interviewTime), interviewCopy(g.company, 'debrief', `debrief-${g.id}`), `/${debriefHref(g.id)}`);
+    }
+  }
+  // 전형 일정에 따로 넣은 면접도 그날 저녁 한 번 (목표의 면접 날짜와 같은 날이면 위에서 이미 알렸다)
+  for (const g of goals) {
+    for (const e of g.schedule ?? []) {
+      if (!e.kind.includes('면접') || e.date === g.interviewDate || (g.debriefs ?? []).some((d) => d.date >= e.date)) continue;
+      push(`debrief-ev-${e.id}`, debriefReminderAt(e.date, e.time), interviewCopy(g.company, 'debrief', `debrief-ev-${e.id}`), `/${debriefHref(g.id)}`);
     }
   }
   if (opts.dailyTime) {
@@ -1306,7 +1345,7 @@ export interface DdayStep {
   offset: number; // 면접까지 남은 날 (7, 5, 3, 2, 1, 0)
   title: string;
   detail: string;
-  action: 'research' | 'answers' | 'deep' | 'doc' | 'eve' | 'warmup';
+  action: 'research' | 'answers' | 'deep' | 'doc' | 'eve' | 'rehearsal' | 'warmup';
   done: boolean;
 }
 
@@ -1324,13 +1363,14 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
     { offset: 5, title: '내 답변 만들기', detail: '자기소개와 지원 동기를 이 회사에 맞춰요.', action: 'answers', done: !!goal.answers?.intro60 && !!goal.answers?.motivation },
     { offset: 3, title: '꼬리를 무는 면접관과 연습', detail: '가장 깐깐한 면접관으로 한 번 해 봐요.', action: 'deep', done: mine.some((s) => s.target.interviewerStyle === 'deep') },
     { offset: 2, title: '자소서에서 나올 질문 대비', detail: '서류 문장마다 나올 꼬리질문을 확인해요.', action: 'doc', done: !!goal.docFollowUps?.length },
-    { offset: 1, title: '핵심 카드와 역질문', detail: '키워드만 보고 일찍 자요.', action: 'eve', done: !!goal.reverseQuestions?.some((r) => r.picked) },
+    // 전날은 30분 연습 하나 (회사 질문 다섯 개에 답하고 가장 아쉬운 하나를 다시). 핵심 카드와 역질문은 연습 뒤에 훑는다
+    { offset: 1, title: '면접 연습 30분', detail: '질문 다섯 개에 답하고 가장 아쉬운 하나를 다시 답해요. 자기 전엔 핵심 카드만 훑어요.', action: 'rehearsal', done: goalSessions(sessions, goal.id).some((s) => s.rehearsal?.step === 'done') },
     { offset: 0, title: '30분 워밍업', detail: '자기소개, 지원 동기, 나올 것 같은 질문 하나를 소리 내어.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(localDay(s.createdAt)) === 0) },
   ];
   const steps = all.filter((s) => s.offset <= Math.max(7, daysLeft));
   // 오늘 할 일: 남은 날보다 같거나 큰 단계 중 아직 안 한 가장 이른 것
   // 면접 당일에는 밀린 준비 대신 워밍업만 (그날 할 수 있는 일)
-  // 전날과 당일은 그날의 단계부터 (전날엔 핵심 카드, 당일엔 워밍업). 그 전에는 밀린 일 중 가장 이른 것
+  // 전날과 당일은 그날의 단계부터 (전날엔 30분 연습, 당일엔 워밍업). 그 전에는 밀린 일 중 가장 이른 것
   const own = daysLeft <= 1 ? steps.find((s) => s.offset === daysLeft && (!s.done || daysLeft === 0)) : undefined;
   const todayStep = own ?? (daysLeft === 0 ? null : (steps.filter((s) => s.offset >= daysLeft && !s.done).sort((a, b) => b.offset - a.offset)[0] ?? null));
   return { daysLeft, steps, todayStep };

@@ -1,5 +1,5 @@
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, ExternalLink, Lock, MessagesSquare, Mic } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileText, Lock, MessagesSquare, Mic } from 'lucide-react';
 import { useState } from 'react';
 import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
@@ -31,7 +31,7 @@ export function MePage() {
           <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>경험 카드</strong>
           <span className="big-num">{j.cards.length}</span>
-          <span className="muted small">면접에서 꺼낼 내 이야기</span>
+          <span className="muted small">{j.cards.length <= 1 ? '예전 자소서로 한 번에 만들 수 있어요' : '면접에서 꺼낼 내 이야기'}</span>
         </a>
         <a className="card card--link" href="#/me/avatar">
           <img className="sticker" src={itemSrc('beret')} alt="" aria-hidden loading="lazy" decoding="async" />
@@ -77,7 +77,7 @@ export function MePage() {
   );
 }
 
-const ORIGIN_LABEL: Record<string, string> = { discovery: '대화로 찾음', quest: '과제로 만듦', manual: '직접 씀', resume: '서류에서' };
+const ORIGIN_LABEL: Record<string, string> = { discovery: '대화로 찾음', quest: '과제로 만듦', manual: '직접 씀', resume: '서류에서', letter: '자소서에서' };
 
 export function CardsPage() {
   const j = useJourney();
@@ -107,17 +107,34 @@ export function CardsPage() {
       <div className="section-head">
         <h1>경험 카드</h1>
         {!making && (
-          <button
-            className="btn btn--ghost btn--sm"
-            onClick={() => {
-              setEditing(null);
-              setMaking(true);
-            }}
-          >
-            골라서 만들기
-          </button>
+          <span className="row">
+            {j.cards.length > 1 && (
+              <a className="btn btn--ghost btn--sm" href="#/me/import">
+                자소서로 만들기
+              </a>
+            )}
+            <button
+              className="btn btn--ghost btn--sm"
+              onClick={() => {
+                setEditing(null);
+                setMaking(true);
+              }}
+            >
+              골라서 만들기
+            </button>
+          </span>
         )}
       </div>
+      {/* 카드가 거의 없으면 예전 자소서에서 한 번에 뽑는 길을 먼저 권한다 */}
+      {!making && j.cards.length <= 1 && (
+        <a href="#/me/import" className="card card--link discover-cta me-import">
+          <FileText size={22} aria-hidden />
+          <span>
+            <strong>예전 자소서로 경험 카드 만들기</strong>
+            <span className="muted small"> 다른 회사에 낸 자소서를 한꺼번에 붙여 넣으면 글에 적힌 경험을 카드로 만들어 드려요.</span>
+          </span>
+        </a>
+      )}
       {making ? (
         <CardWizard orgs={[...new Set(j.cards.map((c) => c.org.trim()).filter(Boolean))].slice(0, 3)} onSave={add} onClose={() => setMaking(false)} />
       ) : (

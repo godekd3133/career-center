@@ -1,6 +1,7 @@
 import type { AnswerFeedback, CompanyInsight, InterviewQuestion, SessionSummary } from './schemas.ts';
 import type { SpeechMetrics } from './speech.ts';
 import type { ResumeInfo } from './resume.ts';
+import type { PastLetter } from './letterImport.ts';
 
 export type ProviderId = 'claude-subscription' | 'chatgpt-subscription' | 'anthropic-api' | 'demo';
 
@@ -22,8 +23,8 @@ export interface Experience {
   action: string;
   result: string;
   skills: string[];
-  /** 어디서 만들어졌는지: 온보딩/경험 발굴 인터뷰/퀘스트 완료/직접 입력 */
-  origin?: 'discovery' | 'quest' | 'manual' | 'resume';
+  /** 어디서 만들어졌는지: 온보딩/경험 발굴 인터뷰/퀘스트 완료/직접 입력/예전 자소서에서 뽑음 */
+  origin?: 'discovery' | 'quest' | 'manual' | 'resume' | 'letter';
   traits?: string[];
   questId?: string;
   evidenceUrl?: string;
@@ -60,6 +61,8 @@ export interface Profile {
   resumeDraft?: ResumeItem[];
   /** 이력서 디자인에서 고른 템플릿과 따로 적은 연락처, 학력, 소개 */
   resumeInfo?: ResumeInfo;
+  /** 예전에 다른 회사에 낸 자소서 답 (예전 자소서로 경험 카드 만들기에서 넣음). 공고에 맞춰 고치기에서 다시 찾는다 */
+  pastLetters?: PastLetter[];
   updatedAt: string;
 }
 
@@ -123,7 +126,12 @@ export interface InterviewSession {
   focus?: NextOne;
   /** 이 면접을 마치고 정한 다음 한 가지 */
   nextOne?: NextOne;
+  /** 면접 전날 30분 연습으로 시작한 면접이면 지금 어느 단계인지. 나갔다 와도 여기서 이어 간다 */
+  rehearsal?: { step: RehearsalStep; retryQuestionId?: string };
 }
+
+/** 면접 전날 30분 연습의 단계: 회사와 질문 훑기, 질문 답하기, 결과 보기, 한 번 더 답하기, 끝 */
+export type RehearsalStep = 'brief' | 'answer' | 'result' | 'retry' | 'done';
 
 /** 다음 면접에서 고칠 한 가지 */
 export interface NextOne {

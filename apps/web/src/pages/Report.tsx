@@ -1,6 +1,6 @@
-import { ArrowLeft, Check, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Check, Quote, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { decideNextOne, isDailySession, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
+import { decideNextOne, isDailySession, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -13,6 +13,7 @@ import { LEVEL_LABEL, QuestionReport } from './report/QuestionReport.tsx';
 import { NextStep } from './report/NextStep.tsx';
 import { DailyNudge } from './report/DailyNudge.tsx';
 import { XpGauge } from '../components/XpGauge.tsx';
+import '../rehearsal.css';
 
 const VERDICT = {
   pass: { label: '합격 쪽', title: '다음 전형 갈 만해요', badge: 'lv-strong' },
@@ -68,7 +69,9 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const writtenHedges = written.reduce((x, h) => x + h.hedgeCount, 0);
   const s = session.summary;
   const drill = isDrill(session);
-  // 다음 한 가지: AI 정리가 정한 행동, 없으면 이번에 걸린 약점 중 가장 자주 나온 것. 다음 면접 시작 화면에 다시 보여 준다
+  // 맨 위에 둘 고칠 점 하나: 실제로 한 말, 무엇이 문제인지, 바꾼 문장
+  const fix = topFixOf(session);
+  // 다음 면접에서 지킬 것(타입 이름은 NextOne): AI 정리가 정한 행동, 없으면 이번에 걸린 약점 중 가장 자주 나온 것. 다음 면접 시작 화면에 다시 보여 준다
   const nextOne: NextOne | null = session.nextOne ?? decideNextOne(session, j.weakness);
   const check = focusCheck(session);
   const moments = growthMoments(session, j.sessions);
@@ -133,6 +136,35 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
       )}
       {session.provider === 'demo' && <div className="note">AI 없이 본 예전 결과예요. 말하기 기록은 실제로 잰 값이에요.</div>}
 
+      {fix ? (
+        <ReportSection tone="sun" eyebrow="이것 하나만 고쳐 봐요" title={fix.problem}>
+          {fix.quote && (
+            <blockquote className="fix-quote">
+              <Quote size={16} aria-hidden />
+              <span>{fix.quote}</span>
+              {fix.n > 0 && <em className="muted small">{fix.n}번 질문에서 이렇게 말했어요</em>}
+            </blockquote>
+          )}
+          {fix.rewrite && (
+            <p className="fix-rewrite">
+              <strong>이렇게 바꿔 말해 보세요</strong>
+              <span>{fix.rewrite}</span>
+            </p>
+          )}
+          {nextOne && <p className="muted small">다음 면접 시작 화면에 "{nextOne.title}"도 띄워 둘게요.</p>}
+        </ReportSection>
+      ) : nextOne ? (
+          <ReportSection tone="sun" eyebrow="다음 연습에서 이것 하나만" title={nextOne.title}>
+            {nextOne.key ? <span className="chip static">약점 지도: {nextOne.label}</span> : s?.topPriorities[0] && <p className="muted">{s.topPriorities[0]}</p>}
+            <p className="muted small">{nextOne.key ? '다음 면접을 시작할 때 다시 보여 드리고, 끝나면 지켰는지 알려 드릴게요.' : '다음 면접을 시작할 때 다시 보여 드릴게요.'}</p>
+          </ReportSection>
+        ) : s ? (
+          // 예전 보고서에는 nextOne이 없어서 첫 우선순위의 첫 문장으로
+          <ReportSection tone="sun" eyebrow="다음 연습에서 이것 하나만" title={(s.topPriorities[0] ?? s.headline).split(/(?<=[.!?])\s/)[0]}>
+            <p className="muted">{s.headline}</p>
+          </ReportSection>
+        ) : null}
+
       <ReportStats
         items={[
           { label: '종합', value: s?.overallScore ?? '-', big: true },
@@ -147,52 +179,42 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
         ]}
       />
 
-      {s && !s.verdict && (judging.busy || judging.error) && (
-        <ReportSection tone="primary" eyebrow="면접관이라면">
-          {judging.busy ? (
-            <InlineWaiting text="이번 답변으로 면접관 판정을 내리고 있어요." onCancel={() => judging.cancel()} />
-          ) : (
-            <>
-              <div className="alert">{judging.error}</div>
-              <button className="btn" onClick={addVerdict}>
-                <RotateCcw size={15} /> 판정 다시 받기
-              </button>
-            </>
-          )}
-        </ReportSection>
-      )}
-      {s?.verdict && (
-        <ReportSection tone="primary" eyebrow="면접관이라면" title={VERDICT[s.verdict.level].title}>
-          <span className={`badge ${VERDICT[s.verdict.level].badge}`}>{VERDICT[s.verdict.level].label}</span>
-          <ul className="verdict-reasons">
-            {s.verdict.reasons.map((r) => (
-              <li key={r}>{r}</li>
-            ))}
-          </ul>
-          {s.verdict.levelUp && (
-            <p>
-              <strong>{s.verdict.level === 'pass' ? '확실히 붙으려면' : '한 단계 올라가려면'}</strong> {s.verdict.levelUp}
-            </p>
-          )}
-          <p className="muted small">이번 답변만 보고 내린 판정이에요. 실제 결과는 다른 지원자와 전형에 따라 달라져요.</p>
-        </ReportSection>
-      )}
-
-      {nextOne ? (
-        <ReportSection tone="sun" eyebrow="다음 연습에서 이것 하나만" title={nextOne.title}>
-          {nextOne.key ? <span className="chip static">약점 지도: {nextOne.label}</span> : s?.topPriorities[0] && <p className="muted">{s.topPriorities[0]}</p>}
-          <p className="muted small">{nextOne.key ? '다음 면접을 시작할 때 다시 보여 드리고, 끝나면 지켰는지 알려 드릴게요.' : '다음 면접을 시작할 때 다시 보여 드릴게요.'}</p>
-        </ReportSection>
-      ) : s ? (
-        // 예전 보고서에는 nextOne이 없어서 첫 우선순위의 첫 문장으로
-        <ReportSection tone="sun" eyebrow="다음 연습에서 이것 하나만" title={(s.topPriorities[0] ?? s.headline).split(/(?<=[.!?])\s/)[0]}>
-          <p className="muted">{s.headline}</p>
-        </ReportSection>
-      ) : null}
       {s ? (
         <ReportSection>
           <details className="rs-details">
-            <summary>더 자세히 보기</summary>
+            <summary>점수와 나머지 평가 보기</summary>
+            {s && !s.verdict && (judging.busy || judging.error) && (
+              <>
+                <h3>면접관이 보기엔</h3>
+                {judging.busy ? (
+                  <InlineWaiting text="이번 답변으로 면접관 판정을 내리고 있어요." onCancel={() => judging.cancel()} />
+                ) : (
+                  <>
+                    <div className="alert">{judging.error}</div>
+                    <button className="btn" onClick={addVerdict}>
+                      <RotateCcw size={15} /> 판정 다시 받기
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            {s?.verdict && (
+              <>
+                <h3>면접관이 보기엔 {VERDICT[s.verdict.level].title}</h3>
+                <span className={`badge ${VERDICT[s.verdict.level].badge}`}>{VERDICT[s.verdict.level].label}</span>
+                <ul className="verdict-reasons">
+                  {s.verdict.reasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+                {s.verdict.levelUp && (
+                  <p>
+                    <strong>{s.verdict.level === 'pass' ? '확실히 붙으려면' : '한 단계 올라가려면'}</strong> {s.verdict.levelUp}
+                  </p>
+                )}
+                <p className="muted small">이번 답변만 보고 내린 판정이에요. 실제 결과는 다른 지원자와 전형에 따라 달라져요.</p>
+              </>
+            )}
             {s.topPriorities.length > 1 && (
               <>
                 <h3>그다음에 고칠 것</h3>
