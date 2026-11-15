@@ -236,7 +236,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
       ) : (
         !job.hasDetail && !job.images?.length && <p className="muted small">이 공고는 본문을 가져오지 못했어요. 원문에서 자세한 요건을 볼 수 있어요.</p>
       )}
-      <CompanyCard company={job.company} location={job.location} role={job.role} />
+      <CompanyCard company={job.company} location={job.location} role={job.role} posting={job.postingText} />
       <p className="muted small">
         {job.source}에 올라온 공고예요.
       </p>

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { hangulReading, inPostingArea, matchDart, matchNps, normalizeCompany, sameBusiness, searchTerm, type DartCorp, type NpsSite } from '../src/company/match.ts';
+import { cleanName, hangulReading, headOffice, inPostingArea, renamedTo, matchDart, matchNps, normalizeCompany, sameBusiness, searchTerm, type DartCorp, type NpsSite } from '../src/company/match.ts';
 import { parseFinance, unzipFirst, parseCorpCodes, homepageUrl } from '../src/company/sources.ts';
 import { zipOf } from './zip.ts';
 
@@ -118,4 +118,19 @@ test('주소가 공고 지역인지', () => {
   assert.equal(inPostingArea('광주 동구', '전남광주 동구'), true);
   assert.equal(inPostingArea(null, '서울'), null);
   assert.equal(inPostingArea('서울 강남구', ''), null);
+});
+
+test('이름을 바꾼 회사는 지금 이름으로', () => {
+  assert.equal(renamedTo('기아자동차(주)'), '기아');
+  assert.equal(renamedTo('LG상사'), 'LX인터내셔널');
+  assert.equal(renamedTo('기아'), null);
+});
+
+test('잘린 괄호와 지점 이름', () => {
+  assert.equal(cleanName('베네펀㈜(benefun Co'), '베네펀(주)');
+  assert.equal(cleanName('㈜쿡앱스(CookApps)'), '(주)쿡앱스(CookApps)');
+  assert.equal(headOffice('신진마스타대구경북영업소'), '신진마스타');
+  assert.equal(headOffice('(주)한빛 서울지점'), '(주)한빛');
+  assert.equal(headOffice('넥슨'), null);
+  assert.equal(headOffice('부산지점'), null);
 });

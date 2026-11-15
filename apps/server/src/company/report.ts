@@ -116,8 +116,28 @@ ${companyFacts(info)}
 - ask: 이 숫자를 보고 면접이나 커피챗에서 자연스럽게 물어볼 만한 질문. 회사를 몰아세우는 말투가 아니라 궁금해서 묻는 말투로.`;
 }
 
+/**
+ * 공개 자료를 찾지 못한 회사: 숫자 대신 공고 글만 받는다.
+ * 회사를 평가할 자료가 없다는 것을 먼저 말하고, 공고에 적힌 것과 지원자가 직접 확인할 것을 중심으로 쓰게 한다.
+ */
+export function unknownCompanyPrompt(name: string, location: string, role: string, posting: string): string {
+  const text = posting.replace(/\s+/g, ' ').trim().slice(0, 4000);
+  return `지원자가 ${name}${role ? `의 "${role}" 공고` : ' 공고'}를 보고 있어요.${location ? ` 근무 지역은 ${location}이에요.` : ''}
+국민연금 가입 정보, 금융감독원 전자공시, 채용 사이트 회사 소개 어디에서도 이 회사의 공개 자료를 찾지 못했어요. 작은 가게나 새로 생긴 회사일 수 있어요.
+
+${text ? `[공고 글]\n${text}` : '공고 글도 받지 못했어요.'}
+
+쓰는 법:
+- headline: 공개된 회사 자료가 없어서 지원 전에 직접 확인할 것이 많다는 것을 부드럽게 한 문장으로.
+- money, people: 자료가 없으니 빈 문자열.
+- good: 공고 글에 실제로 적힌 것 중 지원자에게 좋게 볼 만한 점만 (없으면 빈 배열). 공고에 없는 것은 만들지 마세요.
+- watch: 공고 글에서 빠져 있거나 흐릿해서 확인해 볼 점 (예: 회사 규모, 계약 형태, 근무 시간이 안 적혀 있음).
+- ask: 면접이나 연락할 때 회사 규모, 하는 일, 함께 일할 사람을 자연스럽게 물어볼 질문. why에는 어떤 정보가 없어서 묻는지 한 문장.
+- 회사 이름만 보고 업종이나 평판을 짐작해서 쓰지 마세요. "기준", "근거", "증거"라는 낱말은 쓰지 마세요.`;
+}
+
 /** 빈 항목을 빼고 길이를 맞춘다 */
-export function cleanCompanyReport(r: CompanyReport, info: CompanyInfo): CompanyReport {
+export function cleanCompanyReport(r: CompanyReport, info: Pick<CompanyInfo, 'finance' | 'revenueText' | 'employees'>): CompanyReport {
   const x = unescapeDeep(r);
   const list = (a: string[]) => a.map((s) => s.trim()).filter(Boolean).slice(0, 3);
   return {

@@ -19,7 +19,7 @@ import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speec
 import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
-import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT } from './company/report.ts';
+import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT, unknownCompanyPrompt } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanTailor, tailorPrompt } from './tailor.ts';
@@ -704,10 +704,15 @@ app.get('/api/jobs/original', async (req, res, next) => {
 app.post(
   '/api/company/report',
   route(
-    z.object({ provider: ProviderIdSchema, name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional(), location: z.string().max(200).default(''), role: z.string().max(200).default('') }),
+    z.object({ provider: ProviderIdSchema, name: z.string().trim().min(1).max(120), pick: z.string().max(60).optional(), location: z.string().max(200).default(''), role: z.string().max(200).default(''), posting: z.string().max(8000).default('') }),
     async (b, p) => {
-      const found = await lookupCompany(b.name, b.pick, b.location);
-      if (found.status !== 'found') throw new ProviderError('이 회사는 알아본 자료가 없어서 보고서를 쓸 수 없어요.', 404);
+      const found = b.pick === 'none' ? ({ status: 'none' } as const) : await lookupCompany(b.name, b.pick, b.location);
+      // 공개 자료를 못 찾은 회사(사용자가 "여기에는 없어요"를 고른 경우 포함)는 공고 글로 확인할 것을 정리한다
+      if (found.status !== 'found') {
+        if (found.status === 'many') throw new ProviderError('먼저 어느 회사인지 골라 주세요.', 409);
+        const report = await p.run({ kind: 'companyReport', system: SYSTEM_COMPANY_REPORT, prompt: unknownCompanyPrompt(b.name, b.location, b.role, b.posting), schema: CompanyReport, input: b });
+        return cleanCompanyReport(report, { finance: [], revenueText: null, employees: null });
+      }
       const report = await p.run({ kind: 'companyReport', system: SYSTEM_COMPANY_REPORT, prompt: companyReportPrompt(found.info, b.role), schema: CompanyReport, input: b });
       return cleanCompanyReport(report, found.info);
     },
