@@ -146,12 +146,12 @@ test('회사 정보: 이름을 바꾼 회사는 같은 사업자의 새 사업�
   assert.equal(body.info.months.at(-1).ym, '2025-09');
 });
 
-test('회사 보고서: AI를 고르기 전이면 막고, 자료가 없는 회사면 AI에 묻지 않고 404', async () => {
+test('회사 보고서: AI를 고르기 전이면 막고, 이름이 같은 회사가 여러 곳이면 AI에 묻지 않고 먼저 고르게 한다', async () => {
   const post = (body: object) => fetch(`${base}/api/company/report`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   assert.equal((await post({ provider: 'demo', name: '베이글코드' })).status, 403);
-  const none = await post({ provider: 'claude-subscription', name: '없는회사' });
-  assert.equal(none.status, 404);
-  assert.match(((await none.json()) as { error: string }).error, /보고서를 쓸 수 없어요/);
+  const many = await post({ provider: 'claude-subscription', name: '한빛' });
+  assert.equal(many.status, 409);
+  assert.match(((await many.json()) as { error: string }).error, /골라 주세요/);
 });
 
 test('회사 정보: 다시 물으면 저장해 둔 답을 써서 바깥에 묻지 않는다', async () => {
@@ -198,5 +198,11 @@ test('회사 정보: 국민연금과 DART에 없으면 채용 사이트 회사 �
   assert.equal(body.info.homepage, 'http://small.example/');
   // 공고 지역을 모르면 주소로 가리지 못해 첫 회사 소개를 쓴다, 다른 시도뿐이면 없음
   assert.equal((await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}`)).body.info.ceo, '박다른');
-  assert.equal((await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}&location=${encodeURIComponent('부산 해운대구')}`)).body.status, 'none');
+  // 주소가 모두 다른 시도면 후보로 주고, 고른 것으로 다시 묻는다
+  const far = (await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}&location=${encodeURIComponent('부산 해운대구')}`)).body;
+  assert.equal(far.status, 'many');
+  assert.deepEqual(far.candidates.map((c: any) => [c.id, c.address]), [['site:jobkorea', '서울 강남구 언주로'], ['site:saramin', '인천 남동구 미래로 6']]);
+  const chosen = (await get(`/api/company?name=${encodeURIComponent('(주)작은회사')}&location=${encodeURIComponent('부산 해운대구')}&pick=site:saramin`)).body;
+  assert.equal(chosen.status, 'found');
+  assert.equal(chosen.info.ceo, '김연주');
 });

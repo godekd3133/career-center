@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanCompanyReport, companyFacts, companyReportPrompt, wonText } from '../src/company/report.ts';
+import { cleanCompanyReport, companyFacts, companyReportPrompt, unknownCompanyPrompt, wonText } from '../src/company/report.ts';
 import type { CompanyInfo } from '../src/company/index.ts';
 
 const info = (over: Partial<CompanyInfo> = {}): CompanyInfo => ({
@@ -66,4 +66,14 @@ test('원 단위 금액 글자', () => {
   assert.equal(wonText(3_326_600_000_000), '3조 3,266억원');
   assert.equal(wonText(-1_000_000_000), '-10억원');
   assert.equal(wonText(1_000_000_000_000), '1조원');
+});
+
+test('공개 자료가 없는 회사의 보고서: 공고 글만 넘기고 짐작하지 않게 한다', () => {
+  const p = unknownCompanyPrompt('킹크로치', '서울 강남구', '마케터', '주요 업무  SNS 운영\n\n우대 사항 디자인 툴');
+  assert.match(p, /"마케터" 공고/);
+  assert.match(p, /근무 지역은 서울 강남구/);
+  assert.match(p, /\[공고 글\]\n주요 업무 SNS 운영 우대 사항 디자인 툴/);
+  assert.match(p, /공개 자료를 찾지 못했어요/);
+  assert.match(unknownCompanyPrompt('킹크로치', '', '', ''), /공고 글도 받지 못했어요/);
+  assert.equal(unknownCompanyPrompt('a', '', '', 'x'.repeat(9000)).includes('x'.repeat(4001)), false);
 });
