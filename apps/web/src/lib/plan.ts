@@ -29,6 +29,8 @@ export interface PlanInfo {
   /** 구독하지 않은 기기의 첫 주라 무료로 쓸 수 있는 양이 넉넉한지 */
   welcome: boolean;
   subUntil: string | null;
+  /** 만료일에 다음 결제가 이어지는지. 해지했으면 false (예전 서버에는 없다) */
+  renews?: boolean;
   limitTokens: number;
   usedTokens: number;
   leftTokens: number;
@@ -96,6 +98,20 @@ export const fetchPlan = () => call<PlanInfo>('/api/plan');
 export async function buy(product: ProductId): Promise<PlanInfo> {
   const paid = await payInStore(product);
   const state = await call<PlanInfo>('/api/plan/buy', { method: 'POST', body: JSON.stringify({ product, ...paid }) });
+  window.dispatchEvent(new Event(PLAN_EVENT));
+  return state;
+}
+
+/** 구독 해지(다음 결제 끄기). 해지해도 만료일까지는 그대로 쓴다 */
+export async function cancelPlan(): Promise<PlanInfo> {
+  const state = await call<PlanInfo>('/api/plan/cancel', { method: 'POST', body: '{}' });
+  window.dispatchEvent(new Event(PLAN_EVENT));
+  return state;
+}
+
+/** 해지한 구독을 만료 전에 다시 켠다 (결제하지 않는다) */
+export async function resumePlan(): Promise<PlanInfo> {
+  const state = await call<PlanInfo>('/api/plan/resume', { method: 'POST', body: '{}' });
   window.dispatchEvent(new Event(PLAN_EVENT));
   return state;
 }

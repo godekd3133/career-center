@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Mic, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -14,6 +14,9 @@ import { measureAnswer } from '../lib/measure.ts';
 import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { AnswerModePick } from '../components/AnswerModePick.tsx';
 import { RehearsalSteps } from './goal/Rehearsal.tsx';
+import { isPtFlow, isPtPresentation, panelAskers, PT_QNA_COUNT, ptPresentationQuestion, ptQnaQuestions, ptReduce, ptResume, startPt, topicFromQuestion, type PtState } from '@cc/core';
+import { PtBrief, PtNotesPeek, PtPrep, PtSteps } from '../components/PtStage.tsx';
+import { PanelIntro, PanelSeats } from '../components/PanelSeats.tsx';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
 
@@ -22,8 +25,11 @@ const fmt = (ms: number) => {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
 };
 
-/** 답을 마친 뒤 꼬리질문을 기다리는 최대 시간. 늦으면 꼬리질문 없이 다음 질문으로 */
-const FOLLOW_UP_WAIT_MS = 15_000;
+/** 답을 마친 뒤 꼬리질문을 기다리는 최대 시간. 늦으면 꼬리질문 없이 다음 질문으로.
+ * 답을 집어 파고드는 꼬리질문은 구독 AI로 16~50초 걸려서 넉넉히 둔다 (기다리는 동안 "기다리지 않고 다음 질문"으로 넘어갈 수 있다) */
+const FOLLOW_UP_WAIT_MS = 45_000;
+/** PT 발표를 마친 뒤 질의응답 질문을 기다리는 최대 시간. 늦으면 처음 만든 질문으로 */
+const PT_QNA_WAIT_MS = 30_000;
 // 질문끼리 비교할 때 빼는 흔한 말. 이것만 겹쳐서는 같은 질문으로 보지 않는다
 const COMMON_WORDS = new Set(['어떻게', '어떤', '무엇', '무엇인가요', '무엇이었나요', '있나요', '있으신가요', '있었나요', '말씀해', '말씀해주세요', '주세요', '해주세요', '해', '본인', '지원자', '지원자님', '경험', '그때', '그', '이', '저', '좀', '조금', '더', '구체적으로', '하셨나요', '했나요', '생각하시나요', '생각하나요', '이유', '이유는', '왜']);
 
@@ -48,6 +54,16 @@ function overlapsUpcoming(followUp: string, upcoming: string[]): boolean {
     for (const w of a) if (b.has(w)) shared += 1;
     return shared >= 2 && shared / Math.min(a.size, b.size) >= 0.5;
   });
+}
+
+/** 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말을 평가에 함께 보낸다. 막힌 곳을 어떻게 말하면 되는지 앞 답의 사실로 보여 주게 */
+function followUpContext(s: InterviewSession, record: AnswerRecord) {
+  const probe = record.question.followUp;
+  if (!record.question.id.endsWith('-f')) return undefined;
+  const parentId = record.question.id.slice(0, -2);
+  const parent = s.answers.find((a) => a.questionId === parentId);
+  if (!parent) return undefined;
+  return { question: parent.question.text, transcript: parent.transcript, quote: probe?.quote ?? null, probe: probe?.probe ?? null };
 }
 
 export function InterviewPage({ sessionId }: { sessionId: string }) {
@@ -90,6 +106,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const finishCtrl = useRef<AbortController | null>(null);
   const alive = useRef(true);
   const supported = speechRecognitionSupported();
+  // PT 면접: 주제를 받는 중인지, 질의응답 질문을 기다리는 중인지
+  const [ptLoading, setPtLoading] = useState(false);
+  const ptWait = useRef<AbortController | null>(null);
 
   sessionRef.current = session;
   useEffect(() => {
@@ -113,7 +132,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     if (settings.handsFree && phase === 'recording' && live && live.transcript && live.silentMs > handsFreeWaitMs(live.vad)) void stopAnswer();
   }, [live?.silentMs]);
 
-  const question: InterviewQuestion | undefined = session.questions[index];
+  const question: SessionQuestion | undefined = session.questions[index];
   const total = session.questions.length;
 
   const ask = async () => {
@@ -198,6 +217,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         tone: settings.coachTone,
         typed: record.typed,
         upcoming: s0.questions.slice(atIndex + 1).map((q) => q.text),
+        followUpOf: followUpContext(s0, record),
       });
       const s = sessionRef.current!;
       const answers = s.answers.map((a) => (a === record || (a.questionId === record.questionId && a.durationMs === record.durationMs) ? { ...a, feedback: fb } : a));
@@ -214,20 +234,23 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   // 늦으면 꼬리질문 없이 다음 질문으로 넘어간다 (답할 때마다 1분씩 기다리지 않게)
   const waitingFor = useRef(-1);
   const afterAnswer = async (record: AnswerRecord, atIndex: number) => {
+    if (isPtPresentation(record.question)) return afterPresentation(record, atIndex);
     void evaluate(record, atIndex);
     waitingFor.current = atIndex;
     const s0 = sessionRef.current!;
     const isFollowUp = record.question.id.includes('-f');
-    let text: string | null = null;
+    let fu: FollowUp | null = null;
     // 전날 30분 연습은 질문 5개로 시간을 맞춰서 꼬리질문을 붙이지 않는다
     if (!isFollowUp && !s0.rehearsal && countSyllables(record.transcript) >= 10) {
       const ctrl = new AbortController();
       const timer = window.setTimeout(() => ctrl.abort(), FOLLOW_UP_WAIT_MS);
       try {
         const upcoming = s0.questions.slice(atIndex + 1).map((q) => q.text);
-        text = (await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming }, ctrl.signal)).followUpQuestion;
+        // 이 면접에서 이미 파고든 말은 다시 집지 않게
+        const asked = s0.questions.flatMap((q) => (q.followUp?.quote ? [q.followUp.quote] : []));
+        fu = await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming, asked }, ctrl.signal);
       } catch {
-        text = null;
+        fu = null;
       } finally {
         window.clearTimeout(timer);
       }
@@ -237,8 +260,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     waitingFor.current = -1;
     const s = sessionRef.current!;
     const upcoming = s.questions.slice(atIndex + 1).map((q) => q.text);
+    const text = fu?.followUpQuestion ?? null;
     if (text && !s.questions.some((q) => q.id === `${record.question.id}-f`) && !overlapsUpcoming(text, upcoming)) {
-      const fq: InterviewQuestion = {
+      const fq: SessionQuestion = {
         id: `${record.question.id}-f`,
         text,
         category: record.question.category,
@@ -248,12 +272,69 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         fromPastQuestion: false,
         basis: null,
         askedBy: null,
+        followUp: { quote: fu?.quote ?? null, probe: fu?.probe ?? null },
       };
       commit({ ...s, questions: [...s.questions.slice(0, atIndex + 1), fq, ...s.questions.slice(atIndex + 1)] });
     }
     setPhase((p) => (p === 'thinking' ? 'ready' : p));
     setIndex((i) => Math.max(i, atIndex + 1));
   };
+
+  // ───── PT 면접: 주제 보기 → 준비 → 발표 → 질의응답. 단계는 session.pt에 저장해 나갔다 와도 이어 간다 ─────
+  const setPt = (next: PtState) => commit({ ...sessionRef.current!, pt: next });
+  const setupPt = async () => {
+    const s0 = sessionRef.current!;
+    setPtLoading(true);
+    const seed = s0.questions[0];
+    const topic = await api.ptTopic({ provider: s0.provider, target: s0.target, insight: s0.insight, seed: seed?.text }).catch(() => topicFromQuestion(seed, s0.target.role));
+    setPtLoading(false);
+    // 받는 사이 화면을 떠났으면 다음에 열 때 다시 고른다
+    if (!alive.current) return;
+    const pt = startPt({ topic, company: s0.target.company, questions: s0.questions });
+    commit({ ...sessionRef.current!, pt, questions: [ptPresentationQuestion(pt)] });
+    setIndex(0);
+  };
+  // 발표를 마치면: 평가는 뒤에서 돌리고, 발표 내용으로 질의응답 질문을 받는다. 늦거나 못 받으면 처음 만든 질문으로 묻는다
+  const afterPresentation = async (record: AnswerRecord, atIndex: number, evaluateToo = true) => {
+    if (evaluateToo) void evaluate(record, atIndex);
+    const s0 = sessionRef.current!;
+    if (!s0.pt) return;
+    const ctrl = new AbortController();
+    ptWait.current = ctrl;
+    const timer = window.setTimeout(() => ctrl.abort(), PT_QNA_WAIT_MS);
+    let fromAi: string[] = [];
+    try {
+      if (countSyllables(record.transcript) >= 10) fromAi = (await api.ptQna({ provider: s0.provider, target: s0.target, topic: s0.pt.topic, transcript: record.transcript, count: PT_QNA_COUNT }, ctrl.signal)).questions;
+    } catch {
+      fromAi = [];
+    } finally {
+      window.clearTimeout(timer);
+      ptWait.current = null;
+    }
+    const s = sessionRef.current!;
+    if (s.pt?.step !== 'present') return;
+    commit({ ...s, questions: [...s.questions.slice(0, atIndex + 1), ...ptQnaQuestions(fromAi, s.pt.spare)], pt: ptReduce(s.pt, { type: 'qnaReady' }) });
+    setPhase((p) => (p === 'thinking' ? 'ready' : p));
+    setIndex((i) => Math.max(i, atIndex + 1));
+  };
+  useEffect(() => {
+    const s = sessionRef.current;
+    if (!isPtFlow(s)) return;
+    if (!s.pt) return void setupPt();
+    // 준비 중에 나갔다가 준비 시간이 지나서 돌아오면 발표로
+    const pt = ptResume(s.pt);
+    if (pt !== s.pt) {
+      commit({ ...s, pt });
+      toast('준비 시간이 끝났어요', '이제 발표를 시작해 볼까요?');
+    }
+    // 발표를 마치고 질의응답 질문을 받기 전에 나갔으면 다시 받는다
+    const presented = s.answers.find((a) => isPtPresentation(a.question));
+    if (pt.step === 'present' && presented) {
+      setIndex(0);
+      setPhase('thinking');
+      void afterPresentation(presented, 0, false);
+    }
+  }, []);
 
   // 녹음 중이거나 평가를 기다리는 동안은 나가기와 새로고침 전에 한 번 더 묻는다
   const phaseRef = useRef(phase);
@@ -286,6 +367,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   }, []);
 
   const skipWait = () => {
+    // PT 발표 뒤면 기다리지 않고 처음 만든 질문으로 질의응답을 시작한다
+    if (ptWait.current) return ptWait.current.abort();
     waitingFor.current = -1;
     setPhase('ready');
     setIndex((i) => i + 1);
@@ -352,10 +435,25 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const limitMs = (question?.timeLimitSec ?? 90) * 1000;
   const elapsed = live?.elapsedMs ?? 0;
   const over = elapsed > limitMs;
+  // PT 면접에서 발표 전 단계(주제 받기, 주제 보기, 준비)는 따로 그린다
+  const pt = session.pt;
+  const ptScreen = !isPtFlow(session) ? null : !pt ? (
+    <>
+      <div className="loader" />
+      <h2>발표 주제를 고르고 있어요</h2>
+      <p className="muted">{ptLoading ? '주제와 자료를 한 묶음으로 준비해요. 30초쯤 걸려요.' : '잠시만요.'}</p>
+    </>
+  ) : pt.step === 'brief' ? (
+    <PtBrief pt={pt} onChange={setPt} />
+  ) : pt.step === 'prep' ? (
+    <PtPrep pt={pt} sessionId={session.id} onChange={setPt} />
+  ) : null;
+  const panel = panelAskers(session.questions).length >= 2;
 
   return (
     <div className="room">
       {session.rehearsal && <RehearsalSteps step="answer" />}
+      {pt && <PtSteps step={pt.step} />}
       <div className="room-top">
         <button className="btn btn--ghost btn--sm" onClick={leave}>
           <X size={16} /> 나가기
@@ -379,6 +477,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             기다리지 않고 보고서 보기
           </button>
         </div>
+      ) : ptScreen ? (
+        <div className="room-center">{ptScreen}</div>
       ) : !question ? (
         <div className="room-center">
           <h2>모든 질문에 답했어요</h2>
@@ -393,15 +493,21 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           <span className="room-coach">
             <Coach pose={phase === 'recording' ? 'note' : 'think'} size={84} />
           </span>
+          {/* 다대일: 면접관 자리와 지금 묻는 사람 */}
+          <PanelSeats questions={session.questions} index={index} speaking={phase === 'asking'} />
+          {index === 0 && session.answers.length === 0 && <PanelIntro questions={session.questions} />}
           <div className="q-meta">
-            질문 {index + 1} / {total}
+            {isPtPresentation(question) ? '발표' : pt ? `질의응답 ${index} / ${total - 1}` : `질문 ${index + 1} / ${total}`}
             {question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
             {question.basis && !isDrill(session) && <span className="badge badge--ok">{session.target.company} 맞춤</span>}
-            {question.askedBy && <span className="badge badge--rec">{question.askedBy}</span>}
-            <span className="muted"> {question.timeLimitSec}초 안에</span>
+            {question.askedBy && !panel && <span className="badge badge--rec">{question.askedBy}</span>}
+            <span className="muted"> {question.timeLimitSec >= 120 && question.timeLimitSec % 60 === 0 ? `${question.timeLimitSec / 60}분` : `${question.timeLimitSec}초`} 안에</span>
           </div>
+          {/* 꼬리질문이 내 답의 어느 말을 듣고 묻는지 */}
+          {question.followUp?.quote && <p className="follow-heard">내 답에서 "{question.followUp.quote}"</p>}
           <h1 className="q-text">{question.text}</h1>
           {question.basis && <p className="basis">{question.basis}</p>}
+          {pt && isPtPresentation(question) && (phase === 'ready' || phase === 'recording') && <PtNotesPeek pt={pt} sessionId={session.id} />}
           {session.focus && phase !== 'recording' && (
             <div className="focus-pill">
               <span className="focus-pill-tag">지난번에 정한 것</span>
@@ -439,7 +545,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {phase === 'thinking' && (
             <div className="stack center">
               <div className="loader small" />
-              <p className="muted">면접관이 답변을 듣고 있어요. 꼬리질문이 이어질 수 있어요.</p>
+              <p className="muted">{isPtPresentation(question) ? '면접관이 발표를 듣고 물어볼 질문을 고르고 있어요.' : '면접관이 답변을 듣고 있어요. 꼬리질문이 이어질 수 있어요.'}</p>
               <button className="btn btn--ghost btn--sm" onClick={skipWait}>
                 기다리지 않고 다음 질문
               </button>

@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { digestProfile, finalizeRoadmap, topWeaknesses, type Experience, type Goal, type InterviewTarget } from '@cc/core';
 import { api } from './api.ts';
-import { readGoals, readProfile, readSettings, readWeakness, uid, updateGoals, updateQuests } from './store.ts';
+import { readCompanyPicks, readGoals, readProfile, readSettings, readWeakness, uid, updateGoals, updateQuests } from './store.ts';
 
 /**
  * 목표 준비: 회사 알아보기 → 나와 비교하기를 화면과 따로 돌린다.
@@ -56,7 +56,7 @@ export async function runPrep(goalId: string, from?: PrepStep): Promise<void> {
     if (!goal) return;
     if (from === 'research' || (!from && !goal.research)) {
       set(goalId, { step: 'research', error: '' });
-      const research = await api.research(provider, targetOf(goal), digestProfile(readProfile()), ctrl.signal);
+      const research = await api.research(provider, targetOf(goal), digestProfile(readProfile()), ctrl.signal, { pick: readCompanyPicks()[goal.company], location: goal.posting?.location });
       updateGoals((list) => list.map((g) => (g.id === goalId ? { ...g, research } : g)));
       goal = goalOf(goalId);
       // 다시 알아본 경우는 비교를 새로 하지 않는다 (사용자가 원할 때 다시 비교)

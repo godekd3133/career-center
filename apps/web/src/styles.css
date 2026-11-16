@@ -239,6 +239,7 @@ details summary { cursor: pointer; font-weight: 800; margin: 8px 0; color: var(-
 .q-meta { font-size: 0.9rem; font-weight: 800; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; justify-content: center; }
 .q-text { font-size: clamp(1.35rem, 3.6vw, 1.9rem); font-weight: 850; margin: 8px 0 16px; background: var(--surface); border-radius: 28px; padding: 22px 26px; }
 .q-text-sm { margin: 4px 0; font-size: 1.1rem; font-weight: 850; }
+.follow-heard { margin: 4px 0 -6px; font-size: 0.88rem; font-weight: 700; color: var(--muted); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .basis { color: var(--mint-dark); font-weight: 700; margin: -4px 0 12px; }
 .mic { width: 104px; height: 104px; border-radius: 50%; font-size: 2.4rem; cursor: pointer; margin: 12px 0; transition: transform 0.06s, box-shadow 0.06s; }
 .mic:active { transform: translateY(5px); }
@@ -1430,6 +1431,8 @@ html[data-nav='back'] .route { animation-name: navBack; animation-duration: 0.32
 .plan-check { vertical-align: -2px; color: var(--mint-dark); }
 .plan-card > .btn { width: 100%; margin-top: 10px; }
 .plan-card .row { margin-bottom: 0; }
+.my-sub { display: flex; flex-direction: column; gap: 6px; }
+.my-sub .eyebrow { align-self: flex-start; }
 
 /* 구매 팝업 */
 .buy-sheet { align-items: stretch; text-align: center; }

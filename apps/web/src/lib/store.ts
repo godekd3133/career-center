@@ -289,6 +289,7 @@ export const useInbox = () => useStored<InboxItem[]>(KEYS.inbox, () => []);
 export const useSavedJobs = () => useStored<JobPosting[]>(KEYS.savedJobs, () => []);
 /** 공고 회사 이름 → 회사 정보에서 사용자가 고른 곳 ('none'은 맞는 곳이 없다고 고른 것). 이 기기에만 둔다 */
 export const useCompanyPicks = () => useStored<Record<string, string>>('cc.companyPick.v1', () => ({}));
+export const readCompanyPicks = () => read<Record<string, string>>('cc.companyPick.v1', {});
 export function readInbox(): InboxItem[] {
   return read<InboxItem[]>(KEYS.inbox, []);
 }

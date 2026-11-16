@@ -1,4 +1,6 @@
 import type {
+  FollowUp,
+  FollowUpProbe,
   CharUnit,
   TailorReview,
   LetterImportResult,
@@ -25,6 +27,8 @@ import type {
   RetroQuestions,
   RetroReport,
 } from '@cc/core';
+import type { PtTopic } from '@cc/core';
+import type { ToughQuestions } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 import type { CompanyReport } from './company.ts';
 
@@ -130,8 +134,9 @@ export const api = {
     post<CompanyReport>('/api/company/report', args, signal),
   postingImage: (provider: ProviderId, company: string, role: string, images: string[], signal?: AbortSignal) =>
     post<PostingFromImage>('/api/posting-image', { provider, company, role, images: images.slice(0, 6) }, signal),
-  research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal) =>
-    post<CompanyInsight>('/api/research', { provider, target, profileDigest }, signal, LONG_TIMEOUT_MS),
+  /** company: 공고 화면에서 고른 회사와 근무 지역. 서버가 회사 정보(업종, 규모)를 찾아 조사에 넣는다 */
+  research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal, company: { pick?: string; location?: string } = {}) =>
+    post<CompanyInsight>('/api/research', { provider, target, profileDigest, company }, signal, LONG_TIMEOUT_MS),
   questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = []) =>
     post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps }, signal),
   discovery: (args: { provider: ProviderId; messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }, signal?: AbortSignal) =>
@@ -180,12 +185,21 @@ export const api = {
     typed?: boolean;
     /** 이 면접에서 아직 남은 질문 문구. 꼬리질문이 겹치지 않게 */
     upcoming?: string[];
+    /** 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말 */
+    followUpOf?: { question: string; transcript: string; quote: string | null; probe: FollowUpProbe | null };
   }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
-  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로) */
-  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[] }, signal?: AbortSignal) =>
-    post<{ followUpQuestion: string | null }>('/api/follow-up', args, signal),
+  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말 */
+  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[] }, signal?: AbortSignal) =>
+    post<FollowUp>('/api/follow-up', args, signal),
+  /** PT 면접: 발표 주제와 상황 자료 한 묶음 */
+  ptTopic: (args: { provider: ProviderId; target: InterviewTarget; insight: CompanyInsight; seed?: string; prepMin?: number }, signal?: AbortSignal) => post<PtTopic>('/api/pt/topic', args, signal),
+  /** PT 면접: 발표를 듣고 질의응답 질문 */
+  ptQna: (args: { provider: ProviderId; target: InterviewTarget; topic: PtTopic; transcript: string; count?: number }, signal?: AbortSignal) => post<{ questions: string[] }>('/api/pt/qna', args, signal),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
+  /** 내 이력에서 나올 곤란한 질문 (공백기, 계약 만료, 짧은 근무 등) */
+  toughQuestions: (args: { provider: ProviderId; digest: string; company: string; role: string; postingText: string; today: string }, signal?: AbortSignal) =>
+    post<ToughQuestions>('/api/tough-questions', args, signal, LONG_TIMEOUT_MS),
   /** 지원 돌아보기: 앱 기록을 보고 햄스터가 물을 질문을 고른다 */
   retroQuestions: (args: { provider: ProviderId; outcome: RetroOutcome; digest: string }, signal?: AbortSignal) => post<RetroQuestions>('/api/retro/questions', args, signal),
   /** 지원 돌아보기 리포트. real은 실제 전형에서 있었던 말(복기 질문, 메모) */

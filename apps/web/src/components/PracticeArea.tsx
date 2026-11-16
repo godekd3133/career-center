@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { PT_QNA_COUNT, ptDefaults } from '@cc/core';
 import { ANSWER_KIND, coverLetterText, digestProfile, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
@@ -10,6 +11,7 @@ import { useBusy } from '../lib/useBusy.ts';
 import { prefetchOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
 import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { AnswerModePick } from './AnswerModePick.tsx';
+import { ToughQuestionsCard } from './ToughQuestions.tsx';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
@@ -32,7 +34,12 @@ export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; 
           </button>
         ))}
       </div>
-      {mode === 'mock' && <MockSetup goal={goal} makeTarget={makeTarget} />}
+      {mode === 'mock' && (
+        <>
+          <MockSetup goal={goal} makeTarget={makeTarget} />
+          <ToughQuestionsCard goal={goal} makeTarget={makeTarget} />
+        </>
+      )}
       {mode === 'answers' && <AnswerVersions goal={goal} update={update} makeTarget={makeTarget} />}
       {mode === 'doc' && <DocQuestions goal={goal} update={update} makeTarget={makeTarget} />}
     </>
@@ -115,6 +122,8 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           </button>
         )}
       </div>
+      {format === 'pt' && <p className="muted small">주제와 자료를 받고 {ptDefaults(goal.company).prepMin}분 준비해요. {ptDefaults(goal.company).presentMin}분 발표하면 면접관이 발표 내용으로 질문 {PT_QNA_COUNT}개를 해요.</p>}
+      {format === 'panel' && <p className="muted small">면접관 3명이 번갈아 물어요. 목소리도 사람마다 달라서 누가 묻는지 화면에서 보여 줘요.</p>}
       {editing && (
         <div className="mock-edit">
           <div className="opt">

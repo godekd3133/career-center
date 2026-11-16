@@ -70,7 +70,7 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
               <>
                 <li><BatteryCharging size={18} /> 쓰는 순간 이번 주 햄스터 힘이 가득 차요</li>
                 <li><Check size={18} /> 사 두고 필요할 때 꺼내 써도 돼요</li>
-                <li><Check size={18} /> 구독 중일 때 쓸 수 있어요</li>
+                <li><Check size={18} /> 구독 중일 때 사고 쓸 수 있어요</li>
               </>
             ) : (
               <>
@@ -78,6 +78,7 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
                 <li><Check size={18} /> 매주 월요일 0시에 햄스터 힘이 다시 가득 차요</li>
                 {current && !extend && <li><Check size={18} /> 지금 바로 {item!.title} 플랜으로 바뀌고, 오늘부터 한 달이에요</li>}
                 <li><Check size={18} /> 다음 결제일은 {dateLabel(nextBill)}이에요</li>
+                <li><Check size={18} /> 언제든 해지할 수 있고, 해지해도 남은 기간은 써요</li>
               </>
             )}
           </ul>

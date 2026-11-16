@@ -23,3 +23,19 @@
 @media (prefers-reduced-motion: reduce) {
   .li-card, .li-letter { animation: none; }
 }
+
+/* 파일 끌어다 놓기 */
+.letter-import .li-drop { position: relative; border-radius: 16px; transition: box-shadow 0.15s; }
+.letter-import .li-drop textarea { width: 100%; }
+.letter-import .li-drop.on { box-shadow: 0 0 0 3px var(--primary); }
+.letter-import .li-drop-hint { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; border-radius: 16px; background: color-mix(in srgb, var(--primary-soft) 88%, transparent); color: var(--primary-ink); pointer-events: none; animation: fadeUp 0.2s backwards; }
+.letter-import .li-laptop { display: flex; align-items: flex-start; gap: 8px; margin: 0; padding: 8px 12px; border-radius: 12px; background: var(--primary-soft); color: var(--primary-ink); }
+.letter-import .li-laptop svg { flex: 0 0 auto; margin-top: 2px; }
+.letter-import .li-files { background: var(--surface); border-radius: 12px; padding: 8px 12px; }
+.letter-import .li-files p { margin: 0; font-weight: 700; }
+.letter-import .li-files ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.letter-import .li-files li { overflow-wrap: anywhere; }
+.letter-import .li-files li strong { color: var(--ink); font-weight: 700; }
+@media (prefers-reduced-motion: reduce) {
+  .letter-import .li-drop-hint { animation: none; }
+}
