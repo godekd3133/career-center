@@ -1,4 +1,4 @@
-import { careerFits, careerOf, cleanTitle, roleSynonyms, dday, filled, dedupeJobs, sameJob, interestQueries, rankJobs, type CompanySize, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
+import { careerFits, careerOf, cleanTitle, roleSynonyms, dday, deadlineTimeOf, filled, dedupeJobs, sameJob, interestQueries, rankJobs, type CompanySize, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
 import { ProviderError } from './providers/types.ts';
 import { companyChecked, companyKey, companySizeOf, learnCompany } from './logos.ts';
 
@@ -60,6 +60,7 @@ function toPosting(j: YioJob): JobPosting {
     j.values?.length ? `[회사가 강조하는 것]\n${j.values.map((v) => `- ${v}`).join('\n')}` : '',
   ].filter(Boolean);
   const pos = positions[0];
+  const postingText = parts.join('\n\n').slice(0, 30000);
   return {
     id: j.id,
     company: j.company.trim(),
@@ -72,10 +73,12 @@ function toPosting(j: YioJob): JobPosting {
     source: j.sourceLabel,
     url: j.url,
     deadline: j.deadline ?? null,
+    // 마감 시각: YIO 마감일에 시각이 붙어 있거나 원문에 "18:00 마감"처럼 적혀 있을 때만
+    deadlineTime: deadlineTimeOf({ deadline: j.deadline ?? null, postingText }),
     postedAt: j.postedAt,
     collectedAt: j.collectedAt ?? j.postedAt,
     color: j.color || '#e8e4f8',
-    postingText: parts.join('\n\n').slice(0, 30000),
+    postingText,
     // 사람인처럼 키워드를 늘어놓은 한 줄 요약은 본문으로 치지 않는다
     hasDetail: body.length > 200 || reqs.length > 0,
   };
@@ -285,7 +288,8 @@ export async function jobDetail(id: string, readOriginals = true): Promise<JobPo
   // 본문을 그림으로만 올린 공고는 글 대신 그림을 붙인다
   const images = original.images.length ? original.images : undefined;
   if (original.text.length < 80) return { ...sized, images };
-  return { ...sized, images, postingText: [original.text, job.postingText].filter(Boolean).join('\n\n').slice(0, 30000), hasDetail: true };
+  const postingText = [original.text, job.postingText].filter(Boolean).join('\n\n').slice(0, 30000);
+  return { ...sized, images, postingText, deadlineTime: sized.deadlineTime ?? deadlineTimeOf({ deadline: job.deadline, postingText }), hasDetail: true };
 }
 
 export async function searchJobs(keyword: string, o: SearchOptions = {}): Promise<{ jobs: JobPosting[]; next: string | null; total: number }> {
@@ -428,7 +432,7 @@ async function careerDetail(id: string, readOriginals: boolean): Promise<JobPost
   if (!got) return seen ?? null;
   const images = got.images.length ? got.images : undefined;
   if (got.text.length < 80) return { ...base, images };
-  return { ...base, images, postingText: got.text.slice(0, 30000), hasDetail: true };
+  return { ...base, images, postingText: got.text.slice(0, 30000), deadlineTime: deadlineTimeOf({ deadline: base.deadline, postingText: got.text }), hasDetail: true };
 }
 
 /** 원문 읽기 서버로 그 그룹 채용 사이트에 지금 열린 공고를 읽는다 */

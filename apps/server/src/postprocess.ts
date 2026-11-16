@@ -143,7 +143,16 @@ export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = 
     .filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question))
     .filter((q) => isUserPastQuestion(q) || (opts.web !== false && hasRealSource(q)))
     .map((q) => ({ question: q.question, source: q.source.trim(), year: isUserPastQuestion(q) ? null : cleanYear(q.year) }));
-  return { ...i, companySummary: cleanCompanySummary(i.companySummary), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions };
+  return { ...i, companySummary: cleanCompanySummary(i.companySummary), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions, resultTiming: cleanResultTiming(i.resultTiming, opts) };
+}
+
+/** 지난 서류 발표 시기 후기. 웹 검색으로 찾았고 출처 이름이 있을 때만 남긴다 (출처 없는 말은 지어낸 것일 수 있다) */
+export function cleanResultTiming(t: CompanyInsight['resultTiming'], opts: { web?: boolean } = {}): CompanyInsight['resultTiming'] {
+  if (!t || opts.web === false) return null;
+  const text = t.text?.trim().replace(/\s*·\s*/g, ', ') ?? '';
+  const source = t.source?.trim() ?? '';
+  if (text.length < 4 || !hasRealSource({ source }) || TEMPLATE_SITE.test(source) || /추정|모름|확인\s*(못|안)|알\s*수\s*없/.test(text)) return null;
+  return { text, source, year: cleanYear(t.year) };
 }
 
 

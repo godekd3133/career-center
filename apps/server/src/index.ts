@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
-import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
 import { OpenRouterProvider, MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
@@ -26,6 +26,7 @@ import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanTailor, tailorPrompt } from './tailor.ts';
+import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
@@ -187,7 +188,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -588,6 +589,26 @@ app.post(
         await p.run({ kind: 'retroReport', system: SYSTEM_RETRO, prompt: retroReportPrompt(b), schema: RetroReport, input: b }),
         [...b.real, ...b.answers.map((a) => a.answer)].join('\n'),
       ),
+  ),
+);
+
+// 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 (프롬프트와 다듬기는 docReview.ts)
+app.post(
+  '/api/doc-review',
+  route(
+    z.object({
+      provider: RetroProvider,
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      traits: z.string().max(4000).default(''),
+      letters: z
+        .array(z.object({ question: z.string().max(1000).default(''), text: z.string().min(20, '낸 자소서를 조금 더 넣어 주세요.').max(8000) }))
+        .min(1, '낸 자소서를 넣어 주세요.')
+        .max(8),
+      noNews: z.boolean().default(false),
+    }),
+    async (b, p) => cleanDocReview(await p.run({ kind: 'docReview', system: SYSTEM_DOC_REVIEW, prompt: docReviewPrompt(b), schema: DocReview, input: b }), b),
   ),
 );
 
