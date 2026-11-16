@@ -46,6 +46,16 @@ export const CompanyInsight = z.object({
       }),
     )
     .describe('확인된 기출/후기 질문. 없으면 빈 배열. 만들어내지 말 것'),
+  // 예전에 저장한 조사 결과에는 없으니 optional
+  resultTiming: z
+    .object({
+      text: z.string().describe('지난 서류 발표 시기와 방법 한 문장, 해요체로 전해 듣는 말투 (예: "마감 2주쯤 뒤 문자로 발표했대요"). 연도 말은 빼고'),
+      source: z.string().describe('그 이야기가 실린 곳의 이름 (예: "잡플래닛 후기")'),
+      year: z.number().nullable().describe('후기를 쓴 해. 적혀 있지 않으면 null'),
+    })
+    .nullable()
+    .optional()
+    .describe('웹 검색으로 찾은 이 회사의 지난 서류 발표 시기 후기. 출처를 댈 수 없으면 null'),
   sources: z.array(SourceRef),
   caveats: z.string().describe('정보의 한계, 추정이 포함된 부분'),
 });

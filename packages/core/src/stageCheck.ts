@@ -1,6 +1,7 @@
 import type { Debrief, Goal, InterviewRound, ReminderPlan } from './journey.ts';
 import { daysUntil, localDay } from './date.ts';
 import { pickBy, type NotifyCopy } from './notifyCopy.ts';
+import { closeByDate, docReminders, docResultAskOn } from './docWait.ts';
 
 /**
  * 전형 확인: 날짜가 지났는데 다음 소식이 없는 목표에 한 가지씩 묻는다.
@@ -93,10 +94,17 @@ export interface StageCheck {
   format?: InterviewFormat;
 }
 
-/** 서류를 냈다면 결과를 묻기 시작할 날 (마감 다음 날과 낸 날 중 늦은 날에서 일주일 뒤) */
-function docAskFrom(goal: Goal): string {
-  const base = [goal.posting?.deadline ?? '', goal.application?.at ? localDay(new Date(goal.application.at)) : ''].filter(Boolean).sort().pop() ?? localDay();
-  return addDays(base, 7);
+/** 서류를 냈다면 결과를 묻기 시작할 날 (공고에 적힌 발표일, 없으면 마감과 낸 날 중 늦은 날에서 일주일 뒤. docWait.ts) */
+function docAskFrom(goal: Goal, now = new Date()): string {
+  return docResultAskOn(goal, now);
+}
+
+/** 서류 결과 묻기. 정리하기로 한 날이 되면 그만 기다려도 된다고 말한다. 사용자가 언제든 열 수 있게 따로 둔다 */
+export function docResultCheck(goal: Goal, now = new Date()): StageCheck {
+  const co = goal.company;
+  if (localDay(now) >= closeByDate(goal, now))
+    return { kind: 'docResult', goalId: goal.id, title: `${co} 결과 알려 주세요`, body: '오늘이 정리하기로 한 날이에요. 연락이 없었다면 여기서 넘어가도 괜찮아요.' };
+  return { kind: 'docResult', goalId: goal.id, title: `${co} 서류 결과 나왔나요?`, body: '붙었다면 면접 날짜를 같이 넣어 둘게요. 아직 날짜를 몰라도 괜찮아요.' };
 }
 
 function addDays(day: string, n: number): string {
@@ -119,7 +127,7 @@ export function stageCheck(goal: Goal, now = new Date()): StageCheck | null {
 
   // 2. 냈는데 결과를 아직 모른다
   if (goal.application?.status === 'applied' && !goal.application.result && !goal.interviewDate && !goal.interviewTbd && !(goal.debriefs ?? []).length) {
-    if (today >= docAskFrom(goal) && !snoozed('docResult')) return { kind: 'docResult', goalId: goal.id, title: `${co} 서류 결과 나왔나요?`, body: '붙었다면 면접 날짜를 같이 넣어 둘게요. 아직 날짜를 몰라도 괜찮아요.' };
+    if (today >= docAskFrom(goal, now) && !snoozed('docResult')) return docResultCheck(goal, now);
     return null;
   }
 
@@ -167,7 +175,7 @@ export interface NextInterview {
 export type StageAnswer =
   | { kind: 'applied'; applied: boolean }
   | { kind: 'docResult'; result: 'pass'; next: NextInterview }
-  | { kind: 'docResult'; result: 'fail' }
+  | { kind: 'docResult'; result: 'fail' | 'silent' }
   | { kind: 'interviewDate'; date: string; time?: string; format?: InterviewFormat }
   | { kind: 'interviewResult'; result: 'pass'; next: NextInterview | 'final' }
   | { kind: 'interviewResult'; result: 'fail' }
@@ -200,8 +208,15 @@ export function answerStageCheck(goal: Goal, answer: StageAnswer, now = new Date
     case 'applied':
       return answer.applied ? { application: { status: 'applied', at } } : 'delete';
     case 'docResult':
-      if (answer.result === 'fail') return { application: { status: 'applied', at: goal.application?.at ?? at, result: 'fail' }, archivedAt: at, stageSnooze: undefined };
-      return { application: { status: 'applied', at: goal.application?.at ?? at, result: 'pass' }, ...nextInterviewPatch(answer.next, now) };
+      // 떨어졌거나 연락 없이 끝났으면 보관하고, 돌아보기는 다음 날 아침에 권한다 (바로 보고 싶으면 화면에서 바로 열 수 있다)
+      if (answer.result !== 'pass')
+        return {
+          application: { ...goal.application, status: 'applied', at: goal.application?.at ?? at, result: 'fail', ...(answer.result === 'silent' ? { noNews: true } : {}) },
+          archivedAt: at,
+          stageSnooze: undefined,
+          docReview: { ...goal.docReview, remindOn: addDays(localDay(now), 1) },
+        };
+      return { application: { ...goal.application, status: 'applied', at: goal.application?.at ?? at, result: 'pass' }, ...nextInterviewPatch(answer.next, now) };
     case 'interviewDate':
       return { interviewDate: answer.date, interviewTime: answer.time ?? '', interviewTbd: false, stageSnooze: undefined, ...(answer.format ? { interviewFormat: answer.format } : {}) };
     case 'interviewResult': {
@@ -267,8 +282,7 @@ export function stageReminders(goals: Goal[], now = new Date()): ReminderPlan[] 
     const noNews = !g.interviewDate && !g.interviewTbd && !(g.debriefs ?? []).length;
     if (deadline && !g.application && noNews) add(g, 'applied', [addDays(deadline, 1), addDays(deadline, 3)]);
     else if (g.application?.status === 'applied' && !g.application.result && noNews) {
-      const from = docAskFrom(g);
-      add(g, 'docResult', [from, addDays(from, 7)]);
+      // 서류 결과는 docReminders가 따로 (처음 묻는 날과 정리하는 날, 하루 하나)
     } else if (g.interviewTbd && !g.interviewDate) {
       const from = g.stageSnooze?.kind === 'interviewDate' ? g.stageSnooze.until : addDays(localDay(now), 3);
       add(g, 'interviewDate', [from, addDays(from, 4), addDays(from, 8)], g.interviewRound ?? '면접');
@@ -278,5 +292,6 @@ export function stageReminders(goals: Goal[], now = new Date()): ReminderPlan[] 
       add(g, 'interviewResult', [addDays(g.interviewDate, 3), addDays(g.interviewDate, 7)], g.interviewFormat ?? g.interviewRound ?? '면접');
     }
   }
+  out.push(...docReminders(goals, now));
   return out;
 }

@@ -7,8 +7,10 @@ import { daysUntil, localDay } from './date.ts';
 import { dailyCopy, deadlineCopy, eventCopy, interviewCopy, type NotifyCopy } from './notifyCopy.ts';
 import { formRewriteText, type FormRewriteDoc } from './form.ts';
 import type { Retro } from './retro.ts';
+import type { DocReviewState } from './docReview.ts';
 import type { TailoredLetter } from './tailor.ts';
 import { stageReminders, type InterviewFormat, type StageCheckKind } from './stageCheck.ts';
+import { deadlineTimeOf, earlyDeadline, koreanTime } from './savedDeadline.ts';
 import { reviewState } from './review.ts';
 
 /**
@@ -97,7 +99,17 @@ export interface Goal {
   debates?: { id: string; date: string; topic: string; score: number }[];
   debriefs?: Debrief[];
   /** 서류를 냈는지. 공고 마감 안내는 지원하기 전까지만 한다 */
-  application?: { status: 'applied' | 'skipped'; at: string; result?: 'pass' | 'fail' };
+  application?: {
+    status: 'applied' | 'skipped';
+    at: string;
+    result?: 'pass' | 'fail';
+    /** 결과 연락 없이 끝났다 (result는 fail로 둔다) */
+    noNews?: boolean;
+    /** 이날까지 연락이 없으면 정리하기 (YYYY-MM-DD). 비우면 마감일 3주 뒤 (docWait.ts) */
+    closeBy?: string;
+  };
+  /** 떨어진 서류 돌아보기 (docReview.ts) */
+  docReview?: DocReviewState;
   /** 면접 말고 다른 전형 일정 (인적성 검사, 과제 제출, 2차 면접 등) */
   schedule?: GoalEvent[];
   /** 전형이 끝나고 받은 돌아보기 리포트 */
@@ -135,8 +147,11 @@ export function deadlineGuide(goal: Goal, today = new Date()): { daysLeft: numbe
   const deadline = goal.posting?.deadline;
   if (!deadline || goal.application || goal.interviewDate) return null;
   const left = daysUntil(deadline, today);
+  // 공고에 밤 12시가 아닌 마감 시각이 있으면 오늘과 내일 안내에 넣는다 (savedDeadline.ts)
+  const time = deadlineTimeOf({ deadline, postingText: goal.postingText });
+  const at = earlyDeadline(time) ? `${koreanTime(time)} ` : '';
   if (left < 0) return { daysLeft: left, title: `${goal.company} 서류 마감이 지났어요`, detail: '지원했나요? 표시해 두면 다음 할 일을 알려 드려요.' };
-  if (left === 0) return { daysLeft: 0, title: `오늘 ${goal.company} 서류 마감`, detail: '마감 시각 전에 제출하고, 냈다면 지원했다고 표시해 주세요.' };
+  if (left === 0) return { daysLeft: 0, title: `오늘 ${at}${goal.company} 서류 마감`, detail: at ? `밤 12시가 아니라 ${at.trim()}에 닫혀요. 냈다면 지원했다고 표시해 주세요.` : '마감 시각 전에 제출하고, 냈다면 지원했다고 표시해 주세요.' };
   if (left <= 2) return { daysLeft: left, title: `서류 마감 D-${left} 제출 마무리`, detail: `${goal.company} 자소서를 마지막으로 읽고 미리 제출해 두세요. 마감 날은 접속이 몰려요.` };
   if (left <= 7) return { daysLeft: left, title: `서류 마감 D-${left} 자소서 다듬기`, detail: `${goal.company} 공고의 자격요건에 맞춰 자소서와 이력서를 다듬어요.` };
   return { daysLeft: left, title: `서류 마감 D-${left}`, detail: '마감 전에 자소서를 이 공고에 맞춰 다듬어 두세요.' };
