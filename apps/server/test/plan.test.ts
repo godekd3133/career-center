@@ -13,7 +13,7 @@ for (const k of ['ANTHROPIC_API_KEY', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_
 for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
-const { admit, chargeUsage, interviewMicros, planState, products, setCostModel, usageMicros, verifyPass, weekOf } = await import('../src/plan.ts');
+const { admit, chargeUsage, interviewMicros, planState, products, setCanceled, setCostModel, usageMicros, verifyPass, weekOf } = await import('../src/plan.ts');
 
 let server: Server;
 let base = '';
@@ -96,6 +96,57 @@ test('구독하지 않으면 커리어센터 AI를 쓸 수 없고, 구독하면 
   plan = (await call('POST', '/api/plan/reset', pass, {})).body;
   assert.equal(plan.leftTokens, 2_500_000);
   assert.equal(plan.tickets, 0);
+});
+
+test('리셋권은 가장 싼 구독보다 싸고, 구독 중에만 산다', async () => {
+  const { plans, reset } = products();
+  assert.ok(reset.price < Math.min(...plans.map((p) => p.price)));
+  const { pass } = (await call('POST', '/api/plan/pass')).body;
+  const receipt = () => `test-${crypto.randomUUID()}`;
+  const refused = await call('POST', '/api/plan/buy', pass, { product: 'reset', store: 'test', receipt: receipt() });
+  assert.equal(refused.status, 409);
+  assert.equal((await call('GET', '/api/plan', pass)).body.tickets, 0);
+  await call('POST', '/api/plan/buy', pass, { product: 'lite', store: 'test', receipt: receipt() });
+  assert.equal((await call('POST', '/api/plan/buy', pass, { product: 'reset', store: 'test', receipt: receipt() })).body.tickets, 1);
+});
+
+test('구독은 한 번에 해지하고, 해지해도 만료일까지 쓰고, 다시 켜거나 새로 결제하면 이어진다', async () => {
+  const { pass } = (await call('POST', '/api/plan/pass')).body;
+  const id = (await verifyPass(pass))!;
+  const receipt = () => `test-${crypto.randomUUID()}`;
+  // 구독하지 않았으면 해지할 것이 없다
+  assert.equal((await call('POST', '/api/plan/cancel', pass, {})).status, 409);
+  assert.equal((await call('GET', '/api/plan', pass)).body.renews, false);
+
+  let plan = (await call('POST', '/api/plan/buy', pass, { product: 'lite', store: 'test', receipt: receipt() })).body;
+  assert.equal(plan.renews, true);
+  const until = plan.subUntil;
+
+  // 해지하면 다음 결제만 꺼지고 플랜과 만료일은 그대로다
+  plan = (await call('POST', '/api/plan/cancel', pass, {})).body;
+  assert.equal(plan.plan, 'lite');
+  assert.equal(plan.renews, false);
+  assert.equal(plan.subUntil, until);
+  assert.equal(await admit(id, false), 'ok');
+
+  // 만료 전이면 결제 없이 다시 켠다
+  plan = (await call('POST', '/api/plan/resume', pass, {})).body;
+  assert.equal(plan.renews, true);
+  assert.equal(plan.subUntil, until);
+
+  // 해지한 뒤 새로 결제해도 다시 이어진다
+  await call('POST', '/api/plan/cancel', pass, {});
+  plan = (await call('POST', '/api/plan/buy', pass, { product: 'plus', store: 'test', receipt: receipt() })).body;
+  assert.equal(plan.plan, 'plus');
+  assert.equal(plan.renews, true);
+
+  // 만료일이 지나면 무료로 돌아가고, 다시 켜기 대신 새로 시작한다
+  await call('POST', '/api/plan/cancel', pass, {});
+  const later = Date.now() + 31 * 86_400_000;
+  const expired = await planState(id, later);
+  assert.equal(expired.plan, 'free');
+  assert.equal(expired.renews, false);
+  assert.equal(await setCanceled(id, false, later), 'no-plan');
 });
 
 test('구독하지 않아도 첫 주는 넉넉히, 그 뒤로는 매주 조금씩 무료로 쓴다', async () => {

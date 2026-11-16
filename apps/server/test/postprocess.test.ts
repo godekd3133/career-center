@@ -68,7 +68,8 @@ test('회사 요약에서 조사 한계를 말하는 문장은 뺀다', async ()
   const { cleanCompanySummary } = await import('@cc/core');
   assert.equal(
     cleanCompanySummary('토끼코스메틱은 브랜드 마케팅 직무 채용을 진행하는 회사입니다. 이번 조사에는 회사 공식 소개와 사업 내용을 담은 자료가 없어 구체적인 사업 요약은 포함하지 않았습니다.'),
-    '토끼코스메틱은 브랜드 마케팅 직무 채용을 진행하는 회사입니다.',
+    // 채용 이야기만 하는 빈 문장도 뺀다
+    '',
   );
   assert.equal(cleanCompanySummary('공식 자료를 찾지 못해 추정한 내용입니다.'), '');
   assert.equal(cleanCompanySummary('화장품을 만들고 온라인으로 팔아요. 20대 고객이 많아요.'), '화장품을 만들고 온라인으로 팔아요. 20대 고객이 많아요.');
