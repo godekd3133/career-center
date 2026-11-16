@@ -15,7 +15,8 @@ export function JobsPage({ pick }: { pick?: string }) {
   const [open, setOpen] = useState<AnyJob | null>(null);
   // 홈 화면 위젯에서 공고 카드를 눌러 들어오면(#/jobs/<id>) 그 공고를 바로 연다
   useEffect(() => {
-    const job = pick ? widgetJob(decodeURIComponent(pick)) : null;
+    // 저장한 공고 마감 알림을 누르면(#/jobs/saved) 저장 탭을 연다
+    const job = pick && pick !== 'saved' ? widgetJob(decodeURIComponent(pick)) : null;
     if (job) setOpen(job);
   }, [pick]);
   const toGoal = { label: '목표로 만들기', run: useGoalFromJob() };
@@ -27,14 +28,14 @@ export function JobsPage({ pick }: { pick?: string }) {
     <div className="page narrow">
       <h1>채용공고</h1>
       <p className="lead">여러 채용 사이트의 공고를 모아, 내 직무와 기술에 맞는 것부터 보여 드려요.</p>
-      {available === false ? <div className="empty-card">지금은 공고를 불러올 수 없어요. 잠시 후 다시 열어 주세요.</div> : <JobBrowser onOpen={setOpen} />}
+      {available === false ? <div className="empty-card">지금은 공고를 불러올 수 없어요. 잠시 후 다시 열어 주세요.</div> : <JobBrowser key={pick === 'saved' ? 'saved' : 'all'} onOpen={setOpen} initialTab={pick === 'saved' ? 'saved' : 'pick'} />}
       {open && (
         <JobSheet
           job={open}
           onClose={() => {
             setOpen(null);
             // 위젯에서 다시 같은 공고를 눌러도 열리게 주소를 되돌린다
-            if (pick) go('jobs');
+            if (pick && pick !== 'saved') go('jobs');
           }}
           action={toGoal}
         />

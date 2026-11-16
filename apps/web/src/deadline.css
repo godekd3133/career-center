@@ -1,0 +1,32 @@
+/* 저장한 공고 마감 시각, 우대 자격증, 오늘 화면의 기다리는 동안 */
+
+/* 밤 12시가 아닌 마감 시각. 색은 D-day와 같은 규칙 (urgent 빨강, soon 분홍) */
+.due-time { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; margin-top: 4px; font-size: 0.84rem; font-weight: 800; color: var(--ink); }
+.due-time svg { flex: none; }
+.due-time.soon { color: var(--pink-ink); }
+.due-time.urgent { color: var(--red); }
+.due-time--big { margin: 2px 0 10px; padding: 8px 14px; border-radius: 14px; font-size: 1.08rem; background: var(--surface-2); }
+.due-time--big.soon { background: var(--pink-soft); }
+.due-time--big.urgent { background: var(--red-soft); }
+
+.cert-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 8px 0; color: var(--muted); }
+.cert-hint svg { flex: none; }
+.cert-hint a { display: inline-flex; align-items: center; gap: 3px; font-weight: 700; }
+
+/* 오늘 화면: 결과 기다리는 동안 볼 만한 것 두 줄까지 */
+.while-waiting { padding: 16px 18px; }
+.while-waiting h2 { margin: 0 0 2px; font-size: 1rem; }
+.while-waiting > p { margin: 0 0 8px; }
+.while-waiting ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.while-waiting li a,
+.while-waiting li button { display: flex; align-items: center; gap: 10px; width: 100%; min-width: 0; padding: 10px 12px; border: 0; border-radius: 14px; background: var(--surface-2); color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; transition: transform 0.12s; }
+.while-waiting li a:active,
+.while-waiting li button:active { transform: scale(0.98); }
+.while-waiting .ww-body { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.while-waiting .ww-body strong { font-size: 0.95rem; overflow-wrap: anywhere; }
+.while-waiting .ww-body span { overflow-wrap: anywhere; }
+.while-waiting .ww-icon { flex: none; color: var(--primary); }
+@media (prefers-reduced-motion: reduce) {
+  .while-waiting li a,
+  .while-waiting li button { transition: none; }
+}

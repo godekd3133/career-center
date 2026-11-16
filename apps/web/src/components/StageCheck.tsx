@@ -82,13 +82,15 @@ export function StageCheckHost() {
   return <StageCheckSheet key={keyOf(active)} check={active} goal={goal} onClose={close} />;
 }
 
-type Step = 'ask' | 'next' | 'date' | 'strategy';
+type Step = 'ask' | 'next' | 'date' | 'strategy' | 'review';
 
-function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; goal: Goal; onClose: (answered: boolean) => void }) {
+/** 결과 기다리는 서류에 "결과 알려 주기"를 눌렀을 때처럼, 날짜와 상관없이 열 때도 쓴다 */
+export function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; goal: Goal; onClose: (answered: boolean) => void }) {
   const firstStep: Step = check.kind === 'interviewDate' ? 'date' : 'ask';
   const [step, setStep] = useState<Step>(firstStep);
   const [saved, setSaved] = useState<InterviewFormat | undefined>();
   const [answered, setAnswered] = useState(false);
+  const [silent, setSilent] = useState(false);
   const answer = (a: StageAnswer, done = true) => {
     const patch = answerStageCheck(goal, a);
     setAnswered(true);
@@ -105,10 +107,12 @@ function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; goal: Go
 
   const pass = () => setStep('next');
   const later = () => answer({ kind: 'later', check: check.kind });
-  const fail = () => {
+  const fail = (noNews = false) => {
     if (check.kind === 'docResult') {
-      answer({ kind: 'docResult', result: 'fail' });
-      toast('수고 많았어요', `${goal.company} 목표는 보관해 둘게요. 쌓은 경험은 그대로 남아 있어요.`);
+      // 서류는 닫지 않고 돌아보기를 언제 할지 고르게 한다 (기본은 다음 날 아침)
+      answer({ kind: 'docResult', result: noNews ? 'silent' : 'fail' }, false);
+      setSilent(noNews);
+      setStep('review');
     } else {
       answer({ kind: 'interviewResult', result: 'fail' });
       toast('수고 많았어요', '받은 질문을 남겨 두면 다음 면접이 쉬워져요.', { ms: 6000, action: { label: '복기하기', run: () => go(`goal/${goal.id}`) } });
@@ -153,9 +157,14 @@ function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; goal: Go
               <button className="btn btn--primary grow" onClick={pass}>
                 붙었어요
               </button>
-              <button className="btn grow" onClick={fail}>
+              <button className="btn grow" onClick={() => fail()}>
                 떨어졌어요
               </button>
+              {check.kind === 'docResult' && (
+                <button className="btn grow" onClick={() => fail(true)}>
+                  연락이 없어요
+                </button>
+              )}
               <button className="btn btn--ghost grow" onClick={later}>
                 아직 몰라요
               </button>
@@ -182,6 +191,41 @@ function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; goal: Go
           }}
           onLater={later}
         />
+      )}
+      {step === 'review' && (
+        <>
+          <div className="stage-ask">
+            <Coach pose="wave" size={96} />
+            <div>
+              <h2>{silent ? '기다리느라 수고 많았어요' : '수고 많았어요'}</h2>
+              <p className="muted">{silent ? `연락 없이 끝나는 곳도 많아요. ${goal.company} 목표는 보관해 둘게요.` : `${goal.company} 목표는 보관해 둘게요. 쌓은 경험은 그대로 남아 있어요.`}</p>
+            </div>
+          </div>
+          <p className="small stage-review-note">떨어진 이유는 회사만 알아요. 그래도 공고와 낸 서류를 나란히 놓으면 다음에 바꿀 것 하나는 찾을 수 있어요.</p>
+          <div className="stage-actions">
+            <button className="btn btn--primary grow" onClick={() => onClose(true)}>
+              내일 아침에 같이 봐요
+            </button>
+            <button
+              className="btn grow"
+              onClick={() => {
+                onClose(true);
+                go(`goal/${goal.id}/doc-review`);
+              }}
+            >
+              지금 볼래요
+            </button>
+            <button
+              className="btn btn--ghost grow"
+              onClick={() => {
+                updateGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, docReview: { ...g.docReview, skipped: true } } : g)));
+                onClose(true);
+              }}
+            >
+              괜찮아요
+            </button>
+          </div>
+        </>
       )}
       {step === 'strategy' && (
         <>

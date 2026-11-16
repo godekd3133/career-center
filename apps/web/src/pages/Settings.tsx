@@ -216,6 +216,10 @@ export function SettingsPage() {
           <input type="checkbox" checked={settings.jobAlerts !== false} onChange={(e) => setSettings({ ...settings, jobAlerts: e.target.checked })} />
           나와 맞는 새 공고 알림
         </label>
+        <label className="toggle">
+          <input type="checkbox" checked={settings.savedDeadlineAlerts !== false} onChange={(e) => setSettings({ ...settings, savedDeadlineAlerts: e.target.checked })} />
+          저장한 공고 마감 알림 (하루 한 번까지)
+        </label>
         {!support.ok ? (
           <p className="small">{support.reason}</p>
         ) : (

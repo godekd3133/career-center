@@ -22,12 +22,15 @@ export function TypedAnswer({
   onVoice,
   busy = false,
   compact = false,
+  hint = true,
   placeholder = '면접관에게 말하듯 써 주세요. 상황, 내가 한 일, 결과 순서면 좋아요.',
 }: {
   onSubmit: (text: string, writingMs: number) => void;
   onVoice?: () => void;
   busy?: boolean;
   compact?: boolean;
+  /** 아래 안내 한 줄. 위에 답하는 방법 고르기(AnswerModePick)가 같은 안내를 하면 끈다 */
+  hint?: boolean;
   placeholder?: string;
 }) {
   const [text, setText] = useState('');
@@ -60,7 +63,7 @@ export function TypedAnswer({
           </button>
         </div>
       </div>
-      {!compact && <p className="muted small">글로 답하면 내용 평가와 꼬리질문은 그대로 받고, 말버릇과 시간은 재지 않아요.</p>}
+      {!compact && hint && <p className="muted small">글로 답하면 내용 평가와 꼬리질문은 그대로 받고, 말버릇과 시간은 재지 않아요.</p>}
     </div>
   );
 }

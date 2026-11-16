@@ -26,6 +26,8 @@ import type {
   RetroOutcome,
   RetroQuestions,
   RetroReport,
+  DocReview,
+  DocReviewLetter,
 } from '@cc/core';
 import type { PtTopic } from '@cc/core';
 import type { ToughQuestions } from '@cc/core';
@@ -161,6 +163,11 @@ export const api = {
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; question: string; limit: number; unit: CharUnit; text: string; cards: { title: string; detail: string }[] },
     signal?: AbortSignal,
   ) => post<TailorReview>('/api/tailor', args, signal, LONG_TIMEOUT_MS),
+  /** 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 */
+  docReview: (
+    args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; letters: DocReviewLetter[]; noNews: boolean },
+    signal?: AbortSignal,
+  ) => post<DocReview>('/api/doc-review', args, signal, LONG_TIMEOUT_MS),
   /** 예전에 낸 자소서를 회사, 문항별 답으로 나누고 경험 카드 초안을 뽑는다 */
   letterImport: (args: { provider: ProviderId; text: string; cards: { title: string; detail: string }[] }, signal?: AbortSignal) =>
     post<LetterImportResult>('/api/letter-import', args, signal, LONG_TIMEOUT_MS),

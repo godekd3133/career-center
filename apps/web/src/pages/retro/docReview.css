@@ -1,0 +1,68 @@
+/* 서류 결과 기다리기 카드 (목표 화면, 오늘 화면) */
+.docwait-card { display: flex; flex-direction: column; gap: 8px; padding: 14px 16px; margin: 4px 0 14px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); border-left: 5px solid var(--sun-deep); animation: docwait-fade 0.4s ease both; }
+.docwait-card--ended { flex-direction: row; align-items: center; gap: 12px; border-left-color: var(--primary); }
+.docwait-head { display: flex; align-items: center; gap: 10px; }
+.docwait-icon { flex: none; width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; background: var(--sun-soft); color: var(--sun-deep); }
+.docwait-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.docwait-main strong { font-size: 1.02rem; font-weight: 800; }
+.docwait-main p { margin: 2px 0 0; }
+.docwait-main .row { margin-top: 8px; gap: 8px; }
+.docwait-hint { margin: 0; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); line-height: 1.5; }
+.docwait-close { display: flex; align-items: center; gap: 6px; color: var(--ink); }
+.docwait-close svg { flex: none; color: var(--muted); }
+.docwait-date { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.docwait-date input { font: inherit; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
+.docwait-tell { align-self: flex-start; }
+
+.docwait-today { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 18px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); animation: docwait-fade 0.4s ease both; }
+.docwait-today .btn { flex: none; }
+.docwait-today--review { align-items: flex-start; background: var(--primary-soft); box-shadow: none; }
+
+/* 떨어진 서류 돌아보기 */
+.docreview-page h1 { margin-bottom: 8px; }
+.docreview-hero { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 6px; margin: 8px 0 18px; }
+.docreview-hamster { animation: docreview-rise 0.6s cubic-bezier(0.22, 1.2, 0.36, 1) both; }
+.docreview-lead { max-width: 30em; margin: 0; line-height: 1.6; color: var(--ink); animation: docwait-fade 0.5s 0.15s ease both; }
+.docreview-input { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
+.docreview-input h2 { font-size: 1.02rem; margin: 0; }
+.docreview-letters { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.docreview-letters li { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 14px; background: var(--surface); box-shadow: var(--shadow); }
+.docreview-letters li svg { flex: none; margin-top: 3px; color: var(--primary); }
+.docreview-letters li > span { display: flex; flex-direction: column; min-width: 0; }
+.docreview-letters li .muted { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docreview-paste { width: 100%; box-sizing: border-box; padding: 12px; border-radius: 14px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; line-height: 1.6; resize: vertical; }
+.docreview-go { width: 100%; }
+.docreview-thinking { display: flex; align-items: center; gap: 10px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
+.docreview-thinking .small { flex: 1; }
+
+.docreview-intro { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 14px; border-radius: 18px; background: var(--primary-soft); }
+.docreview-intro p { margin: 0; font-weight: 700; line-height: 1.5; }
+.docreview-points { list-style: none; margin: 0 0 16px; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.docreview-point { padding: 14px 16px; border-radius: 18px; background: var(--surface); box-shadow: var(--shadow); animation: docwait-fade 0.45s ease both; }
+.docreview-point-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.docreview-point-head strong { font-size: 1.02rem; font-weight: 800; }
+.docreview-kind { flex: none; padding: 2px 8px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-weight: 700; }
+.docreview-quote { margin: 4px 0; padding: 6px 10px; border-radius: 10px; background: var(--surface-2); line-height: 1.5; }
+.docreview-quote .muted { margin-right: 6px; font-weight: 700; }
+.docreview-quote--mine { background: var(--sun-soft); }
+.docreview-note { margin: 8px 0 0; line-height: 1.6; }
+.docreview-well { margin-bottom: 16px; }
+.docreview-well h2 { font-size: 1rem; margin: 0 0 6px; }
+.docreview-well ul { margin: 0; padding-left: 20px; line-height: 1.7; }
+.docreview-next { display: flex; flex-direction: column; gap: 8px; padding: 16px; border-radius: 20px; background: var(--surface); box-shadow: inset 0 0 0 2px var(--primary), var(--shadow); }
+.docreview-next-label { display: inline-flex; align-items: center; gap: 6px; color: var(--primary); font-weight: 800; }
+.docreview-next strong { font-size: 1.1rem; font-weight: 850; }
+.docreview-next p { margin: 0; line-height: 1.6; }
+.docreview-next .btn { align-self: stretch; justify-content: center; }
+.docreview-next .link-btn { align-self: center; }
+.docreview-redo { display: block; margin: 18px auto 0; }
+
+@keyframes docwait-fade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes docreview-rise { from { opacity: 0; transform: translateY(18px) scale(0.92); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .docwait-card, .docwait-today, .docreview-hamster, .docreview-lead, .docreview-point { animation: none; }
+}
+@media (max-width: 480px) {
+  .docwait-today { flex-wrap: wrap; }
+  .docwait-today > .btn { margin-left: 48px; }
+}
