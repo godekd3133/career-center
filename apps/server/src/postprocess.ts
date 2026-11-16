@@ -1,4 +1,4 @@
-import { cleanCompanySummary, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
+import { cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -14,7 +14,8 @@ export function unescapeDeep<T>(v: T): T {
   return v;
 }
 
-const squash = (s: string) => s.replace(/[\s.,!?…~"'“”‘’]/g, '');
+// 영어 답변의 인용은 대소문자를 가리지 않는다
+const squash = (s: string) => s.toLowerCase().replace(/[\s.,!?…~"'“”‘’]/g, '');
 
 /** 짧은 구절이 긴 글에 들어 있는지 (띄어쓰기와 문장부호는 무시) */
 function contains(text: string, part: string): boolean {
@@ -55,20 +56,51 @@ export function cleanFeedback(fb: AnswerFeedback, transcript: string): AnswerFee
   return { ...f, awkwardExpressions };
 }
 
+type TopFix = SessionSummary['topFix'];
+/** AI가 준 고칠 점. 예전 응답과 테스트에는 repeats, why가 없다 */
+type RawTopFix = Omit<TopFix, 'repeats' | 'why'> & Partial<Pick<TopFix, 'repeats' | 'why'>>;
+
+const stripQuote = (q: string) => (q ?? '').trim().replace(/^["“'‘]+|["”'’]+$/g, '').trim();
+
+/** 인용을 그 번호 답변에서 찾고, 없으면 다른 답변에서 찾는다. 어디에도 없으면 null */
+function placeQuote(n: number, quote: string, transcripts: string[]): { n: number; quote: string } | null {
+  if (!quote) return null;
+  if (n >= 1 && n <= transcripts.length && contains(transcripts[n - 1], quote)) return { n, quote };
+  const at = transcripts.findIndex((t) => contains(t, quote));
+  return at >= 0 ? { n: at + 1, quote } : null;
+}
+
+// 어느 지원자에게나 할 수 있는 고칠 점. 이 사람 답에서만 나올 말이 아니면 날카롭지 않다
+const GENERIC_FIX = /^(답변을?\s*)?(좀\s*)?더\s*(구체적|자세|명확)|구체적인\s*(사례|예시|경험|수치|숫자)(를|가)?\s*(들|넣|추가|제시|부족|빠)|(경험|역량|강점|성과)을\s*(더\s*)?(잘\s*)?(어필|강조|드러내|살려)|STAR|두괄식|결론부터\s*말(하세요|해\s*보세요|하기)\.?$/;
+
+/** 막연하거나 어느 답에나 붙는 고칠 점인지 (인용을 짚었어도 문제 자체가 일반론이면 막연하다) */
+export function isGenericFix(problem: string): boolean {
+  const p = problem.trim();
+  return !p || GENERIC_FIX.test(p) || (VAGUE.test(p) && !QUOTED.test(p));
+}
+
 /**
  * 보고서 맨 위 고칠 점 하나를 확인한다.
  * - 인용은 그 번호 답변에 실제로 있는 말일 때만 남긴다. 다른 답변에 있으면 번호를 고치고, 어디에도 없으면 인용 없이 둔다
  * - 번호가 범위를 벗어나면 0 (어느 답변인지 모름)
+ * - 되풀이된 곳(repeats)도 같은 식으로 맞추고, 실제 답변에 없는 인용과 맨 위 인용과 같은 답변은 뺀다 (많아야 3개, 번호 순)
  */
-export function cleanTopFix(fix: SessionSummary['topFix'] | undefined, transcripts: string[]): SessionSummary['topFix'] | undefined {
+export function cleanTopFix(fix: RawTopFix | undefined, transcripts: string[]): TopFix | undefined {
   if (!fix) return undefined;
-  const quote = fix.quote.trim().replace(/^["“'‘]+|["”'’]+$/g, '').trim();
+  const quote = stripQuote(fix.quote);
   let n = Math.round(fix.answerNumber);
   if (!(n >= 1 && n <= transcripts.length)) n = 0;
-  if (!quote) return { ...fix, answerNumber: n, quote: '' };
-  if (n && contains(transcripts[n - 1], quote)) return { ...fix, answerNumber: n, quote };
-  const at = transcripts.findIndex((t) => contains(t, quote));
-  return at >= 0 ? { ...fix, answerNumber: at + 1, quote } : { ...fix, answerNumber: n, quote: '' };
+  const main = placeQuote(n, quote, transcripts);
+  const answerNumber = main?.n ?? n;
+  const seen = new Set([answerNumber]);
+  const repeats = (Array.isArray(fix.repeats) ? fix.repeats : [])
+    .map((r) => placeQuote(Math.round(r?.answerNumber), stripQuote(r?.quote ?? ''), transcripts))
+    .filter((r): r is { n: number; quote: string } => !!r && !seen.has(r.n) && !!seen.add(r.n))
+    .sort((a, b) => a.n - b.n)
+    .slice(0, 3)
+    .map((r) => ({ answerNumber: r.n, quote: r.quote }));
+  const why = (fix.why ?? '').trim();
+  return { ...fix, answerNumber, quote: main?.quote ?? '', repeats, why: isVagueAdvice(why) ? '' : why };
 }
 
 /**
@@ -143,7 +175,7 @@ export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = 
     .filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question))
     .filter((q) => isUserPastQuestion(q) || (opts.web !== false && hasRealSource(q)))
     .map((q) => ({ question: q.question, source: q.source.trim(), year: isUserPastQuestion(q) ? null : cleanYear(q.year) }));
-  return { ...i, companySummary: cleanCompanySummary(i.companySummary), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions, resultTiming: cleanResultTiming(i.resultTiming, opts) };
+  return { ...i, companySummary: cleanCompanySummary(i.companySummary), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions, resultTiming: cleanResultTiming(i.resultTiming, opts), businessFacts: cleanBusinessFacts(i.businessFacts, { web: opts.web }), products: cleanProducts(i.products, { web: opts.web }) };
 }
 
 /** 지난 서류 발표 시기 후기. 웹 검색으로 찾았고 출처 이름이 있을 때만 남긴다 (출처 없는 말은 지어낸 것일 수 있다) */

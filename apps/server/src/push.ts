@@ -2,7 +2,7 @@ import webpush, { type PushSubscription } from 'web-push';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
-import { isNewSince, newJobsCopy, type JobInterest } from '@cc/core';
+import { isNewSince, isQuietAt, newJobsCopy, notifyCopyFor, type JobInterest, type NotifyPrefs } from '@cc/core';
 import { recommendJobs } from './yio.ts';
 import { ProviderError } from './providers/types.ts';
 
@@ -50,6 +50,14 @@ export const Reminder = z.object({
 });
 export type Reminder = z.infer<typeof Reminder>;
 
+const HM = z.string().regex(/^\d{1,2}:\d{2}$/);
+/** 티 안 나게 알리기와 알림이 오지 않는 시간대. 서버가 보내는 새 공고 알림에 쓴다 (예약 알림은 앱이 이미 맞춰 보낸다) */
+export const NotifyPrefsSchema = z.object({
+  discreet: z.boolean().optional(),
+  quiet: z.array(z.object({ start: HM, end: HM, weekends: z.boolean().optional() })).max(4).optional(),
+  tzOffset: z.number().int().min(-900).max(900).optional(),
+});
+
 interface Store {
   vapid?: { publicKey: string; privateKey: string };
   devices: Record<
@@ -58,6 +66,7 @@ interface Store {
       subscription: PushSubscription;
       reminders: (Reminder & { sent?: boolean })[];
       interest?: JobInterest | null;
+      prefs?: NotifyPrefs;
       /** 새 공고를 마지막으로 확인한 시각과 이미 알린 공고 */
       jobsCheckedAt?: string;
       seenJobs?: string[];
@@ -108,10 +117,11 @@ export async function unsubscribe(deviceId: string) {
 }
 
 /** 이 기기의 예약 알림 전체를 바꾼다 (앱이 계산한 목록을 그대로 맞춘다) */
-export async function setReminders(deviceId: string, reminders: Reminder[]) {
+export async function setReminders(deviceId: string, reminders: Reminder[], prefs?: NotifyPrefs) {
   const s = await load();
   const d = s.devices[deviceId];
   if (!d) return false;
+  if (prefs) d.prefs = prefs;
   const sent = new Set(d.reminders.filter((r) => r.sent).map((r) => r.id));
   d.reminders = reminders.map((r) => ({ ...r, sent: sent.has(r.id) }));
   await save();
@@ -134,8 +144,10 @@ async function checkNewJobs() {
   const s = await load();
   let changed = false;
   // 한 번에 확인할 기기 수를 묶는다. 가장 오래 확인하지 않은 기기부터
+  // 알림이 오지 않는 시간대인 기기는 이번엔 건너뛰고 다음 확인 때 묶어서 알린다
+  const now = new Date();
   const due = Object.entries(s.devices)
-    .filter(([, d]) => d.interest && isPushEndpoint(d.subscription.endpoint))
+    .filter(([, d]) => d.interest && isPushEndpoint(d.subscription.endpoint) && !isQuietAt(now, d.prefs?.quiet, d.prefs?.tzOffset))
     .sort(([, a], [, b]) => Date.parse(a.jobsCheckedAt ?? '1970-01-01T00:00:00Z') - Date.parse(b.jobsCheckedAt ?? '1970-01-01T00:00:00Z'))
     .slice(0, JOB_CHECKS_PER_HOUR);
   for (const [id, d] of due) {
@@ -154,7 +166,7 @@ async function checkNewJobs() {
     changed = true;
     if (!fresh.length) continue;
     // 같은 말만 오면 금방 무시하게 되니 몇 가지 말 중 하나로
-    const { title, body } = newJobsCopy(fresh, `${id}-${d.jobsCheckedAt}`);
+    const { title, body } = notifyCopyFor(newJobsCopy(fresh, `${id}-${d.jobsCheckedAt}`), `new-jobs-${d.jobsCheckedAt}`, d.prefs);
     try {
       await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body, url: '/#/inbox' }));
     } catch (err) {

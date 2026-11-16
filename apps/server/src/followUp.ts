@@ -1,5 +1,6 @@
 import type { FollowUp, FollowUpProbe } from '@cc/core';
 import { unescapeDeep } from './postprocess.ts';
+import { englishProbeQuestion, isGenericEnglishFollowUp } from './english.ts';
 
 /**
  * 답변 직후 꼬리질문을 다듬는다.
@@ -10,7 +11,7 @@ import { unescapeDeep } from './postprocess.ts';
 
 // 비교할 때 무시하는 글자: 띄어쓰기와 문장부호, 따옴표
 const SKIP = /[\s.,!?…~"'“”‘’「」『』()\[\]·-]/;
-const squash = (s: string) => [...s].filter((c) => !SKIP.test(c)).join('');
+const squash = (s: string) => [...s.toLowerCase()].filter((c) => !SKIP.test(c)).join('');
 
 const QUOTE_EDGE = /^["“'‘「『\s]+|["”'’」』\s]+$/g;
 
@@ -41,7 +42,9 @@ export function locateQuote(transcript: string, quote: string): string | null {
   chars.forEach((c, i) => {
     if (SKIP.test(c)) return;
     idx.push(i);
-    flat += c;
+    // 영어는 대소문자를 가리지 않는다 (squash와 같게)
+    const lc = c.toLowerCase();
+    flat += lc.length === 1 ? lc : c;
   });
   const slice = (start: number, len: number, extend: boolean) => {
     let end = idx[start + len - 1] + 1;
@@ -87,23 +90,29 @@ export function probeQuestion(probe: FollowUpProbe | null, quote: string | null)
       return `${head} 그래서 결과는 어떻게 됐어요?`;
     case 'redo':
       return `${head} 다시 한다면 무엇을 바꾸시겠어요?`;
+    case 'learned':
+      return `${head} 그 일로 무엇을 배우셨어요?`;
   }
 }
 
 /** 질문 글에서 따옴표로 짚은 말을 꺼낸다 (AI가 quote 칸을 비웠을 때) */
-function quotedIn(text: string): string | null {
-  const m = text.match(/['‘"“「]([^'’"”」]{2,60})['’"”」]/);
+function quotedIn(text: string, en = false): string | null {
+  // 영어는 you'd, don't의 작은따옴표를 인용으로 잘못 읽지 않게 큰따옴표만 본다
+  const m = en ? text.match(/["“]([^"”]{2,80})["”]/) : text.match(/['‘"“「]([^'’"”」]{2,60})['’"”」]/);
   return m ? m[1].trim() : null;
 }
 
 const EMPTY: FollowUp = { followUpQuestion: null, quote: null, probe: null };
 
-export function cleanFollowUp(raw: FollowUp, transcript: string, asked: string[] = []): FollowUp {
+/** lang='en'이면 영어 꼬리질문: 뻔한 질문을 고르는 말과 대신 묻는 말이 영어다 */
+export function cleanFollowUp(raw: FollowUp, transcript: string, asked: string[] = [], lang: 'ko' | 'en' = 'ko'): FollowUp {
+  const en = lang === 'en';
+  const fallback = (p: FollowUpProbe | null, q: string | null) => (en ? englishProbeQuestion(p, q) : q ? probeQuestion(p, q) : p && p !== 'example' ? noQuoteQuestion(p) : probeQuestion('example', null));
   const out = unescapeDeep(raw);
   let text = (out.followUpQuestion ?? '').trim();
   if (!text) return EMPTY;
   let probe: FollowUpProbe | null = out.probe ?? null;
-  const given = (out.quote ?? '').replace(QUOTE_EDGE, '').trim() || quotedIn(text);
+  const given = (out.quote ?? '').replace(QUOTE_EDGE, '').trim() || quotedIn(text, en);
   let quote: string | null = null;
   if (given) {
     const found = locateQuote(transcript, given);
@@ -112,13 +121,13 @@ export function cleanFollowUp(raw: FollowUp, transcript: string, asked: string[]
       quote = found;
     } else if (text.includes(given)) {
       // 답변에 없는 말을 인용했다: 인용 없이 다시 묻는다
-      text = probe && probe !== 'example' ? noQuoteQuestion(probe) : probeQuestion('example', null);
+      text = fallback(probe, null);
     }
   }
   if (quote && asked.some((a) => sameQuote(a, quote!))) return EMPTY; // 이미 파고든 말
   if (quote && !probe) probe = 'didIt';
   if (!quote && !probe) probe = 'example';
-  if (isGenericFollowUp(text)) text = quote ? probeQuestion(probe, quote) : probe && probe !== 'example' ? noQuoteQuestion(probe) : probeQuestion('example', null);
+  if (en ? isGenericEnglishFollowUp(text) : isGenericFollowUp(text)) text = fallback(probe, quote);
   return { followUpQuestion: text, quote, probe };
 }
 
@@ -133,5 +142,7 @@ function noQuoteQuestion(probe: Exclude<FollowUpProbe, 'example'>): string {
       return '방금 말씀하신 일, 그래서 결과는 어떻게 됐어요?';
     case 'redo':
       return '방금 말씀하신 일을 다시 한다면 무엇을 바꾸시겠어요?';
+    case 'learned':
+      return '방금 말씀하신 일로 무엇을 배우셨어요?';
   }
 }
