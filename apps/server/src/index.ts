@@ -5,7 +5,8 @@ import { existsSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
-import { JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { PtQna, PtTopic, ptDefaults } from '@cc/core';
+import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
 import { OpenRouterProvider, MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
@@ -16,15 +17,21 @@ import { cleanFeedback, cleanFormQuestions, cleanFormRewrite, cleanInsight, clea
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speech.ts';
-import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
+import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCanceled, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
+import { researchFacts, withFactSources } from './researchFacts.ts';
+import { fixQuestionTalk, QuestionRewrite } from './questionStyle.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT, unknownCompanyPrompt } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanTailor, tailorPrompt } from './tailor.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
+import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
+import { FollowUpProbe } from '@cc/core';
+import { cleanFollowUp } from './followUp.ts';
+import { ptQnaPrompt, ptTopicPrompt } from './prompts.ts';
 import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
 
 const providers: Record<Exclude<ProviderId, 'demo'>, AIProvider> = {
@@ -49,6 +56,9 @@ const CONTINUES: Record<string, (body: Record<string, unknown>) => boolean> = {
   '/api/discovery': (b) => Array.isArray(b.messages) && b.messages.length > 0,
   '/api/debate/turn': () => true,
   '/api/debate/evaluate': () => true,
+  // PT 면접의 주제 묶음과 발표 뒤 질의응답은 질문을 받은 뒤의 일이다
+  '/api/pt/topic': () => true,
+  '/api/pt/qna': () => true,
 };
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
@@ -145,11 +155,25 @@ app.post('/api/plan/buy', async (req, res, next) => {
     const id = await passOf(req);
     const b = z.object({ product: z.enum(PRODUCT_IDS), store: z.enum(['test']), receipt: z.string().regex(/^test-[A-Za-z0-9-]{8,64}$/) }).parse(req.body);
     if (!testPurchaseOpen(isPublic())) throw new ProviderError('결제는 곧 열려요. 조금만 기다려 주세요.', 501);
-    res.json(await grant(id, b.product, `${b.store}:${b.receipt}`));
+    const state = await grant(id, b.product, `${b.store}:${b.receipt}`);
+    if (state === 'no-plan') throw new ProviderError('리셋권은 구독 중에 살 수 있어요.', 409);
+    res.json(state);
   } catch (err) {
     next(err);
   }
 });
+// 구독 해지(다음 결제 끄기)와 다시 켜기. 해지해도 만료일까지는 그대로 쓴다
+for (const [path, cancel] of [['/api/plan/cancel', true], ['/api/plan/resume', false]] as const) {
+  app.post(path, async (req, res, next) => {
+    try {
+      const state = await setCanceled(await passOf(req), cancel);
+      if (state === 'no-plan') throw new ProviderError(cancel ? '지금 쓰고 있는 구독이 없어요.' : '구독 기간이 끝났어요. 플랜을 새로 시작해 주세요.', 409);
+      res.json(state);
+    } catch (err) {
+      next(err);
+    }
+  });
+}
 app.post('/api/plan/reset', async (req, res, next) => {
   try {
     const state = await useTicket(await passOf(req));
@@ -163,7 +187,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -225,17 +249,19 @@ const AnswerInput = z.object({
 
 app.post(
   '/api/research',
-  route(z.object({ provider: ProviderIdSchema, target: Target, profileDigest: z.string().max(60000).default('') }), async (b, p) => {
-    const status = await p.status();
+  // company: 공고 화면에서 사용자가 고른 회사(pick)와 근무 지역. 확인된 회사 정보(업종, 규모, 하는 일)를 조사에 넣는다
+  route(z.object({ provider: ProviderIdSchema, target: Target, profileDigest: z.string().max(60000).default(''), company: z.object({ pick: z.string().max(60).optional(), location: z.string().max(200).optional() }).default({}) }), async (b, p) => {
+    const [status, facts] = await Promise.all([p.status(), researchFacts(b.target.company, b.company)]);
     const insight = await p.run({
       kind: 'research',
       system: SYSTEM_COACH,
-      prompt: researchPrompt(b.target, b.profileDigest, status.webResearch),
+      prompt: researchPrompt(b.target, b.profileDigest, status.webResearch, facts?.text ?? ''),
       schema: CompanyInsight,
       web: status.webResearch,
       input: b,
     });
-    return cleanInsight(insight, { web: status.webResearch });
+    const clean = cleanInsight(insight, { web: status.webResearch });
+    return { ...clean, sources: withFactSources(clean.sources, facts) };
   }),
 );
 
@@ -250,7 +276,10 @@ app.post(
       input: b,
     });
     // id는 서버에서 다시 매겨 중복을 막는다
-    return { questions: cleanQuestions(out.questions, b.insight).map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) })) };
+    const questions = cleanQuestions(out.questions, b.insight).map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) }));
+    // 너무 길거나 두 가지를 묻거나 딱딱한 질문만 한 번 더 다시 쓴다
+    const rewrite = (prompt: string) => p.run({ kind: 'questions', system: SYSTEM_COACH, prompt, schema: QuestionRewrite, input: b });
+    return { questions: await fixQuestionTalk(questions, rewrite, { company: b.target.company, role: b.target.role, format: b.target.format }) };
   }),
 );
 
@@ -268,6 +297,10 @@ app.post(
       tone: z.enum(['cheer', 'plain', 'direct']).optional(),
       typed: z.boolean().optional(),
       upcoming: z.array(z.string().max(500)).max(30).default([]),
+      // 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말
+      followUpOf: z
+        .object({ question: z.string().max(1000), transcript: z.string().max(20000), quote: z.string().max(200).nullable().default(null), probe: FollowUpProbe.nullable().catch(null).default(null) })
+        .optional(),
     }),
     async (b, p) =>
       cleanFeedback(
@@ -293,17 +326,43 @@ app.post(
       question: QuestionInput,
       transcript: z.string().max(20000),
       upcoming: z.array(z.string().max(500)).max(30).default([]),
+      // 이 면접에서 이미 꼬리질문으로 파고든 말. 같은 말을 두 번 집지 않게
+      asked: z.array(z.string().max(200)).max(30).default([]),
     }),
-    (b, p) =>
-      p.run({
-        kind: 'followUp',
-        system: SYSTEM_COACH,
-        prompt: followUpPrompt(b),
-        schema: FollowUp,
-        fast: true,
-        input: b,
-      }),
+    async (b, p) =>
+      cleanFollowUp(
+        await p.run({
+          kind: 'followUp',
+          system: SYSTEM_COACH,
+          prompt: followUpPrompt(b),
+          schema: FollowUp,
+          fast: true,
+          input: b,
+        }),
+        b.transcript,
+        b.asked,
+      ),
   ),
+);
+
+// PT 면접: 발표 주제와 상황 자료 한 묶음
+app.post(
+  '/api/pt/topic',
+  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, seed: z.string().max(1000).optional(), prepMin: z.number().int().min(1).max(60).optional() }), async (b, p) => {
+    const d = ptDefaults(b.target.company);
+    const t = await p.run({ kind: 'ptTopic', system: SYSTEM_COACH, prompt: ptTopicPrompt({ ...b, prepMin: b.prepMin ?? d.prepMin, presentMin: d.presentMin }), schema: PtTopic, input: b });
+    return { title: t.title.trim(), situation: t.situation.trim(), materials: t.materials.map((m) => m.replace(/^\s*[(\[]?가상의?\s*자료[)\]]?\s*[:：]?\s*/, '').trim()).filter(Boolean).slice(0, 5), ask: t.ask.trim() };
+  }),
+);
+
+// PT 면접: 발표 전사를 보고 질의응답 질문 (꼬리질문과 따로)
+const PtTopicInput = z.object({ title: z.string().min(1).max(500), situation: z.string().max(2000).default(''), materials: z.array(z.string().max(500)).max(8).default([]), ask: z.string().max(500).default('') });
+app.post(
+  '/api/pt/qna',
+  route(z.object({ provider: ProviderIdSchema, target: Target, topic: PtTopicInput, transcript: z.string().max(20000), count: z.number().int().min(1).max(6).default(4) }), async (b, p) => {
+    const out = await p.run({ kind: 'ptQna', system: SYSTEM_COACH, prompt: ptQnaPrompt(b), schema: PtQna, fast: true, input: b });
+    return { questions: out.questions.map((q) => q.trim()).filter(Boolean).slice(0, b.count) };
+  }),
 );
 
 app.post(
@@ -479,6 +538,26 @@ app.post(
       cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(60).default([]),
     }),
     async (b, p) => cleanLetterImport(await p.run({ kind: 'letterImport', system: SYSTEM_COACH, prompt: letterImportPrompt(b), schema: LetterImport, input: b }), b),
+  ),
+);
+
+// 내 이력에서 나올 곤란한 질문(공백기, 계약 만료, 짧은 근무 등)을 고른다. 새로 시작하는 요청이라 CONTINUES에 넣지 않는다 (프롬프트와 다듬기는 tough.ts)
+app.post(
+  '/api/tough-questions',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      digest: z.string().min(20, '경험 카드나 이력서를 조금 더 채워 주세요.').max(20000),
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      /** 기기 날짜. 마지막 일이 끝난 뒤 공백을 셀 때 쓴다 */
+      today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+    }),
+    async (b, p) => {
+      const args = { ...b, today: b.today ?? localDay() };
+      return cleanTough(await p.run({ kind: 'toughQuestions', system: SYSTEM_TOUGH, prompt: toughPrompt(args), schema: ToughQuestions, input: b }), b);
+    },
   ),
 );
 
