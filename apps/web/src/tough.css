@@ -1,0 +1,29 @@
+/* 내 이력에서 나올 곤란한 질문 */
+.tough { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }
+.tough > .btn, .tough-empty .btn { align-self: flex-start; }
+.tough-head { display: flex; align-items: flex-start; gap: 12px; }
+.tough-head p { margin: 2px 0 0; word-break: keep-all; }
+.tough-icon { flex: none; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+.tough-title { font-size: 1.05rem; }
+.tough-empty { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); }
+.tough-empty svg { color: var(--primary); }
+.tough-empty p { margin: 0; word-break: keep-all; line-height: 1.5; }
+.tough-goals { margin: 0; }
+.tough-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 10px; }
+.tough-list > li { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; border-radius: 16px; background: var(--surface-2); animation: tough-in 0.35s ease both; word-break: keep-all; }
+.tough-list > li:nth-child(2) { animation-delay: 0.05s; }
+.tough-list > li:nth-child(3) { animation-delay: 0.1s; }
+.tough-list > li:nth-child(4) { animation-delay: 0.15s; }
+.tough-list > li:nth-child(5) { animation-delay: 0.2s; }
+.tough-kind { font-size: 0.78rem; font-weight: 700; color: var(--primary); background: var(--primary-soft); padding: 2px 10px; border-radius: 999px; }
+.tough-q { line-height: 1.45; }
+.tough-detail { width: 100%; margin-top: 6px; padding-top: 8px; border-top: 2px dashed var(--line); line-height: 1.55; }
+.tough-detail p { margin: 0 0 6px; }
+.tough-detail b { display: block; margin-bottom: 2px; }
+.tough-detail ol { margin: 0 0 6px; padding-left: 20px; display: flex; flex-direction: column; gap: 3px; }
+.tough-one { margin-top: 2px; display: inline-flex; align-items: center; gap: 4px; }
+.tough-off summary { cursor: pointer; color: var(--muted); }
+.tough-off p { margin: 6px 0 0; line-height: 1.55; word-break: keep-all; }
+html.dark .tough-kind, html.dark .tough-icon { color: #cfc6ff; }
+@keyframes tough-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tough-list > li { animation: none; } }

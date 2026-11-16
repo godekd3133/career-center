@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { useRoute } from './lib/router.ts';
-import { useGoals, useInbox, useProfile, useSessions, useSettings } from './lib/store.ts';
+import { useGoals, useInbox, useProfile, useSavedJobs, useSessions, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
@@ -119,6 +119,9 @@ export function App() {
   useEffect(() => {
     void autoPickProvider();
   }, []);
+  // 저장한 공고의 마감 알림도 함께 맞추니, 저장한 공고나 그 알림 설정이 바뀌어도 다시 맞춘다
+  const [savedJobs] = useSavedJobs();
+  const savedKey = savedJobs.map((x) => `${x.id}@${x.deadline}`).join(',');
   useEffect(() => {
     const sync = () => void syncReminders(goals, settings.dailyTime);
     sync();
@@ -126,7 +129,7 @@ export function App() {
     const onVis = () => document.visibilityState === 'visible' && sync();
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [goals, settings.dailyTime]);
+  }, [goals, settings.dailyTime, savedKey, settings.savedDeadlineAlerts]);
   const inRoom = page === 'interview' || page === 'debate' || page === 'start';
   const [profile] = useProfile();
   const [sessions] = useSessions();

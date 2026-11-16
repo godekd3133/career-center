@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { canBuy, computeGrowth, detachDrills, growthLevel, hasAnyRecord, localDay, ownedItems, seedBalance, SHOP_ITEMS, validEquip, type BuyCheck, type Goal, type GrowthStats } from '@cc/core';
+import { canBuy, computeGrowth, detachDrills, growthLevel, hasAnyRecord, isWaitingDoc, localDay, ownedItems, seedBalance, SHOP_ITEMS, validEquip, type BuyCheck, type Goal, type GrowthStats } from '@cc/core';
 import { useAvatar, useGoals, useProfile, useQuests, useSessions, useWeakness } from './store.ts';
 
 /** 여정 화면들이 함께 쓰는 데이터와 성장 계산 */
@@ -95,6 +95,8 @@ export function stageProgress(goal: Goal, args: { questsDone: number; questsActi
 
 /** 목표 카드에 붙이는 한 줄 상태 */
 export function goalStatusLine(goal: Goal, args: { questsDone: number; questsActive: number; sessionsDone: number }): string {
+  // 서류를 냈으면 따로 바꾸지 않아도 결과 기다리는 중으로 보인다
+  if (isWaitingDoc(goal)) return '결과 기다리는 중';
   if (!goal.research) return '여정 시작 전';
   const total = args.questsDone + args.questsActive;
   if (total) return `준비 과제 ${args.questsDone}/${total}`;

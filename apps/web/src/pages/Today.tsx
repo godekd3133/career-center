@@ -17,6 +17,8 @@ import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { XpGauge } from '../components/XpGauge.tsx';
 import { SceneFx } from '../components/SceneFx.tsx';
 import { SeedIcon } from '../components/Shop.tsx';
+import { WhileWaiting } from '../components/WhileWaiting.tsx';
+import { TodayDocCard } from '../components/DocWait.tsx';
 import '../rehearsal.css';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
@@ -217,6 +219,7 @@ export function TodayPage() {
         {grew && <p className="grew-line">{firstDay ? '시작한 첫날부터 자랐어요. 이 기세로 하나만 더 해 봐요!' : '어제보다 자랐어요. 이 기세로 하나만 더 해 봐요!'}</p>}
         <DemoNote />
         <EveNotice />
+        <TodayDocCard />
 
         {rest.length > 0 && (
           <section>
@@ -240,6 +243,8 @@ export function TodayPage() {
             </div>
           </section>
         )}
+
+        <WhileWaiting />
 
         {!j.goals.length && wantsJobs && <TodayJobs />}
 

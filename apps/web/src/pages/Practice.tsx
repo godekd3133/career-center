@@ -8,6 +8,7 @@ import { AnswerRecorder } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
 import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
+import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -85,6 +86,8 @@ export function PracticeHub() {
           </span>
         </button>
       )}
+
+      <ToughQuestionsCard />
 
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">

@@ -13,7 +13,18 @@ export const SourceRef = z.object({
 export type SourceRef = z.infer<typeof SourceRef>;
 
 export const CompanyInsight = z.object({
-  companySummary: z.string().describe('회사/사업 한두 문장 요약'),
+  companySummary: z.string().describe('회사가 실제로 하는 일 한두 문장: 주요 브랜드나 제품, 서비스 이름과 사업 규모. 채용 이야기는 쓰지 않음'),
+  // 예전에 저장한 조사 결과에는 없으니 optional
+  recentNews: z
+    .array(
+      z.object({
+        title: z.string().describe('지원 동기에 꺼낼 수 있는 최근 소식 한 줄 (해요체, 30자 안팎)'),
+        when: z.string().nullable().describe('소식이 나온 때 "2026-09" 형식. 모르면 null'),
+        url: z.string().nullable().describe('소식을 확인한 페이지 주소'),
+      }),
+    )
+    .optional()
+    .describe('웹 검색으로 확인한 최근 1년 안의 회사 소식(신제품, 캠페인, 사업 확장) 0~2개. 검색하지 못했으면 빈 배열'),
   talentTraits: z
     .array(
       z.object({
@@ -35,6 +46,16 @@ export const CompanyInsight = z.object({
       }),
     )
     .describe('확인된 기출/후기 질문. 없으면 빈 배열. 만들어내지 말 것'),
+  // 예전에 저장한 조사 결과에는 없으니 optional
+  resultTiming: z
+    .object({
+      text: z.string().describe('지난 서류 발표 시기와 방법 한 문장, 해요체로 전해 듣는 말투 (예: "마감 2주쯤 뒤 문자로 발표했대요"). 연도 말은 빼고'),
+      source: z.string().describe('그 이야기가 실린 곳의 이름 (예: "잡플래닛 후기")'),
+      year: z.number().nullable().describe('후기를 쓴 해. 적혀 있지 않으면 null'),
+    })
+    .nullable()
+    .optional()
+    .describe('웹 검색으로 찾은 이 회사의 지난 서류 발표 시기 후기. 출처를 댈 수 없으면 null'),
   sources: z.array(SourceRef),
   caveats: z.string().describe('정보의 한계, 추정이 포함된 부분'),
 });
@@ -45,7 +66,7 @@ export type QuestionCategory = z.infer<typeof QuestionCategory>;
 
 export const InterviewQuestion = z.object({
   id: z.string(),
-  text: z.string(),
+  text: z.string().describe('면접관이 소리 내어 묻는 말 그대로. 한두 문장, 40~60자 안팎, 하나만 묻는 구어 존댓말'),
   category: QuestionCategory,
   intent: z.string().describe('면접관이 이 질문으로 확인하려는 것'),
   traitsProbed: z.array(z.string()).describe('확인하려는 인재상/역량 키워드'),
@@ -118,9 +139,21 @@ export const AnswerFeedback = z.object({
 });
 export type AnswerFeedback = z.infer<typeof AnswerFeedback>;
 
+/** 꼬리질문이 묻는 종류: 실제로 했는지, 내가 맡은 몫, 결과, 다시 한다면, 예를 들어 구체 끌어내기 */
+export const FollowUpProbe = z.enum(['didIt', 'myPart', 'result', 'redo', 'example']);
+export type FollowUpProbe = z.infer<typeof FollowUpProbe>;
+
 /** 답변 직후 바로 묻는 꼬리질문 (평가 전체를 기다리지 않게 따로, 빠르게) */
 export const FollowUp = z.object({
   followUpQuestion: z.string().nullable().describe('실제 면접관이 이어서 물을 꼬리질문 하나. 필요 없으면 null'),
+  quote: z
+    .string()
+    .nullable()
+    .default(null)
+    .describe('꼬리질문이 집은 답변 구절. 답변에 있는 말을 글자 그대로 20자 안팎으로. 집을 말이 없으면 null'),
+  probe: FollowUpProbe.nullable()
+    .default(null)
+    .describe('무엇을 묻는지: didIt 실제로 했는지, myPart 내가 맡은 몫, result 결과, redo 다시 한다면, example 예를 들어 구체를 끌어내기'),
 });
 export type FollowUp = z.infer<typeof FollowUp>;
 

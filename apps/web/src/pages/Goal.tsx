@@ -1,6 +1,7 @@
 import { ArrowLeft, Check, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, type Goal } from '@cc/core';
+import { applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, type Goal } from '@cc/core';
+import { DueTime } from '../components/Jobs.tsx';
 import { clearReturnGoal, readReturnGoal, setGoalArchived } from '../lib/store.ts';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
 import { InterviewDay } from '../components/InterviewDay.tsx';
@@ -17,6 +18,8 @@ import { CompareStage } from './goal/CompareStage.tsx';
 import { PrepareStage } from './goal/PrepareStage.tsx';
 import { KnownQuestions } from './goal/KnownQuestions.tsx';
 import { RehearsalPage } from './goal/Rehearsal.tsx';
+import { DocReviewPage } from './retro/DocReview.tsx';
+import { DocWaitCard } from '../components/DocWait.tsx';
 
 export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: string; tab?: string }) {
   const j = useJourney();
@@ -73,9 +76,13 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)
   // 면접 전날 30분 연습도 따로 된 화면이다 (#/goal/<id>/rehearsal)
   if (stage === 'rehearsal') return <RehearsalPage goal={goal} />;
+  // 떨어진 서류 돌아보기 (#/goal/<id>/doc-review)
+  if (stage === 'doc-review') return <DocReviewPage goal={goal} update={updateGoal} />;
   if (stage === 'posting') return <PostingPage goal={goal} onPosting={(postingText) => updateGoal({ postingText })} />;
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const deadline = deadlineGuide(goal);
+  // 공고 원문에 밤 12시가 아닌 마감 시각이 있으면 함께 보여 준다 ("10월 24일 오후 6시 마감")
+  const dueTime = goal.posting?.deadline ? deadlineTimeOf({ deadline: goal.posting.deadline, postingText: goal.postingText }) : null;
 
   const summary: Record<StageKey, string> = {
     research: goal.research?.talentTraits.length ? `${joinWithJosa(goal.research.talentTraits.slice(0, 3).map((t) => t.trait), '을', '를')} 중요하게 봐요` : '',
@@ -112,7 +119,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
       )}
       {goal.posting && (
         <p className="small muted goal-posting">
-          {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline} 마감` : ''}.{' '}
+          {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline.slice(0, 10)}${earlyDeadline(dueTime) ? ` ${koreanTime(dueTime)}` : ''} 마감` : ''}.{' '}
           <a href={`#/goal/${goal.id}/posting`}>원문 보기</a>
           {goal.application?.status === 'applied' && <span className="applied-tag">지원했어요</span>}
         </p>
@@ -121,6 +128,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
         <div className={`deadline-card ${deadline.daysLeft <= 2 ? 'urgent' : ''}`}>
           <div>
             <strong>{deadline.daysLeft < 0 ? '서류 마감이 지났어요' : deadline.daysLeft === 0 ? '오늘 서류 마감이에요' : `서류 마감까지 ${deadline.daysLeft}일`}</strong>
+            {deadline.daysLeft >= 0 && goal.posting && <DueTime job={{ deadline: goal.posting.deadline, postingText: goal.postingText }} />}
             <p className="small muted">{deadline.daysLeft < 0 ? '지원했나요? 표시해 두면 면접 준비로 넘어가요.' : deadline.detail}</p>
           </div>
           <div className="row">
@@ -140,6 +148,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
           </div>
         </div>
       )}
+      <DocWaitCard goal={goal} />
       <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
 
       <NotifyNudge goal={goal} />

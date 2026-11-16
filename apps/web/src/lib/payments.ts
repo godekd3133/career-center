@@ -14,6 +14,13 @@ export interface StoreReceipt {
 
 export const STORE_NAME = '테스트 결제';
 
+/**
+ * 구독 해지를 스토어가 맡는지. 테스트 결제는 서버(/api/plan/cancel)가 해지를 받는다.
+ * App Store나 Google Play 구독을 붙이면 앱 안에서 해지할 수 없으므로 true로 바꾸고,
+ * 구독 화면의 해지 버튼이 스토어 구독 관리(iOS: https://apps.apple.com/account/subscriptions)로 보내게 한다.
+ */
+export const STORE_MANAGES_SUBSCRIPTION = false;
+
 export async function payInStore(product: ProductId): Promise<StoreReceipt> {
   void product;
   await new Promise((r) => setTimeout(r, 1400));

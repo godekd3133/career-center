@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Bookmark, BookmarkCheck, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { careerFits, companyName, dedupeJobs, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
+import { Award, Bookmark, BookmarkCheck, Clock, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
+import { careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api, apiUrl } from '../lib/api.ts';
@@ -8,6 +8,7 @@ import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import { CompanyCard } from './CompanyCard.tsx';
 import { careerJobs, jobDetail, prefetchDetails, readyDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
+import '../deadline.css';
 
 type AnyJob = JobPosting & { reasons?: string[]; strong?: boolean };
 
@@ -60,6 +61,38 @@ function DDay({ deadline }: { deadline: string | null }) {
   return <span className={`dday ${ddayTone(d)}`}>{d}</span>;
 }
 
+/**
+ * 밤 12시가 아닌 마감 시각 ("금요일 오후 6시 마감"). 시각을 모르거나 밤 12시 마감이면 그리지 않는다.
+ * 색은 D-day와 같은 규칙 (3일 안 빨강, 일주일 안 분홍)
+ */
+export function DueTime({ job, big = false }: { job: Pick<JobPosting, 'deadline' | 'postingText' | 'deadlineTime'>; big?: boolean }) {
+  const label = deadlineLabel(job);
+  if (!label) return null;
+  return (
+    <span className={`due-time ${big ? 'due-time--big' : ''} ${ddayTone(dday(job.deadline))}`}>
+      <Clock size={big ? 18 : 13} aria-hidden /> {label}
+    </span>
+  );
+}
+
+/** 공고 우대사항의 자격증 중 내게 없는 것. 시험 날짜는 지어내지 않고 공식 일정 사이트만 잇는다 */
+function CertHint({ text }: { text: string }) {
+  const { profile } = useJourney();
+  const certs = preferredCerts(text, profile.certifications);
+  if (!certs.length) return null;
+  const sites = [...new Map(certs.filter((c) => c.site).map((c) => [c.site!.url, c.site!])).values()];
+  return (
+    <p className="cert-hint small">
+      <Award size={14} aria-hidden /> 우대 자격증: {certs.map((c) => c.name).join(', ')}
+      {sites.map((site) => (
+        <a key={site.url} href={site.url} target="_blank" rel="noreferrer">
+          {site.name}에서 시험 일정 보기 <ExternalLink size={12} aria-hidden />
+        </a>
+      ))}
+    </p>
+  );
+}
+
 // 채용 사이트가 비워 둔 칸에 넣는 말은 보여 주지 않는다 (예전에 저장한 공고에는 남아 있을 수 있다)
 const shown = (list: string[]) => [...new Set(list.map(filled).filter(Boolean))];
 
@@ -88,6 +121,7 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
           ))}
         </span>
         {postingPeriod(job) && <span className="job-period">{postingPeriod(job)}</span>}
+        <DueTime job={job} />
         {job.reasons?.[0] && (
           <span className="job-why">
             <Sparkles size={13} /> {job.reasons[0]}
@@ -177,6 +211,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
           </span>
         ))}
       </div>
+      <DueTime job={job} big />
       {!!job.reasons?.length && (
         <ul className="why-list">
           {job.reasons.map((r) => (
@@ -208,6 +243,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
           </ul>
         </section>
       )}
+      {!!job.postingText && <CertHint text={job.postingText} />}
       {!!job.postingText && <pre className="posting-text">{job.postingText}</pre>}
       {!!job.images?.length && (
         <section className="posting-images" aria-label="공고 그림">
@@ -265,9 +301,9 @@ const CAREERS = [
 const PLACES = ['', '서울', '경기', '인천', '부산', '대구', '대전', '광주'];
 
 /** 공고 고르기: 나에게 맞는 공고, 찾기, 저장한 공고 */
-export function JobBrowser({ onOpen, initialQuery = '' }: { onOpen: (j: AnyJob) => void; initialQuery?: string }) {
+export function JobBrowser({ onOpen, initialQuery = '', initialTab = 'pick' }: { onOpen: (j: AnyJob) => void; initialQuery?: string; initialTab?: 'pick' | 'search' | 'saved' }) {
   const j = useJourney();
-  const [tab, setTab] = useState<'pick' | 'search' | 'saved'>('pick');
+  const [tab, setTab] = useState<'pick' | 'search' | 'saved'>(initialTab);
   const rec = useRecommended(j.profile, j.goals);
   const [saved] = useSavedJobs();
   const [q, setQ] = useState(initialQuery);

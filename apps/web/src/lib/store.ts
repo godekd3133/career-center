@@ -50,6 +50,8 @@ export interface Settings {
   providerChosen?: boolean;
   /** 나와 맞는 새 공고 알림 (기본 켜짐) */
   jobAlerts?: boolean;
+  /** 저장한 공고 마감 알림, 하루 한 번까지 (기본 켜짐) */
+  savedDeadlineAlerts?: boolean;
   /** 3분 면접을 마친 뒤 매일 알림을 권했는지. 한 번 거절하면 다시 묻지 않는다 */
   dailyAsked?: boolean;
 }
@@ -287,8 +289,10 @@ export interface InboxItem {
 
 export const useInbox = () => useStored<InboxItem[]>(KEYS.inbox, () => []);
 export const useSavedJobs = () => useStored<JobPosting[]>(KEYS.savedJobs, () => []);
+export const readSavedJobs = () => read<JobPosting[]>(KEYS.savedJobs, []);
 /** 공고 회사 이름 → 회사 정보에서 사용자가 고른 곳 ('none'은 맞는 곳이 없다고 고른 것). 이 기기에만 둔다 */
 export const useCompanyPicks = () => useStored<Record<string, string>>('cc.companyPick.v1', () => ({}));
+export const readCompanyPicks = () => read<Record<string, string>>('cc.companyPick.v1', {});
 export function readInbox(): InboxItem[] {
   return read<InboxItem[]>(KEYS.inbox, []);
 }

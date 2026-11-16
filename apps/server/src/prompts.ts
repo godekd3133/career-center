@@ -1,4 +1,4 @@
-import type { CompanyInsight, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord } from '@cc/core';
+import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord } from '@cc/core';
 import { writingHabits } from '@cc/core';
 import { PRACTICE_DONE_WHEN } from './postprocess.ts';
 
@@ -9,13 +9,14 @@ export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번
 - 피드백은 구체적으로: 어떤 문장이 왜 문제인지, 어떻게 바꾸면 되는지.
 - 모든 출력은 한국어 존댓말. 사람이 말하듯 자연스러운 문장으로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준" 같은 꼬리표를 붙이지 않습니다.`;
 
-export function researchPrompt(target: InterviewTarget, profileDigest: string, withWeb: boolean): string {
+/** facts: 국민연금, 전자공시, 채용 사이트에서 확인한 회사 정보 (researchFacts.ts). 없으면 빈 문자열 */
+export function researchPrompt(target: InterviewTarget, profileDigest: string, withWeb: boolean, facts = ''): string {
   return `다음 회사·직무의 면접 준비를 위한 조사 결과를 정리하세요.
 
 회사: ${target.company}
 직무: ${target.role}
 면접 유형: ${target.interviewType}
-${target.jobPostingText ? `\n[채용공고 원문]\n${target.jobPostingText.slice(0, 15000)}\n` : ''}${target.extraNotes ? `\n[사용자가 메모한 인재상/기출]\n${target.extraNotes.slice(0, 8000)}\n` : ''}${profileDigest ? `\n[지원자 정보 - 조사 범위 판단에만 참고]\n${profileDigest.slice(0, 3000)}\n` : ''}
+${target.jobPostingText ? `\n[채용공고 원문]\n${target.jobPostingText.slice(0, 15000)}\n` : ''}${target.extraNotes ? `\n[사용자가 메모한 인재상/기출]\n${target.extraNotes.slice(0, 8000)}\n` : ''}${facts ? `\n[공개 자료로 확인한 회사 정보 - 업종, 규모, 하는 일은 이것을 믿고 쓰세요]\n${facts.slice(0, 4000)}\n` : ''}${profileDigest ? `\n[지원자 정보 - 조사 범위 판단에만 참고]\n${profileDigest.slice(0, 3000)}\n` : ''}
 ${
   withWeb
     ? '웹 검색으로 회사 공식 채용 페이지/인재상, 공고, 공식 블로그, 그리고 면접 후기(잡플래닛·블라인드·커뮤니티 등에 공개된 범위)를 찾아보세요. 찾은 페이지는 sources에 제목과 URL로 남기세요.'
@@ -26,7 +27,20 @@ ${
 - 인재상(talentTraits)의 verified=true는 회사 공식 인재상이나 그 직무(또는 회사 전체) 채용 자료에서 확인했을 때만. 공식 자료에서 확인한 항목은 빠짐없이 verified=true로 두세요. 같은 회사의 다른 직무 인터뷰에서 끌어온 것은 verified=false. 개수를 채우려고 공식 자료에 없는 항목을 만들어야 한다면 verified=false.
 - evidence에는 확인한 페이지 이름과 그 페이지에 적힌 문구를 짧게 적으세요.
 - 공고의 자격요건과 우대사항 문장은 인재상(talentTraits)이 아니라 직무 기대역량(roleExpectations)에 넣으세요.
-- companySummary에는 이 회사가 무엇을 하는 곳인지만 한두 문장으로 쓰세요. 자료를 못 찾았다거나 추정이라는 말, 이번 조사에 무엇을 넣지 않았다는 말은 companySummary에 쓰지 말고 caveats에만 적으세요. 확실히 아는 것이 공고뿐이면 공고에 적힌 하는 일로 한 문장을 쓰세요.
+- companySummary는 지원자가 지원 동기를 말할 때 바로 꺼내 쓸 수 있게, 이 회사가 실제로 무엇을 하는지 해요체 한두 문장으로 쓰세요. 대표 브랜드나 제품, 서비스 이름을 들고, 사업 규모가 느껴지게(직원 수나 매출 규모, 상장 여부) 쓰세요. 모양 예시(가상의 회사): "토끼크림과 당근세럼 두 브랜드를 올리브영에서 파는 화장품 회사예요. 직원은 120명쯤이고 매출은 300억원대예요."
+- companySummary에는 확실히 아는 사실만 쓰세요. 위 공개 자료와 공고, 찾은 페이지에 있는 것, 또는 널리 알려진 대표 브랜드만 씁니다. 모르는 브랜드 이름이나 숫자를 지어내지 마세요.
+- "OO 직무 채용을 진행하는 회사입니다", "인재를 모집하고 있습니다"처럼 채용 이야기만 하는 문장은 아무 정보가 없으니 쓰지 마세요. 확실히 아는 것이 공고뿐이면 공고에 적힌 회사의 사업(무엇을 만들거나 파는지, 누구를 상대하는지)으로 한 문장을 쓰세요.
+- 자료를 못 찾았다거나 추정이라는 말, 이번 조사에 무엇을 넣지 않았다는 말은 companySummary에 쓰지 말고 caveats에만 적으세요.
+${
+  withWeb
+    ? '- recentNews에는 웹 검색으로 찾은 최근 1년 안의 이 회사 소식(신제품, 브랜드 캠페인, SNS에서 밀고 있는 것, 해외 진출, 사업 확장) 중 지원 동기에 꺼낼 만한 것을 0~2개 넣으세요. title은 해요체 한 줄(모양 예시: "당근세럼 숏폼 캠페인을 인스타그램에서 크게 밀고 있어요"), when은 "2026-09" 형식, url은 그 소식을 확인한 페이지 주소. 실제로 찾은 페이지가 없으면 빈 배열로 두세요. 사건 사고, 소송, 구조조정 소식은 넣지 마세요.'
+    : '- 웹 검색을 할 수 없으니 recentNews는 빈 배열로 두세요.'
+}
+${
+  withWeb
+    ? '- resultTiming에는 이 회사의 지난 서류 발표 시기와 방법을 적은 후기(잡플래닛, 독취사, 블라인드 등)를 찾았을 때만 넣으세요. text는 해요체로 전해 듣는 말투 한 문장, 연도 말은 빼고(모양 예시: "마감 2주쯤 뒤 문자로 발표했대요"), source는 후기가 실린 곳 이름, year는 후기에 적힌 해(모르면 null). 출처를 댈 수 없거나 다른 회사 이야기면 null로 두고, 지어내지 마세요.'
+    : '- 웹 검색을 할 수 없으니 resultTiming은 null로 두세요.'
+}
 - caveats에는 정보가 오래되었거나 추정인 부분을 적으세요.`;
 }
 
@@ -41,6 +55,8 @@ ${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지
 규칙:
 - 첫 질문은 자기소개(category=intro, timeLimitSec 60~90).
 - 한 질문에는 하나만 물으세요. "~했나요? 그리고 ~는요?"처럼 두 가지를 묶지 마세요.
+- text는 면접관이 지원자 앞에서 소리 내어 묻는 말 그대로 쓰세요. 한두 문장, 40~60자 안팎. "~한 적 있으세요?", "~말씀해 주시겠어요?", "~어떻게 하셨어요?"처럼 자연스러운 구어 존댓말로 쓰고, "~습니까", "~십시오" 같은 글말은 쓰지 마세요.
+- 무엇을 확인하려는지는 질문에 늘어놓지 말고 intent에 따로 쓰세요. 나쁜 예: "설문이나 리뷰, 판매 자료를 직접 모아서 정리하고, 그래서 무엇을 해야 한다는 결론까지 끌어낸 경험이 있습니까?" 좋은 예: "자료를 직접 모아서 결론까지 내 본 경험이 있으세요?" (intent: 자료를 모으고 정리해 실행할 결론을 내는 힘)
 - 기출 질문이 있으면 최소 ${Math.min(2, insight.pastQuestions.length)}개는 그것을 바탕으로 하고 fromPastQuestion=true. 다만 다른 직무 면접에서 나온 기출(직무 지식이 전혀 다른 것)은 쓰지 마세요.
 - 인재상 키워드마다 그것을 확인하는 질문이 하나 이상 있게 하고 traitsProbed에 조사 결과의 인재상 이름을 그대로 적으세요("직무 적합성"처럼 목록에 없는 이름을 만들지 마세요).
 - 지원자 정보가 있으면 구체적인 경험을 짚어 묻는 질문을 넣으세요 (예: "OO 프로젝트에서 ~하셨는데").
@@ -65,7 +81,7 @@ function styleRule(t: InterviewTarget): string {
 
 function formatRule(t: InterviewTarget): string {
   if (t.format === 'pt')
-    return '- PT 면접: 첫 질문은 자기소개 대신 이 직무와 관련된 발표 주제 하나 (category=situation, timeLimitSec 180, intent에 발표에서 볼 점). 나머지는 발표 내용을 파고드는 질문.\n';
+    return '- PT 면접: 첫 질문은 자기소개 대신 이 직무와 관련된 발표 주제 하나 (category=situation, timeLimitSec 300, intent에 발표에서 내놓아야 할 것). 나머지는 그 주제로 발표한 뒤 면접관이 물을 질의응답 질문(예산, 일정, 위험, 반대 의견에 어떻게 할지)으로, 자기소개는 넣지 마세요.\n';
   if (t.format === 'panel')
     return '- 다대일 면접: 실무 팀장, 인사 담당, 임원 같은 면접관 2~3명이 번갈아 묻습니다. 각 질문의 askedBy에 묻는 사람을 쓰고, 사람마다 관심사가 다르게(실무 역량, 조직 적합도, 성장 가능성).\n';
   return '';
@@ -77,6 +93,29 @@ export function toneRule(tone?: CoachTone): string {
   if (tone === 'direct') return '\n[코치 말투] 직설형: 돌려 말하지 말고 고칠 점을 바로, 짧게. 무례하지는 않게. 지적 내용과 점수는 바꾸지 마세요.';
   if (tone === 'plain') return '\n[코치 말투] 담백형: 감정 표현 없이 사실과 방법만 차분하게.';
   return '';
+}
+
+const PROBE_TEXT: Record<FollowUpProbe, string> = {
+  didIt: '정말 해 본 일인지, 그때 실제로 무엇을 했는지',
+  myPart: '지원자가 직접 맡은 몫',
+  result: '그래서 결과가 어땠는지',
+  redo: '다시 한다면 무엇을 바꿀지',
+  example: '예를 들면 어떤 일이었는지',
+};
+
+export type FollowUpContext = { question: string; transcript: string; quote: string | null; probe: FollowUpProbe | null };
+
+/** 꼬리질문 답을 평가할 때 앞 질문과 답을 함께 보여 준다. 막힌 곳을 앞 답의 사실로 어떻게 말하면 되는지 쓰게 */
+function followUpBlock(f: FollowUpContext): string {
+  return `
+[이 질문은 앞 답변에 이어 면접관이 파고든 꼬리질문이에요]
+- 앞 질문: ${f.question.slice(0, 500)}
+- 앞 답변: ${f.transcript.slice(0, 3000) || '(없음)'}
+${f.quote ? `- 면접관이 집은 말: "${f.quote.slice(0, 100)}"
+` : ''}${f.probe ? `- 면접관이 확인하려던 것: ${PROBE_TEXT[f.probe]}
+` : ''}꼬리질문 답은 면접관이 물은 것에 첫 문장에서 바로 답했는지가 가장 중요해요. 실제로 했는지, 내가 맡은 몫, 결과를 바로 말하지 못하고 배경을 다시 늘어놓거나 말이 꼬였다면 improvements 첫 줄에서 그 점을 짚으세요.
+improvedAnswer는 앞 답변과 이번 답변에서 지원자가 말한 사실만 써서, 첫 문장에서 물은 것에 바로 답하는 말로 쓰세요(예: "네, 직접 했습니다. 제가 한 일은 ~였고, 그 뒤로 ~가 달라졌습니다."). 지원자가 말하지 않은 결과, 숫자, 기간은 지어내지 마세요. 결과를 말한 적이 없으면 improvedAnswer에는 넣지 말고, improvements에 "결과를 한 마디 준비해 두세요(예: 무엇이 얼마나 달라졌는지)"처럼 준비할 것으로 알려 주세요.
+`;
 }
 
 export function evaluatePrompt(args: {
@@ -91,6 +130,8 @@ export function evaluatePrompt(args: {
   typed?: boolean;
   /** 이 면접에서 아직 남은 질문. 꼬리질문이 겹치지 않게 */
   upcoming?: string[];
+  /** 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말 */
+  followUpOf?: FollowUpContext;
 }): string {
   const { target, insight, question, transcript, metrics, profileDigest, typed, upcoming = [] } = args;
   const written = typed ? writingHabits(transcript) : null;
@@ -132,7 +173,7 @@ ${
 ${typed ? '' : `- 권장 시간: ${question.timeLimitSec}초\n`}
 ${typed ? '[답변 - 지원자가 직접 쓴 글]' : '[답변 - 음성 인식 결과이므로 인식 오류가 있을 수 있음]'}
 ${transcript || '(답변 없음)'}
-
+${args.followUpOf ? followUpBlock(args.followUpOf) : ''}
 ${speechBlock}
 ${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
 ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\n${profileDigest.slice(0, 20000)}` : '[제출 서류 없음] consistencyIssues는 빈 배열로 두세요.'}
@@ -148,7 +189,7 @@ ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\
 - interviewerNote: 이 회사 면접관이 평가표에 실제로 적을 법한 메모. impression은 한 줄 인상, liked는 좋게 본 점, concern은 걱정되거나 더 확인하고 싶은 점.
 - improvements: 항목마다 지원자가 실제로 한 말을 따옴표로 짧게 짚고("~라고 하셨는데"), 무엇이 문제인지와 어떻게 바꿀지를 한 줄로. "자신감 있게", "구체적으로", "명확하게", "논리적으로" 같은 막연한 말만으로 끝내지 마세요. 많아야 3개, 가장 중요한 것부터.
 - followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.${upcoming.length ? ' 위 "이어서 물을 질문"과 묻는 내용이 겹치면 꼬리질문을 만들지 마세요(null). 꼬리질문은 이번 답변에서 나온 내용만 파고드세요.' : ''}
-- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${typed ? '\n- 글로 쓴 답변이므로 말속도, 답변 시간, 끊김 이야기는 넣지 마세요. 위에서 센 군말과 흐린 말끝은 "글에도 보인 군말"처럼 글 습관으로만 짚고, 세지 않은 말버릇이 없었다고 말하지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
+- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${ptRule(question)}${typed ? '\n- 글로 쓴 답변이므로 말속도, 답변 시간, 끊김 이야기는 넣지 마세요. 위에서 센 군말과 흐린 말끝은 "글에도 보인 군말"처럼 글 습관으로만 짚고, 세지 않은 말버릇이 없었다고 말하지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
 }
 
 /** 요약에 쓰는 답변 기록. 서버가 받는 필드만 */
@@ -157,9 +198,12 @@ export type SummaryAnswer = Pick<AnswerRecord, 'question' | 'transcript' | 'type
 };
 
 export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, answers: SummaryAnswer[], tone?: CoachTone): string {
+  // 꼬리질문(id가 "q3-f")이면 어느 답변에 이어 물었는지 번호로
+  const parentOf = (id: string) => (id.endsWith('-f') ? answers.findIndex((x) => x.question.id === id.slice(0, -2)) + 1 || null : null);
   const rows = answers.map((a, i) => ({
     n: i + 1,
     question: a.question.text,
+    followUpOf: parentOf(a.question.id),
     traits: a.question.traitsProbed,
     transcript: a.transcript.slice(0, 1500),
     // 글로 쓴 답변은 말하기 지표가 없다
@@ -190,6 +234,7 @@ ${JSON.stringify(rows)}
 
 - topFix는 이번 면접에서 가장 먼저 고칠 점 딱 하나예요. 지원자는 고칠 게 여러 개면 하나도 안 고쳐요. 점수를 가장 많이 깎은 답변에서 고르세요.
   answerNumber는 그 답변의 n, quote는 그 답변 transcript에 있는 말을 글자 그대로 40자 안쪽으로 옮기세요(고치거나 줄이지 말고, 말줄임표로 잇지 마세요). problem은 그 말에서 무엇이 빠졌거나 넘쳤는지 한 문장(예: "배경만 말하고 내가 한 일이 안 나왔어요"), rewrite는 그 말을 바꾼 문장 예시 한두 문장이에요. rewrite는 지원자가 말한 사실 안에서만 쓰고 숫자나 경험을 지어내지 마세요.
+  followUpOf가 있는 문항은 그 번호 답변에 이어 면접관이 한 마디를 붙잡고 파고든 꼬리질문이에요. 꼬리질문에 실제로 했는지, 내 몫, 결과를 첫 문장에서 바로 답하지 못했다면 실제 면접에서 가장 많이 떨어지는 곳이라 topFix로 먼저 고르세요. 그때 rewrite는 앞 답변과 꼬리질문 답에서 지원자가 말한 사실만으로 첫 문장에 바로 답하는 말로 쓰세요.
   "자신감 있게", "구체적으로", "명확하게", "논리적으로", "열정을 보여" 같은 막연한 말은 problem과 rewrite에 쓰지 마세요.
   problem과 topPriorities는 지원자에게 하는 말이라 "~빠졌어요", "~붙이기"처럼 해요체로 쓰세요. rewrite는 면접에서 할 말이라 "~했습니다"체로 써도 돼요.
 - topPriorities는 다음 연습 전까지 고칠 3가지예요. 첫 줄은 topFix와 같은 내용으로, 각각 실제로 한 말을 짚고 바꿀 행동으로 (예: "3번 답변 '그래서 열심히 했습니다'에서 결과가 빠졌어요. 몇 명이 다시 왔는지로 끝내기"). 막연한 말 금지는 여기도 같아요.
@@ -242,12 +287,14 @@ ${args.weaknesses.length ? args.weaknesses.join(', ') : '(아직 없음)'}
 - category=practice(면접 연습)는 면접 질문에 소리 내어 답해 보는 연습만입니다. 앱의 모의면접에서 답하면 끝나는 과제라 doneWhen은 "${PRACTICE_DONE_WHEN}"로 쓰고, title에는 무엇을 소리 내어 답해 볼지 쓰세요(예: "1분 자기소개와 지원 동기를 소리 내어 답해 보기"). 콘텐츠를 만들거나 분석하고 글을 쓰는 일은 portfolio, study, experience로 고르세요.
 - 근무 가능 기간, 병역, 학력처럼 준비해서 채우는 것이 아닌 조건은 requirements에만 두고 과제를 만들지 마세요. 공고가 요구하지 않은 자격증을 권할 때는 그 과제의 sourceQuote를 null로 두세요.
 - quest 제목은 "준비하기", "역량 키우기" 같은 추상적인 말이 아니라 바로 해 볼 수 있는 행동과 결과물로 쓰세요. 좋은 예: "SQLD 자격증 따기", "주문 API 미니 프로젝트를 만들어 GitHub에 올리기", "동아리에서 발표 1번 해 보기".
+- 과제는 취준생이 혼자서, 또는 학교·동아리·알바처럼 이미 속한 곳에서 2주 안에 끝낼 수 있어야 합니다. 실제 회사나 모르는 사람에게 영업 연락(콜드메일, 전화, 방문)을 하거나, 남의 허락이나 반응이 있어야 끝나는 과제는 만들지 마세요. 영업·고객 발굴 역량이 필요하면 직접 연락하는 대신 결과물을 만드는 과제로 바꾸세요. 예: "고객이 될 만한 회사 10곳을 정리하고 한 곳에 보낼 첫 메일 써 보기", "가상의 고객 한 곳을 정해 제안서 만들기".
+- 과제 하나에는 할 일을 하나만 담으세요. "정리하고, 연락하고, 기록하기"처럼 여러 단계를 한 과제에 묶지 마세요.
 - doneWhen에는 무엇을 내면 끝인지 한 줄로: 자격증은 "자격증 이름과 합격일", 포트폴리오는 "결과물 링크와 한 줄 설명", 경험은 "어떤 일을 했는지 적은 글", 공부는 "배운 것 세 줄".
 - 구체적인 자격증이나 프로젝트를 추천할 때 공고에 근거가 없으면 sourceQuote는 null.
 - round: 서류 단계에 힘이 되는 과제(자격증, 포트폴리오)는 서류, 인적성 대비는 인적성, 말하기와 경험 정리는 면접.
 - 공고의 자격요건에서 나온 과제만 sourceQuote에 그 문장을 넣고, 나머지는 null.
 - links는 공식 사이트처럼 확실한 URL만. 모르면 빈 배열. 강의를 직접 만들지 말고 연결만 하세요.
-- why는 이 회사·직무에 왜 도움이 되는지 사람에게 말하듯 한두 문장.`;
+- why는 이 회사·직무에 왜 도움이 되는지 사람에게 말하듯 한두 문장. "증거", "근거" 같은 딱딱한 말은 쓰지 마세요.`;
 }
 
 export function questCardPrompt(args: { questTitle: string; questWhy: string; target: string; result: string; company: string; role: string }): string {
@@ -346,19 +393,42 @@ ${args.history.map((h) => `${h.speaker}: ${h.text}`).join('\n')}
 토론 면접 평가는 이기는 것보다 경청, 근거 있는 주장, 협력, 흐름 정리를 봅니다. 다른 참가자(AI)는 평가하지 마세요. 음성 인식 결과라 오타가 있을 수 있어요.`;
 }
 
+/** 꼬리질문을 면접관 스타일마다 얼마나 세게 파고들지 */
+const FOLLOW_UP_STYLE = {
+  warm: '다정한 면접관이에요. 집은 말을 부드럽게 짚고 "~궁금해요", "~말씀해 주실래요?"처럼 편하게 물으세요. 몰아붙이지 말고 myPart나 result로 한 번만 물어요.',
+  deep: '꼬리를 무는 면접관이에요. 답변에서 가장 크게 말한 구절("개선했다", "주도했다"처럼)을 집어 didIt이나 result로 물으세요. 돌려 말하지 말고 "그래서 실제로 해 보셨어요?", "그때 숫자로는 얼마나 달라졌어요?"처럼 내가 직접 한 행동이나 숫자가 나오게 좁혀 물으세요.',
+  poker: '무표정한 면접관이에요. 칭찬이나 맞장구 없이 한 문장, 40자 안쪽으로 건조하게 물으세요. 예: "\'불량률이 줄었다\'고 하셨는데, 얼마나요?"',
+} as const;
+
 /** 답변 직후 바로 묻는 꼬리질문. 평가 전체보다 훨씬 짧게 */
-export function followUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[] }): string {
-  const { target, question, transcript, upcoming = [] } = args;
-  return `${target.company} ${target.role} 면접관으로서, 지원자 답변을 듣고 바로 이어서 물을 꼬리질문을 정하세요.
+export function followUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[] }): string {
+  const { target, question, transcript, upcoming = [], asked = [] } = args;
+  const style = target.interviewerStyle ? FOLLOW_UP_STYLE[target.interviewerStyle] : '';
+  return `${target.company} ${target.role} 면접관으로서, 지원자 답변을 듣고 바로 이어서 물을 꼬리질문 하나를 정하세요.
+실제 면접에서 지원자가 무너지는 순간은 답의 한 마디를 붙잡고 "그래서 실제로 해 보셨어요?", "그때 결과는 어땠어요?" 하고 파고들 때예요. 그 순간을 연습하게 하는 질문이어야 해요.
 
 [질문] ${question.text}
 [질문 의도] ${question.intent}
 [지원자 답변] ${transcript.slice(0, 4000) || '(답변이 거의 없음)'}
-${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
-규칙:
-- 이번 답변에 나온 내용(숫자, 행동, 결정, 결과) 중 가장 모호하거나 확인이 필요한 한 곳만 파고드세요. 한 질문에 하나만 묻습니다.
-- 실제 면접관 말투로 짧은 한두 문장 ("~하셨나요?", "~였나요?"처럼 정중하게).
-- 답변이 이미 충분히 구체적이거나, 위 "이어서 물을 질문"과 겹치거나, 답변이 거의 없으면 null.`;
+${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
+만드는 법:
+1. 답변에서 지원자가 한 일, 성과, 역할, 방법을 말한 구절 하나를 고르세요. "개선했다", "주도했다", "조율했다", "줄였다"처럼 크게 말했는데 무엇을 어떻게 했는지, 누가 했는지, 얼마나 달라졌는지가 빠진 말일수록 좋아요.
+2. 그 구절을 답변에서 글자 그대로 quote에 옮기세요. 20자 안팎으로, 고치거나 요약하지 마세요.
+3. 그 구절에 대해 아래 중 하나만 묻고 probe에 적으세요.
+   - didIt: 정말 해 본 일인지, 그때 실제로 무엇을 했는지
+   - myPart: 여럿이 한 일에서 지원자가 직접 맡은 몫
+   - result: 그래서 결과가 어땠는지, 무엇이 얼마나 달라졌는지
+   - redo: 다시 한다면 무엇을 바꿀지 (한 일, 내 몫, 결과를 이미 다 말했을 때)
+4. followUpQuestion은 그 구절을 따옴표로 짧게 짚으며 시작하세요. 예: "아까 '라인 일정을 조율했다'고 하셨는데, 그때 실제로 바꾼 게 뭐였어요?"
+   짚은 구절 뒤에 묻는 말은 30자 안쪽으로 하나만. "어떤 곳에, 어떻게 연락해서, 얼마나 당겼는지"처럼 여러 개를 나열하지 마세요. 나머지는 지원자가 답하면서 꺼내게 두세요.
+5. 답변이 짧거나 "책임감이 있다", "열심히 했다"처럼 자기 자랑만 있고 한 일이 없으면 probe는 example로 두고 장면 하나를 끌어내세요. 그런 말이 있으면 quote에 옮기고 짚으세요. 예: "아까 '책임감이 있다'고 하셨는데, 예를 들면 어떤 일이었어요?" 짚을 말조차 없으면 quote는 null로 두고 "예를 들면 어떤 일이었어요?"처럼 물으세요. 질문과 동떨어진 이야기를 했으면 그 이야기를 붙잡아 원래 질문 쪽으로 데려오세요. 예: "말씀하신 팀워크를 일하면서 보여 준 적이 있다면, 어떤 일이었어요?" example도 한 문장에 하나만 물어요.
+${style ? `6. ${style}\n` : ''}
+하지 말 것:
+- "더 자세히 말씀해 주세요", "다른 경험은 없나요?", "구체적으로 설명해 주세요"처럼 어느 답에나 붙는 질문.
+- 한 질문에 두 가지 묻기.
+- 답변에 없는 일을 했다고 가정하고 묻기.
+- 위 "이어서 물을 질문"과 같은 내용을 묻거나, 이미 파고든 말을 다시 집기.
+- followUpQuestion이 null인 경우는 이어서 물을 질문과 겹치거나 답변이 거의 없을 때뿐이에요.`;
 }
 
 
@@ -406,4 +476,52 @@ ${args.pastWriting ? `\n[지원자가 전에 쓴 자소서]\n${args.pastWriting.
 - text는 "~습니다"체로 쓰세요. missing은 지원자에게 하는 말이라 "~이 더 필요해요", "~을 알려 주세요"처럼 "~해요"체로 쓰세요. 상투적인 첫 문장("저는 어려서부터")과 회사 칭찬만 늘어놓는 문장은 피하세요.
 - usedFacts에는 답에 실제로 쓴 경험 카드 제목이나 이력서 항목 이름을 자료에 적힌 그대로 넣으세요.
 - 이 앱의 과제나 연습을 했다는 말은 쓰지 마세요.`;
+}
+
+// ───────── PT 면접: 주제 묶음, 발표 뒤 질의응답 ─────────
+
+/** 답변 평가에 붙이는 PT 문맥. 발표 문항은 발표 구조를, 질의응답 문항은 발표와 이어지는지를 본다 */
+function ptRule(question: InterviewQuestion): string {
+  if (question.id === 'pt-present')
+    return `\n- 이 답변은 PT 발표예요. 질문 의도에 적힌 상황과 자료를 보고, 발표 구조를 꼭 짚으세요: 첫머리에 결론(제안)을 먼저 말했는지, 자료의 숫자를 들어 이유를 댔는지, 누가 언제 무엇을 할지 실행 방안이 있는지, ${question.timeLimitSec}초를 앞부분 배경 설명에 다 쓰지 않고 나눠 썼는지. improvements 첫 항목은 이 넷 중 가장 아쉬운 것으로, structure.comment에는 발표 순서를 한 줄로 적으세요. 자료에 없는 숫자를 지어냈으면 짚으세요.`;
+  if (question.id.startsWith('pt-qa'))
+    return '\n- 이 답변은 PT 발표 뒤 질의응답이에요. 질문에 결론부터 짧게 답했는지, 발표에서 한 말과 어긋나지 않는지, 모르는 것을 얼버무리지 않았는지를 보세요.';
+  return '';
+}
+
+/** PT 발표 주제와 상황 자료 한 묶음. 공기업, 대기업 PT처럼 짧게 */
+export function ptTopicPrompt(args: { target: InterviewTarget; insight: CompanyInsight; seed?: string; presentMin: number; prepMin: number }): string {
+  const { target, insight, seed } = args;
+  return `${target.company} ${target.role} PT 면접에서 지원자에게 줄 발표 주제와 상황 자료를 한 묶음 만드세요.
+
+회사 소개: ${insight.companySummary}
+직무 기대역량: ${insight.roleExpectations.join(', ')}
+${target.jobPostingText ? `[채용공고 원문 일부]\n${target.jobPostingText.slice(0, 3000)}\n` : ''}${seed ? `[미리 고른 주제 - 이걸 바탕으로 다듬으세요] ${seed.slice(0, 300)}\n` : ''}
+지원자는 ${args.prepMin}분 준비하고 ${args.presentMin}분 발표한 뒤 질의응답을 받아요.
+
+규칙:
+- 이 직무 신입이 입사 첫해에 실제로 맡을 법한 문제 하나. 너무 넓은 주제("회사의 미래 전략")는 피하세요.
+- title은 한 문장, situation은 두세 문장으로 지원자가 놓인 상황.
+- materials는 3~5개, 한 줄에 50자 안팎으로 짧게. 판단에 쓸 숫자나 사실(현황, 비용, 기간, 제약)을 주되 서로 부딪히는 것도 하나 넣어 고민할 거리를 주세요. 숫자는 연습용으로 그럴듯하게 지어도 되지만, "가상의 자료" 같은 말머리는 붙이지 마세요(화면에서 따로 알려요).
+- ask는 발표에서 내놓을 것 한 문장 (예: "원인과 개선 방안, 실행 일정을 제안해 주세요").
+- ${args.prepMin}분 안에 정리할 수 있는 양으로. 가운뎃점(·)으로 단어를 묶지 마세요.`;
+}
+
+/** 발표 전사를 듣고 면접관이 물을 질의응답 질문 */
+export function ptQnaPrompt(args: { target: InterviewTarget; topic: { title: string; situation: string; materials: string[]; ask: string }; transcript: string; count: number }): string {
+  const { target, topic, transcript } = args;
+  return `${target.company} ${target.role} PT 면접관으로서, 지원자 발표를 듣고 질의응답에서 물을 질문 ${args.count}개를 정하세요.
+
+[발표 주제] ${topic.title}
+[상황] ${topic.situation || '-'}
+[자료] ${topic.materials.join(' / ') || '-'}
+[요청] ${topic.ask || '-'}
+[지원자 발표 - 음성 인식 결과라 오타가 있을 수 있음]
+${transcript.slice(0, 6000) || '(발표가 거의 없음)'}
+
+규칙:
+- 발표에서 실제로 말한 방안, 숫자, 순서를 짚어 파고드세요 ("~라고 하셨는데"). 발표가 빈약하면 빠진 부분(결론, 실행 방안, 비용, 일정, 위험)을 물으세요.
+- 질문마다 보는 것이 다르게: 실행할 수 있는지, 자료를 제대로 읽었는지, 반대 의견이나 위험에 어떻게 할지, 우선순위.
+- 한 질문에는 하나만 묻고, 실제 면접관 말투로 짧은 한두 문장 ("~하셨나요?", "~라면 어떻게 하시겠어요?").
+- 자기소개, 지원 동기처럼 발표와 상관없는 질문은 넣지 마세요.`;
 }

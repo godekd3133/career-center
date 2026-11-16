@@ -10,12 +10,14 @@ import { join } from 'node:path';
  * - 이미 시작한 모의면접과 대화는 몫이 떨어져도 끝까지 마치게 조금 넘겨 준다 (admit).
  * - 플랜은 라이트, 플러스, 프로 세 가지이고 주간 한도가 다르다 (프로는 $10 = 250만 토큰).
  * - 한 주는 한국 시간 월요일 0시에 시작한다.
- * - 한도 리셋권을 쓰면 이번 주 사용량이 0으로 돌아간다.
+ * - 한도 리셋권을 쓰면 이번 주 사용량이 0으로 돌아간다. 리셋권은 구독 중에만 사고 쓰는 990원짜리 덤이다.
+ *   가장 싼 구독(라이트 한 달 2,900원)보다 비싸면 아무도 사지 않으므로 늘 그보다 싸게 둔다.
+ * - 구독은 언제든 해지(다음 결제 끄기)할 수 있고, 해지해도 만료일까지는 그대로 쓴다. 만료 전이면 결제 없이 다시 켠다.
  * - 구독하지 않아도 조금은 무료로 쓴다. 이용권을 받은 첫 주는 한 번 제대로 써 볼 만큼, 그 뒤로는 매주 조금씩.
  *   이용권은 누구나 새로 받을 수 있으므로, 구독하지 않은 기기 전체가 한 주에 쓰는 양에도 상한을 둔다.
  * - 기기는 서버가 서명한 이용권(pass)으로 구분한다.
  * - 인앱결제를 붙이기 전이라 테스트 결제(store: 'test')만 받는다. 로컬(또는 CC_TEST_PURCHASE=1)에서만 열린다.
- * 서버에는 이용권 id, 구독 만료일, 이번 주 사용량, 남은 리셋권만 저장한다.
+ * 서버에는 이용권 id, 구독 만료일과 해지 여부, 이번 주 사용량, 남은 리셋권만 저장한다.
  */
 
 /** 100만 토큰당 달러 */
@@ -61,7 +63,8 @@ const PLANS: Record<Tier, { title: string; price: number; weeklyUsd: number }> =
   pro: { title: '프로', price: 29900, weeklyUsd: 10 },
 };
 const TIERS = Object.keys(PLANS) as Tier[];
-const RESET_PRICE = 3900;
+/** 리셋권 값. 라이트 한 달(2,900원)보다 늘 싸야 한다 (테스트가 확인한다) */
+const RESET_PRICE = 990;
 
 const toTokens = (usd: number) => Math.round((usd * 1e6) / MICROS_PER_TOKEN);
 
@@ -150,6 +153,8 @@ interface Pass {
   /** 구독 만료 시각(ms). 없거나 지났으면 구독 안 함 */
   subUntil?: number;
   tier?: Tier;
+  /** 해지해서 만료일 뒤로 다음 결제를 하지 않는지 */
+  canceled?: boolean;
   week: string;
   usedMicros: number;
   tickets: number;
@@ -258,6 +263,8 @@ export interface PlanState {
   /** 구독하지 않은 기기의 첫 주라 무료 한도가 넉넉한지 */
   welcome: boolean;
   subUntil: string | null;
+  /** 만료일에 다음 결제가 이어지는지. 해지했으면 false */
+  renews: boolean;
   limitTokens: number;
   usedTokens: number;
   leftTokens: number;
@@ -305,6 +312,7 @@ function stateOf(s: Store, p: Pass, now: number): PlanState {
     plan: tier ?? 'free',
     welcome,
     subUntil: sub ? new Date(p.subUntil!).toISOString() : null,
+    renews: sub && !p.canceled,
     limitTokens,
     usedTokens,
     leftTokens,
@@ -355,10 +363,12 @@ export async function chargeUsage(id: string, micros: number, now = Date.now()):
  * 결제가 끝난 상품을 이용권에 준다. 같은 영수증은 한 번만 준다.
  * 같은 플랜을 다시 사면 한 달을 늘리고, 다른 플랜으로 바꾸면 바로 바뀌고 오늘부터 한 달이다.
  */
-export async function grant(id: string, product: ProductId, receipt: string, now = Date.now()): Promise<PlanState> {
+export async function grant(id: string, product: ProductId, receipt: string, now = Date.now()): Promise<PlanState | 'no-plan'> {
   const out = await exclusive((s) => {
     const p = current(s, id, now);
     if (s.receipts[receipt]) return stateOf(s, p, now);
+    // 리셋권은 구독 중에만 판다 (구독하지 않으면 쓸 수 없으니 사게 두지 않는다)
+    if (product === 'reset' && !(p.subUntil && p.subUntil > now)) return 'no-plan' as const;
     s.receipts[receipt] = now;
     // 영수증 기록은 40일이 지나면 버린다
     for (const [k, at] of Object.entries(s.receipts)) if (at < now - 40 * DAY) delete s.receipts[k];
@@ -367,10 +377,27 @@ export async function grant(id: string, product: ProductId, receipt: string, now
       const active = !!p.subUntil && p.subUntil > now;
       p.subUntil = (active && p.tier === product ? p.subUntil! : now) + SUB_DAYS * DAY;
       p.tier = product;
+      // 새로 결제했으면 다음 결제도 다시 이어진다
+      p.canceled = false;
     }
     return stateOf(s, p, now);
   });
-  await save();
+  if (typeof out === 'object') await save();
+  return out;
+}
+
+/**
+ * 구독 해지(cancel=true) 또는 다시 켜기(false). 해지해도 만료일까지는 그대로 쓰고, 그 뒤로 결제하지 않는다.
+ * 구독 중이 아니면 'no-plan'. 만료가 지난 뒤 다시 쓰려면 새로 결제한다.
+ */
+export async function setCanceled(id: string, cancel: boolean, now = Date.now()): Promise<PlanState | 'no-plan'> {
+  const out = await exclusive((s) => {
+    const p = current(s, id, now);
+    if (!(p.subUntil && p.subUntil > now)) return 'no-plan' as const;
+    p.canceled = cancel;
+    return stateOf(s, p, now);
+  });
+  if (typeof out === 'object') await save();
   return out;
 }
 

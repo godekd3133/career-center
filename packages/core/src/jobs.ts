@@ -23,6 +23,8 @@ export interface JobPosting {
   source: string;
   url: string;
   deadline: string | null;
+  /** 마감 시각 HH:MM (공고에 적혀 있을 때만). 밤 12시 마감은 23:59 */
+  deadlineTime?: string | null;
   postedAt: string;
   /** 처음 모은 시각. 새 공고인지 가를 때 쓴다 */
   collectedAt: string;
@@ -485,12 +487,19 @@ export function experienceFor(job: Pick<JobPosting, 'role' | 'skills' | 'posting
   return best ? { title: best.title } : null;
 }
 
+/** 경험 카드와 이어지는 공고면 '"○○" 경험을 살릴 수 있어요'. 이어지는 카드가 없으면 null (목록, 알림, 오늘 화면이 같은 말을 쓴다) */
+export function experienceReason(job: Pick<JobPosting, 'role' | 'skills' | 'postingText'>, cards: { title: string; skills?: string[] }[]): string | null {
+  const card = experienceFor(job, cards);
+  if (!card) return null;
+  const title = card.title.length > 18 ? `${card.title.slice(0, 17).trimEnd()}…` : card.title;
+  return `"${title}" 경험을 살릴 수 있어요`;
+}
+
 /** 경험 카드와 이어지는 공고면 그 이유를 맨 앞에 붙인다 */
 export function withExperienceReason<T extends JobPosting & { reasons?: string[] }>(job: T, cards: { title: string; skills?: string[] }[]): T {
-  const card = experienceFor(job, cards);
-  if (!card) return job;
-  const title = card.title.length > 18 ? `${card.title.slice(0, 17).trimEnd()}…` : card.title;
-  return { ...job, reasons: [`"${title}" 경험을 살릴 수 있어요`, ...(job.reasons ?? [])] };
+  const reason = experienceReason(job, cards);
+  if (!reason) return job;
+  return { ...job, reasons: [reason, ...(job.reasons ?? [])] };
 }
 
 /** 검색어 묶음: 직무마다 하나, 직무가 없으면 기술로 */

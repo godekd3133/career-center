@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { companyName, hasInterest, isNewSince, isGoalJob, jobInterest, markStrong, withExperienceReason, planReminders, type Goal, type JobInterest, type JobPosting, type Profile, type ScoredJob } from '@cc/core';
 import { readInbox, writeInbox, type InboxItem } from './store.ts';
 import { toast } from './celebrate.ts';
+import { withSavedDeadlines } from './notify.ts';
 
 /**
  * 채용공고: 찾기, 나에게 맞는 공고 추천, 새 공고 알림함.
@@ -264,7 +265,8 @@ export async function checkInbox(profile: Profile, goals: Goal[], dailyTime?: st
     if (watch && watch.interestKey === interestKey && now.getTime() - since.getTime() < 10 * 60_000) return;
 
     // 그사이 지난 예약 알림
-    const due = planReminders(goals, { dailyTime }, since).filter((r) => Date.parse(r.at) <= now.getTime());
+    // 저장한 공고 마감 알림도 같은 날 목표 마감 알림과 합쳐서 남긴다
+    const due = withSavedDeadlines(planReminders(goals, { dailyTime }, since), goals, 60, since).filter((r) => Date.parse(r.at) <= now.getTime());
     addInbox(due.map((r) => ({ id: `r-${r.id}`, kind: 'reminder', at: r.at, title: r.title, body: r.body, url: r.url })));
 
     const interest = jobInterest(profile, goals);

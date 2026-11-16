@@ -1,4 +1,4 @@
-import { cleanCompanySummary, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
+import { cleanCompanySummary, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -133,6 +133,7 @@ const OFF_LIMITS = /결혼|배우자|자녀|출산|임신|나이|종교|가족\s
  * - 출처가 비었거나 추정인 질문은 기출이 아니니 뺀다 (사용자가 적은 질문은 남긴다)
  * - 웹 검색 없이 조사했으면 바깥 후기를 확인할 수 없으니 사용자가 적은 질문만 남긴다
  * - 후기 연도는 2000년부터 올해까지만 남긴다
+ * - 최근 소식은 확인한 주소가 있는 것만, 웹 검색 없이 조사했으면 뺀다
  */
 export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = {}): CompanyInsight {
   const i = unescapeDeep(insight);
@@ -142,7 +143,16 @@ export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = 
     .filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question))
     .filter((q) => isUserPastQuestion(q) || (opts.web !== false && hasRealSource(q)))
     .map((q) => ({ question: q.question, source: q.source.trim(), year: isUserPastQuestion(q) ? null : cleanYear(q.year) }));
-  return { ...i, companySummary: cleanCompanySummary(i.companySummary), pastQuestions };
+  return { ...i, companySummary: cleanCompanySummary(i.companySummary), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions, resultTiming: cleanResultTiming(i.resultTiming, opts) };
+}
+
+/** 지난 서류 발표 시기 후기. 웹 검색으로 찾았고 출처 이름이 있을 때만 남긴다 (출처 없는 말은 지어낸 것일 수 있다) */
+export function cleanResultTiming(t: CompanyInsight['resultTiming'], opts: { web?: boolean } = {}): CompanyInsight['resultTiming'] {
+  if (!t || opts.web === false) return null;
+  const text = t.text?.trim().replace(/\s*·\s*/g, ', ') ?? '';
+  const source = t.source?.trim() ?? '';
+  if (text.length < 4 || !hasRealSource({ source }) || TEMPLATE_SITE.test(source) || /추정|모름|확인\s*(못|안)|알\s*수\s*없/.test(text)) return null;
+  return { text, source, year: cleanYear(t.year) };
 }
 
 

@@ -36,6 +36,9 @@ export function RetroPage({ goalId }: { goalId: string }) {
 
   if (!goal) return <Missing title="목표를 찾지 못했어요" detail="지웠거나 다른 기기에만 있는 목표예요." href="#/goals" label="목표 목록 보기" />;
   if (saved && fresh && !redo) return <RetroReportView goal={goal} retro={saved} onRedo={ended ? () => setRedo(true) : undefined} />;
+  // 서류에서 끝난 지원은 공고와 낸 서류를 비교하는 서류 돌아보기로 (면접 기록이 없어 여기서 물을 것이 없다)
+  if (!ended && goal.application?.result === 'fail' && !(goal.debriefs ?? []).length)
+    return <Missing title="서류에서 끝난 지원이에요" detail="공고와 낸 서류를 나란히 놓고 다음에 바꿀 것 하나를 찾아봐요." href={`#/goal/${goal.id}/doc-review`} label="서류 돌아보기" />;
   if (!ended) return <Missing title="아직 돌아볼 때가 아니에요" detail="최종 합격이나 불합격을 기록하면 이번 지원을 함께 돌아볼 수 있어요." href={`#/goal/${goal.id}/interview`} label="결과 기록하러 가기" />;
   return <RetroChat goal={goal} outcome={ended.outcome} debriefId={ended.debrief.id} onDone={() => setRedo(false)} />;
 }

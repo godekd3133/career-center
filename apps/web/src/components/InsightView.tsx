@@ -1,4 +1,28 @@
-import { cleanCompanySummary, pastQuestionNote, type CompanyInsight } from '@cc/core';
+import { cleanCompanySummary, newsWhen, pastQuestionNote, type CompanyInsight } from '@cc/core';
+
+/** 지원 동기에 꺼낼 만한 최근 소식. 확인한 페이지가 있는 것만 서버가 남긴다 */
+export function RecentNewsList({ news }: { news: CompanyInsight['recentNews'] }) {
+  if (!news?.length) return null;
+  return (
+    <>
+      <h3>요즘 이런 소식이 있어요</h3>
+      <ul className="list small">
+        {news.map((n) => (
+          <li key={n.title}>
+            {n.url ? (
+              <a href={n.url} target="_blank" rel="noreferrer">
+                {n.title}
+              </a>
+            ) : (
+              n.title
+            )}
+            {newsWhen(n.when) && <span className="muted"> {newsWhen(n.when)}</span>}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
 
 /**
  * 회사 조사 결과. 근거가 확인된 항목에만 "OO 맞춤"을 붙이고,
@@ -9,6 +33,7 @@ export function InsightView({ insight, company, compact = false }: { insight: Co
   return (
     <div className="insight">
       {cleanCompanySummary(insight.companySummary) && <p>{cleanCompanySummary(insight.companySummary)}</p>}
+      <RecentNewsList news={insight.recentNews} />
       <h3>이번 면접에서 보여줄 모습</h3>
       <ul className="traits">
         {insight.talentTraits.map((t) => (

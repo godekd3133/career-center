@@ -1,4 +1,5 @@
-import { DAILY_COPY, hasInterest, jobDigestCopy, localDay, planReminders, type Goal, type JobInterest } from '@cc/core';
+import { DAILY_COPY, hasInterest, jobDigestCopy, localDay, mergeDeadlineReminders, planReminders, savedDeadlineDigest, type Goal, type JobInterest, type ReminderPlan } from '@cc/core';
+import { readProfile, readSavedJobs, readSettings } from './store.ts';
 
 /**
  * 앱 밖 알림. 서비스 워커로 웹 푸시를 구독하고, 계산한 예약 알림을 서버에 맞춰 둔다.
@@ -131,16 +132,26 @@ let timers: number[] = [];
 /** 알림 id는 숫자여야 하는 기기가 있어 문자열 id를 숫자로 바꾼다 */
 const numId = (s: string) => Array.from(s).reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7) & 0x7fffffff;
 
-/** 목표나 알림 시간이 바뀌면 예약 알림을 다시 맞춘다 */
+/**
+ * 목표 알림에 저장한 공고 마감 알림을 더한다. 저장한 공고는 하루 한 번까지 묶고,
+ * 같은 날 목표 서류 마감 알림이 있으면 그 알림에 한 줄로 붙인다. 설정에서 끄면 더하지 않는다.
+ */
+export function withSavedDeadlines(base: ReminderPlan[], goals: Goal[], days = 60, now = new Date()): ReminderPlan[] {
+  if (readSettings().savedDeadlineAlerts === false) return base;
+  const saved = savedDeadlineDigest(readSavedJobs(), goals, { cards: readProfile().experiences, days }, now);
+  return saved.length ? mergeDeadlineReminders(base, saved) : base;
+}
+
+/** 목표나 알림 시간, 저장한 공고가 바뀌면 예약 알림을 다시 맞춘다 */
 export async function syncReminders(goals: Goal[], dailyTime: string | null | undefined): Promise<void> {
   if (!notifyEnabled()) return;
   // 휴대폰 앱: 한 번뿐인 알림은 60일 앞까지, 매일 알림은 기기가 되풀이하는 알림 하나로 (앱을 열지 않아도 계속 온다)
   // 웹 푸시: 서버가 보내므로 매일 알림도 30일 치를 미리 넘긴다. 컴퓨터 앱: 켜져 있는 동안만이라 20일 치
   const reminders = isNative()
-    ? planReminders(goals, { dailyTime, dailyDays: 0 }).slice(0, 50)
+    ? withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 0 }), goals).slice(0, 50)
     : isElectron()
-      ? planReminders(goals, { dailyTime, days: 20, dailyDays: 20 })
-      : planReminders(goals, { dailyTime, dailyDays: 30 }).slice(0, 120);
+      ? withSavedDeadlines(planReminders(goals, { dailyTime, days: 20, dailyDays: 20 }), goals, 20)
+      : withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 30 }), goals).slice(0, 120);
   const key = JSON.stringify([reminders, dailyTime]);
   if (key === lastSent) return;
   lastSent = key;

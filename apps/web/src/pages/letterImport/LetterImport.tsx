@@ -1,10 +1,10 @@
-import { ArrowLeft, Check, FileText, RotateCcw, Sparkles } from 'lucide-react';
-import { useState } from 'react';
-import { addPastLetters, type Experience, type ImportedCardDraft, type ImportedLetterDraft, type PastLetter } from '@cc/core';
+import { ArrowLeft, Check, FileText, FolderOpen, Laptop, RotateCcw, Sparkles } from 'lucide-react';
+import { useRef, useState, type DragEvent } from 'react';
+import { addPastLetters, fileHeading, splitForImport, type Experience, type ImportedCardDraft, type ImportedLetterDraft, type PastLetter } from '@cc/core';
 import { api } from '../../lib/api.ts';
 import { uid, useSettings } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
-import { extractText } from '../../lib/pdf.ts';
+import { canPickFolder, filesFromDrop, isLetterFile, isTouchDevice, LETTER_ACCEPT, MAX_LETTER_FILES, readLetterFile } from '../../lib/letterFiles.ts';
 import { toast } from '../../lib/celebrate.ts';
 import { go } from '../../lib/router.ts';
 import { InlineWaiting } from '../../components/Waiting.tsx';
@@ -12,7 +12,25 @@ import { useBusy } from '../../lib/useBusy.ts';
 import '../goal/formRewrite.css';
 import './letterImport.css';
 
+/** 한 번에 AI에 보내는 글자 수 (서버 MAX_IMPORT_CHARS와 같다) */
 const MAX_CHARS = 60000;
+/** 길면 이만큼까지 나눠 보낸다 */
+const MAX_PARTS = 4;
+
+const squashTitle = (s: string) => s.replace(/[\s.,!?'"]/g, '');
+
+/** 나눠 보낸 결과 합치기. 제목이 같은 카드는 하나로 두고 회사만 모은다 */
+function mergeParts(parts: { cards: ImportedCardDraft[]; letters: ImportedLetterDraft[] }[]) {
+  const cards: ImportedCardDraft[] = [];
+  for (const c of parts.flatMap((p) => p.cards)) {
+    const same = cards.find((x) => squashTitle(x.title) === squashTitle(c.title));
+    if (same) same.companies = [...new Set([...same.companies, ...c.companies])];
+    else cards.push({ ...c });
+  }
+  return { cards, letters: parts.flatMap((p) => p.letters) };
+}
+
+type FileLine = { name: string; fail?: string };
 
 type CardRow = ImportedCardDraft & { key: string; on: boolean };
 type LetterRow = ImportedLetterDraft & { key: string; on: boolean };
@@ -25,7 +43,7 @@ const cardLine = (c: Experience) => ({
 
 /**
  * 예전 자소서로 경험 카드 만들기 (#/me/import, 공고에 맞춰 고치기에서 오면 #/me/import/<goalId>).
- * 1. 여러 회사에 낸 자소서를 한꺼번에 붙여 넣거나 PDF에서 글을 꺼낸다
+ * 1. 여러 회사에 낸 자소서를 한꺼번에 붙여 넣거나, PDF, 워드, 한글 파일(폴더째도)에서 이 기기 안에서 글을 꺼낸다
  * 2. AI가 글에 적힌 경험만 카드 초안으로 만든다. 카드마다 확인하고 고친 뒤 고른 것만 저장한다
  * 3. 회사, 문항, 답은 프로필에 보관해서 공고에 맞춰 고치기의 "다른 회사에 쓴 답"에서 다시 찾는다
  */
@@ -34,37 +52,81 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
   const j = useJourney();
   const { busy, error, run, cancel } = useBusy();
   const [text, setText] = useState('');
-  const [reading, setReading] = useState(false);
+  const [reading, setReading] = useState<{ at: number; of: number } | null>(null);
   const [fileNote, setFileNote] = useState('');
+  const [fileLines, setFileLines] = useState<FileLine[]>([]);
+  const [dragging, setDragging] = useState(false);
+  const [sending, setSending] = useState<{ at: number; of: number } | null>(null);
+  const [partNote, setPartNote] = useState('');
+  const readNames = useRef(new Set<string>());
+  const [touch] = useState(isTouchDevice);
+  const [folderOk] = useState(canPickFolder);
   const [cards, setCards] = useState<CardRow[] | null>(null);
   const [letters, setLetters] = useState<LetterRow[]>([]);
   const goal = goalId ? j.goals.find((g) => g.id === goalId) : undefined;
   const back = goal ? { href: `#/goal/${goal.id}/tailor`, label: goal.company } : { href: '#/me/cards', label: '경험 카드' };
 
-  const addFiles = async (files: FileList | null) => {
-    if (!files?.length) return;
-    setReading(true);
-    setFileNote('');
+  /** 파일을 이 기기에서 읽어 글 뒤에 붙인다. 파일마다 이름을 머리줄로 달아 AI가 회사별로 나누기 쉽게 한다 */
+  const addFiles = async (picked: File[]) => {
+    const all = picked.filter((f) => isLetterFile(f.webkitRelativePath || f.name) || /\.doc$/i.test(f.name));
+    if (!all.length) {
+      if (picked.length) setFileNote('읽을 수 있는 파일이 없어요. 한글, 워드, PDF 파일을 넣어 주세요.');
+      return;
+    }
+    const fresh = all.filter((f) => !readNames.current.has(`${f.name}:${f.size}`)).sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+    const files = fresh.slice(0, MAX_LETTER_FILES);
     const notes: string[] = [];
+    if (fresh.length < all.length) notes.push(`이미 넣은 파일 ${all.length - fresh.length}개는 건너뛰었어요.`);
+    if (fresh.length > files.length) notes.push(`한 번에 ${MAX_LETTER_FILES}개까지 읽어요. 나머지 ${fresh.length - files.length}개는 한 번 더 넣어 주세요.`);
+    const lines: FileLine[] = [];
     let added = '';
-    for (const file of Array.from(files).slice(0, 10)) {
-      try {
-        const r = await extractText(file);
-        if (!r.text) notes.push(`${file.name}에서 글자를 읽지 못했어요. 사진으로 된 PDF라면 내용을 복사해 붙여 넣어 주세요.`);
-        else added += `\n\n${r.text}`;
-        if (r.note) notes.push(r.note);
-      } catch (e) {
-        notes.push(`${file.name}: ${(e as Error).message}`);
+    setFileNote('');
+    for (let i = 0; i < files.length; i++) {
+      setReading({ at: i + 1, of: files.length });
+      const r = await readLetterFile(files[i]);
+      if ('fail' in r) {
+        lines.push({ name: r.name, fail: r.fail });
+        continue;
       }
+      readNames.current.add(`${files[i].name}:${files[i].size}`);
+      lines.push({ name: r.name });
+      added += `\n\n${fileHeading(r.name)}\n${r.text}`;
+      if (r.note) notes.push(`${r.name}: ${r.note}`);
     }
     if (added) setText((t) => `${t.trim()}${added}`.trim());
+    setFileLines((prev) => [...prev, ...lines]);
     setFileNote(notes.join(' '));
-    setReading(false);
+    setReading(null);
   };
+
+  const onDrop = (e: DragEvent) => {
+    e.preventDefault();
+    setDragging(false);
+    if (reading) return;
+    void filesFromDrop(e.dataTransfer).then(addFiles);
+  };
+
+  const parts = splitForImport(text, MAX_CHARS);
+  const sendParts = parts.slice(0, MAX_PARTS);
 
   const extract = () =>
     run(async (signal) => {
-      const r = await api.letterImport({ provider: settings.provider, text: text.trim(), cards: j.cards.map(cardLine) }, signal);
+      setPartNote('');
+      const done: { cards: ImportedCardDraft[]; letters: ImportedLetterDraft[] }[] = [];
+      try {
+        for (let i = 0; i < sendParts.length; i++) {
+          setSending(sendParts.length > 1 ? { at: i + 1, of: sendParts.length } : null);
+          done.push(await api.letterImport({ provider: settings.provider, text: sendParts[i], cards: j.cards.map(cardLine) }, signal));
+        }
+      } catch (e) {
+        // 앞 조각은 받았는데 뒤에서 멈췄으면, 받은 것까지는 보여 준다
+        if (!done.length || signal.aborted) throw e;
+        setPartNote(`${sendParts.length}번 중 ${done.length}번째까지만 받았어요. 나머지는 다시 넣기로 한 번 더 보내 주세요.`);
+      } finally {
+        setSending(null);
+      }
+      if (parts.length > sendParts.length) setPartNote((n) => n || `글이 길어서 앞 ${(MAX_CHARS * MAX_PARTS).toLocaleString()}자 정도만 보냈어요. 나머지는 저장한 뒤 다시 넣어 주세요.`);
+      const r = mergeParts(done);
       setCards(r.cards.map((c, i) => ({ ...c, key: `c${i}`, on: !c.sameAs })));
       setLetters(r.letters.map((l, i) => ({ ...l, key: `l${i}`, on: true })));
     });
@@ -109,37 +171,84 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
         <div className="cover-letter">
           <section className="fr-step">
             <h2>1. 자소서 넣기</h2>
-            <p className="small muted">회사와 문항이 섞여 있어도 괜찮아요. 사람인이나 잡코리아에 낸 자소서는 지원 내역에서 복사하고, 한글 파일은 열어서 글을 복사해 주세요.</p>
-            <textarea
-              rows={14}
-              value={text}
-              maxLength={MAX_CHARS}
-              placeholder={'예)\n토끼전자 지원 동기\n저는 카페에서 일하며...\n\n거북상사 성장 과정\n어릴 때부터...'}
-              onChange={(e) => setText(e.target.value)}
-              aria-label="예전에 쓴 자소서"
-            />
+            <p className="small muted">회사와 문항이 섞여 있어도 괜찮아요. 한글, 워드, PDF 파일은 여러 개를 한 번에 고르거나 폴더째 끌어다 놓으면 돼요. 사람인이나 잡코리아에 낸 자소서는 지원 내역에서 복사해 주세요.</p>
+            {touch && (
+              <p className="small li-laptop">
+                <Laptop size={16} aria-hidden /> 자소서가 노트북에 있다면 노트북에서 열어 보세요. 한글 파일을 폴더째 한 번에 넣을 수 있어요.
+              </p>
+            )}
+            <div
+              className={`li-drop ${dragging ? 'on' : ''}`}
+              onDragOver={(e) => {
+                if (!Array.from(e.dataTransfer.types).includes('Files')) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+                setDragging(true);
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setDragging(false);
+              }}
+              onDrop={onDrop}
+            >
+              <textarea
+                rows={14}
+                value={text}
+                maxLength={MAX_CHARS * MAX_PARTS}
+                placeholder={'예)\n토끼전자 지원 동기\n저는 카페에서 일하며...\n\n거북상사 성장 과정\n어릴 때부터...'}
+                onChange={(e) => setText(e.target.value)}
+                aria-label="예전에 쓴 자소서"
+              />
+              {dragging && (
+                <div className="li-drop-hint" aria-hidden>
+                  <FolderOpen size={28} />
+                  <strong>여기에 놓으면 바로 읽어요</strong>
+                </div>
+              )}
+            </div>
             <div className="row li-tools">
               <label className="btn btn--ghost btn--sm">
-                <FileText size={15} /> {reading ? '읽고 있어요' : 'PDF에서 가져오기'}
-                <input type="file" accept=".pdf,.txt,.md" multiple hidden disabled={reading} onChange={(e) => void addFiles(e.currentTarget.files).then(() => (e.target.value = ''))} />
+                <FileText size={15} /> {reading ? `읽고 있어요 (${reading.at}/${reading.of})` : '파일 고르기'}
+                <input type="file" accept={LETTER_ACCEPT} multiple hidden disabled={!!reading} onChange={(e) => void addFiles(Array.from(e.currentTarget.files ?? [])).then(() => (e.target.value = ''))} />
               </label>
+              {folderOk && !touch && (
+                <label className="btn btn--ghost btn--sm">
+                  <FolderOpen size={15} /> 폴더 고르기
+                  <input
+                    type="file"
+                    multiple
+                    hidden
+                    disabled={!!reading}
+                    {...({ webkitdirectory: '' } as Record<string, string>)}
+                    onChange={(e) => void addFiles(Array.from(e.currentTarget.files ?? [])).then(() => (e.target.value = ''))}
+                  />
+                </label>
+              )}
               {j.profile.resumeText.trim() && !text.includes(j.profile.resumeText.trim().slice(0, 40)) && (
                 <button className="btn btn--ghost btn--sm" onClick={() => setText((t) => `${t.trim()}\n\n${j.profile.resumeText.trim()}`.trim())}>
                   내 서류에 넣어 둔 글 가져오기
                 </button>
               )}
               <span className="small muted">
-                {text.length.toLocaleString()}자{text.length > MAX_CHARS * 0.9 ? `, ${MAX_CHARS.toLocaleString()}자까지 넣을 수 있어요` : ''}
+                {text.length.toLocaleString()}자
+                {parts.length > MAX_PARTS
+                  ? `, 앞 ${(MAX_CHARS * MAX_PARTS).toLocaleString()}자 정도까지 보낼 수 있어요`
+                  : parts.length > 1
+                    ? `, 길어서 ${parts.length}번에 나눠 보내요`
+                    : ''}
               </span>
             </div>
+            {fileLines.length > 0 && <FileSummary lines={fileLines} />}
             {fileNote && <p className="small muted">{fileNote}</p>}
-            <p className="small muted">파일은 이 기기에서만 읽어요. 경험을 찾을 때만 글을 AI에 보내요.</p>
+            <p className="small muted">파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 경험을 찾을 때만 글을 AI에 보내요.</p>
           </section>
           {error && <div className="alert">{error}</div>}
           {busy ? (
-            <InlineWaiting text="자소서를 회사와 문항별로 나누고 경험을 찾고 있어요. 1~2분쯤 걸려요." onCancel={() => cancel()} />
+            <InlineWaiting
+              text={sending ? `글이 길어서 나눠 보내고 있어요 (${sending.at}/${sending.of}). 한 번에 1~2분쯤 걸려요.` : '자소서를 회사와 문항별로 나누고 경험을 찾고 있어요. 1~2분쯤 걸려요.'}
+              onCancel={() => cancel()}
+            />
           ) : (
-            <button className="btn btn--primary" disabled={text.trim().length < 50 || reading} onClick={extract}>
+            <button className="btn btn--primary" disabled={text.trim().length < 50 || !!reading} onClick={extract}>
               <Sparkles size={16} /> 경험 카드 뽑기
             </button>
           )}
@@ -148,6 +257,7 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
         <div className="cover-letter">
           <section className="fr-step">
             <h2>2. 경험 카드 확인하기</h2>
+            {partNote && <p className="small li-dropped">{partNote}</p>}
             {cards.length === 0 ? (
               <p className="small">글에서 카드로 만들 만한 경험을 찾지 못했어요. 다짐이나 성격 이야기보다 실제로 한 일이 적힌 글을 넣어 주세요.</p>
             ) : (
@@ -234,12 +344,36 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
               onClick={() => {
                 setCards(null);
                 setLetters([]);
+                setPartNote('');
               }}
             >
               <RotateCcw size={15} /> 다시 넣기
             </button>
           </div>
         </div>
+      )}
+    </div>
+  );
+}
+
+/** 읽은 파일과 못 읽은 파일 */
+function FileSummary({ lines }: { lines: FileLine[] }) {
+  const failed = lines.filter((l) => l.fail);
+  const ok = lines.length - failed.length;
+  return (
+    <div className="li-files" role="status">
+      <p className="small">
+        {ok > 0 ? `파일 ${ok}개를 읽었어요.` : '아직 읽은 파일이 없어요.'}
+        {failed.length > 0 && ` ${failed.length}개는 글을 꺼내지 못했어요.`}
+      </p>
+      {failed.length > 0 && (
+        <ul className="small">
+          {failed.map((l, i) => (
+            <li key={`${l.name}${i}`}>
+              <strong>{l.name}</strong> {l.fail}
+            </li>
+          ))}
+        </ul>
       )}
     </div>
   );
