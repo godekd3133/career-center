@@ -119,8 +119,11 @@ export class AnswerRecorder {
   /** levels와 같은 간격. 목소리 감지 결과(모델이 준비되기 전은 null) */
   private voiced: (boolean | null)[] = [];
   private pitches: (number | null)[] = [];
+  /** 받아쓰기 언어. 영어로 답하기 연습이면 'en' (start 전에 정한다) */
+  language: 'ko' | 'en' = 'ko';
 
-  constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void) {}
+  /** onInterrupt: 전화나 다른 앱이 마이크를 가져가 녹음이 끊기면 부른다 */
+  constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void, private onInterrupt?: () => void) {}
 
   /** 실패하면 켠 것을 모두 끄고 다시 던진다. 오류 문구는 micErrorMessage로 만든다 */
   async start(): Promise<void> {
@@ -137,6 +140,7 @@ export class AnswerRecorder {
     this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
     // 권한을 묻는 동안 화면을 떠났으면 여기서 멈춘다
     if (this.stopped) throw named('AbortError', '녹음을 멈췄어요.');
+    this.stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => !this.stopped && this.onInterrupt?.()));
     // 받아쓰기 모델로 보낼 녹음 (분석 후 바로 버린다)
     if (typeof MediaRecorder !== 'undefined') {
       const mime = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'].find((m) => MediaRecorder.isTypeSupported(m));
@@ -148,6 +152,10 @@ export class AnswerRecorder {
     // iOS Safari는 사용자 동작 밖에서 만든 AudioContext를 멈춘 채로 시작할 수 있다
     await this.audioCtx.resume().catch(() => undefined);
     if (this.stopped) throw named('AbortError', '녹음을 멈췄어요.');
+    // iOS는 전화가 오면 오디오를 'interrupted'로 바꾼다
+    this.audioCtx.addEventListener('statechange', () => {
+      if (!this.stopped && (this.audioCtx?.state as string) === 'interrupted') this.onInterrupt?.();
+    });
     const src = this.audioCtx.createMediaStreamSource(this.stream);
     const analyser = this.audioCtx.createAnalyser();
     // 낮은 목소리(70Hz)도 두 번 이상 떨림이 들어오게 2048칸(48kHz에서 약 43ms)으로 잡는다
@@ -193,7 +201,7 @@ export class AnswerRecorder {
     const Ctor = getRecognitionCtor();
     if (Ctor) {
       const rec = new Ctor();
-      rec.lang = 'ko-KR';
+      rec.lang = this.language === 'en' ? 'en-US' : 'ko-KR';
       rec.continuous = true;
       rec.interimResults = true;
       rec.onresult = (e) => this.handleResult(e);

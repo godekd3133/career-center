@@ -31,12 +31,17 @@ import type {
 } from '@cc/core';
 import type { PtTopic } from '@cc/core';
 import type { ToughQuestions } from '@cc/core';
+import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
+import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 import type { CompanyReport } from './company.ts';
 
 
 /** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
 export const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
+
+/** 성과 숫자 털기 요청 */
+export type NumberDrillArgs = { provider: ProviderId; line: string; context: string; company: string; role: string; turns: NumberTurn[] };
 
 const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
 
@@ -141,7 +146,20 @@ export const api = {
     post<CompanyInsight>('/api/research', { provider, target, profileDigest, company }, signal, LONG_TIMEOUT_MS),
   questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = []) =>
     post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps }, signal),
-  discovery: (args: { provider: ProviderId; messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string }, signal?: AbortSignal) =>
+  discovery: (
+    args: {
+      provider: ProviderId;
+      messages: { role: 'coach' | 'user'; text: string }[];
+      profileDigest: string;
+      existingTitles: string[];
+      goalHint: string;
+      /** 이력서, 포트폴리오, 예전 자소서 원문 */
+      sources?: string;
+      /** 경험 카드 (이 대화에서 만든 카드는 thisChat) */
+      cards?: { id: string; title: string; org: string; period: string; situation: string; action: string; result: string; role: string; thisChat: boolean }[];
+    },
+    signal?: AbortSignal,
+  ) =>
     post<DiscoveryTurn>('/api/discovery', args, signal),
   roadmap: (args: { provider: ProviderId; goal: { company: string; role: string; postingText: string }; insight: CompanyInsight; cards: { title: string; summary: string }[]; weaknesses: string[] }, signal?: AbortSignal) =>
     post<RoadmapPlan>('/api/roadmap', args, signal, LONG_TIMEOUT_MS),
@@ -149,6 +167,9 @@ export const api = {
     post<{ items: { question: string; why: string }[] }>('/api/reverse-questions', args, signal),
   answerVersion: (args: { provider: ProviderId; company: string; role: string; kind: string; seconds: number; question: string; insight: CompanyInsight; profileDigest: string; styleSample: string }, signal?: AbortSignal) =>
     post<{ text: string; keywords: string[]; usedCards: string[] }>('/api/answer-version', args, signal),
+  /** 영어 자기소개 초안. unsure는 바탕 글에 없는 숫자 (사용자가 확인한다) */
+  answerVersionEn: (args: { provider: ProviderId; company: string; role: string; seconds: number; question: string; koreanVersion: string; profileDigest: string }, signal?: AbortSignal) =>
+    post<{ text: string; keywords: string[]; usedCards: string[]; unsure: string[]; tooLong: boolean }>('/api/answer-version/en', args, signal),
   docFollowUps: (args: { provider: ProviderId; company: string; role: string; docText: string }, signal?: AbortSignal) =>
     post<{ items: { sentence: string; question: string; prepare: string }[]; readiness?: { complete: boolean; note: string; missing: string[] } }>('/api/doc-followups', args, signal),
   /** 붙여 넣은 양식 글이나 양식 사진(data URL)에서 문항과 글자 수를 나눈다 */
@@ -204,6 +225,10 @@ export const api = {
   ptQna: (args: { provider: ProviderId; target: InterviewTarget; topic: PtTopic; transcript: string; count?: number }, signal?: AbortSignal) => post<{ questions: string[] }>('/api/pt/qna', args, signal),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
+  /** 성과 숫자 털기: 이력서 한 줄을 파고드는 다음 질문 */
+  numberNext: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillNext>('/api/number-drill/next', args, signal),
+  /** 성과 숫자 털기: 답을 모아 다시 쓴 한 줄 (사용자가 말한 숫자만) */
+  numberWrap: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillWrap>('/api/number-drill/wrap', args, signal),
   /** 내 이력에서 나올 곤란한 질문 (공백기, 계약 만료, 짧은 근무 등) */
   toughQuestions: (args: { provider: ProviderId; digest: string; company: string; role: string; postingText: string; today: string }, signal?: AbortSignal) =>
     post<ToughQuestions>('/api/tough-questions', args, signal, LONG_TIMEOUT_MS),
@@ -212,4 +237,11 @@ export const api = {
   /** 지원 돌아보기 리포트. real은 실제 전형에서 있었던 말(복기 질문, 메모) */
   retroReport: (args: { provider: ProviderId; outcome: RetroOutcome; digest: string; company: string; role: string; answers: RetroAnswer[]; real: string[] }, signal?: AbortSignal) =>
     post<RetroReport>('/api/retro/report', args, signal, LONG_TIMEOUT_MS),
+  /** 영업 롤플레이: 고객과 파는 것, 숨은 사정. 지원한 회사가 없으면 기본 상황 */
+  roleplaySetup: (args: { provider: ProviderId; context: RoleplayContext | null; avoid?: string[] }, signal?: AbortSignal) => post<RoleplaySetup>('/api/roleplay/setup', args, signal),
+  /** 영업 롤플레이: 내 말을 듣고 고객이 하는 말 */
+  roleplayTurn: (args: { provider: ProviderId; setup: RoleplaySetup; history: RoleplayLine[]; last: boolean; revealed: boolean }, signal?: AbortSignal) => post<RoleplayTurn>('/api/roleplay/turn', args, signal),
+  /** 영업 롤플레이 결과 */
+  roleplayReview: (args: { provider: ProviderId; setup: RoleplaySetup; history: RoleplayLine[]; revealed: boolean; elapsedSec: number; longTurns: number }, signal?: AbortSignal) =>
+    post<RoleplayReview>('/api/roleplay/review', args, signal, LONG_TIMEOUT_MS),
 };

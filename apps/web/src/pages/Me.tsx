@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, ExternalLink, FileText, Lock, MessagesSquare, Mic } from 'lucide-react';
+import { ArrowLeft, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
-import { aptitudeDrillHref, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { aptitudeDrillHref, cardHasFigure, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -9,6 +9,7 @@ import { StatBars } from '../components/StatBars.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
+import '../numbers.css';
 
 export function MePage() {
   const j = useJourney();
@@ -224,6 +225,11 @@ export function CardsPage() {
             <button className={`resume-toggle ${inResume(j.profile, 'experience', c.id) ? 'on' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'experience', c.id))}>
               {inResume(j.profile, 'experience', c.id) ? '이력서에 들어갔어요' : '이력서에 넣기'}
             </button>
+            {cardHasFigure(c) && (
+              <a className="link-btn small numbers-card-link" href={`#/practice/numbers/card/${c.id}`}>
+                <TrendingUp size={14} /> 이 숫자 파고들기
+              </a>
+            )}
             {c.traits && c.traits.length > 0 && (
               <div className="chips">
                 {c.traits.map((t) => (

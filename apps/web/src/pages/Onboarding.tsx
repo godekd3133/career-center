@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
-import { applyOnboardingAnswer, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
+import { applyOnboardingAnswer, broadRoleFamily, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
@@ -136,7 +136,9 @@ function RolePicker({ profile, setProfile, onPicked }: { profile: Profile; setPr
   const set = (next: string[]) => setProfile({ ...profile, desiredRoles: next, updatedAt: new Date().toISOString() });
   const toggle = (r: string) => set(roles.includes(r) ? roles.filter((x) => x !== r) : [...roles, r]);
   const fam = ROLE_FAMILIES.find((f) => f.id === open);
-  const custom = roles.filter((r) => !ROLE_FAMILIES.some((f) => f.roles.includes(r)));
+  const custom = roles.filter((r) => !ROLE_FAMILIES.some((f) => f.roles.includes(r) || f.legacy?.includes(r)));
+  // 예전 넓은 이름(게임 개발)을 골라 둔 사람은 그대로 두고 세부 직무를 고르라고 권한다
+  const broad = broadRoleFamily(roles);
   const add = () => {
     const parts = draft.split(',').map((x) => x.trim()).filter(Boolean);
     if (parts.length) set([...new Set([...roles, ...parts])]);
@@ -146,7 +148,7 @@ function RolePicker({ profile, setProfile, onPicked }: { profile: Profile; setPr
     <div className="role-picker">
       <div className="chips families">
         {ROLE_FAMILIES.map((f) => {
-          const n = f.roles.filter((r) => roles.includes(r)).length;
+          const n = [...f.roles, ...(f.legacy ?? [])].filter((r) => roles.includes(r)).length;
           return (
             <button key={f.id} className={`chip ${open === f.id ? 'selected' : ''} ${n ? 'has-pick' : ''}`} onClick={() => setOpen(open === f.id ? '' : f.id)} aria-expanded={open === f.id}>
               {f.label}
@@ -157,9 +159,11 @@ function RolePicker({ profile, setProfile, onPicked }: { profile: Profile; setPr
       </div>
       {fam && (
         <div className="role-sub">
-          <p className="muted small">{fam.label}에서 하고 싶은 일을 골라 주세요.</p>
+          <p className="muted small">
+            {broad?.family.id === fam.id ? `예전에 고른 ${broad.role}도 그대로 두었어요. 세부 직무를 고르면 더 맞는 공고를 찾아 드려요.` : `${fam.label}에서 하고 싶은 일을 골라 주세요.`}
+          </p>
           <div className="chips">
-            {fam.roles.map((r) => (
+            {[...(fam.legacy ?? []).filter((r) => roles.includes(r)), ...fam.roles].map((r) => (
               <button key={r} className={`chip ${roles.includes(r) ? 'selected' : ''}`} onClick={() => toggle(r)}>
                 {r}
               </button>

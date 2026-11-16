@@ -138,12 +138,23 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
 
       {fix ? (
         <ReportSection tone="sun" eyebrow="이것 하나만 고쳐 봐요" title={fix.problem}>
+          {fix.why && <p className="fix-why">{fix.why}</p>}
           {fix.quote && (
             <blockquote className="fix-quote">
               <Quote size={16} aria-hidden />
               <span>{fix.quote}</span>
               {fix.n > 0 && <em className="muted small">{fix.n}번 질문에서 이렇게 말했어요</em>}
             </blockquote>
+          )}
+          {/* 같은 약점이 되풀이된 다른 답. 한 번의 실수가 아니라 버릇이라는 걸 보여 준다 */}
+          {(fix.repeats?.length ?? 0) > 0 && (
+            <ul className="fix-repeats small">
+              {fix.repeats!.map((r) => (
+                <li key={r.n}>
+                  <b>{r.n}번 질문</b> {r.quote}
+                </li>
+              ))}
+            </ul>
           )}
           {fix.rewrite && (
             <p className="fix-rewrite">

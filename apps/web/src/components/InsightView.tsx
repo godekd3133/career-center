@@ -1,4 +1,5 @@
-import { cleanCompanySummary, newsWhen, pastQuestionNote, type CompanyInsight } from '@cc/core';
+import type { ReactNode } from 'react';
+import { BUSINESS_FACT_LABEL, cleanCompanySummary, newsWhen, pastQuestionNote, type CompanyInsight } from '@cc/core';
 
 /** 지원 동기에 꺼낼 만한 최근 소식. 확인한 페이지가 있는 것만 서버가 남긴다 */
 export function RecentNewsList({ news }: { news: CompanyInsight['recentNews'] }) {
@@ -24,6 +25,81 @@ export function RecentNewsList({ news }: { news: CompanyInsight['recentNews'] })
   );
 }
 
+const Linked = ({ url, children }: { url: string | null; children: ReactNode }) =>
+  url ? (
+    <a href={url} target="_blank" rel="noreferrer">
+      {children}
+    </a>
+  ) : (
+    <>{children}</>
+  );
+
+/** 대표 제품군과 최근 신제품. "우리 제품 중 개선하고 싶은 것" 같은 질문에 꺼낼 거리 */
+export function ProductList({ products, company }: { products: CompanyInsight['products']; company: string }) {
+  if (!products?.length) return null;
+  const main = products.filter((p) => !p.isNew);
+  const fresh = products.filter((p) => p.isNew);
+  return (
+    <>
+      <h3>{company} 제품, 이 정도는 알고 가요</h3>
+      {main.length > 0 && (
+        <ul className="list small">
+          {main.map((p) => (
+            <li key={p.name}>
+              <strong>
+                <Linked url={p.url}>{p.name}</Linked>
+              </strong>
+              {p.note && <span className="muted"> {p.note}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {fresh.length > 0 && (
+        <ul className="list small">
+          {fresh.map((p) => (
+            <li key={p.name}>
+              <span className="badge badge--rec">새로 나왔어요</span>{' '}
+              <strong>
+                <Linked url={p.url}>{p.name}</Linked>
+              </strong>
+              {p.note && <span className="muted"> {p.note}</span>}
+              {newsWhen(p.when) && <span className="muted"> {newsWhen(p.when)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+/** 임원면접에서 묻는 사업 이야기: 돈을 버는 구조, 수익원, 실적, 이슈, 경쟁사. 확인한 곳을 함께 보여 준다 */
+export function BusinessFactList({ facts }: { facts: CompanyInsight['businessFacts'] }) {
+  if (!facts?.length) return null;
+  const kinds = (Object.keys(BUSINESS_FACT_LABEL) as (keyof typeof BUSINESS_FACT_LABEL)[]).filter((k) => facts.some((f) => f.kind === k));
+  return (
+    <>
+      <h3>임원면접에서 물을 사업 이야기</h3>
+      <ul className="list small">
+        {kinds.map((k) => (
+          <li key={k}>
+            <strong>{BUSINESS_FACT_LABEL[k]}</strong>
+            {facts
+              .filter((f) => f.kind === k)
+              .map((f) => (
+                <div key={f.text}>
+                  {f.text}{' '}
+                  <span className="muted">
+                    <Linked url={f.url}>{f.source}</Linked>
+                  </span>
+                </div>
+              ))}
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /**
  * 회사 조사 결과. 근거가 확인된 항목에만 "OO 맞춤"을 붙이고,
  * 확인 여부나 정보의 한계 같은 내부 판단은 화면에 드러내지 않는다.
@@ -34,6 +110,8 @@ export function InsightView({ insight, company, compact = false }: { insight: Co
     <div className="insight">
       {cleanCompanySummary(insight.companySummary) && <p>{cleanCompanySummary(insight.companySummary)}</p>}
       <RecentNewsList news={insight.recentNews} />
+      <ProductList products={insight.products} company={company} />
+      {!compact && <BusinessFactList facts={insight.businessFacts} />}
       <h3>이번 면접에서 보여줄 모습</h3>
       <ul className="traits">
         {insight.talentTraits.map((t) => (

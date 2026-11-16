@@ -27,6 +27,8 @@ export interface WidgetSummary {
   stageName: string;
   /** 오늘의 추천 공고. 새로 올라온 공고를 먼저, 그 안에서는 잘 맞는 순서로 */
   jobs: WidgetJob[];
+  /** 티 안 나게 알리기. 위젯이 공고 자리에 중립 문구를 보인다 */
+  discreet?: boolean;
 }
 
 export interface WidgetJob {
@@ -114,6 +116,14 @@ export function widgetSummary(j: ReturnType<typeof useJourney>, inbox: InboxItem
   };
 }
 
+/**
+ * 티 안 나게 알리기를 켜면 위젯에서도 회사 이름, 면접 D-day, 공고를 뺀다 (잠금 화면과 홈 화면에 뜨니까).
+ * 햄스터와 레벨은 그대로, 오늘 할 일은 눌러서 여는 화면만 남긴다
+ */
+export function discreetSummary(s: WidgetSummary): WidgetSummary {
+  return { ...s, discreet: true, task: s.task ? { title: '남겨 둘 메모가 있어요', href: s.task.href } : null, interview: null, newJobs: 0, jobs: [] };
+}
+
 // 위젯에서 공고 카드를 누르면 앱은 #/jobs/<id>로 열린다. 공고 화면은 위젯에 넘겼던 공고를 여기서 찾아 바로 연다
 const WIDGET_JOBS_KEY = 'cc.widgetjobs.v1';
 function rememberWidgetJobs(jobs: JobPosting[]) {
@@ -157,7 +167,10 @@ export function useHomeWidget() {
   const [settings] = useSettings();
   const rec = useRecommended(j.profile, j.goals);
   const summary = widgetSummary(j, inbox, new Date(), rec.jobs);
-  const key = JSON.stringify({ ...summary, updatedAt: '' });
+  const discreet = !!settings.notifyDiscreet;
+  // 막힌 시간대가 바뀌어도 아침 추천 공고 알림을 다시 맞춘다
+  const quietKey = JSON.stringify([settings.quietWork, settings.quietEvening, settings.quietWeekends]);
+  const key = JSON.stringify({ ...summary, updatedAt: '', discreet, quietKey });
   const jobsOn = settings.jobAlerts !== false;
   useEffect(() => {
     if (!bridge()) return;
@@ -167,7 +180,7 @@ export function useHomeWidget() {
     const ids = new Set(summary.jobs.map((w) => w.id));
     const full = [...(rec.jobs ?? []), ...inbox.flatMap((i) => (i.job ? [i.job] : []))].filter((x) => ids.has(x.id) && ids.delete(x.id));
     rememberWidgetJobs(full);
-    void pushWidget(summary);
+    void pushWidget(discreet ? discreetSummary(summary) : summary);
   }, [key, jobsOn]);
   useEffect(() => {
     const b = bridge();

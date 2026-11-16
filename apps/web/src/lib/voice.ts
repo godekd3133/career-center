@@ -38,17 +38,25 @@ function bestKoreanVoice(): SpeechSynthesisVoice | undefined {
   return voices.sort((a, b) => score(b) - score(a))[0];
 }
 
-function speakBrowser(text: string, voice = 0): Promise<void> {
+/** 브라우저 음성 중 가장 자연스러운 영어 목소리 (영어로 답하기 연습) */
+function bestEnglishVoice(): SpeechSynthesisVoice | undefined {
+  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('en'));
+  const score = (v: SpeechSynthesisVoice) => (/premium|enhanced|neural|natural|online/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (/^en-us/i.test(v.lang) ? 2 : 0) + (/samantha|alex|ava|allison|aria|jenny/i.test(v.name) ? 1 : 0);
+  return voices.sort((a, b) => score(b) - score(a))[0];
+}
+
+function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window)) return resolve();
     window.speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    u.lang = 'ko-KR';
+    const en = lang === 'en';
+    u.lang = en ? 'en-US' : 'ko-KR';
     // 기기 목소리가 하나뿐이어도 사람마다 조금씩 다르게 들리도록 높낮이를 바꾼다
     u.rate = [1, 1.06, 0.96, 1.02][voice % 4];
     u.pitch = [1, 1.25, 0.8, 1.1][voice % 4];
-    const voices = window.speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().startsWith('ko'));
-    const v = voice > 0 && voices.length > 1 ? voices[voice % voices.length] : bestKoreanVoice();
+    const voices = window.speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().startsWith(en ? 'en' : 'ko'));
+    const v = voice > 0 && voices.length > 1 ? voices[voice % voices.length] : en ? bestEnglishVoice() : bestKoreanVoice();
     if (v) u.voice = v;
     u.onend = () => resolve();
     u.onerror = () => resolve();
@@ -62,13 +70,13 @@ function speakBrowser(text: string, voice = 0): Promise<void> {
  * 구글 목소리는 만드는 데 10초 안팎 걸려서, 지금 질문에 답하는 동안 다음 질문을 준비한다.
  */
 const prefetched = new Set<string>();
-export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<void> {
-  const key = `${style}|${voice}|${text}`;
+export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
+  const key = `${style}|${voice}|${lang}|${text}`;
   if (!text || prefetched.has(key)) return;
   prefetched.add(key);
   const status = await voiceStatus();
   if (status.tts === 'browser') return;
-  fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice }) }).catch(() => prefetched.delete(key));
+  fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) }).catch(() => prefetched.delete(key));
 }
 
 /** 다대일 면접에서 질문한 면접관마다 다른 목소리 번호. 처음 나온 면접관이 0번, 꼬리질문은 앞 질문의 면접관 목소리 */
@@ -82,21 +90,22 @@ export function askerVoice(questions: { askedBy: string | null }[], index: numbe
   return 0;
 }
 
-export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0): Promise<void> {
+/** lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습) */
+export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
   stopSpeaking();
   const mine = generation;
   const stale = () => mine !== generation;
   const status = await voiceStatus();
   if (stale()) return;
-  if (status.tts === 'browser') return speakBrowser(text, voice);
+  if (status.tts === 'browser') return speakBrowser(text, voice, lang);
   let blob: Blob;
   try {
-    const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice }) });
+    const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
     if (!res.ok) throw new Error(String(res.status));
     blob = await res.blob();
   } catch {
     // 서버 음성이 실패하면 브라우저 음성으로라도 읽는다
-    if (!stale()) await speakBrowser(text, voice);
+    if (!stale()) await speakBrowser(text, voice, lang);
     return;
   }
   if (stale()) return;
@@ -141,13 +150,15 @@ export interface ServerTranscript {
  * 녹음 파일을 서버 받아쓰기 모델로 보낸다. 단어 시간 정보가 있으면 단어 사이 간격으로 끊김을 다시 잰다.
  * 받아쓰기 모델이 없거나 실패하면 null (브라우저 결과를 그대로 쓴다).
  */
-export async function transcribeAnswer(audio: Blob | null): Promise<ServerTranscript | null> {
+export async function transcribeAnswer(audio: Blob | null, lang: 'ko' | 'en' = 'ko'): Promise<ServerTranscript | null> {
   if (!audio || audio.size < 1000) return null;
   const status = await voiceStatus();
   if (status.stt === 'browser') return null;
+  // 서버 안 받아쓰기 모델은 한국어만 알아서, 영어 답은 기기 받아쓰기(en-US) 결과를 쓴다
+  if (lang === 'en' && status.stt === 'local') return null;
   try {
     const body = status.stt === 'local' ? await toWav16k(audio) : audio;
-    const res = await fetch('/api/voice/stt', { method: 'POST', headers: { 'content-type': body.type || 'audio/webm' }, body });
+    const res = await fetch(lang === 'en' ? '/api/voice/stt?lang=en' : '/api/voice/stt', { method: 'POST', headers: { 'content-type': body.type || 'audio/webm' }, body });
     if (!res.ok) return null;
     const data = (await res.json()) as { text: string; words: { text: string; start: number; end: number }[]; engine: string };
     const words = data.words;

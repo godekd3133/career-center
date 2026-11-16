@@ -1,0 +1,26 @@
+import { useMemo } from 'react';
+import { TrendingUp } from 'lucide-react';
+import { figureLines, openNumberChecks } from '@cc/core';
+import { useJourney } from '../lib/journey.ts';
+import { readChecks } from '../lib/numberChecks.ts';
+import '../numbers.css';
+
+/** 연습 탭, 목표 면접 연습, 경험 카드 화면에서 여는 입구 */
+export function NumberDrillEntry({ goalId }: { goalId?: string }) {
+  const j = useJourney();
+  const lines = useMemo(() => figureLines(j.profile), [j.profile.experiences, j.profile.resumeText]);
+  const open = openNumberChecks(readChecks()).length;
+  const sample = lines.find((l) => l.hasNumber) ?? lines[0];
+  return (
+    <a className="card card--link numbers-entry" href={goalId ? `#/practice/numbers/goal/${goalId}` : '#/practice/numbers'}>
+      <TrendingUp size={22} aria-hidden />
+      <span className="task-body">
+        <strong>성과 숫자 털기</strong>
+        <span className="muted small">
+          {sample ? `"${sample.text.slice(0, 40)}" 같은 줄을 면접관처럼 파고들어요. 시장 대비는요? 본인이 한 건요?` : '이력서의 숫자 한 줄을 면접관처럼 파고들어요. 시장 대비는요? 본인이 한 건요?'}
+        </span>
+        {open > 0 && <span className="small numbers-open">회사에서 확인할 숫자 {open}개</span>}
+      </span>
+    </a>
+  );
+}

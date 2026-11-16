@@ -29,7 +29,7 @@ function writeSaved(slot: string, value: Saved) {
 }
 
 /**
- * 내 이력에서 나올 곤란한 질문: 공백기, 계약 만료, 짧은 근무처럼 대답하기 어려운 질문을 AI가 내 이력에서 골라 주고,
+ * 내 이력에서 나올 곤란한 질문: 공백기, 계약 만료, 이직 이유, 직함과 실제 역할, 영업 실적과 거래처, 근무 조건처럼 대답하기 어려운 질문을 AI가 내 이력에서 골라 주고,
  * 모의면접 화면으로 바로 연습한다.
  * - goal이 있으면 목표 면접 연습 단계 (그 회사 공고로 고르고, 목표 연습으로 남는다)
  * - 없으면 연습 탭 (목표 회사를 하나 고를 수 있고, 연습 기록으로만 남는다)
@@ -97,7 +97,7 @@ export function ToughQuestionsCard({ goal, makeTarget }: { goal?: Goal; makeTarg
         </span>
         <div>
           <strong className="tough-title">내 이력에서 나올 곤란한 질문</strong>
-          <p className="small muted">공백기나 계약 만료처럼 막히기 쉬운 질문을 내 이력에서 골라, 면접 전에 먼저 연습해요.</p>
+          <p className="small muted">공백기, 이직 이유, 실적이 안 좋았던 때, 지방 발령처럼 막히기 쉬운 질문을 내 이력과 지원하는 직무에서 골라, 면접 전에 먼저 연습해요.</p>
         </div>
       </div>
 

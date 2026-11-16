@@ -33,7 +33,7 @@ import { useBusy } from '../../lib/useBusy.ts';
 import { autoPrep, cancelPrep, runPrep, targetOf, usePrep } from '../../lib/goalPrep.ts';
 import { prefersTyped, setPrefersTyped } from '../../lib/answerMode.ts';
 import { AnswerModePick } from '../../components/AnswerModePick.tsx';
-import { RecentNewsList } from '../../components/InsightView.tsx';
+import { ProductList, RecentNewsList } from '../../components/InsightView.tsx';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { Compare, RetryPanel } from '../report/QuestionReport.tsx';
 import '../../rehearsal.css';
@@ -180,6 +180,7 @@ function Brief({ goal, session, onGo }: { goal: Goal; session: InterviewSession 
         <h2>{withJosa(goal.company, '은', '는')} 이런 곳이에요</h2>
         {cleanCompanySummary(insight.companySummary) && <p>{cleanCompanySummary(insight.companySummary)}</p>}
         <RecentNewsList news={insight.recentNews} />
+        <ProductList products={insight.products} company={goal.company} />
         {insight.talentTraits.length > 0 && (
           <>
             <h3>이런 사람을 찾아요</h3>

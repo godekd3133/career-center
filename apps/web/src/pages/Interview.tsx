@@ -1,5 +1,5 @@
 import { toast } from '../lib/celebrate.ts';
-import { Mic, Square, Volume2, X } from 'lucide-react';
+import { Car, Mic, Pause, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
@@ -17,6 +17,8 @@ import { RehearsalSteps } from './goal/Rehearsal.tsx';
 import { isPtFlow, isPtPresentation, panelAskers, PT_QNA_COUNT, ptPresentationQuestion, ptQnaQuestions, ptReduce, ptResume, startPt, topicFromQuestion, type PtState } from '@cc/core';
 import { PtBrief, PtNotesPeek, PtPrep, PtSteps } from '../components/PtStage.tsx';
 import { PanelIntro, PanelSeats } from '../components/PanelSeats.tsx';
+import { DRIVE_FOLLOW_UP_WAIT_MS, DRIVE_THINKING_LINE, driveMinutesLabel, drivePauseLine, driveResultSpeech, driveResumeNumber, driveResumeQuestion, driveWaitMs, findDriveCommand, fitDriveQuestions, hasAnswerContent, pauseDrive, resumeDrive, startDrive, type CommandHit, type DriveCommand, type DrivePauseReason } from '@cc/core';
+import { canKeepScreenOn, CommandListener, driveAudio, keepScreenOn, onAudioInterrupted } from '../lib/drive.ts';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
 
@@ -85,7 +87,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   });
   const [settings, setSettings] = useSettings();
   const [profile] = useProfile();
-  const [index, setIndex] = useState(() => new Set(initial.answers.map((a) => a.questionId)).size);
+  // 운전 연습은 말로 건너뛴 질문이 있을 수 있어서 아직 답하지 않은 첫 질문부터 이어 간다
+  const [index, setIndex] = useState(() => (initial.driving ? driveResumeNumber(initial) - 1 : new Set(initial.answers.map((a) => a.questionId)).size));
   const [phase, setPhase] = useState<Phase>('ready');
   const [live, setLive] = useState<RecorderUpdate | null>(null);
   const [error, setError] = useState('');
@@ -118,6 +121,14 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       finishCtrl.current?.abort();
       recorder.current?.cancel();
       stopSpeaking();
+      // 운전 연습 중에 화면을 떠나면 그 자리에서 멈춰 둔다. 다시 열면 남은 질문부터
+      commands.current?.stop();
+      const s = sessionRef.current;
+      if (s?.driving?.step === 'driving' && s.status === 'in-progress') saveSession({ ...s, driving: pauseDrive(s.driving, 'background') });
+      if (s?.driving) {
+        void keepScreenOn(false);
+        void driveAudio(false);
+      }
     };
   }, []);
 
@@ -127,9 +138,132 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setSession(next);
   };
 
-  // 핸즈프리: 말한 뒤 조용하면 자동 종료. 목소리 감지로 재면 소음에 속지 않아 더 빨리 넘긴다
+  // ───── 운전하면서: 시작 전에 정하면 화면을 보지 않고 끝까지. 말 명령, 멈춤과 이어 하기 ─────
+  const driveOn = !!session.driving;
+  const drivePaused = session.driving?.step === 'paused';
+  const drivingNow = () => sessionRef.current?.driving?.step === 'driving';
+  const drivePausedNow = () => sessionRef.current?.driving?.step === 'paused';
+  // 운전 연습은 설정과 상관없이 질문을 읽어 주고 저절로 넘어간다
+  const auto = settings.handsFree || driveOn;
+  const speakOn = settings.speakQuestions || driveOn;
+  const commands = useRef<CommandListener | null>(null);
+  const handlingCmd = useRef(false);
+  // 이어 하기는 멈춘 뒤 한참 지나 부를 수 있어서 늘 지금 그린 함수를 부른다
+  const askRef = useRef<() => Promise<void>>(async () => undefined);
+  const resumeRef = useRef<() => Promise<void>>(async () => undefined);
+  const listen = (accept: DriveCommand[], onCommand: (c: DriveCommand) => void) => {
+    commands.current?.stop();
+    commands.current = alive.current ? new CommandListener(accept, onCommand) : null;
+  };
+  const stopListening = () => {
+    commands.current?.stop();
+    commands.current = null;
+  };
+
+  const pauseDriving = (reason: DrivePauseReason) => {
+    const s = sessionRef.current;
+    if (!s?.driving || s.driving.step === 'paused' || s.status !== 'in-progress') return;
+    // 말하던 답은 버리고 이 질문부터 다시 한다
+    recorder.current?.cancel();
+    recorder.current = null;
+    setLive(null);
+    stopListening();
+    stopSpeaking();
+    commit({ ...s, driving: pauseDrive(s.driving, reason) });
+    if (phaseRef.current !== 'thinking' && phaseRef.current !== 'finishing') setPhase('ready');
+    if (reason === 'voice') {
+      // 차 안에 그대로 있으면 "이어서 해"로 다시 시작한다 (5분 지나면 마이크를 끈다)
+      void speak(drivePauseLine('voice')).then(() => {
+        if (alive.current && drivePausedNow()) listen(['resume'], () => void resumeRef.current());
+      });
+    } else void keepScreenOn(false);
+  };
+
+  const resumeDriving = async () => {
+    const s = sessionRef.current;
+    if (!s?.driving) return;
+    stopListening();
+    commit({ ...s, driving: resumeDrive(s.driving) });
+    void keepScreenOn(true);
+    void driveAudio(true);
+    // 꼬리질문을 기다리는 중에 멈췄으면 기다림이 끝나는 대로 다음 질문을 읽는다
+    if (phaseRef.current === 'thinking') return;
+    if (!sessionRef.current!.questions[indexRef.current]) return void finish();
+    await speak('이어서 할게요.');
+    await askRef.current();
+  };
+  resumeRef.current = resumeDriving;
+
+  const startDriving = async () => {
+    const s = sessionRef.current!;
+    setTextModeState(false);
+    setNotice('');
+    commit({ ...s, questions: fitDriveQuestions(s.questions, s.answers.length), driving: startDrive() });
+    void keepScreenOn(true);
+    void driveAudio(true);
+    await askRef.current();
+  };
+
+  // 말 명령: 답하는 중에 "다음 질문", "다시 질문해 줘", "잠깐 멈춰"
+  const onDriveCommand = async (c: DriveCommand, hit?: CommandHit) => {
+    if (handlingCmd.current) return;
+    handlingCmd.current = true;
+    try {
+      if (phaseRef.current === 'thinking') {
+        if (c === 'next') skipWait();
+        if (c === 'pause') pauseDriving('voice');
+        return;
+      }
+      if (c === 'pause') return pauseDriving('voice');
+      // 답을 말한 뒤 "다음 질문"이면 답으로 저장한다 (명령은 받아쓰기에서 뺀다)
+      // 꼬리질문을 기다리는 동안에도 명령을 받게 끝날 때까지 붙잡지 않는다
+      if (c === 'next' && phaseRef.current === 'recording' && hit && hasAnswerContent(hit.answer)) return void stopAnswer();
+      recorder.current?.cancel();
+      recorder.current = null;
+      setLive(null);
+      if (c === 'repeat') {
+        handlingCmd.current = false;
+        return void (await askRef.current());
+      }
+      // 답하지 않고 넘긴 질문은 답으로 치지 않는다
+      if (c === 'next') {
+        setPhase('ready');
+        setIndex((i) => i + 1);
+      }
+    } finally {
+      handlingCmd.current = false;
+    }
+  };
+
+  // 앱이 뒤로 가거나 화면이 꺼지거나 오디오가 끊기면 그 자리에서 멈춘다
   useEffect(() => {
-    if (settings.handsFree && phase === 'recording' && live && live.transcript && live.silentMs > handsFreeWaitMs(live.vad)) void stopAnswer();
+    // 앱이 갑자기 꺼져서 멈춤을 저장하지 못했으면 다시 열 때 멈춘 것으로 본다
+    const s0 = sessionRef.current;
+    if (s0?.driving?.step === 'driving' && s0.status === 'in-progress') commit({ ...s0, driving: pauseDrive(s0.driving, 'background') });
+    const onHide = () => {
+      if (document.visibilityState === 'hidden' && drivingNow()) pauseDriving('background');
+    };
+    const onPageHide = () => drivingNow() && pauseDriving('background');
+    document.addEventListener('visibilitychange', onHide);
+    window.addEventListener('pagehide', onPageHide);
+    const off = onAudioInterrupted(() => drivingNow() && pauseDriving('audio'));
+    return () => {
+      document.removeEventListener('visibilitychange', onHide);
+      window.removeEventListener('pagehide', onPageHide);
+      off();
+    };
+  }, []);
+
+  // 핸즈프리: 말한 뒤 조용하면 자동 종료. 목소리 감지로 재면 소음에 속지 않아 더 빨리 넘긴다
+  // 운전 중에는 신호나 끼어들기로 말이 끊기기 쉬워 더 넉넉히 기다리고, 말 명령을 먼저 본다
+  useEffect(() => {
+    if (phase !== 'recording' || !live) return;
+    if (drivingNow() && !handlingCmd.current) {
+      const hit = findDriveCommand(`${live.transcript} ${live.interim}`);
+      // 명령을 말하고 잠깐 조용해지면 처리한다 (말하는 중간에 끊지 않게)
+      if (hit.command && hit.command !== 'resume' && live.silentMs > (hit.onlyCommand ? 1000 : 700)) return void onDriveCommand(hit.command, hit);
+    }
+    if (auto && live.transcript && live.silentMs > (driveOn ? driveWaitMs(live.vad) : handsFreeWaitMs(live.vad))) void stopAnswer();
   }, [live?.silentMs]);
 
   const question: SessionQuestion | undefined = session.questions[index];
@@ -138,21 +272,25 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const ask = async () => {
     if (!question) return;
     setError('');
-    if (settings.speakQuestions) {
+    const driving = drivingNow();
+    if (speakOn || driving) {
       setPhase('asking');
-      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index));
-      // 읽는 동안 화면을 떠났으면 녹음을 시작하지 않는다
-      if (!alive.current) return;
+      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language);
+      // 읽는 동안 화면을 떠났거나 운전 연습을 멈췄으면 녹음을 시작하지 않는다
+      if (!alive.current || drivePausedNow()) return;
     }
-    if (!textMode && (settings.handsFree || !settings.speakQuestions)) await startAnswer();
+    if (driving || (!textMode && (auto || !speakOn))) await startAnswer();
     else setPhase('ready');
   };
+  askRef.current = ask;
 
   const startAnswer = async () => {
     if (!alive.current) return;
     setError('');
     stopSpeaking();
-    const rec = new AnswerRecorder(setLive, setError);
+    if (drivePausedNow()) return;
+    const rec = new AnswerRecorder(setLive, setError, () => drivingNow() && pauseDriving('audio'));
+    rec.language = session.target.language ?? 'ko';
     recorder.current = rec;
     try {
       await rec.start();
@@ -161,6 +299,12 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       // 마이크를 쓸 수 없으면 멈추지 않고 글로 답하도록 바꾼다
       recorder.current = null;
       if (!alive.current) return;
+      // 운전 중에는 글로 답할 수 없으니 멈추고 소리로 알린다
+      if (drivingNow()) {
+        pauseDriving('audio');
+        void speak('마이크를 켜지 못해서 연습을 멈췄어요. 차를 세운 뒤에 다시 시작해 주세요.');
+        return;
+      }
       // 이번만 글로 바꾼다. 다음 면접은 다시 말로 시작한다
       setTextModeState(true);
       setNotice(`${micErrorMessage(e)} 그동안은 글로 답하도록 바꿨어요.`);
@@ -184,7 +328,16 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     recorder.current = null;
     setPhase('thinking');
     const r = await rec.stop();
-    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, question.timeLimitSec, typed);
+    const driving = !!sessionRef.current?.driving;
+    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, question.timeLimitSec, typed, { driving, lang: session.target.language });
+    // 운전 중: 네비 안내나 말 명령만 들어왔으면 답으로 치지 않고 한 번 더 듣는다
+    if (driving && !hasAnswerContent(transcript) && !relistened.current.has(question.id)) {
+      relistened.current.add(question.id);
+      setLive(null);
+      if (drivingNow()) await startAnswer();
+      else setPhase('ready');
+      return;
+    }
     const record: AnswerRecord = {
       questionId: question.id,
       question,
@@ -233,6 +386,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   // 답을 마치면: 평가 전체는 뒤에서 돌리고, 꼬리질문만 잠깐(최대 15초) 기다린다.
   // 늦으면 꼬리질문 없이 다음 질문으로 넘어간다 (답할 때마다 1분씩 기다리지 않게)
   const waitingFor = useRef(-1);
+  const relistened = useRef(new Set<string>());
   const afterAnswer = async (record: AnswerRecord, atIndex: number) => {
     if (isPtPresentation(record.question)) return afterPresentation(record, atIndex);
     void evaluate(record, atIndex);
@@ -243,7 +397,13 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     // 전날 30분 연습은 질문 5개로 시간을 맞춰서 꼬리질문을 붙이지 않는다
     if (!isFollowUp && !s0.rehearsal && countSyllables(record.transcript) >= 10) {
       const ctrl = new AbortController();
-      const timer = window.setTimeout(() => ctrl.abort(), FOLLOW_UP_WAIT_MS);
+      // 운전 중에는 말없이 오래 기다리지 않게 짧게. 기다리는 동안 소리로 알려 주고 "다음 질문"을 듣는다
+      const driving = drivingNow();
+      const timer = window.setTimeout(() => ctrl.abort(), driving ? DRIVE_FOLLOW_UP_WAIT_MS : FOLLOW_UP_WAIT_MS);
+      if (driving)
+        void speak(DRIVE_THINKING_LINE).then(() => {
+          if (alive.current && waitingFor.current === atIndex && drivingNow()) listen(['next', 'pause'], (c) => void onDriveCommand(c));
+        });
       try {
         const upcoming = s0.questions.slice(atIndex + 1).map((q) => q.text);
         // 이 면접에서 이미 파고든 말은 다시 집지 않게
@@ -253,6 +413,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         fu = null;
       } finally {
         window.clearTimeout(timer);
+        // 기다리는 사이 멈췄으면 "이어서 해"를 듣는 중이라 끄지 않는다
+        if (driving && !drivePausedNow()) stopListening();
       }
     }
     // "기다리지 않고 다음 질문"을 눌렀으면 늦게 온 꼬리질문은 버린다
@@ -339,6 +501,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   // 녹음 중이거나 평가를 기다리는 동안은 나가기와 새로고침 전에 한 번 더 묻는다
   const phaseRef = useRef(phase);
   phaseRef.current = phase;
+  const indexRef = useRef(index);
+  indexRef.current = index;
   const isBusy = () => phaseRef.current === 'recording' || phaseRef.current === 'thinking' || phaseRef.current === 'finishing' || pendingEval.current > 0;
   useEffect(() => {
     const onUnload = (e: BeforeUnloadEvent) => {
@@ -379,6 +543,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     finishCtrl.current = ctrl;
     setPhase('finishing');
     setFinishStep('evals');
+    const driving = !!sessionRef.current?.driving;
+    stopListening();
+    if (driving) void speak('마지막 질문까지 끝났어요. 결과를 정리하고 있어요. 1분쯤 걸려요.');
     // 진행 중인 평가가 끝날 때까지 잠깐 기다린다 (최대 60초)
     for (let i = 0; i < 120 && pendingEval.current > 0 && !ctrl.signal.aborted; i++) await new Promise((r) => setTimeout(r, 500));
     const s0 = sessionRef.current!;
@@ -391,6 +558,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     let summarized = false;
     if (!ctrl.signal.aborted) {
       setFinishStep('summary');
+      // 운전 중에는 결과를 읽어 줄 때까지 너무 오래 기다리지 않게 1분에서 끊는다 (자세한 정리는 보고서에서 다시 받을 수 있다)
+      if (driving) window.setTimeout(() => ctrl.abort(), 60_000);
       try {
         const summary = await api.summary(s0.provider, s0.target, s0.insight, s0.answers, settings.coachTone, ctrl.signal);
         const done = { ...sessionRef.current!, summary, status: 'completed' as const };
@@ -405,6 +574,13 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     if (sessionRef.current!.rehearsal) commit({ ...sessionRef.current!, rehearsal: { ...sessionRef.current!.rehearsal, step: 'result' } });
     // 다른 화면으로 떠났으면 보고서로 끌고 가지 않는다
     if (!alive.current) return;
+    // 운전 중이면 점수와 고칠 점 하나만 짧게 읽어 준다. 자세한 보고서는 나중에
+    if (driving) {
+      await speak(driveResultSpeech(sessionRef.current!));
+      void keepScreenOn(false);
+      void driveAudio(false);
+      if (!alive.current) return;
+    }
     if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
     else if (ctrl.signal.aborted) toast('모의면접 끝! 수고했어요', '전체 정리는 보고서에서 다시 할 수 있어요');
     else toast('전체 정리를 하지 못했어요', '보고서에서 "전체 정리하기"를 눌러 주세요');
@@ -413,22 +589,24 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   // 지금 질문과 다음 질문의 목소리를 미리 만들어 둔다 (구글 목소리는 만드는 데 시간이 걸린다)
   useEffect(() => {
-    if (!settings.speakQuestions) return;
+    if (!speakOn) return;
     for (const k of [index, index + 1]) {
       const q = session.questions[k];
-      if (q) void prefetchSpeech(q.text, session.target.interviewerStyle, askerVoice(session.questions, k));
+      if (q) void prefetchSpeech(q.text, session.target.interviewerStyle, askerVoice(session.questions, k), session.target.language);
     }
   }, [index, session.questions.length]);
 
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
   useEffect(() => {
-    if (!settings.handsFree && settings.speakQuestions && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index));
+    if (!auto && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language);
   }, [index]);
 
   // 핸즈프리: 다음 질문 자동 진행
   useEffect(() => {
-    if (settings.handsFree && phase === 'ready' && question && index > 0) void ask();
-    if (settings.handsFree && phase === 'ready' && !question && session.answers.length) void finish();
+    // 운전 연습을 멈춘 동안은 넘어가지 않는다
+    if (drivePaused) return;
+    if (auto && phase === 'ready' && question && index > 0) void ask();
+    if (auto && phase === 'ready' && !question && (session.answers.length || driveOn)) void finish();
   }, [index, phase]);
 
   const answeredIds = new Set(session.answers.map((a) => a.questionId));
@@ -476,6 +654,23 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           <button className="btn btn--ghost btn--sm" onClick={() => finishCtrl.current?.abort()}>
             기다리지 않고 보고서 보기
           </button>
+        </div>
+      ) : drivePaused && question ? (
+        <div className="room-center drive-paused">
+          <span className="drive-icon">
+            <Car size={36} />
+          </span>
+          <h2>{driveResumeQuestion(session)}</h2>
+          <p className="muted">운전하면서 하던 연습이에요. 이어서 하면 질문을 다시 읽어 드려요.</p>
+          {session.driving?.reason === 'voice' && supported && <p className="muted small">차 안이면 "이어서 해"라고 말해도 돼요.</p>}
+          <button className="btn btn--primary btn--lg" onClick={() => void resumeDriving()}>
+            <Car size={18} /> 이어서 하기
+          </button>
+          {session.answers.length > 0 && (
+            <button className="btn btn--ghost btn--sm" onClick={finish}>
+              여기까지 하고 보고서 보기
+            </button>
+          )}
         </div>
       ) : ptScreen ? (
         <div className="room-center">{ptScreen}</div>
@@ -536,7 +731,11 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               <button className="mic mic--on" onClick={stopAnswer} aria-label="답변 끝내기">
                 <Square size={30} fill="currentColor" />
               </button>
-              <p className="muted small">답변을 마치면 눌러 주세요{settings.handsFree ? `. ${handsFreeWaitMs(!!live?.vad) / 1000}초 동안 말이 없으면 자동으로 넘어가요` : ''}</p>
+              <p className="muted small">
+                {driveOn
+                  ? `운전 모드예요. ${driveWaitMs(!!live?.vad) / 1000}초 동안 말이 없으면 다음으로 넘어가요`
+                  : `답변을 마치면 눌러 주세요${settings.handsFree ? `. ${handsFreeWaitMs(!!live?.vad) / 1000}초 동안 말이 없으면 자동으로 넘어가요` : ''}`}
+              </p>
             </>
           )}
 
@@ -571,13 +770,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </>
           )}
 
+          {phase === 'ready' && index === 0 && session.answers.length === 0 && !driveOn && !pt && (
+            <DriveStart questions={session.questions} commandsWork={supported} onStart={() => void startDriving()} />
+          )}
+
           {phase === 'ready' && !textMode && (
             <>
               <button className="mic" onClick={startAnswer} aria-label="답변 시작">
                 <Mic size={42} strokeWidth={2.4} />
               </button>
               <div className="row center">
-                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index))}>
+                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language)}>
                   <Volume2 size={16} /> 질문 다시 듣기
                 </button>
                 {index === session.answers.length && session.answers.length === 0 && settings.handsFree && (
@@ -595,18 +798,58 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       )}
 
       <div className="room-bottom">
+        {driveOn && !drivePaused && phase !== 'finishing' && question && (
+          <button className="btn btn--ghost btn--sm" onClick={() => pauseDriving('voice')}>
+            <Pause size={16} /> 잠깐 멈추기
+          </button>
+        )}
+        {!driveOn && (
+          <>
         <label className="toggle">
           <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 질문 읽어주기
         </label>
         <label className="toggle">
           <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 (자동 진행)
         </label>
+          </>
+        )}
         {session.answers.length > 0 && question && phase === 'ready' && (
           <button className="btn btn--ghost btn--sm" onClick={finish}>
             여기까지 하고 보고서 보기
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+/** 시작 화면의 "운전하면서 하기". 시작 전에 다 정해 두면 화면을 보지 않고 끝까지 간다 */
+function DriveStart({ questions, commandsWork, onStart }: { questions: SessionQuestion[]; commandsWork: boolean; onStart: () => void }) {
+  const fit = fitDriveQuestions(questions);
+  return (
+    <div className="drive-start">
+      <div className="drive-start-head">
+        <span className="drive-icon">
+          <Car size={22} />
+        </span>
+        <div>
+          <strong>운전하면서 하기</strong>
+          <span className="muted small">
+            {' '}
+            {driveMinutesLabel(fit)}, 질문 {fit.length}개
+          </span>
+        </div>
+      </div>
+      <ul className="drive-start-list small">
+        <li>질문을 읽어 드리고, 말이 멈추면 다음 질문으로 넘어가요.</li>
+        {commandsWork ? <li>"다음 질문", "다시 질문해 줘", "잠깐 멈춰", "이어서 해"로 말해서 조작해요.</li> : <li>이 기기는 말 명령을 알아듣지 못해요. 말이 멈추면 저절로 넘어가요.</li>}
+        <li>도착해서 멈추면 다음에 그 질문부터 이어서 해요.</li>
+        <li>끝나면 점수와 고칠 점 하나를 읽어 드려요. 자세한 건 나중에 보고서에서 봐요.</li>
+      </ul>
+      <p className="drive-start-note small">출발 전에 시작하고, 화면을 켜 둔 채 거치대에 두세요.{canKeepScreenOn() ? '' : ' 이 기기는 화면이 저절로 꺼질 수 있어요. 자동 잠금을 꺼 두면 끊기지 않아요.'}</p>
+      <button className="btn btn--primary" onClick={onStart}>
+        <Car size={18} /> 운전 모드로 시작
+      </button>
     </div>
   );
 }

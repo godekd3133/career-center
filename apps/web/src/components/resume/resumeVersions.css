@@ -1,0 +1,12 @@
+/* 회사마다 낸 이력서 버전 (이력서 디자인과 목표 화면) */
+.rd-versions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.rd-versions li { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.rd-versions .row { gap: 6px; flex-wrap: wrap; }
+.rd-version-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.rd-copy { display: inline-flex; flex-direction: column; gap: 6px; }
+.rd-copy-list { gap: 6px; }
+.goal-resume { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
+.goal-resume-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.goal-resume-head strong { color: var(--ink); }
+.goal-resume p { margin: 0; }
+.goal-resume .row { gap: 6px; flex-wrap: wrap; align-items: flex-start; }

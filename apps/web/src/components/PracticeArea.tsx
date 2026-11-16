@@ -12,6 +12,12 @@ import { prefetchOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
 import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { AnswerModePick } from './AnswerModePick.tsx';
 import { ToughQuestionsCard } from './ToughQuestions.tsx';
+import { NumberDrillEntry } from './NumberDrillEntry.tsx';
+import { RoleplayCard } from './RoleplayCard.tsx';
+import { DriveResumeCard } from './DriveResume.tsx';
+import { isSalesRole } from '@cc/core';
+import { ENGLISH_INTRO, englishPracticeHint, englishQuestionCount, type EnglishIntroKind } from '@cc/core';
+import { EnglishIntro } from './EnglishIntro.tsx';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
@@ -36,8 +42,13 @@ export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; 
       </div>
       {mode === 'mock' && (
         <>
+          {/* 영업 직무면 영업 롤플레이를 모의면접 위에 둔다 */}
+          {isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
+          <DriveResumeCard goalId={goal.id} />
           <MockSetup goal={goal} makeTarget={makeTarget} />
           <ToughQuestionsCard goal={goal} makeTarget={makeTarget} />
+          <NumberDrillEntry goalId={goal.id} />
+          {!isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
         </>
       )}
       {mode === 'answers' && <AnswerVersions goal={goal} update={update} makeTarget={makeTarget} />}
@@ -56,6 +67,7 @@ const FORMATS = [
   ['one', '1:1 면접'],
   ['pt', 'PT 발표'],
   ['panel', '다대일'],
+  ['exec', '임원면접'],
   ['debate', '토론'],
 ] as const;
 const STYLES = [
@@ -76,13 +88,17 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   const [count, setCount] = useState(plan.count);
   // 말로 답할지 글로 답할지 시작 전에 고른다. 면접 화면이 이 값으로 시작한다
   const [typed, setTyped] = useState(prefersTyped);
+  // 영어로 답하기: 영어 자기소개(와 지원 동기)에 영어 꼬리질문이 붙는 짧은 세트. 외국계나 영어 면접 공고면 권한다
+  const [english, setEnglish] = useState(false);
+  const [enMotivation, setEnMotivation] = useState(false);
+  const enHint = englishPracticeHint(goal);
   const { busy, error, run, cancel } = useBusy();
   // 시작만 하고 한 문항도 답하지 않은 면접은 지난 연습에 보이지 않는다
   const sessions = j.sessions.filter((s) => s.goalId === goal.id && s.answers.length > 0);
   const debate = format === 'debate';
   const asPlanned = format === plan.format && (debate || (style === plan.style && type === plan.type && count === plan.count));
   const typeLabel = type === 'mixed' ? '인성과 직무' : type === 'technical' ? '직무 위주' : '인성 위주';
-  const summary = debate ? [FORMATS.find(([k]) => k === format)![1]] : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
+  const summary = english ? ['영어로 답하기', enMotivation ? '자기소개와 지원 동기' : '자기소개', '영어 꼬리질문'] : debate ? [FORMATS.find(([k]) => k === format)![1]] : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
   // 이유는 가장 와닿는 한 줄만: 공고에서 형식을 읽었으면 그걸, 아니면 면접관을 고른 이유
   const why = plan.format !== 'one' ? plan.reasons.format : plan.reasons.style;
 
@@ -91,12 +107,15 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
     setStyle(plan.style);
     setType(plan.type);
     setCount(plan.count);
+    setEnglish(false);
   };
 
   const start = async () => {
-    if (debate) return go(`debate/${goal.id}`);
+    if (debate && !english) return go(`debate/${goal.id}`);
     await run(async (signal) => {
-      const target = makeTarget({ interviewType: type, questionCount: count, format, interviewerStyle: style });
+      const target = english
+        ? makeTarget({ interviewType: 'personality', questionCount: englishQuestionCount(enMotivation), format: 'one', interviewerStyle: style, language: 'en' })
+        : makeTarget({ interviewType: type, questionCount: count, format: format === 'debate' ? 'one' : format, interviewerStyle: style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
       // 공고 비교에서 비어 있거나 약했던 요건을 면접관처럼 파고들게 넘긴다
       const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
@@ -111,10 +130,28 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   return (
     <>
       {error && <div className="alert">{error}</div>}
+      {enHint && !english && (
+        <div className="en-hint">
+          <span className="small">{enHint.reason}</span>
+          <button className="btn btn--sm" onClick={() => setEnglish(true)}>
+            영어로 연습하기
+          </button>
+        </div>
+      )}
       <div className="mock-plan">
-        <span className="opt-label">{asPlanned ? '이렇게 연습해 볼게요' : '직접 고른 방식이에요'}</span>
+        <span className="opt-label">{asPlanned && !english ? '이렇게 연습해 볼게요' : '직접 고른 방식이에요'}</span>
         <strong className="mock-plan-title">{summary.join(', ')}</strong>
-        {asPlanned ? (
+        {english ? (
+          <>
+            <span className="small muted">면접관이 영어로 자기소개를 시키고, 내 답에서 한 마디를 집어 영어로 한 번 더 물어요. 피드백은 한국어로 드려요.</span>
+            <label className="small">
+              <input type="checkbox" checked={enMotivation} onChange={(e) => setEnMotivation(e.target.checked)} /> 지원 동기도 영어로 해 보기
+            </label>
+            <button className="link-btn small" onClick={() => setEnglish(false)}>
+              한국어로 돌아가기
+            </button>
+          </>
+        ) : asPlanned ? (
           <span className="small muted">{debate ? 'AI 지원자 세 명과 한 주제로 토론해요. 잘 듣고, 이유를 들어 말하는 모습을 봐요.' : why}</span>
         ) : (
           <button className="link-btn small" onClick={reset}>
@@ -122,10 +159,27 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           </button>
         )}
       </div>
-      {format === 'pt' && <p className="muted small">주제와 자료를 받고 {ptDefaults(goal.company).prepMin}분 준비해요. {ptDefaults(goal.company).presentMin}분 발표하면 면접관이 발표 내용으로 질문 {PT_QNA_COUNT}개를 해요.</p>}
-      {format === 'panel' && <p className="muted small">면접관 3명이 번갈아 물어요. 목소리도 사람마다 달라서 누가 묻는지 화면에서 보여 줘요.</p>}
+      {!english && format === 'pt' && <p className="muted small">주제와 자료를 받고 {ptDefaults(goal.company).prepMin}분 준비해요. {ptDefaults(goal.company).presentMin}분 발표하면 면접관이 발표 내용으로 질문 {PT_QNA_COUNT}개를 해요.</p>}
+      {!english && format === 'panel' && <p className="muted small">면접관 3명이 번갈아 물어요. 목소리도 사람마다 달라서 누가 묻는지 화면에서 보여 줘요.</p>}
+      {!english && format === 'exec' && (
+        <p className="muted small">
+          {goal.research?.businessFacts?.length ? '임원 2명이 회사 사업과 실적을 들어 3년 뒤 수익원, 가장 큰 위험 같은 걸 물어요. 답하면 숫자로 다시 파고들어요.' : '임원 2명이 회사 사업을 물어요. 회사를 다시 알아보면 실적과 수익원까지 넣어서 더 깊게 물어요.'}
+        </p>
+      )}
       {editing && (
         <div className="mock-edit">
+          <div className="opt">
+            <span className="opt-label">답하는 말</span>
+            <div className="chips">
+              <button className={`chip ${!english ? 'selected' : ''}`} onClick={() => setEnglish(false)}>
+                한국어
+              </button>
+              <button className={`chip ${english ? 'selected' : ''}`} onClick={() => setEnglish(true)}>
+                영어로
+              </button>
+            </div>
+          </div>
+          {!english && (
           <div className="opt">
             <span className="opt-label">면접 형식</span>
             <div className="chips">
@@ -136,7 +190,8 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
               ))}
             </div>
           </div>
-          {!debate && (
+          )}
+          {(!debate || english) && (
             <>
               <div className="opt">
                 <span className="opt-label">면접관</span>
@@ -148,6 +203,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
                   ))}
                 </div>
               </div>
+              {!english && (
               <div className="opt">
                 <span className="opt-label">질문</span>
                 <div className="row">
@@ -165,11 +221,12 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
                   </select>
                 </div>
               </div>
+              )}
             </>
           )}
         </div>
       )}
-      {!debate && (
+      {(!debate || english) && (
         <AnswerModePick
           typed={typed}
           onChange={(t) => {
@@ -180,7 +237,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
       )}
       <div className="row">
         <button className="btn btn--primary" onClick={start}>
-          <Mic size={18} /> {debate ? '토론 면접 시작하기' : '모의면접 시작하기'}
+          <Mic size={18} /> {english ? '영어로 답하기 시작하기' : debate ? '토론 면접 시작하기' : '모의면접 시작하기'}
         </button>
         <button className="btn btn--ghost btn--sm" onClick={() => setEditing(!editing)} aria-expanded={editing}>
           {editing ? '접기' : '직접 바꾸기'}
@@ -229,6 +286,13 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
       const r = await api.answerVersion({ provider: settings.provider, company: goal.company, role: goal.role, kind: k.label, seconds: k.seconds, question: k.question, insight: goal.research!, profileDigest: digestProfile(j.profile), styleSample }, signal);
       update({ answers: { ...answers, [kind]: { text: r.text, keywords: r.keywords, updatedAt: new Date().toISOString() } } });
     });
+  };
+
+  // 저장한 영어 자기소개로 말해 보기: 영어 면접관이 묻고, 답을 듣고 영어 꼬리질문을 붙인다
+  const practiceEn = (kind: EnglishIntroKind) => {
+    const k = ENGLISH_INTRO[kind];
+    const q: InterviewQuestion = { id: `en-${kind}`, text: k.question, category: 'intro', intent: `영어로 ${k.seconds}초 안에 내 경력을 결론부터 말하기`, traitsProbed: [], timeLimitSec: k.seconds, fromPastQuestion: false, basis: null, askedBy: null };
+    startSession(goal, makeTarget({ questionCount: 1, interviewType: 'personality', format: 'one', language: 'en' }), [q], settings.provider);
   };
 
   const practice = (kind: AnswerKind) => {
@@ -281,6 +345,7 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
           );
         })}
       </div>
+      <EnglishIntro goal={goal} update={update} onPractice={practiceEn} />
     </>
   );
 }

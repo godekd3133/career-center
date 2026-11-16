@@ -20,6 +20,7 @@ import { go } from '../lib/router.ts';
 import { Coach } from './Character.tsx';
 import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import '../stageCheck.css';
+import { rememberAppliedResume } from '../lib/resumeVersions.ts';
 
 /**
  * 앱을 열면 날짜가 지났는데 소식이 없는 목표에 하나씩 묻는다 (서류 냈는지, 서류 결과, 면접 날짜, 면접 결과).
@@ -102,6 +103,7 @@ export function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; g
   };
   const applied = () => {
     answer({ kind: 'applied', applied: true });
+    rememberAppliedResume(goal);
     toast('잘했어요', '서류 결과가 나올 즈음 다시 여쭤볼게요.');
   };
 
