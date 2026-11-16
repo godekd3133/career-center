@@ -5,7 +5,7 @@ import type { Experience, Profile } from './types.ts';
  * 내용은 사용자가 적은 것만 옮기고, AI가 새로 쓰지 않는다 (템플릿은 모양만 바꾼다).
  */
 
-export type ResumeTemplateId = 'standard' | 'simple' | 'point' | 'twocol' | 'modern' | 'timeline' | 'classic' | 'free';
+export type ResumeTemplateId = 'standard' | 'simple' | 'point' | 'twocol' | 'modern' | 'timeline' | 'classic' | 'free' | 'career';
 
 export const RESUME_TEMPLATES: { id: ResumeTemplateId; name: string; desc: string; color: boolean }[] = [
   { id: 'standard', name: '표준형', desc: '사진과 표로 정리한 한국 기업 기본 양식', color: false },
@@ -16,6 +16,7 @@ export const RESUME_TEMPLATES: { id: ResumeTemplateId; name: string; desc: strin
   { id: 'timeline', name: '타임라인', desc: '경험을 시간 순서 선으로 이어 보여 줘요', color: true },
   { id: 'classic', name: '클래식', desc: '명조체와 가운데 머리글로 단정하게', color: false },
   { id: 'free', name: '자유 구성', desc: '칸 크기와 순서를 내 마음대로', color: true },
+  { id: 'career', name: '경력기술서', desc: '프로젝트마다 기간, 역할, 한 일, 성과를 표로', color: false },
 ];
 
 export const RESUME_ACCENTS = ['#3b5bdb', '#0c8599', '#e8590c', '#7048e8', '#c2255c', '#2b2b2b'];
@@ -57,6 +58,8 @@ export interface ResumeInfo {
   education: ResumeEducation[];
   /** 섹션 순서와 켜기, 자유 구성에서 넓게 쓸지 */
   sections: { key: ResumeSectionKey; on: boolean; wide: boolean }[];
+  /** 경험마다 성과 숫자가 있는 줄을 앞으로 뺄지 */
+  leadNumbers?: boolean;
 }
 
 export function defaultResumeInfo(p: Pick<Profile, 'desiredRoles' | 'motivation'>): ResumeInfo {
@@ -82,7 +85,9 @@ export function resumeSectionOrder(info: Pick<ResumeInfo, 'sections'>): ResumeIn
   return [...known, ...rest];
 }
 
-export type ResumeEntry = { title: string; meta: string; bullets: string[]; link?: string };
+/** 경력기술서 칸. 경험 카드에서 온 항목만 있다 */
+export type ResumeEntryParts = { org: string; period: string; role: string; did: string[]; result: string[] };
+export type ResumeEntry = { title: string; meta: string; bullets: string[]; link?: string; parts?: ResumeEntryParts };
 export type ResumeBlock =
   | { key: ResumeSectionKey; title: string; wide: boolean; kind: 'text'; text: string }
   | { key: ResumeSectionKey; title: string; wide: boolean; kind: 'entries'; entries: ResumeEntry[] }
@@ -112,8 +117,43 @@ export function resumeCerts(p: Pick<Profile, 'certifications' | 'resumeDraft'>):
 
 const uniq = (xs: string[]) => [...new Set(xs.map((x) => x.trim()).filter(Boolean))];
 
-/** 템플릿이 그릴 이력서 내용. 비어 있는 섹션은 넣지 않는다 */
-export function buildResume(p: Profile, info: ResumeInfo): ResumeDoc {
+/** 성과 숫자로 보이는 말 (30%, 1.2배, 3만 명, 120건, 2주 등). "2023년" 같은 연도는 넣지 않는다 */
+const FIGURE = /\d[\d,.]*\s*(%|퍼센트|%p|배|명|건|개|원|만|억|천|시간|분|초|일|주|개월|위|점|회|곳|팀|x|X|K|M)|\d+\s*(→|->|에서)\s*\d/;
+export function hasFigure(text: string): boolean {
+  return FIGURE.test(text);
+}
+
+/** 글을 문장으로 나눈다. 줄바꿈과 마침표 뒤에서 자른다 */
+export function splitSentences(text: string): string[] {
+  return text
+    .split(/\n+|(?<=[.!?。])\s+/)
+    .map((x) => x.trim().replace(/^[-•·ㆍ*]\s*/, ''))
+    .filter(Boolean);
+}
+
+/** 성과 숫자가 있는 줄을 앞으로. 나머지 순서는 그대로 둔다 */
+export function figuresFirst(lines: string[]): string[] {
+  return [...lines.filter(hasFigure), ...lines.filter((l) => !hasFigure(l))];
+}
+
+/** 경험 카드 한 장을 이력서 항목으로. 숫자 앞으로 보기면 문장마다 나눠 숫자가 있는 문장부터 */
+export function experienceEntry(e: Experience, leadNumbers = false): ResumeEntry {
+  const clean = (x: string | undefined) => (x ?? '').trim();
+  const fields = [e.situation, e.action, e.result].map(clean).filter(Boolean);
+  const bullets = leadNumbers ? figuresFirst(fields.flatMap(splitSentences)) : fields;
+  const did = [e.situation, e.action].map(clean).filter(Boolean);
+  const result = clean(e.result) ? [clean(e.result)] : [];
+  const parts: ResumeEntryParts = leadNumbers
+    ? { org: clean(e.org), period: clean(e.period), role: clean(e.role), did: figuresFirst(did.flatMap(splitSentences)), result: figuresFirst(result.flatMap(splitSentences)) }
+    : { org: clean(e.org), period: clean(e.period), role: clean(e.role), did, result };
+  return { title: e.title.trim(), meta: [e.org, e.period].map(clean).filter(Boolean).join(', '), bullets, link: e.evidenceUrl || undefined, parts };
+}
+
+/**
+ * 템플릿이 그릴 이력서 내용. 비어 있는 섹션은 넣지 않는다.
+ * experienceIds를 주면 그 카드만 그 순서대로 넣는다 (회사마다 순서를 바꾼 버전)
+ */
+export function buildResume(p: Profile, info: ResumeInfo, opts: { experienceIds?: string[] } = {}): ResumeDoc {
   const contacts = (
     [
       ['연락처', info.phone],
@@ -125,7 +165,9 @@ export function buildResume(p: Profile, info: ResumeInfo): ResumeDoc {
   )
     .filter(([, v]) => v.trim())
     .map(([label, value]) => ({ label, value: value.trim() }));
-  const experiences = resumeExperiences(p);
+  const experiences = opts.experienceIds
+    ? opts.experienceIds.map((id) => p.experiences.find((e) => e.id === id)).filter((e): e is Experience => !!e)
+    : resumeExperiences(p);
   const blocks: ResumeBlock[] = [];
   for (const s of resumeSectionOrder(info)) {
     if (!s.on) continue;
@@ -134,7 +176,7 @@ export function buildResume(p: Profile, info: ResumeInfo): ResumeDoc {
     if (s.key === 'experience') {
       const entries = experiences
         .filter((e) => e.title.trim())
-        .map((e) => ({ title: e.title.trim(), meta: [e.org, e.period].map((x) => x.trim()).filter(Boolean).join(', '), bullets: [e.situation, e.action, e.result].map((x) => x.trim()).filter(Boolean), link: e.evidenceUrl || undefined }));
+        .map((e) => experienceEntry(e, !!info.leadNumbers));
       if (entries.length) blocks.push({ ...base, kind: 'entries', entries });
     }
     if (s.key === 'education') {

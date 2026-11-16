@@ -1,8 +1,10 @@
 import type { AnswerFeedback, CompanyInsight, FollowUpProbe, InterviewQuestion, SessionSummary } from './schemas.ts';
 import type { SpeechMetrics } from './speech.ts';
 import type { ResumeInfo } from './resume.ts';
+import type { ResumeVersion } from './resumeVersion.ts';
 import type { PastLetter } from './letterImport.ts';
 import type { PtState } from './pt.ts';
+import type { DriveState } from './driving.ts';
 
 export type ProviderId = 'claude-subscription' | 'chatgpt-subscription' | 'anthropic-api' | 'demo';
 
@@ -29,6 +31,8 @@ export interface Experience {
   traits?: string[];
   questId?: string;
   evidenceUrl?: string;
+  /** 이 일에서 맡은 역할 (경력기술서의 역할 칸) */
+  role?: string;
   createdAt?: string;
 }
 
@@ -64,6 +68,8 @@ export interface Profile {
   resumeInfo?: ResumeInfo;
   /** 예전에 다른 회사에 낸 자소서 답 (예전 자소서로 경험 카드 만들기에서 넣음). 공고에 맞춰 고치기에서 다시 찾는다 */
   pastLetters?: PastLetter[];
+  /** 회사마다 낸 이력서와 경력기술서 버전 (resumeVersion.ts) */
+  resumeVersions?: ResumeVersion[];
   updatedAt: string;
 }
 
@@ -77,8 +83,10 @@ export interface InterviewTarget {
   questionCount: number;
   /** 면접관 스타일: 다정함, 꼬리를 무는, 무표정 */
   interviewerStyle?: 'warm' | 'deep' | 'poker';
-  /** 면접 형식: 1:1, PT 발표, 다대일 */
-  format?: 'one' | 'pt' | 'panel';
+  /** 면접 형식: 1:1, PT 발표, 다대일, 임원면접(회사 사업을 묻는 다대일) */
+  format?: 'one' | 'pt' | 'panel' | 'exec';
+  /** 답하는 언어. 'en'이면 질문과 꼬리질문, 읽어 주기, 받아쓰기가 영어다 (설명과 보고서는 한국어). 없으면 한국어 */
+  language?: 'ko' | 'en';
 }
 
 export interface TimedSegment {
@@ -134,6 +142,8 @@ export interface InterviewSession {
   rehearsal?: { step: RehearsalStep; retryQuestionId?: string };
   /** PT 면접을 주제 보기, 준비, 발표, 질의응답 순서로 하는 중이면 지금 단계와 주제. 나갔다 와도 여기서 이어 간다 */
   pt?: PtState;
+  /** 차 안에서 핸즈프리로 하는 모의면접이면 지금 진행 중인지 멈췄는지. 멈췄으면 다시 열 때 남은 질문부터 이어 간다 */
+  driving?: DriveState;
 }
 
 /** 면접 전날 30분 연습의 단계: 회사와 질문 훑기, 질문 답하기, 결과 보기, 한 번 더 답하기, 끝 */

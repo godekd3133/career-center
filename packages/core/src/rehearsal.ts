@@ -72,6 +72,10 @@ export interface TopFix {
   quote: string;
   problem: string;
   rewrite: string;
+  /** 같은 약점이 되풀이된 다른 답변 (몇 번째 질문, 그 답변 속 말). 예전 정리에는 없다 */
+  repeats?: { n: number; quote: string }[];
+  /** 면접관이 이 약점을 듣고 어떻게 읽는지 */
+  why?: string;
 }
 
 /**
@@ -86,7 +90,12 @@ export function topFixOf(session: InterviewSession): TopFix | null {
     // 정리에 보낸 답변 순서는 session.answers 순서와 같다 (다시 답한 기록은 뒤에 붙는다)
     const a = fix.answerNumber >= 1 ? session.answers[fix.answerNumber - 1] : undefined;
     const n = a ? firsts.findIndex((x) => x.questionId === a.questionId) + 1 : 0;
-    return { questionId: a?.questionId ?? '', n, quote: fix.quote, problem: fix.problem.trim(), rewrite: fix.rewrite.trim() };
+    const numberOf = (answerNumber: number) => {
+      const x = answerNumber >= 1 ? session.answers[answerNumber - 1] : undefined;
+      return x ? firsts.findIndex((f) => f.questionId === x.questionId) + 1 : 0;
+    };
+    const repeats = (fix.repeats ?? []).map((r) => ({ n: numberOf(r.answerNumber), quote: r.quote })).filter((r) => r.n > 0 && r.n !== n && r.quote);
+    return { questionId: a?.questionId ?? '', n, quote: fix.quote, problem: fix.problem.trim(), rewrite: fix.rewrite.trim(), repeats, why: fix.why?.trim() ?? '' };
   }
   if (session.summary) return null;
   const target = pickRetryAnswer(session);

@@ -211,10 +211,138 @@ const roleHeads = (s: string) =>
     .filter((h) => !GENERIC.has(h));
 
 /**
+ * 세부 직무를 공고와 맞추는 방법. 게임처럼 한 분야 안에서 일이 크게 갈리는 직무에 쓴다.
+ * - search: 공고 검색어 (검색은 낱말이 모두 든 공고만 찾아서 "개발" 같은 꼬리를 뺀 말로)
+ * - same: 제목에 있으면 그 직무 자리로 보는 말
+ * - near: 제목에 있으면 가까운 일로 보는 말 (게임 서버 개발 → 백엔드)
+ * - gameNear: 게임 회사나 게임 공고일 때만 가까운 일로 보는 말 (시스템 기획, Unity, QA)
+ */
+export interface RoleMatch {
+  search: string[];
+  same: string[];
+  near?: string[];
+  gameNear?: string[];
+}
+
+export const ROLE_MATCH: Record<string, RoleMatch> = {
+  '게임 클라이언트 개발': {
+    search: ['게임 클라이언트', '클라이언트 프로그래머', 'Unity'],
+    same: ['게임 클라이언트', '클라이언트 프로그래머', '클라이언트 프로그래밍', 'client programmer', 'game client', '유니티 클라이언트', 'unity 클라이언트', '언리얼 클라이언트', 'unreal 클라이언트', 'ue5 클라이언트'],
+    gameNear: ['클라이언트', 'client', 'unity', '유니티', 'unreal', '언리얼', 'ue5', 'ue4', '게임 프로그래머', '게임 개발자'],
+  },
+  '게임 서버 개발': {
+    search: ['게임 서버', '서버 프로그래머', '백엔드'],
+    same: ['게임 서버', '서버 프로그래머', '서버 프로그래밍', 'game server', '게임 백엔드'],
+    near: ['백엔드', 'backend', 'back-end', '서버 개발', '서버개발', 'server developer', 'server engineer', '서버 엔지니어'],
+    gameNear: ['서버', 'server', '게임 프로그래머'],
+  },
+  '게임 엔진 개발': {
+    search: ['엔진 프로그래머', '게임 엔진', '툴 프로그래머'],
+    same: ['게임 엔진', '엔진 프로그래머', '엔진 개발', '툴 프로그래머', 'engine programmer', 'tool programmer', '렌더링 프로그래머', '그래픽스 프로그래머', '테크니컬 아티스트'],
+    gameNear: ['엔진', 'engine', '툴 개발', '렌더링', 'rendering', '그래픽스', 'graphics'],
+  },
+  '게임 기획': {
+    search: ['게임 기획', '시스템 기획', '전투 기획'],
+    same: ['게임 기획', '게임기획', '게임 디자이너', 'game designer', '밸런스 기획', '전투 기획', '퀘스트 기획', '내러티브 디자이너'],
+    gameNear: ['시스템 기획', '콘텐츠 기획', '컨텐츠 기획', '시나리오', '밸런스', '기획자', '기획'],
+  },
+  '레벨 디자인': {
+    search: ['레벨 디자인', '레벨 기획'],
+    same: ['레벨 디자인', '레벨디자인', '레벨 디자이너', 'level designer', 'level design', '레벨 기획', '맵 기획', '월드 디자인'],
+    gameNear: ['레벨', 'level', '맵', '월드'],
+  },
+  '게임 PD': {
+    search: ['게임 PD', '프로젝트 매니저'],
+    same: ['게임 pd', '게임 프로듀서', '게임 프로젝트 매니저', '개발 pm', 'game producer'],
+    gameNear: ['pd', 'pm', '프로듀서', 'producer', '프로젝트 매니저', 'project manager'],
+  },
+  '게임 사업 PM': {
+    search: ['게임 사업', '사업 PM'],
+    same: ['게임 사업', '게임사업', '퍼블리싱 pm', '게임 퍼블리싱 사업'],
+    gameNear: ['사업 pm', '사업pm', '사업 기획', '사업기획', '사업 개발', '사업개발', '라이브 사업', 'pm', 'business'],
+  },
+  '게임 원화': {
+    search: ['원화', '컨셉 아트'],
+    same: ['게임 원화', '캐릭터 원화', '배경 원화', '원화가', '컨셉 아트', '컨셉아트', '컨셉 아티스트', 'concept art', 'concept artist'],
+    gameNear: ['원화', '일러스트', '2d 아트', '2d 디자이너'],
+  },
+  '게임 3D 아트': {
+    search: ['3D 그래픽', '3D 모델러'],
+    same: ['3d 캐릭터', '3d 배경', '3d 모델러', '3d 모델링', '3d 아티스트', '3d artist', '3d 그래픽', '캐릭터 모델러', '배경 모델러', '3d 아트'],
+    gameNear: ['3d', '모델러', '모델링', '배경 아티스트'],
+  },
+  '게임 애니메이션': {
+    search: ['애니메이터', '3D 애니메이터'],
+    same: ['게임 애니메이터', '게임 애니메이션', '3d 애니메이터', '캐릭터 애니메이터', '모션 애니메이터'],
+    gameNear: ['애니메이터', 'animator', '애니메이션', 'animation', '모션'],
+  },
+  '게임 UI 디자인': {
+    search: ['게임 UI', 'UI 아티스트'],
+    same: ['게임 ui', '게임ui', '게임 ux', 'ui 아티스트', 'ui artist', 'gui 디자이너'],
+    gameNear: ['ui', 'ux', 'gui', '2d 디자이너'],
+  },
+  '게임 이펙트': {
+    search: ['이펙트 아티스트', 'VFX'],
+    same: ['게임 이펙트', '이펙트 아티스트', '이펙트 디자이너', 'vfx 아티스트', 'vfx artist', 'effect artist', 'fx 아티스트'],
+    gameNear: ['이펙트', 'vfx', 'fx'],
+  },
+  '게임 QA': {
+    search: ['게임 QA', 'QA 테스터'],
+    same: ['게임 qa', '게임qa', '게임 테스터', '게임 테스트', '모바일게임 qa', 'game qa'],
+    gameNear: ['qa', '테스터', 'tester', '테스트', '품질'],
+  },
+  '게임 운영': {
+    search: ['게임 운영', '라이브 운영'],
+    same: ['게임 운영', '게임운영', '라이브 운영', '게임 마스터', 'live ops', 'liveops', '라이브옵스'],
+    gameNear: ['운영', 'gm', '커뮤니티 매니저', 'cs'],
+  },
+  '게임 데이터 분석': {
+    search: ['게임 데이터', '데이터 분석가'],
+    same: ['게임 데이터', '게임 분석', '게임 로그 분석'],
+    near: ['데이터 분석', '데이터분석', 'data analyst', '데이터 사이언티스트', 'data scientist'],
+    gameNear: ['데이터', 'data', '분석'],
+  },
+  '게임 마케팅': {
+    search: ['게임 마케팅', 'UA 마케터'],
+    same: ['게임 마케팅', '게임 마케터', '게임마케팅', '게임 퍼블리싱 마케팅', 'ua 마케터', 'ua 마케팅', 'user acquisition'],
+    gameNear: ['마케터', '마케팅', 'marketing', 'marketer', '퍼블리싱', '커뮤니티', 'ua'],
+  },
+  // 예전에 고를 수 있던 넓은 이름. 이미 고른 사람은 게임 개발 공고를 넓게 받는다
+  '게임 개발': {
+    search: ['게임 개발', '게임 클라이언트', '서버 프로그래머'],
+    same: ['게임 개발', '게임개발', '게임 프로그래머', 'game developer', 'game programmer', '게임 클라이언트', '게임 서버', '클라이언트 프로그래머', '서버 프로그래머', '엔진 프로그래머'],
+    gameNear: ['클라이언트', '서버', 'unity', '유니티', 'unreal', '언리얼', '엔진'],
+  },
+};
+
+/** 게임 회사 이름 (공고 제목에 "게임"이 없어도 게임 일로 본다) */
+const GAME_COMPANIES = ['넥슨', '넷마블', '엔씨소프트', 'ncsoft', '크래프톤', 'krafton', '스마일게이트', '펄어비스', '컴투스', '카카오게임즈', '위메이드', '네오위즈', '데브시스터즈', '시프트업', '그라비티', '웹젠', '엔픽셀', '라인게임즈', '111퍼센트', '슈퍼센트', '베이글코드', '드림에이지', '조이시티', '액션스퀘어', '님블뉴런', '매드엔진', '네오플', '띵소프트', '블루홀', '펍지', '라이엇', '블리자드', '에픽게임즈', '유비소프트', '슈퍼캣', '쿡앱스', '엠게임', '한빛소프트', '원더피플', '썸에이지', '하이퍼그리프', '그리프라인', '넷이즈', '호요버스', '데브캣', '레드랩', '엔드림', '플레이위드', '게임즈'];
+
+/** 게임 회사 공고이거나 게임 일을 하는 공고인지 */
+export function gameJob(job: Pick<JobPosting, 'company' | 'role' | 'fields' | 'postingText'>): boolean {
+  const co = job.company.replace(/\(주\)|㈜|주식회사|\s/g, '').toLowerCase();
+  if (GAME_COMPANIES.some((g) => co.includes(g.toLowerCase()))) return true;
+  return /게임|game|mmorpg|rpg|콘솔|스팀|steam|인디\s?개발/i.test(`${job.role} ${job.fields.join(' ')} ${job.postingText.slice(0, 1500)}`);
+}
+
+/** 제목에 이 말이 있는지. 영어는 낱말 경계로 ("unity"가 "community"에 걸리지 않게), 한글은 띄어쓰기를 무시하고 */
+function titleHasTerm(title: string, term: string): boolean {
+  const k = term.toLowerCase().trim();
+  if (/^[a-z0-9 +#.\-]+$/.test(k)) return new RegExp(`(^|[^a-z0-9])${k.replace(/[+#.\-]/g, '\\$&').replace(/ /g, '\\s*')}($|[^a-z0-9])`).test(title.toLowerCase());
+  return squashSpace(title).includes(squashSpace(k));
+}
+
+/** 이 직무로 공고를 찾을 검색어. 정해 둔 게 없으면 직무 이름 그대로 */
+export function roleSearch(role: string): string[] {
+  return ROLE_MATCH[role.trim()]?.search ?? [role.trim()];
+}
+
+/**
  * 같은 직무를 부르는 여러 이름. 검색(띄어쓰기가 다르면 다른 결과)과 점수, 회사 채용 사이트 찾기가 함께 쓴다.
- * 맨 앞이 대표 이름.
+ * 맨 앞이 대표 이름. 세부 직무 표(ROLE_MATCH)를 먼저 둬서 "게임 서버 개발"이 백엔드로 잡히지 않게 한다.
  */
 export const ROLE_SYNONYMS: string[][] = [
+  ...Object.entries(ROLE_MATCH).map(([role, m]) => [role, ...m.same]),
   ['백엔드', 'backend', 'back-end', '서버 개발', '서버개발', 'server developer', 'server engineer'],
   ['프론트엔드', 'frontend', 'front-end', '프론트 개발', '웹 프론트'],
   ['데이터 분석', '데이터분석', 'data analyst', 'data analytics', '데이터 분석가', 'analytics'],
@@ -345,6 +473,21 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
       reasons.push(`찾고 있는 ${role} 자리예요`);
       roleHit = true;
       break;
+    }
+  }
+  // 세부 직무와 가까운 일 (게임 서버 개발 → 백엔드). 게임 쪽에서만 가까운 말(시스템 기획, Unity)은 게임 회사나 게임 공고일 때만
+  if (!roleHit) {
+    const game = gameJob(job);
+    for (const role of i.roles) {
+      const m = ROLE_MATCH[role.trim()];
+      if (!m) continue;
+      const near = m.near?.some((w) => titleHasTerm(job.role, w));
+      if (near || (game && m.gameNear?.some((w) => titleHasTerm(job.role, w)))) {
+        score += game ? 30 : 20;
+        reasons.push(`찾고 있는 ${role} 일과 가까워요`);
+        roleHit = true;
+        break;
+      }
     }
   }
   // 여러 낱말 직무("데이터 분석")는 낱말이 모두 맞아야 가까운 일로 본다. 일부만 맞거나 앞 두 글자만 맞으면 조금만 더한다
@@ -507,6 +650,12 @@ export function interestQueries(i: JobInterest): string[] {
   // 검색은 띄어쓰기와 이름이 다르면 다른 결과가 나와서, 직무마다 다른 이름도 하나씩 함께 찾는다 ("데이터 분석"과 "데이터분석")
   const q: string[] = [];
   for (const role of i.roles.slice(0, 3)) {
+    // 세부 직무는 정해 둔 검색어로 ("게임 클라이언트 개발" → "게임 클라이언트", "클라이언트 프로그래머"). 직무가 하나면 세 개까지
+    const m = ROLE_MATCH[role.trim()];
+    if (m) {
+      q.push(...m.search.slice(0, i.roles.length === 1 ? 3 : 2));
+      continue;
+    }
     q.push(role);
     // 띄어 쓴 직무는 붙여 쓴 꼴부터 ("데이터 분석" → "데이터분석"), 아니면 한글 다른 이름 하나
     const flat = role.replace(/\s+/g, '');
