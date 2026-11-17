@@ -44,6 +44,12 @@ export function RoleplayPage({ goalId }: { goalId?: string }) {
 }
 
 const MOOD: Record<RoleplayMood, string> = { cold: '시큰둥해요', curious: '조금 관심을 보여요', open: '마음이 풀렸어요' };
+/** 고객 대답을 기다리는 동안 먼저 보여 줄 짧은 반응. 지금 기분에 맞춰 고른다 */
+const FILLERS: Record<RoleplayMood, string[]> = { cold: ['음…', '흠…', '글쎄요…'], curious: ['아, 네…', '음, 그러니까…'], open: ['아, 네…', '음…'] };
+const pickFiller = (mood: RoleplayMood, rand = Math.random) => {
+  const list = FILLERS[mood];
+  return list[Math.floor(rand() * list.length) % list.length];
+};
 const CUSTOMER_LOOK = 'c';
 
 function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<Goal>) => void }) {
@@ -57,6 +63,9 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
   const [customerTalking, setCustomerTalking] = useState(false);
   // 고객 대답을 기다리는 중 (점 세 개)
   const [thinking, setThinking] = useState(false);
+  const [filler, setFiller] = useState('');
+  // 내 말을 받아 적는 중
+  const [transcribing, setTranscribing] = useState(false);
   const [mood, setMood] = useState<RoleplayMood>('cold');
   const [recording, setRecording] = useState(false);
   const [typing, setTyping] = useState(prefersTyped);
@@ -82,7 +91,7 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
   }, []);
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [lines, phase, recording, thinking]);
+  }, [lines, phase, recording, thinking, transcribing]);
   // 걸린 시간을 위에 보여 준다
   useEffect(() => {
     if (phase !== 'talk') return;
@@ -136,6 +145,7 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
     const mine = linesRef.current.filter((l) => l.speaker === 'me').length;
     let ended = false;
     let ok = false;
+    setFiller(pickFiller(mood));
     setThinking(true);
     await turn.run(async (signal) => {
       const r = await api.roleplayTurn({ provider: settings.provider, setup: setup!, history: linesRef.current, last: mine >= ROLEPLAY_MAX_TURNS, revealed: revealed.current }, signal);
@@ -179,8 +189,13 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
     if (!r0) return;
     rec.current = null;
     setRecording(false);
-    const r = await r0.stop();
-    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, ROLEPLAY_TURN_SEC);
+    // 받아 적는 동안 내 말풍선 자리를 먼저 보여 주고, 마이크가 다시 뜨지 않게 한다
+    setTranscribing(true);
+    const r = await r0.stop().catch((e) => {
+      setTranscribing(false);
+      throw e;
+    });
+    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, ROLEPLAY_TURN_SEC).finally(() => setTranscribing(false));
     if (!transcript) {
       setError('목소리가 잘 들리지 않았어요. 한 번 더 말해 주세요.');
       return;
@@ -237,7 +252,7 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
   };
 
   const exit = () => go(goal ? `goal/${goal.id}/practice` : 'practice');
-  const myTurn = phase === 'talk' && !customerTalking && !thinking && !turn.busy && lines.length > 0 && lines[lines.length - 1].speaker === 'customer';
+  const myTurn = phase === 'talk' && !customerTalking && !thinking && !transcribing && !turn.busy && lines.length > 0 && lines[lines.length - 1].speaker === 'customer';
   const elapsed = phase === 'talk' ? now - startedAt.current : endedAt.current - startedAt.current;
 
   return (
@@ -274,7 +289,7 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
             <strong>{setup.brief}</strong>
           </div>
           <div className="seats">
-            <div className={`seat ${customerTalking ? 'talking' : ''}`}>
+            <div className={`seat ${customerTalking ? 'talking' : ''} ${thinking ? 'rp-seat-thinking' : ''}`}>
               <div className="seat-img">
                 <img src={avatarSrc(customerLook, 3)} alt="" />
               </div>
@@ -323,13 +338,22 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
                 <div className="bubble">{l.text}</div>
               </div>
             ))}
+            {transcribing && (
+              <div className="dline mine">
+                <span className="dname">나</span>
+                <div className="bubble rp-pending">받아 적고 있어요…</div>
+              </div>
+            )}
             {thinking && (
-              <div className="dline">
+              <div className="dline" aria-live="polite">
                 <span className="dname">{setup.customerName}</span>
-                <div className="bubble typing">
-                  <span />
-                  <span />
-                  <span />
+                <div className="bubble rp-thinking">
+                  {filler && <span className="rp-filler">{filler}</span>}
+                  <span className="typing rp-dots" aria-hidden="true">
+                    <span />
+                    <span />
+                    <span />
+                  </span>
                 </div>
               </div>
             )}

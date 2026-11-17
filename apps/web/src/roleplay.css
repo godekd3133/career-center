@@ -37,7 +37,16 @@ html.dark .rp-mood--curious { color: #ffd77a; }
   .rp-stat strong { font-size: 1.05rem; }
   .rp-clock { position: static; transform: none; }
 }
-@media (prefers-reduced-motion: reduce) { .rp-mood { animation: none; } }
+/* 고객 대답을 기다리는 동안: 짧은 반응을 먼저 보여 주고 고객이 고개를 갸웃한다 */
+.rp-thinking { display: flex; align-items: center; gap: 8px; animation: rp-fade-in 0.25s ease-out; }
+.rp-filler { color: var(--muted); font-weight: 600; }
+.rp-dots.typing { padding: 0; gap: 4px; }
+.rp-dots.typing span { width: 6px; height: 6px; }
+.rp-pending { color: var(--muted); animation: rp-fade-in 0.25s ease-out; }
+.rp-seat-thinking .seat-img img { animation: rp-ponder 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes rp-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes rp-ponder { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-4deg); } }
+@media (prefers-reduced-motion: reduce) { .rp-mood, .rp-thinking, .rp-pending, .rp-seat-thinking .seat-img img { animation: none; } }
 
 /* 연습 탭과 목표의 면접 연습에 놓는 카드 */
 .rp-card { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }

@@ -216,8 +216,8 @@ export const api = {
     /** 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말 */
     followUpOf?: { question: string; transcript: string; quote: string | null; probe: FollowUpProbe | null };
   }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
-  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말 */
-  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[] }, signal?: AbortSignal) =>
+  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말, prevProbe는 영어 연습의 두 번째 꼬리질문일 때 앞 꼬리질문 종류 */
+  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[]; prevProbe?: FollowUpProbe | null }, signal?: AbortSignal) =>
     post<FollowUp>('/api/follow-up', args, signal),
   /** PT 면접: 발표 주제와 상황 자료 한 묶음 */
   ptTopic: (args: { provider: ProviderId; target: InterviewTarget; insight: CompanyInsight; seed?: string; prepMin?: number }, signal?: AbortSignal) => post<PtTopic>('/api/pt/topic', args, signal),

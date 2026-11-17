@@ -8,12 +8,12 @@ import { findDriveCommand, type DriveCommand } from '@cc/core';
  * - 말 명령 듣기: 답을 녹음하지 않는 동안(꼬리질문 기다리기, 멈춤)에도 "다음 질문", "이어서 해"를 듣는다
  */
 
-interface Bridge {
+export interface Bridge {
   isNativePlatform?: () => boolean;
   nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
   addListener?: (plugin: string, event: string, fn: (data: unknown) => void) => { remove: () => Promise<void> } | unknown;
 }
-const bridge = (): Bridge | null => {
+export const bridge = (): Bridge | null => {
   const c = (window as unknown as { Capacitor?: Bridge }).Capacitor;
   return c?.isNativePlatform?.() && c.nativePromise ? c : null;
 };
