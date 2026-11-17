@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanFeedback, cleanSummary, cleanTopFix, isVagueAdvice, unescapeDeep } from '../src/postprocess.ts';
+import { cleanFeedback, cleanSummary, cleanTopFix, isGenericFix, isVagueAdvice, unescapeDeep } from '../src/postprocess.ts';
 
 const base = {
   contentScore: 80,
@@ -46,7 +46,7 @@ test('이스케이프된 따옴표를 지우고, 다음 한 가지가 없으면 
 test('고칠 점 인용: 그 답변에 있는 말만 남기고, 다른 답변에 있으면 번호를 고치고, 없으면 인용 없이', () => {
   const ts = ['저는 카페에서 일했습니다. 그래서 열심히 했습니다.', '음 제가 지원한 이유는 음 브랜드가 좋아서요.'];
   const fix = { answerNumber: 1, quote: '"그래서 열심히 했습니다"', problem: '결과가 빠졌어요', rewrite: '재방문 손님이 늘었습니다' };
-  assert.deepEqual(cleanTopFix(fix, ts), { ...fix, quote: '그래서 열심히 했습니다' });
+  assert.deepEqual(cleanTopFix(fix, ts), { ...fix, quote: '그래서 열심히 했습니다', repeats: [], why: '' });
   assert.equal(cleanTopFix({ ...fix, quote: '브랜드가 좋아서요' }, ts)?.answerNumber, 2);
   assert.equal(cleanTopFix({ ...fix, quote: '말하지 않은 문장' }, ts)?.quote, '');
   assert.equal(cleanTopFix({ ...fix, answerNumber: 9, quote: '' }, ts)?.answerNumber, 0);
@@ -73,4 +73,39 @@ test('회사 요약에서 조사 한계를 말하는 문장은 뺀다', async ()
   );
   assert.equal(cleanCompanySummary('공식 자료를 찾지 못해 추정한 내용입니다.'), '');
   assert.equal(cleanCompanySummary('화장품을 만들고 온라인으로 팔아요. 20대 고객이 많아요.'), '화장품을 만들고 온라인으로 팔아요. 20대 고객이 많아요.');
+});
+
+test('고칠 점 되풀이: 실제 답변에 있는 인용만, 맨 위 답변과 같은 번호는 빼고 번호 순으로', () => {
+  const ts = ['결제 전환율을 3.2%에서 4.1%로 올렸습니다.', '가입 완료율이 12% 올랐습니다.', '리텐션이 5%p 올랐습니다.'];
+  const fix = cleanTopFix(
+    {
+      answerNumber: 2,
+      quote: '가입 완료율이 12% 올랐습니다',
+      problem: '1, 2, 3번 답변 모두 숫자는 있는데 왜 그 숫자를 목표로 잡았는지가 없어요',
+      rewrite: '(처음 목표)를 잡은 이유는 (그 목표로 잡은 이유)였고, 가입 완료율이 12% 올랐습니다.',
+      repeats: [
+        { answerNumber: 3, quote: '리텐션이 5%p 올랐습니다' },
+        { answerNumber: 3, quote: '결제 전환율을 3.2%에서 4.1%로' },
+        { answerNumber: 2, quote: '가입 완료율이 12%' },
+        { answerNumber: 1, quote: '말하지 않은 문장' },
+      ],
+      why: '목표를 누가 정해 줘야 움직이는 사람으로 읽힐 수 있어요',
+    },
+    ts,
+  );
+  assert.deepEqual(fix?.repeats, [
+    { answerNumber: 1, quote: '결제 전환율을 3.2%에서 4.1%로' },
+    { answerNumber: 3, quote: '리텐션이 5%p 올랐습니다' },
+  ]);
+  assert.equal(fix?.why, '목표를 누가 정해 줘야 움직이는 사람으로 읽힐 수 있어요');
+});
+
+test('isGenericFix: 어느 지원자에게나 할 말은 날카롭지 않다', () => {
+  assert.equal(isGenericFix('답변을 더 구체적으로 해 보세요'), true);
+  assert.equal(isGenericFix('구체적인 사례를 들어 주세요'), true);
+  assert.equal(isGenericFix('경험을 더 잘 어필해 보세요'), true);
+  assert.equal(isGenericFix('결론부터 말하기'), true);
+  assert.equal(isGenericFix(''), true);
+  assert.equal(isGenericFix('1, 2, 4번 답변 모두 숫자는 있는데, 왜 그 숫자를 목표로 잡았는지는 한 번도 안 나왔어요'), false);
+  assert.equal(isGenericFix('2번과 3번 답변이 "저희가"로만 끝나서 내가 맡은 몫이 안 보여요'), false);
 });

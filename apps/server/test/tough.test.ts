@@ -12,7 +12,7 @@ for (const k of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
 const { ClaudeSubscriptionProvider } = await import('../src/providers/subscription-cli.ts');
-const { cleanTough, toughPrompt } = await import('../src/tough.ts');
+const { cleanTough, toughPrompt, toughWorkConditions } = await import('../src/tough.ts');
 
 let server: Server;
 let base = '';
@@ -72,7 +72,7 @@ test('cleanTough: 물어서는 안 되는 질문, 같은 질문은 빼고 5개�
     {
       questions: [
         q({ text: '결혼 계획이 있으신가요?' }),
-        q({ why: '계약·기간 때문에 물을 수 있어요' }),
+        q({ why: '계약·기간 때문에 물을 수 있어요', avoid: '근거 없이 부풀리는 말' }),
         q(),
         ...Array.from({ length: 6 }, (_, i) => q({ text: `생산계획 보조에서 아쉬웠던 점 ${['하나', '둘', '셋', '넷', '다섯', '여섯'][i]}은?` })),
       ],
@@ -82,6 +82,7 @@ test('cleanTough: 물어서는 안 되는 질문, 같은 질문은 빼고 5개�
   assert.equal(out.questions.length, 5);
   assert.ok(out.questions.every((x) => !/결혼/.test(x.text)));
   assert.equal(out.questions[0].why, '계약, 기간 때문에 물을 수 있어요');
+  assert.equal(out.questions[0].avoid, '부풀리는 말', '딱딱한 "근거"는 걷어 낸다');
   assert.equal(out.questions.filter((x) => x.text === q().text).length, 1);
 });
 
@@ -91,6 +92,60 @@ test('toughPrompt: 이력에 없는 질문과 물어서는 안 되는 질문을 
   assert.match(p, /공백기가 보이지 않으면 공백기 질문은 없어요/);
   assert.match(p, /결혼, 연애, 나이/);
   assert.match(p, /세진정밀 생산관리/);
+});
+
+const salesDigest = '경력 단계: 경력 4~7년\n희망 직무: 영업관리\n경험 - 대형마트 채널 영업관리 (한빛음료, 2020.03 ~ 현재): 이마트, 홈플러스 담당 / 분기 프로모션 운영';
+const salesArgs = { digest: salesDigest, company: '글로벌푸드코리아', role: '영업관리', postingText: '근무지: 전국 (지방 근무 가능자)\n자격요건: 유통 영업 경력' };
+const planDigest = '경력 단계: 경력 4~7년\n희망 직무: PM\n경험 - 서비스 기획자 (페이플러스, 2022.01 ~ 현재): 결제 화면 개편 기획 / 개발 일정 조율';
+const planArgs = { digest: planDigest, company: '토스뱅크', role: 'PM', postingText: '자격요건: PM 경력 3년 이상' };
+
+test('cleanTough: 근무 조건 질문은 공고에 적힌 말이나 지원 직무에서 나와도 되고, 2개까지', () => {
+  const cond = (patch: Partial<ToughQuestion>) => q({ kind: 'work-conditions', why: '영업관리는 지방 근무가 많아서 자주 물어요', ...patch });
+  const out = cleanTough(
+    {
+      questions: [
+        cond({ text: '지방 발령이 나도 괜찮으세요?', fromRecord: '근무지: 전국 (지방 근무 가능자)' }),
+        cond({ text: '주말 근무가 있을 수 있는데 가능하세요?', fromRecord: '희망 직무: 영업관리' }),
+        cond({ text: '회식 자리는 어떠세요?', fromRecord: '영업관리' }),
+        cond({ text: '술 잘 드세요?', fromRecord: '영업관리' }),
+        q({ kind: 'sales-pressure', text: '대형마트 MD가 무리한 조건을 걸면 어디까지 받아들이세요?', fromRecord: '대형마트 채널 영업관리 (한빛음료, 2020.03 ~ 현재)', why: '대형마트 채널을 맡아서 자주 물어요' }),
+      ],
+    },
+    salesArgs,
+  );
+  assert.deepEqual(out.questions.map((x) => x.text), ['지방 발령이 나도 괜찮으세요?', '주말 근무가 있을 수 있는데 가능하세요?', '대형마트 MD가 무리한 조건을 걸면 어디까지 받아들이세요?']);
+});
+
+test('cleanTough: 근무 조건이 없는 지원에서는 발령, 회식 질문을 버리고, 이직 이유는 이력에서만', () => {
+  const out = cleanTough(
+    {
+      questions: [
+        q({ kind: 'work-conditions', text: '지방 발령이 나도 괜찮으세요?', fromRecord: '희망 직무: PM' }),
+        q({ kind: 'other', text: '회식 자리는 어떠세요?', fromRecord: '서비스 기획자 (페이플러스, 2022.01 ~ 현재)' }),
+        q({ kind: 'leaving-reason', text: '페이플러스를 왜 떠나려고 하세요?', fromRecord: '서비스 기획자 (페이플러스, 2022.01 ~ 현재)', why: '지금 다니는 회사가 있어서 꼭 물어요' }),
+        q({ kind: 'title-role', text: '왜 PM이 아니라 기획자 타이틀이에요?', fromRecord: '서비스 기획자 (페이플러스, 2022.01 ~ 현재)', why: '직함과 지원 직무가 달라서 궁금해해요' }),
+        q({ kind: 'leaving-reason', text: '연봉 때문에 옮기시는 건가요?', fromRecord: 'PM 경력 3년 이상', why: '이유가 궁금해요' }),
+      ],
+    },
+    planArgs,
+  );
+  assert.deepEqual(out.questions.map((x) => x.kind), ['leaving-reason', 'title-role']);
+});
+
+test('toughPrompt: 경력직, 영업, 근무 조건 안내를 지원에 맞게 넣는다', () => {
+  assert.deepEqual(toughWorkConditions(planArgs), []);
+  const plan = toughPrompt({ ...planArgs, today: '2026-10-20' });
+  assert.match(plan, /이직 이유 \(leaving-reason\)/);
+  assert.match(plan, /직함과 실제 역할 \(title-role\)/);
+  assert.doesNotMatch(plan, /sales-pressure\)도 보세요/);
+  assert.match(plan, /근무 조건\(발령, 주말 근무, 회식 등\) 질문을 넣지 마세요/);
+  const sales = toughPrompt({ ...salesArgs, today: '2026-10-20' });
+  assert.match(sales, /영업 현장 질문\(sales-pressure\)/);
+  assert.match(sales, /이번에 챙길 조건: 지방 발령, 주말 근무, 출장, 회식\. 이 가운데 가장 나올 법한 것 2개를/);
+  assert.match(sales, /실적이 못 미쳤던 때 질문은 꼭 하나/);
+  assert.match(sales, /주량은 묻지 마세요/);
+  assert.match(sales, /"무조건 네"가 아니라/);
+  assert.doesNotMatch(sales, /질문을 넣지 마세요\./);
 });
 
 test('POST /api/tough-questions: AI 답을 다듬어 돌려준다', async () => {

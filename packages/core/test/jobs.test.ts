@@ -240,3 +240,57 @@ test('해외 근무 공고는 추천하지 않는다', () => {
   assert.ok(scoreJob(j('Data Analyst', '서울'), da).score > 0);
   assert.ok(scoreJob(j('Data Analyst', 'Seoul, South Korea'), da).score > 0);
 });
+
+test('게임 세부 직무: 클라이언트, 서버, 기획이 각자 맞는 공고를 앞에 둔다', async () => {
+  const { ROLE_MATCH, roleSynonyms, gameJob, roleSearch } = await import('../src/index.ts');
+  const j = (role: string, extra: Partial<JobPosting> = {}): JobPosting => ({ id: role, company: 'A', role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false, ...extra });
+  const pick = (role: string): JobInterest => ({ roles: [role], skills: [], careerStage: 'new-grad', location: '' });
+  const cli = pick('게임 클라이언트 개발');
+  const srv = pick('게임 서버 개발');
+  const plan = pick('게임 기획');
+
+  // 서버 개발: 게임 서버와 서버 프로그래머는 그 자리로, 게임 회사 아닌 백엔드는 가까운 일로 (예전엔 토스 백엔드가 "게임 서버 개발 자리"로 나왔다)
+  const gs = scoreJob(j('[로드나인] 서버 프로그래머', { company: '엔엑스쓰리게임즈' }), srv);
+  assert.match(gs.reasons[0], /찾고 있는 게임 서버 개발 자리예요/);
+  const be = scoreJob(j('Server Developer (Platform)', { company: '토스' }), srv);
+  assert.ok(be.score > 0 && be.score < gs.score);
+  assert.match(be.reasons[0], /게임 서버 개발 일과 가까워요/);
+  assert.ok(scoreJob(j('[메이플스토리] 백엔드 개발자', { company: '㈜넥슨코리아' }), srv).score > be.score, '게임 회사 백엔드가 더 앞');
+  assert.ok(scoreJob(j('게임 클라이언트 개발자'), srv).score < 20, '클라이언트 자리는 서버 쪽에 넣지 않는다');
+
+  // 클라이언트: Unity, 언리얼은 게임 공고일 때만, 영어는 낱말로 (community에 unity가 걸리지 않게)
+  assert.ok(scoreJob(j('[대구] C# Unity 게임 클라이언트 개발자'), cli).score >= 45);
+  assert.ok(scoreJob(j('[프로젝트 A] 콘솔 액션 클라이언트 프로그래머 모집'), cli).score >= 45);
+  assert.ok(scoreJob(j('Unity 개발자', { company: '㈜넷마블' }), cli).score >= 20);
+  assert.ok(scoreJob(j('Unity 개발자 (디지털트윈)', { company: '스마트팩토리' }), cli).score < 20);
+  assert.ok(scoreJob(j('Community Manager', { company: '㈜넷마블' }), cli).score < 20);
+  assert.ok(scoreJob(j('[로드나인] 서버 프로그래머', { company: '엔엑스쓰리게임즈' }), cli).score < 20, '서버 자리는 클라이언트 쪽에 넣지 않는다');
+
+  // 기획: 시스템 기획은 게임 회사일 때만 가까운 일
+  assert.ok(scoreJob(j('[DRIMAGE-K스튜디오] 게임 기획(밸런스)'), plan).score >= 45);
+  assert.ok(scoreJob(j('[던전앤파이터] 시스템 기획', { company: '㈜네오플' }), plan).score >= 30);
+  assert.ok(scoreJob(j('생산시스템 기획 운영 담당', { company: '대한제조' }), plan).score < 20);
+
+  // 검색어: 꼬리 "개발"을 뺀 말로 (검색은 낱말이 모두 든 공고만 찾는다)
+  assert.deepEqual(interestQueries(cli).slice(0, 2), ['게임 클라이언트', '클라이언트 프로그래머']);
+  assert.ok(interestQueries(srv).includes('백엔드'));
+  assert.equal(roleSearch('게임 서버 개발')[0], '게임 서버');
+  assert.equal(roleSearch('백엔드 개발')[0], '백엔드 개발');
+
+  // 세부 직무 이름은 제 묶음으로 찾고, 다른 분야 직무가 게임 묶음에 잘못 걸리지 않는다
+  for (const role of Object.keys(ROLE_MATCH)) assert.equal(roleSynonyms(role)[0], role);
+  assert.ok(!roleSynonyms('게임 서버 개발').includes('backend'));
+  for (const role of ['백엔드 개발', '서버 개발자', 'UX/UI 디자인', '콘텐츠 기획', '데이터 분석', '퍼포먼스 마케팅', 'QA', 'PM', '영상 PD', 'CS 운영'])
+    assert.ok(!roleSynonyms(role).some((w) => /게임/.test(w)), role);
+  assert.ok(gameJob(j('백엔드 개발자', { company: '(주)크래프톤' })));
+  assert.ok(!gameJob(j('백엔드 개발자', { company: '토스' })));
+});
+
+test('예전에 고른 넓은 "게임 개발"도 게임 개발 공고를 계속 찾는다', () => {
+  const j = (role: string): JobPosting => ({ id: role, company: 'A', role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false });
+  const old: JobInterest = { roles: ['게임 개발'], skills: [], careerStage: 'new-grad', location: '' };
+  assert.ok(scoreJob(j('모바일게임 개발자 전 분야 모집'), old).score >= 45);
+  assert.ok(scoreJob(j('[로드나인] 서버 프로그래머'), old).score >= 45);
+  assert.ok(scoreJob(j('캐주얼 게임 클라이언트 개발자 채용'), old).score >= 45);
+  assert.ok(interestQueries(old).includes('게임 개발'));
+});

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { emptyProfile, isOffLimitsQuestion, toughDigest, toughKey, toughReady, toughSessionQuestions, type Profile, type ToughQuestion } from '../src/index.ts';
+import { emptyProfile, isOffLimitsQuestion, TOUGH_KIND_LABEL, ToughKind, toughDigest, toughKey, toughReady, toughSessionQuestions, workConditionHints, type Profile, type ToughQuestion } from '../src/index.ts';
 
 const card = (patch: Partial<Profile['experiences'][number]> = {}) => ({ id: 'x1', title: '생산관리 계약직', org: '대한부품', period: '2025.11 ~ 2026.06', situation: '라인 생산계획 보조', action: '실적 입력', result: '계약 기간을 채우고 끝났어요', skills: [], ...patch });
 const profile = (patch: Partial<Profile> = {}): Profile => ({ ...emptyProfile(), ...patch });
@@ -62,4 +62,43 @@ test('ToughQuestions: 모르는 종류는 경험 파고들기로 받는다', asy
   assert.equal(r.questions[0].kind, 'other');
   assert.equal(r.questions[0].avoid, '');
   assert.equal(TOUGH_KIND_LABEL[r.questions[0].kind], '경험 파고들기');
+});
+
+test('isOffLimitsQuestion: 술을 얼마나 마시는지는 빼고, 회식 자리와 근무 조건은 연습 질문으로 둔다', () => {
+  for (const q of ['술 잘 드세요?', '주량이 어떻게 되세요?', '술은 좀 하세요?', '소주 몇 병 드세요?']) assert.equal(isOffLimitsQuestion(q), true, q);
+  for (const q of ['회식 자리는 어떠세요?', '지방 발령이 나도 괜찮으세요?', '주말 근무가 있을 수 있는데 가능하세요?', '기술을 잘 다루시나요?', '미술을 좋아하시나요?', '3교대 근무는 해 보셨어요?'])
+    assert.equal(isOffLimitsQuestion(q), false, q);
+  assert.equal(isOffLimitsQuestion('지방 발령이 나면 가족은 어떻게 하실 건가요?'), true, '발령 질문이라도 가족을 섞으면 뺀다');
+});
+
+test('workConditionHints: 공고에 적힌 조건이나 영업, 현장 직무일 때만 근무 조건을 고른다', () => {
+  assert.deepEqual(workConditionHints({ role: '서비스 기획', postingText: '자격요건: 기획 경험 3년' }), []);
+  assert.deepEqual(workConditionHints({ role: 'PM', desiredRoles: ['PM'] }), []);
+  assert.deepEqual(workConditionHints({ role: '영업관리' }), ['지방 발령', '주말 근무', '출장', '회식']);
+  assert.deepEqual(workConditionHints({ role: '', desiredRoles: ['식품 영업관리'] }), ['지방 발령', '주말 근무', '출장', '회식'], '희망 직무만 있어도 본다');
+  assert.deepEqual(workConditionHints({ role: '생산관리' }), ['지방 발령', '교대 근무']);
+  assert.deepEqual(workConditionHints({ role: '마케터', postingText: '근무지: 전국 순환 근무, 주말 행사 지원' }), ['지방 발령', '주말 근무']);
+});
+
+test('TOUGH_KIND_LABEL: 새 종류에도 이름이 있다', () => {
+  for (const k of ToughKind.options) assert.ok(TOUGH_KIND_LABEL[k], k);
+  assert.equal(TOUGH_KIND_LABEL['leaving-reason'], '이직 이유');
+  assert.equal(TOUGH_KIND_LABEL['title-role'], '직함과 실제 역할');
+  assert.equal(TOUGH_KIND_LABEL['sales-pressure'], '실적과 거래처');
+  assert.equal(TOUGH_KIND_LABEL['work-conditions'], '근무 조건');
+});
+
+test('toughSessionQuestions: 종류마다 평가가 볼 것을 다르게 넣는다', () => {
+  const [leave, cond, sales] = toughSessionQuestions([
+    tq({ kind: 'leaving-reason', text: '왜 이직하세요?' }),
+    tq({ kind: 'work-conditions', text: '지방 발령이 나도 괜찮으세요?' }),
+    tq({ kind: 'sales-pressure', text: '실적이 못 미친 분기에는 어떻게 했나요?' }),
+  ]);
+  assert.equal(leave.category, 'motivation');
+  assert.match(leave.intent, /다음 회사에서 하고 싶은 일/);
+  assert.equal(cond.category, 'culture');
+  assert.match(cond.intent, /다 괜찮아요"로만 끝내지 않고/);
+  assert.equal(sales.category, 'situation');
+  assert.match(sales.intent, /결정한 범위/);
+  assert.equal(toughSessionQuestions([tq({ kind: 'work-conditions', text: '술 잘 드세요?' })]).length, 0, '음주 질문은 연습으로 만들지 않는다');
 });
