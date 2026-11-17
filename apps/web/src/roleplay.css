@@ -1,0 +1,59 @@
+/* 영업 롤플레이 (방 모양은 토론 면접과 같이 쓴다) */
+.roleplay .room-top { position: relative; }
+.rp-clock { position: absolute; right: 16px; top: 50%; transform: translateY(-50%); display: inline-flex; align-items: center; gap: 4px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.roleplay .seats { gap: 40px; }
+.roleplay .seat { position: relative; }
+.rp-mood { font-size: 0.72rem; font-weight: 800; padding: 2px 10px; border-radius: 999px; white-space: nowrap; transition: background 0.4s, color 0.4s; animation: fadeUp 0.3s backwards; }
+.rp-mood--cold { background: var(--surface-2); color: var(--muted); }
+.rp-mood--curious { background: var(--sun-soft); color: #a16d00; }
+.rp-mood--open { background: var(--mint-soft); color: var(--mint-dark); }
+.rp-intro { display: flex; flex-direction: column; gap: 12px; }
+.rp-intro > .btn { align-self: flex-start; }
+.rp-intro p { margin: 0; }
+.rp-who { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; }
+.rp-who dt { color: var(--muted); font-size: 0.85rem; font-weight: 700; }
+.rp-who dd { margin: 0; font-weight: 800; word-break: keep-all; }
+.rp-tips { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.rp-tips li { display: flex; align-items: flex-start; gap: 8px; word-break: keep-all; line-height: 1.5; }
+.rp-tips svg { flex: none; margin-top: 3px; color: var(--primary); }
+.rp-long { color: var(--red); font-weight: 700; }
+.rp-result { display: flex; flex-direction: column; gap: 14px; }
+.rp-result h2, .rp-result p { margin: 0; }
+.rp-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.rp-stat { display: flex; flex-direction: column; gap: 2px; padding: 12px; border-radius: 16px; background: var(--surface-2); }
+.rp-stat strong { font-size: 1.2rem; color: var(--primary); }
+.rp-stat--ok strong { color: var(--mint-dark); }
+.rp-sec { display: flex; flex-direction: column; gap: 6px; padding-top: 12px; border-top: 2px dashed var(--line); }
+.rp-sec h3 { margin: 0; font-size: 1rem; }
+.rp-sec p { line-height: 1.55; word-break: keep-all; }
+.rp-quotes { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; }
+.rp-moment { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); line-height: 1.5; word-break: keep-all; }
+.rp-moment b { margin-right: 4px; }
+.rp-need { font-weight: 800; }
+.rp-fix .improved .muted, .rp-fix .muted { margin-right: 4px; }
+html.dark .rp-mood--curious { color: #ffd77a; }
+@media (max-width: 420px) {
+  .rp-stat { padding: 10px 8px; }
+  .rp-stat strong { font-size: 1.05rem; }
+  .rp-clock { position: static; transform: none; }
+}
+/* 고객 대답을 기다리는 동안: 짧은 반응을 먼저 보여 주고 고객이 고개를 갸웃한다 */
+.rp-thinking { display: flex; align-items: center; gap: 8px; animation: rp-fade-in 0.25s ease-out; }
+.rp-filler { color: var(--muted); font-weight: 600; }
+.rp-dots.typing { padding: 0; gap: 4px; }
+.rp-dots.typing span { width: 6px; height: 6px; }
+.rp-pending { color: var(--muted); animation: rp-fade-in 0.25s ease-out; }
+.rp-seat-thinking .seat-img img { animation: rp-ponder 1.6s ease-in-out infinite; transform-origin: 50% 90%; }
+@keyframes rp-fade-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@keyframes rp-ponder { 0%, 100% { transform: rotate(0deg); } 50% { transform: rotate(-4deg); } }
+@media (prefers-reduced-motion: reduce) { .rp-mood, .rp-thinking, .rp-pending, .rp-seat-thinking .seat-img img { animation: none; } }
+
+/* 연습 탭과 목표의 면접 연습에 놓는 카드 */
+.rp-card { display: flex; flex-direction: column; gap: 12px; margin: 16px 0; }
+.rp-card .row { flex-wrap: wrap; }
+.rp-card-head { display: flex; align-items: flex-start; gap: 12px; }
+.rp-card-head p { margin: 2px 0 0; word-break: keep-all; }
+.rp-card-icon { flex: none; width: 40px; height: 40px; border-radius: 14px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary); }
+.rp-card-title { font-size: 1.05rem; }
+.rp-card-tag { font-size: 0.74rem; font-weight: 800; color: var(--primary); background: var(--primary-soft); padding: 2px 8px; border-radius: 999px; margin-left: 6px; vertical-align: 2px; }
+html.dark .rp-card-icon, html.dark .rp-card-tag { color: #cfc6ff; }

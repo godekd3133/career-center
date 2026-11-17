@@ -1,0 +1,107 @@
+import { Copy, FileText, FolderOpen } from 'lucide-react';
+import { useState } from 'react';
+import { copyVersionTo, goalDraft, RESUME_TEMPLATES, versionExperienceTitles, versionsOf, versionTitle, type Goal, type ResumeVersion } from '@cc/core';
+import { useJourney } from '../../lib/journey.ts';
+import { go } from '../../lib/router.ts';
+import { toast } from '../../lib/celebrate.ts';
+import './resumeVersions.css';
+
+export const monthDay = (iso: string) => {
+  const d = new Date(iso);
+  return `${d.getMonth() + 1}월 ${d.getDate()}일`;
+};
+
+const templateName = (v: Pick<ResumeVersion, 'template'>) => RESUME_TEMPLATES.find((t) => t.id === v.template)?.name ?? '';
+
+/** 버전 한 줄 설명: "10월 5일, 경력기술서, 간편결제 전환율 개선 먼저" */
+export function versionLine(v: ResumeVersion): string {
+  const first = versionExperienceTitles(v)[0];
+  return [monthDay(v.submittedAt ?? v.savedAt), templateName(v), first ? `"${first.length > 16 ? `${first.slice(0, 15)}…` : first}" 먼저` : ''].filter(Boolean).join(', ');
+}
+
+/** 남긴 버전을 다른 회사용으로 복제하는 버튼. 회사를 고르면 그 회사용 이력서 화면으로 간다 */
+export function CopyToGoal({ version }: { version: ResumeVersion }) {
+  const j = useJourney();
+  const [open, setOpen] = useState(false);
+  const targets = j.goals.filter((g) => g.id !== version.goalId && !g.archivedAt);
+  if (!targets.length) return null;
+  const copy = (g: Goal) => {
+    const had = !!goalDraft(j.profile.resumeVersions, g.id);
+    j.setProfile((p) => ({ ...p, resumeVersions: copyVersionTo(p.resumeVersions, version, g, new Date().toISOString()), updatedAt: new Date().toISOString() }));
+    toast(`${g.company}용으로 복제했어요`, had ? '고치던 순서를 이 버전으로 바꿨어요' : '이제 이 회사에 맞게 고쳐 보세요');
+    go(`me/resume/${g.id}`);
+  };
+  return (
+    <span className="rd-copy">
+      <button className="btn btn--ghost btn--sm" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Copy size={14} /> 다른 회사용으로 복제
+      </button>
+      {open && (
+        <span className="chips rd-copy-list">
+          {targets.map((g) => (
+            <button key={g.id} className="chip" onClick={() => copy(g)}>
+              {g.company}
+            </button>
+          ))}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 남긴 버전 목록. 열어 보기와 다른 회사용으로 복제 */
+export function VersionList({ versions }: { versions: ResumeVersion[] }) {
+  return (
+    <ul className="rd-versions">
+      {versions.map((v) => (
+        <li key={v.id}>
+          <div className="rd-version-text">
+            <strong>{versionTitle(v)}</strong>
+            <span className="small muted">{versionLine(v)}</span>
+          </div>
+          <div className="row">
+            <a className="btn btn--sm" href={`#/me/resume/${v.goalId}/${v.id}`}>
+              <FolderOpen size={14} /> 열기
+            </a>
+            <CopyToGoal version={v} />
+          </div>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** 목표 화면: 이 회사에 낸 이력서 버전. 없으면 이 회사용으로 만들러 가기 */
+export function GoalResumeCard({ goal }: { goal: Goal }) {
+  const j = useJourney();
+  const list = j.profile.resumeVersions;
+  const versions = versionsOf(list, goal.id);
+  const draft = goalDraft(list, goal.id);
+  const last = versions[0];
+  if (!last && !draft && !j.cards.length) return null;
+  return (
+    <section className="card goal-resume">
+      <div className="goal-resume-head">
+        <FileText size={18} />
+        <strong>{last ? versionTitle(last) : draft ? versionTitle(draft) : `${goal.company}에 낼 이력서`}</strong>
+      </div>
+      <p className="small muted">
+        {last
+          ? versionLine(last)
+          : '공고에 가까운 경험을 위로 올린 이 회사용 이력서를 만들 수 있어요. 받거나 지원했다고 표시하면 어떤 버전을 냈는지 남아요.'}
+      </p>
+      <div className="row">
+        {last && (
+          <a className="btn btn--sm" href={`#/me/resume/${goal.id}/${last.id}`}>
+            <FolderOpen size={14} /> 다시 열기
+          </a>
+        )}
+        <a className={`btn btn--sm ${last ? 'btn--ghost' : 'btn--primary'}`} href={`#/me/resume/${goal.id}`}>
+          {last || draft ? '이 회사용으로 고치기' : '이 회사용 이력서 만들기'}
+        </a>
+        {last && <CopyToGoal version={last} />}
+      </div>
+      {versions.length > 1 && <p className="small muted">이 회사에 남긴 버전이 {versions.length}개 있어요.</p>}
+    </section>
+  );
+}

@@ -59,7 +59,7 @@ export const MERGE_RULES: Record<string, MergeRule> = {
   'cc.tests.v1': { lists: [''], sort: newestFirst('createdAt') },
   'cc.inbox.v1': { lists: [''], sort: newestFirst('at'), cap: 200 },
   'cc.savedjobs.v1': { lists: [''], cap: 100 },
-  'cc.profile.v1': { lists: ['experiences', 'resumeDraft', 'pastLetters'] },
+  'cc.profile.v1': { lists: ['experiences', 'resumeDraft', 'pastLetters', 'resumeVersions'] },
 };
 
 /** 지운 표시는 이 기간이 지나면 정리한다 */

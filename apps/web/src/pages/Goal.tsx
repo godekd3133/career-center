@@ -20,6 +20,8 @@ import { KnownQuestions } from './goal/KnownQuestions.tsx';
 import { RehearsalPage } from './goal/Rehearsal.tsx';
 import { DocReviewPage } from './retro/DocReview.tsx';
 import { DocWaitCard } from '../components/DocWait.tsx';
+import { GoalResumeCard } from '../components/resume/ResumeVersions.tsx';
+import { rememberAppliedResume } from '../lib/resumeVersions.ts';
 
 export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: string; tab?: string }) {
   const j = useJourney();
@@ -137,7 +139,13 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
                 {goal.formRewrite?.items.length ? '자소서 보기' : '자소서 쓰기'}
               </a>
             )}
-            <button className="btn btn--primary btn--sm" onClick={() => updateGoal({ application: { status: 'applied', at: new Date().toISOString() } })}>
+            <button
+              className="btn btn--primary btn--sm"
+              onClick={() => {
+                updateGoal({ application: { status: 'applied', at: new Date().toISOString() } });
+                rememberAppliedResume(goal);
+              }}
+            >
               지원했어요
             </button>
             {deadline.daysLeft < 0 && (
@@ -149,6 +157,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
         </div>
       )}
       <DocWaitCard goal={goal} />
+      <GoalResumeCard goal={goal} />
       <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
 
       <NotifyNudge goal={goal} />

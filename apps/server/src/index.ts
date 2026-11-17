@@ -6,6 +6,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
+import { roleplayStats } from '@cc/core';
+import { factBasis } from '@cc/core';
+import { NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
@@ -14,23 +17,29 @@ import { ChatGPTSubscriptionProvider, ClaudeSubscriptionProvider } from './provi
 import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
 import { companyChecked, homepageFor, learnHomepage, logoFor } from './logos.ts';
 import { cleanFeedback, cleanFormQuestions, cleanFormRewrite, cleanInsight, cleanQuestions, cleanRoadmap, cleanSummary } from './postprocess.ts';
+import { isGenericFix } from './postprocess.ts';
+import { cleanDiscoveryTurn } from './discovery.ts';
+import { sharpenTopFixNote } from './prompts.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speech.ts';
 import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCanceled, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
-import { researchFacts, withFactSources } from './researchFacts.ts';
+import { researchFacts, withFactSources, withPerformance } from './researchFacts.ts';
 import { fixQuestionTalk, QuestionRewrite } from './questionStyle.ts';
+import { checkEnglishIntro, ENGLISH_SUMMARY_NOTE, ENGLISH_SYSTEM_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishIntroPrompt, englishProbeQuestion, englishQuestionsPrompt } from './english.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT, unknownCompanyPrompt } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
-import { publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
+import { NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanTailor, tailorPrompt } from './tailor.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
+import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
+import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
-import { FollowUpProbe } from '@cc/core';
+import { FollowUpProbe, probeToReplace } from '@cc/core';
 import { cleanFollowUp } from './followUp.ts';
 import { ptQnaPrompt, ptTopicPrompt } from './prompts.ts';
 import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
@@ -60,6 +69,12 @@ const CONTINUES: Record<string, (body: Record<string, unknown>) => boolean> = {
   // PT 면접의 주제 묶음과 발표 뒤 질의응답은 질문을 받은 뒤의 일이다
   '/api/pt/topic': () => true,
   '/api/pt/qna': () => true,
+  // 영업 롤플레이는 상황을 받은 뒤의 고객 대사와 결과까지 끝까지 마친다
+  '/api/roleplay/turn': () => true,
+  '/api/roleplay/review': () => true,
+  // 성과 숫자 털기: 첫 질문 뒤의 꼬리질문과 정리는 끝까지
+  '/api/number-drill/next': (b) => Array.isArray(b.turns) && b.turns.length > 0,
+  '/api/number-drill/wrap': () => true,
 };
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
@@ -71,8 +86,12 @@ const Target = z.object({
   interviewType: z.enum(['personality', 'technical', 'mixed']).default('mixed'),
   questionCount: z.number().int().min(1).max(12).default(6),
   interviewerStyle: z.enum(['warm', 'deep', 'poker']).optional(),
-  format: z.enum(['one', 'pt', 'panel']).optional(),
+  format: z.enum(['one', 'pt', 'panel', 'exec']).optional(),
+  // 영어로 답하기 연습이면 'en'. 없으면 한국어
+  language: z.enum(['ko', 'en']).optional(),
 });
+/** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
+const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
 
 export const app = express();
 // 리버스 프록시 뒤에 둘 때 실제 IP를 읽으려면 CC_TRUST_PROXY를 설정한다 (예: 1, loopback)
@@ -188,7 +207,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt', '/api/roleplay'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -235,6 +254,8 @@ const MetricsInput = z.object({
   language: z
     .object({ sentences: num(), longSentences: num(), conjunctions: z.array(z.object({ word: z.string().max(40), count: num() })).max(40).default([]), conjunctionTotal: num(), hedgeCount: num() })
     .optional(),
+  lang: z.literal('en').optional(),
+  wordsPerMin: num().optional(),
   deliveryScore: num(),
   notes: z.array(z.string().max(500)).max(20).default([]),
 });
@@ -262,24 +283,30 @@ app.post(
       input: b,
     });
     const clean = cleanInsight(insight, { web: status.webResearch });
-    return { ...clean, sources: withFactSources(clean.sources, facts) };
+    return { ...clean, businessFacts: withPerformance(clean.businessFacts, facts), sources: withFactSources(clean.sources, facts) };
   }),
 );
 
 app.post(
   '/api/questions',
   route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]) }), async (b, p) => {
+    const en = b.target.language === 'en';
     const out = await p.run({
       kind: 'questions',
-      system: SYSTEM_COACH,
-      prompt: questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps),
+      system: systemFor(b.target),
+      // 영어로 답하기는 자기소개(와 지원 동기)만 짧게
+      prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps),
       schema: QuestionSet,
       input: b,
     });
     // id는 서버에서 다시 매겨 중복을 막는다
-    const questions = cleanQuestions(out.questions, b.insight).map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) }));
+    // 임원면접은 질문마다 기댄 회사 사실을 한 줄로 붙인다
+    const cleaned = cleanQuestions(out.questions, b.insight);
+    const questions = (b.target.format === 'exec' ? factBasis(cleaned, out.questions, b.insight.businessFacts) : cleaned).map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) }));
     // 너무 길거나 두 가지를 묻거나 딱딱한 질문만 한 번 더 다시 쓴다
     const rewrite = (prompt: string) => p.run({ kind: 'questions', system: SYSTEM_COACH, prompt, schema: QuestionRewrite, input: b });
+    // 말투 다시 쓰기는 한국어 질문 규칙이라 영어 질문에는 쓰지 않는다
+    if (en) return { questions: questions.slice(0, Math.min(2, b.target.questionCount)).map((q) => ({ ...q, basis: null, fromPastQuestion: false })) };
     return { questions: await fixQuestionTalk(questions, rewrite, { company: b.target.company, role: b.target.role, format: b.target.format }) };
   }),
 );
@@ -307,8 +334,8 @@ app.post(
       cleanFeedback(
         await p.run({
           kind: 'evaluate',
-          system: SYSTEM_COACH,
-          prompt: evaluatePrompt(b),
+          system: systemFor(b.target),
+          prompt: b.target.language === 'en' ? englishEvaluatePrompt(b) : evaluatePrompt(b),
           schema: AnswerFeedback,
           input: b,
         }),
@@ -329,20 +356,28 @@ app.post(
       upcoming: z.array(z.string().max(500)).max(30).default([]),
       // 이 면접에서 이미 꼬리질문으로 파고든 말. 같은 말을 두 번 집지 않게
       asked: z.array(z.string().max(200)).max(30).default([]),
+      // 영어 연습의 두 번째 꼬리질문이면 앞 꼬리질문의 종류. 같은 종류를 다시 묻지 않게
+      prevProbe: FollowUpProbe.nullable().optional(),
     }),
-    async (b, p) =>
-      cleanFollowUp(
+    async (b, p) => {
+      const en = b.target.language === 'en';
+      const out = cleanFollowUp(
         await p.run({
           kind: 'followUp',
-          system: SYSTEM_COACH,
-          prompt: followUpPrompt(b),
+          system: systemFor(b.target),
+          prompt: en ? englishFollowUpPrompt(b) : followUpPrompt(b),
           schema: FollowUp,
           fast: true,
           input: b,
         }),
         b.transcript,
         b.asked,
-      ),
+        en ? 'en' : 'ko',
+      );
+      // 두 번째 꼬리질문이 앞과 같은 종류로 오면 다른 종류의 기본 질문으로 바꾼다
+      const swap = en && out.followUpQuestion ? probeToReplace(b.prevProbe, out.probe) : null;
+      return swap ? { ...out, probe: swap, followUpQuestion: englishProbeQuestion(swap, out.quote) } : out;
+    },
   ),
 );
 
@@ -368,18 +403,16 @@ app.post(
 
 app.post(
   '/api/summary',
-  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, answers: z.array(AnswerInput).max(30), tone: z.enum(['cheer', 'plain', 'direct']).optional() }), async (b, p) =>
-    cleanSummary(
-      await p.run({
-        kind: 'summary',
-        system: SYSTEM_COACH,
-        prompt: summaryPrompt(b.target, b.insight, b.answers, b.tone),
-        schema: SessionSummary,
-        input: b,
-      }),
-      b.answers,
-    ),
-  ),
+  route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, answers: z.array(AnswerInput).max(30), tone: z.enum(['cheer', 'plain', 'direct']).optional() }), async (b, p) => {
+    // 영어 면접은 설명은 한국어, 인용과 바꾼 문장은 영어로
+    const enNote = b.target.language === 'en' ? ENGLISH_SUMMARY_NOTE : '';
+    const ask = (extra = '') => p.run({ kind: 'summary', system: systemFor(b.target), prompt: summaryPrompt(b.target, b.insight, b.answers, b.tone) + enNote + extra, schema: SessionSummary, input: b });
+    const first = cleanSummary(await ask(), b.answers);
+    // 맨 위 고칠 점이 어느 지원자에게나 할 말이면 한 번만 더 묻는다
+    if (!first.topFix || !isGenericFix(first.topFix.problem) || b.answers.length < 2) return first;
+    const again = cleanSummary(await ask(sharpenTopFixNote(first.topFix.problem)), b.answers);
+    return again.topFix && !isGenericFix(again.topFix.problem) ? again : first;
+  }),
 );
 
 app.post(
@@ -391,8 +424,25 @@ app.post(
       profileDigest: z.string().max(60000).default(''),
       existingTitles: z.array(z.string().max(200)).max(100).default([]),
       goalHint: z.string().max(400).default(''),
+      sources: z.string().max(40000).default(''),
+      cards: z
+        .array(
+          z.object({
+            id: z.string().max(80),
+            title: z.string().max(200),
+            org: z.string().max(200).default(''),
+            period: z.string().max(100).default(''),
+            situation: z.string().max(2000).default(''),
+            action: z.string().max(2000).default(''),
+            result: z.string().max(2000).default(''),
+            role: z.string().max(200).default(''),
+            thisChat: z.boolean().default(false),
+          }),
+        )
+        .max(60)
+        .default([]),
     }),
-    (b, p) => p.run({ kind: 'discovery', system: SYSTEM_COACH, prompt: discoveryPrompt(b), schema: DiscoveryTurn, input: b }),
+    async (b, p) => cleanDiscoveryTurn(await p.run({ kind: 'discovery', system: SYSTEM_COACH, prompt: discoveryPrompt(b), schema: DiscoveryTurn, input: b }), b),
   ),
 );
 
@@ -449,6 +499,28 @@ app.post(
       styleSample: z.string().max(6000).default(''),
     }),
     (b, p) => p.run({ kind: 'answerVersion', system: SYSTEM_COACH, prompt: answerVersionPrompt(b), schema: AnswerVersion, input: b }),
+  ),
+);
+
+// 영어 자기소개 초안: 한국어 자기소개 버전과 경험 카드로. 바탕 글에 없는 숫자는 unsure로 돌려줘 사용자가 확인하게 한다 (저장은 화면에서 사용자가)
+app.post(
+  '/api/answer-version/en',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().max(200),
+      role: z.string().max(200),
+      seconds: z.number().int().min(15).max(120),
+      question: z.string().max(300),
+      koreanVersion: z.string().max(6000).default(''),
+      profileDigest: z.string().max(60000).default(''),
+    }),
+    async (b, p) =>
+      checkEnglishIntro(
+        await p.run({ kind: 'answerVersion', system: SYSTEM_COACH + ENGLISH_SYSTEM_NOTE, prompt: englishIntroPrompt(b), schema: AnswerVersion, input: b }),
+        `${b.koreanVersion}\n${b.profileDigest}`,
+        b.seconds,
+      ),
   ),
 );
 
@@ -562,6 +634,28 @@ app.post(
   ),
 );
 
+// ───────── 성과 숫자 털기 (프롬프트와 다듬기는 numberDrill.ts, 줄 고르기와 확인할 숫자는 core numberDrill.ts) ─────────
+app.use('/api/number-drill', rateLimit('ai', LIMITS.ai));
+const NumberDrillBody = {
+  provider: ProviderIdSchema,
+  line: z.string().min(2).max(400),
+  context: z.string().max(300).default(''),
+  company: z.string().max(200).default(''),
+  role: z.string().max(200).default(''),
+  turns: z
+    .array(z.object({ angle: NumberAngle.catch('myPart'), need: z.string().max(80).default(''), question: z.string().max(400), answer: z.string().max(2000).default(''), unknown: z.boolean().default(false) }))
+    .max(6)
+    .default([]),
+};
+app.post(
+  '/api/number-drill/next',
+  route(z.object(NumberDrillBody), async (b, p) => cleanNumberNext(await p.run({ kind: 'numberNext', system: SYSTEM_NUMBERS, prompt: numberNextPrompt(b), schema: NumberDrillNext, fast: true, input: b }), b)),
+);
+app.post(
+  '/api/number-drill/wrap',
+  route(z.object(NumberDrillBody), async (b, p) => cleanNumberWrap(await p.run({ kind: 'numberWrap', system: SYSTEM_NUMBERS, prompt: numberWrapPrompt(b), schema: NumberDrillWrap, fast: true, input: b }), b)),
+);
+
 // ───────── 지원 돌아보기 (프롬프트와 다듬기는 retro.ts) ─────────
 // ChatGPT 구독은 테스트 전용이라 리포트 생성에는 쓰지 않는다
 const RetroProvider = ProviderIdSchema.refine((id) => id !== 'chatgpt-subscription', '돌아보기는 ChatGPT로 만들 수 없어요. 설정에서 다른 AI를 골라 주세요.');
@@ -612,6 +706,67 @@ app.post(
   ),
 );
 
+// ───────── 영업 롤플레이 (프롬프트와 다듬기는 roleplay.ts) ─────────
+const RoleplayCtx = z
+  .object({
+    company: z.string().max(200),
+    role: z.string().max(200),
+    summary: z.string().max(2000).default(''),
+    products: z.array(z.string().max(200)).max(12).default([]),
+    news: z.array(z.string().max(300)).max(5).default([]),
+    posting: z.string().max(4000).default(''),
+  })
+  .nullable()
+  .default(null);
+const RoleplaySetupIn = z.object({
+  customerRole: z.string().max(100),
+  customerName: z.string().max(60),
+  place: z.string().max(300),
+  product: z.string().max(300),
+  fromCompany: z.boolean(),
+  brief: z.string().max(600),
+  personality: z.string().max(400),
+  hiddenNeed: z.string().max(400),
+  needQuestions: z.array(z.string().max(300)).max(4),
+  objections: z.array(z.string().max(200)).max(5),
+  opening: z.string().max(400),
+});
+const RoleplayHistory = z.array(z.object({ speaker: z.enum(['customer', 'me']), text: z.string().max(3000) })).min(1).max(16);
+
+// 새로 시작하는 요청이라 상황 만들기는 CONTINUES에 넣지 않는다
+app.post(
+  '/api/roleplay/setup',
+  route(z.object({ provider: ProviderIdSchema, context: RoleplayCtx, avoid: z.array(z.string().max(200)).max(6).default([]) }), async (b, p) =>
+    cleanRoleplaySetup(await p.run({ kind: 'roleplaySetup', system: SYSTEM_ROLEPLAY_SETUP, prompt: roleplaySetupPrompt(b), schema: RoleplaySetup, input: b }), b.context),
+  ),
+);
+app.post(
+  '/api/roleplay/turn',
+  route(z.object({ provider: ProviderIdSchema, setup: RoleplaySetupIn, history: RoleplayHistory, last: z.boolean().default(false), revealed: z.boolean().default(false) }), async (b, p) => {
+    const myTurns = b.history.filter((h) => h.speaker === 'me').length;
+    const args = { ...b, myTurns };
+    // 고객 대사는 짧은 지시와 최근 대화만 보내고 대사와 표정만 받는다 (roleplay.ts roleplayTurnTask)
+    return runRoleplayTurn(p, args, b);
+  }),
+);
+app.post(
+  '/api/roleplay/review',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      setup: RoleplaySetupIn,
+      history: RoleplayHistory,
+      revealed: z.boolean().default(false),
+      elapsedSec: z.number().min(0).max(3600),
+      longTurns: z.number().int().min(0).max(10).default(0),
+    }),
+    async (b, p) => {
+      const stats = { ...roleplayStats(b.history), elapsedSec: Math.round(b.elapsedSec), longTurns: b.longTurns };
+      return cleanRoleplayReview(await p.run({ kind: 'roleplayReview', system: SYSTEM_ROLEPLAY_REVIEW, prompt: roleplayReviewPrompt({ ...b, stats }), schema: RoleplayReview, input: b }), b);
+    },
+  ),
+);
+
 // ───────── 토론 면접 ─────────
 const Setup = z.object({ topic: z.string().max(400), background: z.string().max(1000), participants: z.array(z.object({ name: z.string().max(40), stance: z.string().max(300), personality: z.string().max(200) })).max(4) });
 const History = z.array(z.object({ speaker: z.string().max(40), text: z.string().max(3000) })).max(40);
@@ -640,8 +795,8 @@ app.get('/api/voice/status', (_req, res) => res.json(voiceStatus()));
 
 app.post('/api/voice/tts', async (req, res, next) => {
   try {
-    const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm'), voice: z.number().int().min(0).max(3).default(0) }).parse(req.body);
-    const audio = await synthesize(body.text, body.style, body.voice);
+    const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm'), voice: z.number().int().min(0).max(3).default(0), lang: z.enum(['ko', 'en']).default('ko') }).parse(req.body);
+    const audio = await synthesize(body.text, body.style, body.voice, body.lang);
     // OpenRouter 목소리는 WAV, 나머지는 mp3
     res.set('content-type', audio.subarray(0, 4).toString() === 'RIFF' ? 'audio/wav' : 'audio/mpeg').set('cache-control', 'private, max-age=86400').send(audio);
   } catch (err) {
@@ -653,7 +808,8 @@ app.post('/api/voice/tts', async (req, res, next) => {
 app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '5mb' }), async (req, res, next) => {
   try {
     if (!Buffer.isBuffer(req.body) || req.body.length < 1000) throw new ProviderError('녹음이 너무 짧아요. 다시 답해 주세요.', 400);
-    res.json(await transcribe(req.body, String(req.headers['content-type'] ?? 'audio/webm')));
+    // 영어로 답하기 연습은 ?lang=en
+    res.json(await transcribe(req.body, String(req.headers['content-type'] ?? 'audio/webm'), req.query.lang === 'en' ? 'en' : 'ko'));
   } catch (err) {
     next(err);
   }
@@ -886,8 +1042,8 @@ app.post('/api/push/unsubscribe', async (req, res, next) => {
 });
 app.post('/api/push/reminders', async (req, res, next) => {
   try {
-    const b = z.object({ deviceId: DeviceId, reminders: z.array(Reminder).max(120) }).parse(req.body);
-    res.json({ ok: await setReminders(b.deviceId, b.reminders) });
+    const b = z.object({ deviceId: DeviceId, reminders: z.array(Reminder).max(120), prefs: NotifyPrefsSchema.optional() }).parse(req.body);
+    res.json({ ok: await setReminders(b.deviceId, b.reminders, b.prefs) });
   } catch (err) {
     next(err);
   }

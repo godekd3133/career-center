@@ -9,6 +9,9 @@ import { transcribeAnswer } from '../lib/voice.ts';
 import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
+import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
+import { RoleplayCard } from '../components/RoleplayCard.tsx';
+import { isSalesRole } from '@cc/core';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -41,6 +44,8 @@ export function PracticeHub() {
   const doneToday = dailyDoneToday(j.sessions);
   const streak = dailyStreak(j.sessions);
   const start = useStartPractice();
+  // 영업 쪽을 준비하면 영업 롤플레이를 위로 올린다
+  const sales = j.goals.some((g) => !g.archivedAt && isSalesRole(g.role)) || j.profile.desiredRoles.some(isSalesRole);
 
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
@@ -87,7 +92,9 @@ export function PracticeHub() {
         </button>
       )}
 
+      {sales && <RoleplayCard goals={j.goals} />}
       <ToughQuestionsCard />
+      <NumberDrillEntry />
 
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">
@@ -132,6 +139,8 @@ export function PracticeHub() {
           <ChevronRight size={20} />
         </a>
       </div>
+
+      {!sales && <RoleplayCard goals={j.goals} />}
 
       <section className="aptitude-block">
         <h2>인적성 검사 준비</h2>

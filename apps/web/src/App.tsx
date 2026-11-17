@@ -53,9 +53,11 @@ const WeaknessPage = page(() => import('./pages/Me.tsx'), 'WeaknessPage');
 const AvatarPage = page(() => import('./pages/Me.tsx'), 'AvatarPage');
 const PracticeHub = page(() => import('./pages/Practice.tsx'), 'PracticeHub');
 const PacePage = page(() => import('./pages/Practice.tsx'), 'PacePage');
+const NumberDrillPage = page(() => import('./pages/NumberDrill.tsx'), 'NumberDrillPage');
 const ResultsPage = page(() => import('./pages/Results.tsx'), 'ResultsPage');
 const InterviewPage = page(() => import('./pages/Interview.tsx'), 'InterviewPage');
 const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
+const RoleplayPage = page(() => import('./pages/Roleplay.tsx'), 'RoleplayPage');
 const ReportPage = page(() => import('./pages/Report.tsx'), 'ReportPage');
 const AptitudePage = page(() => import('./pages/Aptitude.tsx'), 'AptitudePage');
 const PersonalityPage = page(() => import('./pages/Personality.tsx'), 'PersonalityPage');
@@ -83,6 +85,7 @@ const TITLES: Record<string, string> = {
   'practice/personality': '인성검사',
   'practice/aptitude': '적성검사',
   'practice/pace': '말하기 훈련',
+  'practice/numbers': '성과 숫자 털기',
   me: '나',
   'me/cards': '경험 카드',
   'me/discover': '대화로 경험 찾기',
@@ -129,8 +132,8 @@ export function App() {
     const onVis = () => document.visibilityState === 'visible' && sync();
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [goals, settings.dailyTime, savedKey, settings.savedDeadlineAlerts]);
-  const inRoom = page === 'interview' || page === 'debate' || page === 'start';
+  }, [goals, settings.dailyTime, savedKey, settings.savedDeadlineAlerts, settings.notifyDiscreet, JSON.stringify([settings.quietWork, settings.quietEvening, settings.quietWeekends])]);
+  const inRoom = page === 'interview' || page === 'debate' || page === 'roleplay' || page === 'start';
   const [profile] = useProfile();
   const [sessions] = useSessions();
   // 시작 흐름을 끝내기 전에는 언제 열어도 시작 흐름으로 (도중에 닫았으면 이어서 한다).
@@ -173,6 +176,9 @@ export function App() {
     case 'debate':
       body = <DebatePage goalId={params[0]} />;
       break;
+    case 'roleplay':
+      body = <RoleplayPage key={params[0] ?? 'basic'} goalId={params[0]} />;
+      break;
     case 'start':
       body = params[0] === 'warmup' ? <WarmupPage /> : <StartPage />;
       break;
@@ -189,12 +195,12 @@ export function App() {
       body = <RetroPage goalId={params[0]} />;
       break;
     case 'practice':
-      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : <PracticeHub />;
+      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub />;
       break;
     case 'me':
       body =
         params[0] === 'cards' ? <CardsPage /> :
-        params[0] === 'resume' ? <ResumeDesignPage /> :
+        params[0] === 'resume' ? <ResumeDesignPage key={params.slice(1).join('/')} goalId={params[1]} versionId={params[2]} /> :
         params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :
         params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :

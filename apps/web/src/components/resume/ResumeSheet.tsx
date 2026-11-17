@@ -6,10 +6,11 @@ import './resume.css';
  * 이력서 한 장. 템플릿마다 CSS(rv-t-<id>)와 배치(한 단, 두 단, 표, 칸)가 다르다.
  * 종이처럼 늘 밝은 색으로 그리고, 화면, 인쇄, PDF 캡처에서 같은 모양을 쓴다.
  */
-export function ResumeSheet({ doc, template, accent, id }: { doc: ResumeDoc; template: ResumeTemplateId; accent: string; id?: string }) {
+export function ResumeSheet({ doc, template, accent, id, leadNumbers }: { doc: ResumeDoc; template: ResumeTemplateId; accent: string; id?: string; leadNumbers?: boolean }) {
   const style = { '--rv-accent': accent } as CSSProperties;
   const cls = `rv-sheet rv-t-${template}`;
   if (template === 'standard') return <StandardSheet doc={doc} className={cls} style={style} id={id} />;
+  if (template === 'career') return <CareerSheet doc={doc} className={cls} style={style} id={id} leadNumbers={leadNumbers} />;
   if (template === 'twocol') {
     const side = doc.sections.filter((s) => s.kind === 'tags');
     const main = doc.sections.filter((s) => s.kind !== 'tags');
@@ -185,6 +186,96 @@ function StandardSheet({ doc, className, style, id }: { doc: ResumeDoc; classNam
           )}
         </section>
       ))}
+    </article>
+  );
+}
+
+function Lines({ lines }: { lines: string[] }) {
+  if (lines.length === 1) return <>{lines[0]}</>;
+  return (
+    <ul className="rv-lines">
+      {lines.map((l, i) => (
+        <li key={i}>{l}</li>
+      ))}
+    </ul>
+  );
+}
+
+/** 경력기술서: 프로젝트마다 표 하나 (기간, 소속, 역할, 한 일, 성과). 숫자 앞으로 보기면 성과를 한 일보다 먼저 */
+function CareerSheet({ doc, className, style, id, leadNumbers }: { doc: ResumeDoc; className: string; style: CSSProperties; id?: string; leadNumbers?: boolean }) {
+  return (
+    <article className={className} style={style} id={id}>
+      <h1 className="rv-title">경 력 기 술 서</h1>
+      <header className="rv-career-who">
+        <strong>{doc.name || '이름'}</strong>
+        {doc.headline && <span>{doc.headline}</span>}
+        {doc.contacts.length > 0 && <Contacts doc={doc} />}
+      </header>
+      {doc.sections.map((s) => {
+        if (s.kind !== 'entries' || s.key !== 'experience') return <Section key={s.key} block={s.key === 'intro' ? { ...s, title: '경력 요약' } : s} />;
+        return (
+          <section key={s.key} className="rv-sec">
+            <h2>프로젝트</h2>
+            {s.entries.map((e, i) => {
+              const p = e.parts;
+              const rows: [string, string[]][] = [];
+              if (p?.did.length) rows.push(['한 일', p.did]);
+              if (p?.result.length) rows.push(['성과', p.result]);
+              if (leadNumbers) rows.reverse();
+              return (
+                <table key={i} className="rv-table rv-project">
+                  <tbody>
+                    <tr className="rv-project-head">
+                      <th>프로젝트</th>
+                      <td colSpan={3}>
+                        <strong>{e.title}</strong>
+                      </td>
+                    </tr>
+                    {(p?.period || p?.org) && (
+                      <tr>
+                        <th>기간</th>
+                        <td className="rv-col-period">{p?.period}</td>
+                        <th>소속</th>
+                        <td>{p?.org}</td>
+                      </tr>
+                    )}
+                    {p?.role && (
+                      <tr>
+                        <th>역할</th>
+                        <td colSpan={3}>{p.role}</td>
+                      </tr>
+                    )}
+                    {!p && (
+                      <tr>
+                        <th>내용</th>
+                        <td colSpan={3}>
+                          <Lines lines={e.bullets} />
+                        </td>
+                      </tr>
+                    )}
+                    {rows.map(([label, lines]) => (
+                      <tr key={label} className={label === '성과' ? 'rv-result' : ''}>
+                        <th>{label}</th>
+                        <td colSpan={3}>
+                          <Lines lines={lines} />
+                        </td>
+                      </tr>
+                    ))}
+                    {e.link && (
+                      <tr>
+                        <th>링크</th>
+                        <td colSpan={3} className="rv-link">
+                          {e.link}
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              );
+            })}
+          </section>
+        );
+      })}
     </article>
   );
 }

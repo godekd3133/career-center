@@ -30,13 +30,87 @@ export interface RoleFamily {
   roles: string[];
   tools: string[];
   example: string;
+  /** 세부 직무마다 먼저 보여 줄 도구 (게임 서버 개발 → C++, Go). 없으면 직군 도구만 */
+  roleTools?: Record<string, string[]>;
+  /** 예전에 고를 수 있던 넓은 이름 (게임 개발). 이미 고른 사람은 그대로 두고 세부 직무를 고르라고 권한다 */
+  legacy?: string[];
 }
 
 export const ROLE_FAMILIES: RoleFamily[] = [
-  { id: 'dev', label: '개발과 IT', roles: ['백엔드 개발', '프론트엔드 개발', '앱 개발', '게임 개발', '데이터 엔지니어', 'AI/ML', 'DevOps', '정보보안', 'QA', 'IT 운영'], tools: ['Java', 'Python', 'JavaScript', 'SQL', 'Git', 'AWS', '정보처리기사'], example: '사용자가 많은 서비스의 성능 문제를 직접 해결해 보고 싶어요' },
-  { id: 'plan', label: '기획과 PM', roles: ['서비스 기획', 'PM', 'PO', '게임 기획', '사업 기획', '전략 기획'], tools: ['엑셀', 'PPT', 'Figma', 'Jira', 'SQL', '데이터 분석'], example: '사용자 문제를 찾아 제품으로 풀어내는 일을 하고 싶어요' },
-  { id: 'design', label: '디자인', roles: ['UX/UI 디자인', '그래픽 디자인', '브랜드 디자인', '영상 디자인', '산업 디자인', '패션 디자인'], tools: ['Figma', '포토샵', '일러스트레이터', '애프터이펙트', '포트폴리오'], example: '쓰는 사람이 편해지는 화면을 만들고 싶어요' },
-  { id: 'marketing', label: '마케팅과 홍보', roles: ['퍼포먼스 마케팅', '콘텐츠 마케팅', '브랜드 마케팅', 'CRM 마케팅', '홍보(PR)', '광고 기획'], tools: ['GA4', '메타 광고', '엑셀', '콘텐츠 기획', 'SNS 운영', '검색광고마케터'], example: '숫자로 성과를 증명하는 마케터가 되고 싶어요' },
+  {
+    id: 'dev',
+    label: '개발과 IT',
+    roles: ['백엔드 개발', '프론트엔드 개발', '풀스택 개발', '앱 개발', '데이터 엔지니어', '데이터 분석', '데이터 사이언티스트', 'AI/ML', '임베디드 개발', 'DevOps', '정보보안', 'QA', 'IT 운영'],
+    tools: ['Java', 'Python', 'JavaScript', 'SQL', 'Git', 'AWS', '정보처리기사'],
+    roleTools: {
+      '풀스택 개발': ['JavaScript', 'TypeScript', 'React', 'Node.js', 'Next.js', 'Spring', 'MySQL', 'AWS'],
+      '데이터 분석': ['SQL', 'Python', '엑셀', 'Tableau', 'GA4', '통계', 'A/B 테스트', 'ADsP', 'SQLD'],
+      '데이터 사이언티스트': ['Python', 'SQL', 'scikit-learn', 'PyTorch', '통계', 'Spark', 'A/B 테스트'],
+      '임베디드 개발': ['C', 'C++', 'RTOS', 'ARM Cortex-M', '임베디드 리눅스', '회로도 분석', '오실로스코프', '임베디드기사'],
+    },
+    example: '사용자가 많은 서비스의 성능 문제를 직접 해결해 보고 싶어요',
+  },
+  {
+    id: 'game',
+    label: '게임',
+    roles: ['게임 클라이언트 개발', '게임 서버 개발', '게임 엔진 개발', '게임 기획', '레벨 디자인', '게임 PD', '게임 사업 PM', '게임 원화', '게임 3D 아트', '게임 애니메이션', '게임 UI 디자인', '게임 이펙트', '게임 QA', '게임 운영', '게임 데이터 분석', '게임 마케팅'],
+    tools: ['Unity', 'Unreal', 'C++', 'C#', 'Git', '엑셀', '포트폴리오'],
+    roleTools: {
+      '게임 클라이언트 개발': ['Unity', 'Unreal', 'C#', 'C++', 'Git', 'Lua'],
+      '게임 서버 개발': ['C++', 'C#', 'Go', 'Java', 'Node.js', 'MySQL', 'Redis', 'AWS'],
+      '게임 엔진 개발': ['C++', 'Unreal', 'DirectX', 'Vulkan', 'HLSL', 'Python'],
+      '게임 기획': ['엑셀', '기획서', 'PPT', 'Unity', 'SQL', '게임 분석'],
+      '레벨 디자인': ['Unreal', 'Unity', '엑셀', '기획서', '포트폴리오'],
+      '게임 PD': ['Jira', 'Confluence', '엑셀', '일정 관리', 'PPT'],
+      '게임 사업 PM': ['엑셀', 'SQL', 'PPT', '데이터 분석', '영어', '일본어'],
+      '게임 원화': ['포토샵', '클립 스튜디오', '드로잉', '포트폴리오'],
+      '게임 3D 아트': ['Maya', '3ds Max', 'ZBrush', 'Blender', 'Substance Painter', '포토샵'],
+      '게임 애니메이션': ['Maya', '3ds Max', 'MotionBuilder', 'Spine', 'Unity', 'Unreal'],
+      '게임 UI 디자인': ['포토샵', 'Figma', '일러스트레이터', 'Unity', '애프터이펙트'],
+      '게임 이펙트': ['Unity', 'Unreal', '애프터이펙트', 'Houdini', '포토샵'],
+      '게임 QA': ['엑셀', 'Jira', '테스트 케이스', '버그 리포트', 'SQL'],
+      '게임 운영': ['엑셀', 'CS 응대', '커뮤니티 운영', '이벤트 운영', 'SQL'],
+      '게임 데이터 분석': ['SQL', 'Python', 'Tableau', '엑셀', '통계', 'A/B 테스트'],
+      '게임 마케팅': ['GA4', '메타 광고', '구글 광고', 'AppsFlyer', '엑셀', 'SQL'],
+    },
+    legacy: ['게임 개발'],
+    example: '내가 만든 게임을 많은 사람이 오래 즐기게 하고 싶어요',
+  },
+  {
+    id: 'plan',
+    label: '기획과 PM',
+    roles: ['서비스 기획', 'PM', 'PO', '데이터 PM', '운영 기획', '게임 기획', '사업 기획', '전략 기획'],
+    tools: ['엑셀', 'PPT', 'Figma', 'Jira', 'SQL', '데이터 분석'],
+    roleTools: {
+      '데이터 PM': ['SQL', '엑셀', 'Tableau', 'Amplitude', 'Jira', 'Confluence', '데이터 분석'],
+      '운영 기획': ['엑셀', 'SQL', 'Notion', 'Jira', 'VOC 분석', '운영 정책'],
+    },
+    example: '사용자 문제를 찾아 제품으로 풀어내는 일을 하고 싶어요',
+  },
+  {
+    id: 'design',
+    label: '디자인',
+    roles: ['UX/UI 디자인', '프로덕트 디자인', '그래픽 디자인', '브랜드 디자인', 'BX 디자인', '영상 디자인', '모션 디자인', '3D 디자인', '산업 디자인', '패션 디자인'],
+    tools: ['Figma', '포토샵', '일러스트레이터', '애프터이펙트', '포트폴리오'],
+    roleTools: {
+      '프로덕트 디자인': ['Figma', '프로토타이핑', 'ProtoPie', '디자인 시스템', '사용자 리서치', '포트폴리오'],
+      'BX 디자인': ['일러스트레이터', '포토샵', 'Figma', '브랜딩', '타이포그래피', '포트폴리오'],
+      '모션 디자인': ['애프터이펙트', '프리미어', 'Cinema 4D', 'Blender', '일러스트레이터', '포트폴리오'],
+      '3D 디자인': ['Blender', 'Cinema 4D', '3ds Max', 'Maya', 'KeyShot', 'ZBrush', '포트폴리오'],
+    },
+    example: '쓰는 사람이 편해지는 화면을 만들고 싶어요',
+  },
+  {
+    id: 'marketing',
+    label: '마케팅과 홍보',
+    roles: ['퍼포먼스 마케팅', '그로스 마케팅', '콘텐츠 마케팅', '브랜드 마케팅', 'CRM 마케팅', '홍보(PR)', '광고 기획'],
+    tools: ['GA4', '메타 광고', '엑셀', '콘텐츠 기획', 'SNS 운영', '검색광고마케터'],
+    roleTools: {
+      '그로스 마케팅': ['GA4', 'SQL', 'AppsFlyer', 'Amplitude', 'A/B 테스트', '메타 광고', '구글 광고'],
+      'CRM 마케팅': ['SQL', 'Braze', 'GA4', '엑셀', 'A/B 테스트', '알림톡'],
+    },
+    example: '숫자로 성과를 증명하는 마케터가 되고 싶어요',
+  },
   { id: 'sales', label: '영업', roles: ['영업관리', 'B2B 영업', '법인영업', '기술영업', '해외영업', '영업기획', '매장 관리', '제약영업'], tools: ['엑셀', 'CRM', '운전면허', '컴퓨터활용능력', '영어 회화', '협상'], example: '고객과 오래 신뢰를 쌓으며 매출을 키우는 영업을 하고 싶어요' },
   { id: 'service', label: '고객 상담과 서비스', roles: ['고객 상담', 'CS 운영', '고객 경험(CX)', '항공 서비스', '호텔 서비스'], tools: ['응대 매뉴얼', 'CRM', '외국어', '컴퓨터활용능력'], example: '고객이 다시 찾고 싶은 경험을 만들고 싶어요' },
   { id: 'admin', label: '경영지원', roles: ['총무', '경영지원', '사무 행정', '비서', '법무', '구매 관리'], tools: ['엑셀', 'ERP', '컴퓨터활용능력', '워드프로세서', 'PPT'], example: '회사가 막힘없이 돌아가게 받치는 일을 하고 싶어요' },
@@ -54,13 +128,24 @@ export const ROLE_FAMILIES: RoleFamily[] = [
 
 /** 고른 직무가 들어 있는 직군들 */
 export function familiesOf(roles: string[]): RoleFamily[] {
-  return ROLE_FAMILIES.filter((f) => f.roles.some((r) => roles.includes(r)));
+  return ROLE_FAMILIES.filter((f) => [...f.roles, ...(f.legacy ?? [])].some((r) => roles.includes(r)));
+}
+
+/** 예전 넓은 이름(게임 개발)만 골라 두고 그 분야의 세부 직무는 아직 안 골랐으면 그 분야. 세부 직무를 고르라고 권할 때 쓴다 */
+export function broadRoleFamily(roles: string[]): { family: RoleFamily; role: string } | null {
+  for (const f of ROLE_FAMILIES) {
+    const role = f.legacy?.find((r) => roles.includes(r));
+    if (role && !f.roles.some((r) => roles.includes(r))) return { family: f, role };
+  }
+  return null;
 }
 
 /** 고른 직무의 직군에서 흔한 도구와 자격증 (중복 없이) */
 export function toolSuggestions(roles: string[], max = 12): string[] {
   const fams = familiesOf(roles);
-  return [...new Set((fams.length ? fams : []).flatMap((f) => f.tools))].slice(0, max);
+  // 고른 세부 직무의 도구를 먼저, 그다음 직군에서 흔한 것
+  const byRole = fams.flatMap((f) => roles.flatMap((r) => f.roleTools?.[r] ?? []));
+  return [...new Set([...byRole, ...fams.flatMap((f) => f.tools)])].slice(0, max);
 }
 
 /** "이루고 싶은 것" 예시: 고른 직군에 맞춰 */

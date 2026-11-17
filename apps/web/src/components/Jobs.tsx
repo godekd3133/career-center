@@ -6,6 +6,7 @@ import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api, apiUrl } from '../lib/api.ts';
 import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import { CompanyCard } from './CompanyCard.tsx';
+import { PostingImage } from './PostingImage.tsx';
 import { careerJobs, jobDetail, prefetchDetails, readyDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
 import '../deadline.css';
@@ -257,9 +258,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
             </div>
           )}
           {job.images.map((src) => (
-            <a key={src} href={src} target="_blank" rel="noreferrer">
-              <img src={src} alt={`${companyName(job.company)} 채용공고 그림`} loading="lazy" referrerPolicy="no-referrer" />
-            </a>
+            <PostingImage key={src} src={src} alt={`${companyName(job.company)} 채용공고 그림`} link />
           ))}
         </section>
       )}

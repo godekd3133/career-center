@@ -77,3 +77,7 @@
   .today-rehearsal { animation: none; }
 }
 .stage-body .answer-mode { margin: 8px 0; text-align: left; }
+/* 보고서 고칠 점: 면접관이 어떻게 읽는지, 같은 약점이 되풀이된 다른 답 */
+.fix-why { margin: 0 0 10px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
+.fix-repeats { list-style: none; margin: -4px 0 10px; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; border-left: 4px dashed var(--line); word-break: keep-all; }
+.fix-repeats b { color: var(--primary); margin-right: 4px; }

@@ -57,3 +57,57 @@ test('내 정보와 서류: 비어 있는 첫 질문부터, 질문을 다 채웠
   assert.deepEqual(profileStart(answered), { tab: 'docs', step: 0 });
   assert.deepEqual(profileStart({ ...answered, resumeText: '이력서' }), { tab: 'quick', step: 0 });
 });
+
+test('게임 분야: 세부 직무와 직무마다 다른 도구, 예전 "게임 개발"은 그대로 둔다', async () => {
+  const { broadRoleFamily, ROLE_MATCH } = await import('../src/index.ts');
+  const game = ROLE_FAMILIES.find((f) => f.id === 'game')!;
+  for (const r of ['게임 클라이언트 개발', '게임 서버 개발', '게임 기획', '게임 PD', '게임 사업 PM', '게임 원화', '게임 QA']) assert.ok(game.roles.includes(r), r);
+  // 직무 이름에 빗금이나 가운뎃점을 쓰지 않는다. 게임 세부 직무는 모두 공고 맞추기 표가 있다
+  for (const r of game.roles) {
+    assert.ok(!/[/·]/.test(r), r);
+    assert.ok(ROLE_MATCH[r], r);
+  }
+  assert.ok(!ROLE_FAMILIES.find((f) => f.id === 'dev')!.roles.includes('게임 개발'));
+  const srv = toolSuggestions(['게임 서버 개발']);
+  for (const t of ['C++', 'Go', 'Java', 'Node.js']) assert.ok(srv.includes(t), t);
+  assert.deepEqual(toolSuggestions(['게임 클라이언트 개발']).slice(0, 2), ['Unity', 'Unreal']);
+  assert.ok(toolSuggestions(['게임 3D 아트']).includes('Maya'));
+  // 예전에 "게임 개발"을 고른 사람: 게임 분야로 보고 세부 직무를 권한다
+  assert.deepEqual(familiesOf(['게임 개발']).map((f) => f.id), ['game']);
+  assert.ok(toolSuggestions(['게임 개발']).includes('Unity'));
+  assert.equal(broadRoleFamily(['게임 개발'])?.family.id, 'game');
+  assert.equal(broadRoleFamily(['게임 개발', '게임 서버 개발']), null);
+  assert.equal(broadRoleFamily(['백엔드 개발']), null);
+});
+
+test('다른 분야 세부 직무: 개발, 기획, 디자인, 마케팅에 새 직무와 직무마다 다른 도구', async () => {
+  const { ROLE_MATCH } = await import('../src/index.ts');
+  const fam = (id: string) => ROLE_FAMILIES.find((f) => f.id === id)!;
+  const added: Record<string, string[]> = {
+    dev: ['데이터 분석', '데이터 사이언티스트', '임베디드 개발', '풀스택 개발'],
+    plan: ['데이터 PM', '운영 기획'],
+    design: ['프로덕트 디자인', 'BX 디자인', '모션 디자인', '3D 디자인'],
+    marketing: ['그로스 마케팅'],
+  };
+  for (const [id, roles] of Object.entries(added))
+    for (const r of roles) {
+      assert.ok(fam(id).roles.includes(r), r);
+      assert.ok(!/[/·]/.test(r), r);
+      assert.ok(ROLE_MATCH[r], r);
+      assert.ok(fam(id).roleTools?.[r]?.length, r);
+    }
+  // 새 직무는 한 분야에만 (그로스 마케팅은 마케팅에만, 데이터 분석은 개발에만)
+  const all = ROLE_FAMILIES.flatMap((f) => f.roles);
+  for (const r of Object.values(added).flat()) assert.equal(all.filter((x) => x === r).length, 1, r);
+  // 이미 고를 수 있던 직무는 그대로 남는다 (저장된 선택이 깨지지 않게)
+  for (const r of ['백엔드 개발', '프론트엔드 개발', 'AI/ML', 'UX/UI 디자인', '영상 디자인', 'CRM 마케팅', '퍼포먼스 마케팅', '서비스 기획', 'PM']) assert.ok(familiesOf([r]).length, r);
+  // 도구 추천은 세부 직무 것이 먼저
+  assert.deepEqual(toolSuggestions(['데이터 분석']).slice(0, 2), ['SQL', 'Python']);
+  assert.ok(toolSuggestions(['임베디드 개발']).includes('RTOS'));
+  assert.ok(toolSuggestions(['프로덕트 디자인']).includes('ProtoPie'));
+  assert.ok(toolSuggestions(['3D 디자인']).includes('Blender'));
+  assert.ok(toolSuggestions(['그로스 마케팅']).includes('AppsFlyer'));
+  assert.ok(toolSuggestions(['데이터 PM']).includes('Amplitude'));
+  // 세부 도구가 없는 직무는 분야 도구 그대로
+  assert.deepEqual(toolSuggestions(['백엔드 개발']), fam('dev').tools);
+});

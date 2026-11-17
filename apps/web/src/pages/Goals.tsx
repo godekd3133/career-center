@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, PencilLine } from 'lucide-react';
-import { daysUntil, type Goal } from '@cc/core';
+import { daysUntil, roleSearch, type Goal } from '@cc/core';
 import { CompanyMark, JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { jobsAvailable, takeHandedJob, useRecommended } from '../lib/jobs.ts';
 import { uid, useProfile } from '../lib/store.ts';
@@ -168,7 +168,7 @@ export function GoalNewPage() {
         <h1>새 목표</h1>
         <p className="lead">준비할 공고를 고르면 바로 목표가 만들어져요.</p>
         {manualButton}
-        <JobBrowser onOpen={setOpen} initialQuery={profile.desiredRoles[0] ?? ''} />
+        <JobBrowser onOpen={setOpen} initialQuery={profile.desiredRoles[0] ? roleSearch(profile.desiredRoles[0])[0] : ''} />
         <div className="manual-foot">{manualButton}</div>
         {open && <JobSheet job={open} onClose={() => setOpen(null)} action={{ label: '이 공고로 목표 만들기', run: fromJob }} />}
       </div>

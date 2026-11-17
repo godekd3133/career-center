@@ -3,7 +3,7 @@ import { deleteEverything, joinSync, STALL_AFTER, startSync, stopSync, syncNow, 
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronRight, Zap } from 'lucide-react';
 import { exportAll, importAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
-import { ANSWER_KIND, localDay, parseBackup, type AnswerKind } from '@cc/core';
+import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_DEFAULT, type AnswerKind } from '@cc/core';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
 import { useEffect, useRef, useState } from 'react';
 import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
@@ -220,6 +220,7 @@ export function SettingsPage() {
           <input type="checkbox" checked={settings.savedDeadlineAlerts !== false} onChange={(e) => setSettings({ ...settings, savedDeadlineAlerts: e.target.checked })} />
           저장한 공고 마감 알림 (하루 한 번까지)
         </label>
+        <QuietNotifySettings />
         {!support.ok ? (
           <p className="small">{support.reason}</p>
         ) : (
@@ -391,5 +392,51 @@ function SyncSection() {
       )}
       {msg && !(state && (state.failures ?? 0) >= STALL_AFTER && state.lastError === msg) && <div className="alert">{msg}</div>}
     </section>
+  );
+}
+
+type Span = { start: string; end: string };
+
+/** 티 안 나게 알리기와 알림이 오지 않는 시간대. 회사에서나 저녁 자리에서 잠금 화면에 면접 이야기가 뜨지 않게 */
+function QuietNotifySettings() {
+  const [settings, setSettings] = useSettings();
+  const span = (key: 'quietWork' | 'quietEvening', label: string, fallback: Span) => {
+    const v = settings[key];
+    const set = (next: Span | null) => setSettings({ ...settings, [key]: next });
+    return (
+      <label className="toggle">
+        <input type="checkbox" checked={!!v} onChange={(e) => set(e.target.checked ? { ...fallback } : null)} />
+        {label}
+        {v && (
+          <>
+            <input type="time" className="time-inline" aria-label={`${label} 시작`} value={v.start} onChange={(e) => set({ ...v, start: e.target.value })} />
+            <span>~</span>
+            <input type="time" className="time-inline" aria-label={`${label} 끝`} value={v.end} onChange={(e) => set({ ...v, end: e.target.value })} />
+          </>
+        )}
+      </label>
+    );
+  };
+  const anyQuiet = !!settings.quietWork || !!settings.quietEvening;
+  return (
+    <>
+      <label className="toggle">
+        <input type="checkbox" checked={!!settings.notifyDiscreet} onChange={(e) => setSettings({ ...settings, notifyDiscreet: e.target.checked })} />
+        티 안 나게 알리기
+      </label>
+      {settings.notifyDiscreet && <p className="muted small">잠금 화면에는 "오늘 메모"처럼만 보여요. 누르면 원래 보려던 화면이 열려요. 홈 화면 위젯에서도 회사 이름과 면접 날짜를 숨겨요.</p>}
+      {span('quietWork', '근무 시간엔 알림 받지 않기', QUIET_WORK_DEFAULT)}
+      {span('quietEvening', '저녁 약속 시간도 막기', QUIET_EVENING_DEFAULT)}
+      {anyQuiet && (
+        <>
+          <label className="toggle">
+            <input type="checkbox" checked={!!settings.quietWeekends} onChange={(e) => setSettings({ ...settings, quietWeekends: e.target.checked })} />
+            주말에도 막기
+          </label>
+          <p className="muted small">막은 시간에 올 알림은 끝나자마자 보내요. 밤 11시가 넘으면 다음 날 아침 8시에 보내요. 면접 직전 알림처럼 미루면 늦는 건 막은 시간이 시작되기 전에 보내요.</p>
+        </>
+      )}
+      <p className="muted small">잠금 화면에 내용을 아예 안 보이게 하려면 휴대폰 설정에서 알림 미리보기를 "잠금 해제 시"로 바꿔 주세요.</p>
+    </>
   );
 }

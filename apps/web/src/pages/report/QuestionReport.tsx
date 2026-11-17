@@ -44,7 +44,7 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
       <span className={`chip static ${m.timeStatus !== 'ok' ? 'warn' : ''}`}>
         <Timer size={13} /> {m.durationSec}초 / {m.timeLimitSec}초{m.timeStatus === 'over' ? ` (+${m.overBySec})` : m.timeStatus === 'too-short' ? ' (짧음)' : ''}
       </span>
-      {m.wordsMeasured === false ? (
+      {m.wordsMeasured === false && m.lang !== 'en' ? (
         <span className="chip static" title="기기 받아쓰기는 '음, 어'와 더듬은 말을 지워서, 말버릇과 되풀이는 세지 않았어요">
           말버릇은 세지 않았어요
         </span>
@@ -56,7 +56,7 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
       )}
       <span className={`chip static ${m.longPauses ? 'warn' : ''}`}>끊김 {m.longPauses}</span>
       <span className={`chip static ${m.paceStatus !== 'ok' ? 'warn' : ''}`}>
-        속도 {m.syllablesPerMin}음절/분{m.paceStatus === 'fast' ? ' 빠름' : m.paceStatus === 'slow' ? ' 느림' : ''}
+        속도 {m.lang === 'en' ? `${m.wordsPerMin ?? m.syllablesPerMin}단어/분` : `${m.syllablesPerMin}음절/분`}{m.paceStatus === 'fast' ? ' 빠름' : m.paceStatus === 'slow' ? ' 느림' : ''}
       </span>
       <span className="chip static">전달력 {m.measured === false ? '-' : m.deliveryScore}</span>
     </div>

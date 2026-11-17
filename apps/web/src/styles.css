@@ -805,6 +805,7 @@ h2::before { display: none !important; }
 .side-bottom { margin-top: auto; padding-top: 10px; border-top: 1px solid var(--line); }
 
 .tabbar { position: fixed; z-index: 40; left: 0; right: 0; bottom: 0; display: flex; justify-content: space-around; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -4px 20px rgba(46, 30, 120, 0.06); padding: 6px 6px calc(8px + env(safe-area-inset-bottom)); border-radius: 22px 22px 0 0; }
+html.kb-open .tabbar { display: none; }
 .tabbar a { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px; color: var(--muted); text-decoration: none; font-size: 0.78rem; font-weight: 700; }
 .tabbar a svg { padding: 4px 16px; box-sizing: content-box; border-radius: 999px; transition: background 0.2s; }
 .tabbar a.on { color: var(--primary); }
@@ -1064,6 +1065,8 @@ html.dark .co-mark { filter: brightness(0.85); }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 .sheet, .picker { position: relative; width: min(640px, 100%); max-height: 88vh; overflow-y: auto; background: var(--bg); border-radius: 28px 28px 0 0; padding: 12px 18px calc(18px + env(safe-area-inset-bottom)); box-shadow: var(--shadow-lg); animation: sheetUp 0.32s cubic-bezier(0.2, 0.9, 0.3, 1); }
 .sheet { background: var(--surface); display: flex; flex-direction: column; gap: 12px; }
+/* 시트는 높이가 정해진 세로 flex라, 안의 상자(본문 글, 그림)가 줄어들면 글이 한 줄만 남고 잘린다. 줄지 않게 하고 시트를 스크롤한다 */
+.sheet > * { flex-shrink: 0; }
 .picker { height: 88vh; }
 @keyframes sheetUp { from { transform: translateY(60px); } to { transform: none; } }
 .sheet-grip { align-self: center; width: 44px; height: 5px; border-radius: 999px; background: var(--line); }
@@ -1079,7 +1082,7 @@ html.dark .co-mark { filter: brightness(0.85); }
 .why-list li { display: flex; align-items: center; gap: 8px; font-weight: 700; color: var(--primary); }
 html.dark .why-list li { color: #cfc6ff; }
 .posting-text { margin: 0; white-space: pre-wrap; font: inherit; font-size: 0.92rem; line-height: 1.6; padding: 14px; border-radius: 16px; background: var(--surface-2); max-height: 38vh; overflow-y: auto; }
-.sheet-actions { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; padding-top: 8px; background: var(--surface); }
+.sheet-actions { position: sticky; bottom: 0; z-index: 2; display: flex; gap: 8px; align-items: center; padding-top: 8px; background: var(--surface); box-shadow: 0 calc(18px + env(safe-area-inset-bottom)) 0 var(--surface); }
 .sheet-actions .grow { flex: 1; justify-content: center; white-space: nowrap; }
 .sheet-actions .btn { white-space: nowrap; }
 @media (min-width: 700px) {
@@ -1295,7 +1298,9 @@ html.native { overscroll-behavior: none; }
 .period-line { margin: 0; font-weight: 700; color: var(--ink); }
 .posting-images { display: flex; flex-direction: column; gap: 8px; }
 .posting-images p { margin: 0; }
-.posting-images img { display: block; width: 100%; height: auto; border-radius: 14px; background: var(--surface-2); }
+/* 공고 그림은 원래 크기보다 키우지 않는다 (작은 그림을 늘리면 뭉개진다) */
+.posting-img { display: block; text-align: center; }
+.posting-images img { display: inline-block; vertical-align: top; width: auto; max-width: 100%; height: auto; border-radius: 14px; }
 .ocr-box { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; padding: 14px; border-radius: 16px; background: var(--primary-soft); }
 .ocr-box p { margin: 0; }
 .positions h3 { margin: 4px 0 8px; }
@@ -1554,6 +1559,12 @@ details[open] > summary .posting-chev { transform: rotate(180deg); }
 /* 모의면접 추천 카드: 처음엔 이것과 시작 버튼만 보이고, 직접 바꾸기를 눌러야 선택지가 열린다 */
 .mock-plan { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 14px 16px; margin: 4px 0 12px; background: var(--surface-2); border-radius: 16px; }
 .mock-plan-title { font-size: 1.02rem; }
+/* 영어로 답하기 권하기와 영어 자기소개 초안 */
+.en-hint { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 12px 14px; margin: 4px 0 8px; border: 2px solid var(--surface-2); border-radius: 16px; }
+.en-intro { margin-top: 18px; }
+.en-draft { display: flex; flex-direction: column; gap: 8px; }
+.en-draft textarea { width: 100%; font-size: 0.95rem; line-height: 1.5; }
+.warn-text { color: var(--warn, #b45309); }
 .mock-edit { margin-bottom: 12px; }
 
 /* 오늘 화면: 이번 주 연습한 날 */
@@ -1698,3 +1709,13 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .no-ai a svg:first-child { color: var(--primary); }
 .no-ai a svg:last-child { color: var(--muted); }
 @media (prefers-reduced-motion: reduce) { .eve-note { animation: none; } }
+
+/* 모의면접: 운전하면서 하기 */
+.drive-start { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; width: 100%; max-width: 460px; margin: 8px auto 14px; padding: 14px 16px; text-align: left; background: var(--surface-2); border-radius: 16px; animation: focus-in 0.5s ease-out both; }
+.drive-start-head { display: flex; align-items: center; gap: 10px; }
+.drive-icon { display: inline-grid; place-items: center; padding: 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); }
+.drive-start-list { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.drive-start-note { margin: 0; font-weight: 700; }
+.drive-paused { gap: 12px; }
+.drive-paused .drive-icon { padding: 14px; }
+.drive-resume { width: 100%; border: 1px solid var(--primary); text-align: left; cursor: pointer; color: inherit; font: inherit; }

@@ -176,7 +176,7 @@ export function siteOf(url: URL): Site | null {
 }
 
 // 공고 내용이 아닌 그림 (로고, 아이콘, 버튼, 배너, 추적용 픽셀)
-const NOT_CONTENT_IMG = /(logo|icon|btn|button|banner|blank|spacer|sprite|pixel|tracking|share|sns|kakao|facebook|naver|arrow|bullet|ico_|bg_|_bg|loading|profile)/i;
+const NOT_CONTENT_IMG = /(logo|icon|btn|button|banner|blank|spacer|sprite|pixel|tracking|share|sns|kakao|facebook|naver|arrow|bullet|ico_|bg_|_bg|loading|profile|watermark|emoticon|badge|sticker)/i;
 
 /** 본문 HTML에서 공고 내용 그림을 고른다 (같은 그림은 한 번만) */
 export function contentImages(html: string, baseUrl: string): string[] {
@@ -185,8 +185,10 @@ export function contentImages(html: string, baseUrl: string): string[] {
     const tag = m[0];
     const src = tag.match(/\s(?:data-src|src)=["']([^"']+)["']/i)?.[1];
     if (!src || src.startsWith('data:')) continue;
+    // 크기가 적힌 작은 그림(아이콘, 작은 캐릭터, 구분선)은 공고 내용이 아니다
     const w = Number(tag.match(/\swidth=["']?(\d+)/i)?.[1] ?? 0);
-    if (w && w < 200) continue;
+    const h = Number(tag.match(/\sheight=["']?(\d+)/i)?.[1] ?? 0);
+    if ((w && w < 200) || (h && h < 80)) continue;
     let abs: string;
     try {
       abs = new URL(src.replace(/&amp;/g, '&'), baseUrl).toString();

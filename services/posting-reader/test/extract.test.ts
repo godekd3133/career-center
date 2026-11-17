@@ -114,6 +114,12 @@ test('공고 그림: 내용 그림만 고르고 로고와 아이콘은 뺀다', 
   assert.deepEqual(contentImages(html, 'https://www.jobkorea.co.kr/Recruit/GI_Read_Comt_Ifrm?Gno=1'), ['https://file1.jobkorea.co.kr/Mng/2026/10/ktis100_1015_1(1).jpg']);
 });
 
+test('공고 그림: 워터마크와 세로가 작은 그림은 빠진다', async () => {
+  const { contentImages } = await import('../src/extract.ts');
+  const html = '<img src="https://www.saraminimage.co.kr/recruit/os_hk_25/07_netmarble_top_250909.png"><img src="https://www.saraminimage.co.kr/recruit/bbs_recruit7/watermark_match_basic.png"><img height="40" src="https://x.com/line.png"><img width="700" height="1800" src="https://x.com/recruit_01.jpg">';
+  assert.deepEqual(contentImages(html, 'https://www.saramin.co.kr/'), ['https://www.saraminimage.co.kr/recruit/os_hk_25/07_netmarble_top_250909.png', 'https://x.com/recruit_01.jpg']);
+});
+
 test('회사 규모: 기업구분이 있으면 그대로, 없으면 사원 수로 짐작', async () => {
   const { findCompanySize } = await import('../src/homepage.ts');
   assert.deepEqual(findCompanySize('<dt>사원수</dt><dd>80명</dd><dt>기업구분</dt><dd>중소기업</dd>'), { size: '중소기업', employees: 80 });

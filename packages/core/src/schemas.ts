@@ -56,6 +56,33 @@ export const CompanyInsight = z.object({
     .nullable()
     .optional()
     .describe('웹 검색으로 찾은 이 회사의 지난 서류 발표 시기 후기. 출처를 댈 수 없으면 null'),
+  // 임원면접 질문에 쓰는 사업 이야기. 예전에 저장한 조사 결과에는 없으니 optional
+  businessFacts: z
+    .array(
+      z.object({
+        kind: z.enum(['model', 'revenue', 'performance', 'issue', 'competitor']).describe('model: 돈을 버는 구조, revenue: 주요 수익원, performance: 최근 실적 흐름, issue: 최근 사업 이슈, competitor: 경쟁사와 견주는 자리'),
+        text: z.string().describe('해요체 한 문장, 50자 안팎. 숫자는 자료에 적힌 그대로'),
+        when: z.string().nullable().describe('그 사실이 나온 때 "2026-09" 형식. 모르면 null'),
+        source: z.string().describe('확인한 곳 이름 (예: "금융감독원 전자공시", "OO 공식 블로그", "OO 기사")'),
+        url: z.string().nullable().describe('확인한 페이지 주소'),
+      }),
+    )
+    .optional()
+    .describe('확인한 사업 사실 4~10개. 출처를 댈 수 없는 것은 넣지 않음'),
+  // 회사 알아보기에 보여 줄 제품 목록. 예전에 저장한 조사 결과에는 없으니 optional
+  products: z
+    .array(
+      z.object({
+        name: z.string().describe('제품, 브랜드, 서비스 이름 그대로'),
+        isNew: z.boolean().describe('최근 1년 안에 나온 신제품이면 true'),
+        note: z.string().nullable().describe('무엇인지 20자 안팎 (예: "편의점용 단백질 바")'),
+        when: z.string().nullable().describe('신제품이면 나온 때 "2026-09" 형식. 모르면 null'),
+        source: z.string().describe('확인한 곳 이름'),
+        url: z.string().nullable().describe('확인한 페이지 주소'),
+      }),
+    )
+    .optional()
+    .describe('대표 제품군 3~6개와 최근 신제품 0~3개. 확인한 것만'),
   sources: z.array(SourceRef),
   caveats: z.string().describe('정보의 한계, 추정이 포함된 부분'),
 });
@@ -140,7 +167,7 @@ export const AnswerFeedback = z.object({
 export type AnswerFeedback = z.infer<typeof AnswerFeedback>;
 
 /** 꼬리질문이 묻는 종류: 실제로 했는지, 내가 맡은 몫, 결과, 다시 한다면, 예를 들어 구체 끌어내기 */
-export const FollowUpProbe = z.enum(['didIt', 'myPart', 'result', 'redo', 'example']);
+export const FollowUpProbe = z.enum(['didIt', 'myPart', 'result', 'redo', 'example', 'learned']);
 export type FollowUpProbe = z.infer<typeof FollowUpProbe>;
 
 /** 답변 직후 바로 묻는 꼬리질문 (평가 전체를 기다리지 않게 따로, 빠르게) */
@@ -153,7 +180,7 @@ export const FollowUp = z.object({
     .describe('꼬리질문이 집은 답변 구절. 답변에 있는 말을 글자 그대로 20자 안팎으로. 집을 말이 없으면 null'),
   probe: FollowUpProbe.nullable()
     .default(null)
-    .describe('무엇을 묻는지: didIt 실제로 했는지, myPart 내가 맡은 몫, result 결과, redo 다시 한다면, example 예를 들어 구체를 끌어내기'),
+    .describe('무엇을 묻는지: didIt 실제로 했는지, myPart 내가 맡은 몫, result 결과, redo 다시 한다면, example 예를 들어 구체를 끌어내기, learned 그 일에서 배운 것(영어 면접)'),
 });
 export type FollowUp = z.infer<typeof FollowUp>;
 
@@ -166,8 +193,14 @@ export const SessionSummary = z.object({
       quote: z.string().describe('그 답변에서 지원자가 실제로 한 말을 글자 그대로 짧게 (40자 안쪽). 고칠 말이 딱 집히지 않으면 빈 문자열'),
       problem: z.string().describe('그 말에서 무엇이 빠졌거나 넘쳤는지 한 문장. "자신감", "구체적으로", "명확하게" 같은 막연한 말 금지'),
       rewrite: z.string().describe('그 말을 이렇게 바꾸면 된다는 문장 예시 한두 문장. 지원자가 말한 사실 안에서만'),
+      repeats: z
+        .array(z.object({ answerNumber: z.number(), quote: z.string() }))
+        .catch([])
+        .default([])
+        .describe('같은 약점이 되풀이된 다른 답변의 번호와 그 답변 속 말 그대로 (40자 안쪽). 없으면 빈 배열'),
+      why: z.string().catch('').default('').describe('면접관이 이 약점을 듣고 지원자를 어떻게 읽는지 한 문장'),
     })
-    .describe('이번 면접에서 가장 먼저 고칠 점 딱 하나'),
+    .describe('이번 면접에서 가장 먼저 고칠 점 딱 하나. 한 답변의 실수보다 여러 답에 되풀이되는 약점'),
   topPriorities: z.array(z.string()).describe('다음 연습까지 고칠 3가지. 각각 실제로 한 말을 짚고 바꿀 행동으로'),
   nextOne: z.string().describe('다음 연습에서 할 행동 딱 하나. 40자 안팎의 한 문장 (예: "첫 문장에 결론부터 말하기")'),
   traitCoverage: z.array(
@@ -214,10 +247,22 @@ export const CardDraft = z.object({
 });
 export type CardDraft = z.infer<typeof CardDraft>;
 
+/** 대화로 경험 찾기의 카드. 새 카드이거나, 이미 있는 카드를 고친 전체 내용 */
+export const DiscoveryCard = CardDraft.extend({
+  role: z.string().describe('그 일에서 내가 맡은 역할. 사용자가 말하지 않았으면 빈 문자열'),
+  link: z.string().describe('사용자가 대화나 서류에 적은 결과물 링크(포트폴리오, GitHub 등)를 그대로. 없으면 빈 문자열'),
+  updates: z.string().describe('[경험 카드 목록]의 카드와 같은 경험이면 그 카드의 id를 그대로. 새 경험이면 빈 문자열'),
+});
+export type DiscoveryCard = z.infer<typeof DiscoveryCard>;
+
 export const DiscoveryTurn = z.object({
   reply: z.string().describe('사용자에게 할 다음 말. 짧은 공감 + 구체적인 질문 하나'),
-  cards: z.array(CardDraft).describe('이번 턴에서 충분히 구체화된 경험이 있으면 카드로. 없으면 빈 배열'),
+  cards: z.array(DiscoveryCard).describe('상황, 한 일, 결과가 채워진 새 경험이나, 이번 답으로 내용이 더 채워진 기존 카드. 없으면 빈 배열'),
   suggestions: z.array(z.string()).describe('사용자가 눌러서 답할 수 있는 짧은 보기 2~4개'),
+  multi: z.boolean().describe('보기를 여러 개 함께 고를 수 있으면 true. 예/아니오나 하나만 골라야 하는 질문이면 false'),
+  leads: z
+    .array(z.object({ title: z.string().describe('서류에 적힌 경험 이름'), cardId: z.string().describe('이 경험을 담은 카드 id. 이번에 새로 만든 카드면 new0, new1처럼 cards 순서. 없으면 빈 문자열') }))
+    .describe('[지원자 서류]에 적힌 경험 목록 (최대 8개). 서류가 없으면 빈 배열'),
 });
 export type DiscoveryTurn = z.infer<typeof DiscoveryTurn>;
 

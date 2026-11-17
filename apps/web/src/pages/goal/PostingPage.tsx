@@ -2,6 +2,7 @@ import { ArrowLeft, ExternalLink, MapPin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { dday, withJosa, type Goal } from '@cc/core';
 import { CompanyMark, ddayTone } from '../../components/Jobs.tsx';
+import { PostingImage } from '../../components/PostingImage.tsx';
 import { postingOriginal } from '../../lib/jobs.ts';
 import './posting.css';
 
@@ -178,7 +179,7 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
         <section id="sec-images" className="posting-sec card posting-images" aria-label="공고 그림">
           <h2>공고 그림</h2>
           {images.map((src) => (
-            <img key={src} src={src} alt={`${goal.company} 채용공고 그림`} loading="lazy" referrerPolicy="no-referrer" />
+            <PostingImage key={src} src={src} alt={`${goal.company} 채용공고 그림`} />
           ))}
         </section>
       )}

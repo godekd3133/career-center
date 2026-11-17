@@ -21,6 +21,7 @@ if (native) {
 import { registerServiceWorker } from './lib/offline.ts';
 import { listenNotificationTaps } from './lib/notify.ts';
 import { startMotion } from './lib/motion.ts';
+import { watchTyping } from './lib/typingMode.ts';
 
 // 첫 화면이 그려지기 전에 테마를 맞춘다 (깜빡임 방지)
 applyTheme();
@@ -51,6 +52,8 @@ listenNotificationTaps();
 
 // 탭이 미끄러지고, 아래 카드가 떠오르고, 앱 안에서는 누를 때 가볍게 떨린다
 startMotion();
+// 휴대폰에서 글을 쓰는 동안 아래 탭 바를 숨긴다 (키보드와 함께 올라와 입력 칸을 가리지 않게)
+watchTyping();
 
 // 시작 로딩: 기록을 연 뒤, 들어가서 하나씩 늦게 뜨던 것을 여기서 미리 받는다
 void ready.then(async () => {

@@ -43,6 +43,9 @@ struct Summary: Decodable {
     let stageName: String
     /// 예전 앱이 쓴 요약에는 없다
     let jobs: [Job]?
+    /// 티 안 나게 알리기. 앱이 회사 이름, 면접, 공고를 빼고 넘긴다. 공고 자리에는 중립 문구를 보인다
+    var discreet: Bool? = nil
+    var isDiscreet: Bool { discreet == true }
 
     static func load() -> Summary? {
         guard let raw = UserDefaults(suiteName: appGroup)?.string(forKey: summaryKey), let data = raw.data(using: .utf8) else { return nil }
@@ -193,7 +196,9 @@ struct MediumView: View {
                         }
                     }
                     // 새 공고 알림이 없어도 추천 공고가 있으면 그중 첫 번째를 보여 준다
-                    if s.newJobs > 0 {
+                    if s.isDiscreet {
+                        EmptyView()
+                    } else if s.newJobs > 0 {
                         Link(destination: appURL("inbox")) {
                             Row(label: "나와 맞는 새 공고", value: "\(s.newJobs)개", strong: true)
                         }
@@ -557,6 +562,12 @@ struct JobsWidgetView: View {
                         }
                     }
                 }
+            } else if entry.summary?.isDiscreet == true {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("오늘 메모").font(.system(size: 13, weight: .heavy)).foregroundColor(brand)
+                    Text("앱을 열면 보여요").font(.system(size: 13, weight: .semibold)).lineLimit(3)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("오늘의 추천 공고").font(.system(size: 13, weight: .heavy)).foregroundColor(brand)
@@ -607,9 +618,12 @@ struct JobsAccessoryView: View {
         let jobs = entry.summary?.jobs ?? []
         let fresh = jobs.filter(\.isNew)
         let top = fresh.first ?? jobs.first
+        let quiet = entry.summary?.isDiscreet == true
         switch family {
         case .accessoryInline:
-            if let top {
+            if quiet {
+                Text("오늘 메모")
+            } else if let top {
                 Text(fresh.isEmpty ? "추천 공고 \(top.company)" : "새 공고 \(fresh.count)개 \(top.company)")
             } else {
                 Text("추천 공고를 고르는 중이에요")
@@ -618,8 +632,8 @@ struct JobsAccessoryView: View {
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: 0) {
-                    Text("\(fresh.count)").font(.system(size: 20, weight: .heavy, design: .rounded))
-                    Text("새 공고").font(.system(size: 9, weight: .semibold))
+                    Text(quiet ? "-" : "\(fresh.count)").font(.system(size: 20, weight: .heavy, design: .rounded))
+                    Text(quiet ? "메모" : "새 공고").font(.system(size: 9, weight: .semibold))
                 }
             }
             .widgetURL(appURL("jobs"))
@@ -635,7 +649,7 @@ struct JobsAccessoryView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .widgetURL(jobURL(top.id))
             } else {
-                Text("앱을 열면 추천 공고가 보여요").font(.system(size: 13, weight: .semibold))
+                Text(quiet ? "앱을 열면 보여요" : "앱을 열면 추천 공고가 보여요").font(.system(size: 13, weight: .semibold))
             }
         }
     }

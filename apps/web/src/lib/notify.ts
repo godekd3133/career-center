@@ -1,4 +1,4 @@
-import { DAILY_COPY, hasInterest, jobDigestCopy, localDay, mergeDeadlineReminders, planReminders, savedDeadlineDigest, type Goal, type JobInterest, type ReminderPlan } from '@cc/core';
+import { applyNotifyPrefs, DAILY_COPY, deferForQuiet, hasInterest, jobDigestCopy, localDay, mergeDeadlineReminders, notifyCopyFor, notifyPrefsFrom, planReminders, savedDeadlineDigest, weeklySlot, type Goal, type JobInterest, type NotifyPrefs, type ReminderPlan } from '@cc/core';
 import { readProfile, readSavedJobs, readSettings } from './store.ts';
 
 /**
@@ -142,17 +142,24 @@ export function withSavedDeadlines(base: ReminderPlan[], goals: Goal[], days = 6
   return saved.length ? mergeDeadlineReminders(base, saved) : base;
 }
 
+/** 티 안 나게 알리기와 알림이 오지 않는 시간대 (설정). 서버가 사용자 시각으로 셈하게 시차도 넣는다 */
+export function notifyPrefs(): NotifyPrefs {
+  return notifyPrefsFrom(readSettings(), new Date().getTimezoneOffset());
+}
+
 /** 목표나 알림 시간, 저장한 공고가 바뀌면 예약 알림을 다시 맞춘다 */
 export async function syncReminders(goals: Goal[], dailyTime: string | null | undefined): Promise<void> {
   if (!notifyEnabled()) return;
   // 휴대폰 앱: 한 번뿐인 알림은 60일 앞까지, 매일 알림은 기기가 되풀이하는 알림 하나로 (앱을 열지 않아도 계속 온다)
   // 웹 푸시: 서버가 보내므로 매일 알림도 30일 치를 미리 넘긴다. 컴퓨터 앱: 켜져 있는 동안만이라 20일 치
+  // 보내기 직전에 막힌 시간은 미루고, 티 안 나게 알리기면 문구를 바꾼다 (core의 applyNotifyPrefs 한 곳에서)
+  const prefs = notifyPrefs();
   const reminders = isNative()
-    ? withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 0 }), goals).slice(0, 50)
+    ? applyNotifyPrefs(withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 0 }), goals), prefs).slice(0, 50)
     : isElectron()
-      ? withSavedDeadlines(planReminders(goals, { dailyTime, days: 20, dailyDays: 20 }), goals, 20)
-      : withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 30 }), goals).slice(0, 120);
-  const key = JSON.stringify([reminders, dailyTime]);
+      ? applyNotifyPrefs(withSavedDeadlines(planReminders(goals, { dailyTime, days: 20, dailyDays: 20 }), goals, 20), prefs)
+      : applyNotifyPrefs(withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 30 }), goals), prefs).slice(0, 120);
+  const key = JSON.stringify([reminders, dailyTime, prefs]);
   if (key === lastSent) return;
   lastSent = key;
   if (isNative()) {
@@ -163,8 +170,14 @@ export async function syncReminders(goals: Goal[], dailyTime: string | null | un
       if (mine.length) await localPlugin()!.cancel({ notifications: mine.map((n) => ({ id: n.id })) });
       const daily = dailyTime?.match(/^(\d{1,2}):(\d{2})$/);
       // 매일 알림은 요일마다 하나씩 되풀이해서, 같은 말이 매일 오지 않게 한다 (weekday 1 = 일요일)
+      // 막힌 시간이면 요일마다 미룬 시각으로 (평일만 막으면 주말은 그대로)
       const repeat = daily
-        ? DAILY_COPY.map((c, k) => ({ id: numId(`daily-repeat-${k}`), title: c.title, body: c.body, schedule: { on: { weekday: k + 1, hour: Number(daily[1]), minute: Number(daily[2]) }, allowWhileIdle: true }, extra: { url: '/#/practice' } }))
+        ? DAILY_COPY.flatMap((c, k) => {
+            const slot = weeklySlot(k, dailyTime!, prefs);
+            if (!slot) return [];
+            const copy = notifyCopyFor(c, `daily-repeat-${k}`, prefs);
+            return [{ id: numId(`daily-repeat-${k}`), title: copy.title, body: copy.body, schedule: { on: { weekday: slot.weekday + 1, hour: slot.hour, minute: slot.minute }, allowWhileIdle: true }, extra: { url: '/#/practice' } }];
+          })
         : [];
       const once = reminders.map((r) => ({ id: numId(r.id), title: r.title, body: r.body, schedule: { at: new Date(r.at), allowWhileIdle: true }, extra: { url: r.url } }));
       if (once.length || repeat.length) await localPlugin()!.schedule({ notifications: [...repeat, ...once] });
@@ -187,7 +200,8 @@ export async function syncReminders(goals: Goal[], dailyTime: string | null | un
     );
     return;
   }
-  await post('/api/push/reminders', { deviceId: deviceId(), reminders }).catch(() => {
+  // 새 공고 알림은 서버가 보내니, 티 안 나게 알리기와 막힌 시간대도 함께 맞춰 둔다
+  await post('/api/push/reminders', { deviceId: deviceId(), reminders, prefs }).catch(() => {
     lastSent = '';
   });
 }
@@ -203,15 +217,19 @@ let lastDigest = '';
  */
 export async function syncJobDigest(jobs: { id: string; company: string; role: string; isNew: boolean }[], on: boolean, now = new Date()): Promise<void> {
   if (!isNative() || !localPlugin()) return;
-  const at = new Date(now.getFullYear(), now.getMonth(), now.getDate(), DIGEST_HOUR, DIGEST_MINUTE);
-  if (at.getTime() <= now.getTime()) at.setDate(at.getDate() + 1);
-  const copy = on && notifyEnabled() ? jobDigestCopy(jobs, `${localDay(at)}-${jobs[0]?.id ?? ''}`) : null;
-  const key = JSON.stringify([copy, at.toISOString()]);
+  const base = new Date(now.getFullYear(), now.getMonth(), now.getDate(), DIGEST_HOUR, DIGEST_MINUTE);
+  if (base.getTime() <= now.getTime()) base.setDate(base.getDate() + 1);
+  const prefs = notifyPrefs();
+  // 막힌 시간이면 미루고, 미룰 곳이 없으면 보내지 않는다
+  const at = deferForQuiet(base, prefs.quiet, { now });
+  const raw = at && on && notifyEnabled() ? jobDigestCopy(jobs, `${localDay(base)}-${jobs[0]?.id ?? ''}`) : null;
+  const copy = raw && notifyCopyFor(raw, 'job-digest', prefs);
+  const key = JSON.stringify([copy, at?.toISOString()]);
   if (key === lastDigest) return;
   lastDigest = key;
   try {
     await localPlugin()!.cancel({ notifications: [{ id: DIGEST_ID }] });
-    if (copy) await localPlugin()!.schedule({ notifications: [{ id: DIGEST_ID, title: copy.title, body: copy.body, schedule: { at, allowWhileIdle: true }, extra: { url: '/#/jobs' } }] });
+    if (copy && at) await localPlugin()!.schedule({ notifications: [{ id: DIGEST_ID, title: copy.title, body: copy.body, schedule: { at, allowWhileIdle: true }, extra: { url: '/#/jobs' } }] });
   } catch {
     lastDigest = '';
   }

@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { digestProfile, type DiscoveryTurn } from '@cc/core';
+import { digestProfile, discoveryCardRefs, discoverySources, type DiscoveryTurn } from '@cc/core';
 import { api } from './api.ts';
 import { useSettings } from './store.ts';
 import { useJourney } from './journey.ts';
@@ -19,9 +19,13 @@ export function useDiscoveryArgs(forDocGoalId?: string, focus?: string): Discove
   const j = useJourney();
   const docGoal = forDocGoalId ? j.goals.find((g) => g.id === forDocGoalId) : undefined;
   const hintGoal = docGoal ?? j.goals[0];
+  // 이력서와 포트폴리오, 예전 자소서는 원문으로 따로 넘겨 거기 적힌 경험부터 묻게 한다
+  const sources = discoverySources(j.profile);
   return {
     provider: settings.provider,
-    profileDigest: digestProfile({ ...j.profile, resumeText: j.profile.resumeText.slice(0, 3000), portfolioText: '' }),
+    profileDigest: digestProfile({ ...j.profile, experiences: [], resumeText: '', portfolioText: '' }),
+    sources,
+    cards: discoveryCardRefs(j.cards),
     existingTitles: j.cards.map((c) => c.title),
     goalHint: [focus ? `지금은 이 자소서 문항에 쓸 경험을 찾고 있어요. 이것부터 물어 주세요: ${focus}` : '', hintGoal ? `${hintGoal.company} ${hintGoal.role}` : '', docGoal?.docReadiness?.missing.length ? `서류에 더 채울 내용: ${docGoal.docReadiness.missing.join(', ')}` : '']
       .filter(Boolean)

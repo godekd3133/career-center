@@ -40,3 +40,40 @@
 @media (prefers-reduced-motion: reduce) {
   .wiz-body.leaving { transform: none; filter: none; }
 }
+
+/* 대화로 경험 찾기: 저절로 만든 카드, 서류 진행, 여러 개 고르는 보기 */
+.disc-progress { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin: 10px 0 4px; color: var(--muted); }
+.disc-progress b { color: var(--ink); }
+.disc-bar { flex: 1 1 120px; min-width: 120px; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.disc-bar span { display: block; height: 100%; border-radius: inherit; background: var(--primary-fill); transition: width 0.6s cubic-bezier(0.22, 1, 0.36, 1); }
+.disc-docs { display: flex; flex-direction: column; gap: 10px; margin: 10px 0; }
+.disc-docs .row { margin: 0; }
+.disc-card { animation: wizIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+.disc-card.updated { border-color: var(--primary); }
+.disc-card.updated .eyebrow { background: var(--primary-fill); }
+.disc-card.gone { border-style: dashed; box-shadow: none; }
+.disc-line { margin: 6px 0 2px; font-weight: 700; color: var(--primary); }
+.disc-meta { margin: 2px 0 0; }
+.disc-link { display: block; overflow-wrap: anywhere; margin: 4px 0; }
+.disc-actions { margin: 8px 0 0; gap: 6px; align-items: center; }
+.disc-edit { margin-top: 8px; }
+.disc-edit label { display: flex; flex-direction: column; gap: 4px; }
+.disc-resume { display: inline-flex; align-items: center; gap: 8px; min-height: 40px; padding: 6px 12px 6px 8px; border-radius: 12px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); font: inherit; font-size: 0.9rem; font-weight: 700; cursor: pointer; transition: border-color 0.15s, transform 0.12s; }
+.disc-resume.on { border-color: var(--primary); }
+.disc-resume:active { transform: scale(0.96); }
+
+.disc-hint { margin: 0 0 6px; }
+.disc-picks { display: flex; flex-direction: column; gap: 8px; margin: 0 0 10px; }
+.disc-pick { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; padding: 12px 14px; text-align: left; border-radius: 16px; border: 2px solid var(--line); background: var(--surface); box-shadow: 0 3px 0 var(--line); color: var(--ink); font: inherit; font-weight: 700; cursor: pointer; animation: wizIn 0.38s cubic-bezier(0.22, 1, 0.36, 1) backwards; transition: border-color 0.15s, box-shadow 0.15s, transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1); }
+.disc-pick:nth-child(2) { animation-delay: 50ms; }
+.disc-pick:nth-child(3) { animation-delay: 100ms; }
+.disc-pick:nth-child(4) { animation-delay: 150ms; }
+.disc-pick:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--line); }
+.disc-pick.on { border-color: #6c4ef6; box-shadow: 0 3px 0 #6c4ef6; }
+.disc-check { flex: none; display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--line); background: var(--surface); color: #fff; transition: background 0.15s, border-color 0.15s; }
+.disc-check.round { border-radius: 50%; }
+.on > .disc-check { background: #6c4ef6; border-color: #6c4ef6; animation: popIn 0.3s cubic-bezier(0.3, 1.8, 0.5, 1); }
+
+@media (prefers-reduced-motion: reduce) {
+  .disc-card, .disc-pick { animation: none; }
+}

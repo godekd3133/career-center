@@ -54,6 +54,12 @@ export interface Settings {
   savedDeadlineAlerts?: boolean;
   /** 3분 면접을 마친 뒤 매일 알림을 권했는지. 한 번 거절하면 다시 묻지 않는다 */
   dailyAsked?: boolean;
+  /** 티 안 나게 알리기: 알림과 홈 화면 위젯에서 회사, 면접 같은 말을 빼요 */
+  notifyDiscreet?: boolean;
+  /** 알림이 오지 않는 시간대 (근무 시간, 저녁 약속 시간). 끄면 null, 기본 평일만 */
+  quietWork?: { start: string; end: string } | null;
+  quietEvening?: { start: string; end: string } | null;
+  quietWeekends?: boolean;
 }
 
 export interface TestRecord {
@@ -310,6 +316,11 @@ export function writeSettings(s: Settings) {
 /** 화면 밖에서 도는 일(목표 준비)이 읽고 고치는 값. 고치면 이 값을 보는 화면도 함께 바뀐다 */
 export function readProfile(): Profile {
   return read<Profile | null>(KEYS.profile, null) ?? emptyProfile();
+}
+export function updateProfile(fn: (p: Profile) => Profile) {
+  const prev = readProfile();
+  const next = fn(prev);
+  if (next !== prev) write(KEYS.profile, next);
 }
 export function readGoals(): Goal[] {
   return read<Goal[]>(KEYS.goals, []);

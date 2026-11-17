@@ -62,7 +62,11 @@ test('topFixOf: AI 정리의 고칠 점을 쓰고, 정리가 없으면 가장 �
     answer('r2', { transcript: '그래서 열심히 했습니다', feedback: { ...fb(40)!, improvements: ['"열심히 했습니다" 뒤에 결과를 붙이기'], awkwardExpressions: [{ original: '열심히 했습니다', suggestion: '손님 재방문이 늘었습니다', reason: '결과가 없어요' }] } }),
   ];
   const fromSummary = topFixOf(session(a, { summary: { topFix: { answerNumber: 2, quote: 'r2 답변', problem: '결과가 빠졌어요', rewrite: '바꾼 말' } } as never }));
-  assert.deepEqual(fromSummary, { questionId: 'r2', n: 2, quote: 'r2 답변', problem: '결과가 빠졌어요', rewrite: '바꾼 말' });
+  assert.deepEqual(fromSummary, { questionId: 'r2', n: 2, quote: 'r2 답변', problem: '결과가 빠졌어요', rewrite: '바꾼 말', repeats: [], why: '' });
+  // 같은 약점이 되풀이된 다른 답은 몇 번째 질문인지로 바꾼다
+  const repeated = topFixOf(session(a, { summary: { topFix: { answerNumber: 2, quote: 'r2 답변', problem: '두 답 모두 결과가 빠졌어요', rewrite: '', repeats: [{ answerNumber: 1, quote: 'r1 답변' }, { answerNumber: 2, quote: '같은 답' }], why: '해낸 일이 안 보여요' } } as never }));
+  assert.deepEqual(repeated?.repeats, [{ n: 1, quote: 'r1 답변' }]);
+  assert.equal(repeated?.why, '해낸 일이 안 보여요');
   // 고칠 점이 없던 예전 정리면 예전 화면을 쓴다
   assert.equal(topFixOf(session(a, { summary: { topPriorities: [] } as never })), null);
   const fallback = topFixOf(session(a));

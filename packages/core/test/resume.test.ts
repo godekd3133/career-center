@@ -16,9 +16,9 @@ const profile = (): Profile => ({
   ],
 });
 
-test('템플릿은 8개이고 이름이 겹치지 않는다', () => {
-  assert.equal(RESUME_TEMPLATES.length, 8);
-  assert.equal(new Set(RESUME_TEMPLATES.map((t) => t.id)).size, 8);
+test('템플릿은 9개이고 이름이 겹치지 않는다', () => {
+  assert.equal(RESUME_TEMPLATES.length, 9);
+  assert.equal(new Set(RESUME_TEMPLATES.map((t) => t.id)).size, 9);
 });
 
 test('이력서 내용은 적은 것만 옮기고, 빈 섹션은 넣지 않는다', () => {
@@ -32,7 +32,7 @@ test('이력서 내용은 적은 것만 옮기고, 빈 섹션은 넣지 않는�
   assert.deepEqual(doc.sections.map((s) => s.key), ['intro', 'experience', 'skills', 'certs', 'strengths']);
   const exp = doc.sections.find((s) => s.key === 'experience');
   assert.ok(exp && exp.kind === 'entries');
-  assert.deepEqual(exp.entries[0], { title: '카페 재고 관리 개선', meta: '동네 카페, 2023.03~2023.12', bullets: ['발주가 자주 틀림', '발주표를 엑셀로 대조', '폐기량 30% 감소'], link: undefined });
+  assert.deepEqual(exp.entries[0], { title: '카페 재고 관리 개선', meta: '동네 카페, 2023.03~2023.12', bullets: ['발주가 자주 틀림', '발주표를 엑셀로 대조', '폐기량 30% 감소'], link: undefined, parts: { org: '동네 카페', period: '2023.03~2023.12', role: '', did: ['발주가 자주 틀림', '발주표를 엑셀로 대조'], result: ['폐기량 30% 감소'] } });
   assert.deepEqual(exp.entries[1].bullets, ['화면 기획']);
   const skills = doc.sections.find((s) => s.key === 'skills');
   assert.ok(skills && skills.kind === 'tags');

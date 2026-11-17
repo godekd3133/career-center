@@ -1,5 +1,6 @@
 import { careerFits, careerOf, cleanTitle, roleSynonyms, dday, deadlineTimeOf, filled, dedupeJobs, sameJob, interestQueries, rankJobs, type CompanySize, type JobInterest, type JobPosting, type ScoredJob } from '@cc/core';
 import { ProviderError } from './providers/types.ts';
+import { keepContentImages } from './postingImages.ts';
 import { companyChecked, companyKey, companySizeOf, learnCompany } from './logos.ts';
 
 /**
@@ -173,7 +174,8 @@ async function readOriginal(url: string): Promise<Original | null> {
       if (!res.ok) return null;
       const d = (await res.json()) as { posting?: { postingText?: string; imageUrls?: string[] } };
       const text = d.posting?.postingText?.trim() ?? '';
-      const images = d.posting?.imageUrls ?? [];
+      // 아이콘, 작은 캐릭터 같은 장식 그림은 빼고 공고 내용 그림만
+      const images = await keepContentImages(d.posting?.imageUrls ?? []);
       return text || images.length ? { text, images } : null;
     } catch {
       return null;
@@ -420,7 +422,7 @@ async function careerDetail(id: string, readOriginals: boolean): Promise<JobPost
       if (!res.ok) return null;
       const d = (await res.json()) as { detail?: { text?: string; images?: string[] } };
       const text = d.detail?.text?.trim() ?? '';
-      const images = (d.detail?.images ?? []).filter((u) => /^https?:\/\//.test(u)).slice(0, 12);
+      const images = await keepContentImages((d.detail?.images ?? []).filter((u) => /^https?:\/\//.test(u)));
       return text || images.length ? { text, images } : null;
     } catch {
       return null;

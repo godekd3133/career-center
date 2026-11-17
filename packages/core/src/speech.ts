@@ -1,6 +1,7 @@
 import type { PauseSpan, TimedSegment } from './types.ts';
 import { analyzeProsody, type ProsodyMetrics, type ProsodyTrack } from './prosody.ts';
 import { analyzeLanguage, tooManyConjunctions, type LanguageMetrics, type Morph } from './language.ts';
+import { analyzeEnglishSpeech } from './english.ts';
 
 /**
  * 발화 분석. AI 없이 결정적으로 계산하는 전달력 지표.
@@ -51,6 +52,12 @@ export interface SpeechMetrics {
   prosody?: ProsodyMetrics;
   /** 형태소로 센 문장 습관. 형태소 분석을 쓸 수 없었으면 없다 (흐린 말끝은 hedgeCount에 반영한다) */
   language?: LanguageMetrics;
+  /** 운전하면서 한 답변이라 말 끊김과 첫마디까지 걸린 시간은 세지 않았는지. 예전 기록에는 없다 */
+  driving?: boolean;
+  /** 영어로 한 답변이면 'en' (english.ts). 말버릇은 um, like 같은 영어 말버릇이고 말속도는 분당 단어(wordsPerMin)다. 없으면 한국어 */
+  lang?: 'en';
+  /** 영어 답변의 분당 단어 수 */
+  wordsPerMin?: number;
   deliveryScore: number;
   notes: string[];
 }
@@ -273,9 +280,16 @@ export interface AnalyzeInput {
   prosody?: ProsodyTrack;
   /** 받아 적은 답변(transcript)의 형태소 */
   morphs?: Morph[];
+  /**
+   * 운전하면서 한 답변인지. 신호, 끼어들기, 네비 안내로 말이 끊기는 게 당연해서 끊김과 첫마디까지 걸린 시간은 세지 않는다
+   */
+  driving?: boolean;
+  /** 답변 언어. 'en'이면 영어 말버릇과 분당 단어로 잰다 (english.ts). 없으면 한국어 */
+  lang?: 'ko' | 'en';
 }
 
 export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
+  if (input.lang === 'en') return analyzeEnglishSpeech(input);
   const transcript = normalizeKo(input.transcript);
   const durationSec = Math.max(0, input.durationMs / 1000);
   const minutes = Math.max(durationSec / 60, 1 / 60);
@@ -290,8 +304,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const language = input.morphs?.length ? analyzeLanguage(input.morphs) : undefined;
   const hedgeCount = language ? language.hedgeCount : countHedges(transcript);
 
-  const pauses = input.pauses ?? [];
-  const startLatencyMs = input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0);
+  const pauses = input.driving ? [] : input.pauses ?? [];
+  const startLatencyMs = input.driving ? 0 : input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0);
   // 답변 시작 전 대기는 길게 멈춤에서 제외
   const innerPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= LONG_PAUSE_MS);
   const shortPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= SHORT_PAUSE_MS && p.durationMs < LONG_PAUSE_MS).length;
@@ -302,7 +316,8 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   // 받아쓰기가 비었거나 거의 없으면 점수를 매기지 않는다 (빈 답변이 만점이 되지 않게)
   const measured = syllables >= 10;
   // 침묵 시간을 뺀 실제 발화 시간 기준 말속도
-  const silentMs = pauses.reduce((s, p) => s + p.durationMs, 0);
+  // 운전 중에도 말속도는 말한 시간으로 재야 해서 끊긴 시간은 그대로 뺀다
+  const silentMs = (input.pauses ?? []).reduce((s, p) => s + p.durationMs, 0);
   const speakingMin = Math.max((input.durationMs - silentMs) / 60000, minutes * 0.4);
   const syllablesPerMin = Math.round(syllables / speakingMin);
   const paceStatus = syllables < 10 ? 'ok' : syllablesPerMin < 230 ? 'slow' : syllablesPerMin > 400 ? 'fast' : 'ok';
@@ -341,6 +356,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   if (language && tooManyConjunctions(language)) notes.push(`${language.conjunctions.slice(0, 2).map((c) => `"${c.word}"`).join(', ')}로 문장을 이어 붙인 곳이 ${language.conjunctionTotal}번이에요. 문장을 끝맺고 새로 시작해 보세요.`);
   if (prosody?.monotone) notes.push('목소리 높낮이가 거의 없었어요. 강조하고 싶은 낱말에서 목소리를 조금 올려 보세요.');
   if (prosody?.trailOff) notes.push(`말 끝에서 목소리가 작아진 곳이 ${prosody.phrases}번 중 ${prosody.trailedPhrases}번이에요. "~했습니다"까지 또렷하게 말해 보세요.`);
+  if (input.driving) notes.push('운전 중 연습이라 말 끊김은 세지 않았어요.');
   if (startLatencyMs > 5000) notes.push(`첫마디까지 ${(startLatencyMs / 1000).toFixed(1)}초가 걸렸어요. 첫 문장을 미리 정해 두면 편해요.`);
 
   return {
@@ -364,6 +380,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
     hedgeCount,
     prosody,
     language,
+    ...(input.driving ? { driving: true } : {}),
     deliveryScore: measured ? Math.max(0, Math.round(score)) : 0,
     notes,
   };

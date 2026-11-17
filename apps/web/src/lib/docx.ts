@@ -4,22 +4,32 @@
  */
 
 export type DocParagraph =
-  | { text: string; bold?: boolean; gapBefore?: boolean; size?: number; center?: boolean; color?: string }
+  /** keepNext: 다음 문단과 같은 쪽에 둔다 (제목이 쪽 끝에 혼자 남지 않게) */
+  | { text: string; bold?: boolean; gapBefore?: boolean; size?: number; center?: boolean; color?: string; keepNext?: boolean }
   /** 표. 첫 줄을 머리 줄로 칠할지 고를 수 있다. 칸 안의 줄바꿈은 문단으로 나눈다 */
   | { table: string[][]; headerRow?: boolean; headerCol?: boolean; widths?: number[] };
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
 
-const FONT = '<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="맑은 고딕"/>';
+const FONT = '<w:rFonts w:ascii="Malgun Gothic" w:hAnsi="Malgun Gothic" w:eastAsia="Malgun Gothic" w:cs="Malgun Gothic"/>';
+// rPr 안에서 lang은 크기(sz) 뒤에 와야 Word가 문서를 고장 났다고 하지 않는다
+const LANG = '<w:lang w:val="ko-KR" w:eastAsia="ko-KR"/>';
+// 줄 끝에서 낱말 중간을 자르지 않는다 (한글 문서에서 Word가 영어 낱말을 글자 단위로 자르는 것 막기)
+const KEEP_WORDS = '<w:wordWrap w:val="0"/>';
 
 function run(text: string, o: { bold?: boolean; size?: number; color?: string } = {}) {
-  const rpr = `<w:rPr>${FONT}${o.bold ? '<w:b/>' : ''}${o.color ? `<w:color w:val="${o.color.replace('#', '')}"/>` : ''}<w:sz w:val="${o.size ?? 22}"/></w:rPr>`;
-  return `<w:r>${rpr}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+  const rpr = `<w:rPr>${FONT}${o.bold ? '<w:b/>' : ''}${o.color ? `<w:color w:val="${o.color.replace('#', '')}"/>` : ''}<w:sz w:val="${o.size ?? 22}"/>${LANG}</w:rPr>`;
+  // 글 안의 줄바꿈은 Word 줄바꿈으로 (그냥 두면 한 줄로 붙는다)
+  const body = text
+    .split(/\r?\n/)
+    .map((t) => `<w:t xml:space="preserve">${esc(t)}</w:t>`)
+    .join('<w:br/>');
+  return `<w:r>${rpr}${body}</w:r>`;
 }
 
 function para(p: Extract<DocParagraph, { text: string }>) {
-  const props = [p.gapBefore ? '<w:spacing w:before="360"/>' : '', p.center ? '<w:jc w:val="center"/>' : ''].join('');
-  return `<w:p>${props ? `<w:pPr>${props}</w:pPr>` : ''}${run(p.text, p)}</w:p>`;
+  const props = [p.keepNext ? '<w:keepNext/>' : '', KEEP_WORDS, p.gapBefore ? '<w:spacing w:before="360"/>' : '', p.center ? '<w:jc w:val="center"/>' : ''].join('');
+  return `<w:p><w:pPr>${props}</w:pPr>${run(p.text, p)}</w:p>`;
 }
 
 function table(t: Extract<DocParagraph, { table: string[][] }>) {
@@ -35,8 +45,8 @@ function table(t: Extract<DocParagraph, { table: string[][] }>) {
           const shade = head ? '<w:shd w:val="clear" w:color="auto" w:fill="F1F3F5"/>' : '';
           // 마지막 칸이 모자라면 남은 칸을 합친다
           const span = ci === r.length - 1 && r.length < cols ? `<w:gridSpan w:val="${cols - r.length + 1}"/>` : '';
-          const lines = (cell || ' ').split('\n');
-          return `<w:tc><w:tcPr><w:tcW w:w="${widths[ci] ?? 0}" w:type="dxa"/>${span}${shade}</w:tcPr>${lines.map((l) => `<w:p>${run(l, { bold: head, size: 20 })}</w:p>`).join('')}</w:tc>`;
+          const lines = (cell || ' ').split(/\r?\n/);
+          return `<w:tc><w:tcPr><w:tcW w:w="${widths[ci] ?? 0}" w:type="dxa"/>${span}${shade}</w:tcPr>${lines.map((l) => `<w:p><w:pPr>${KEEP_WORDS}</w:pPr>${run(l, { bold: head, size: 20 })}</w:p>`).join('')}</w:tc>`;
         })
         .join('');
       return `<w:tr><w:trPr><w:cantSplit/></w:trPr>${cells}</w:tr>`;

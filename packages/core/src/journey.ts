@@ -89,6 +89,8 @@ export interface Goal {
   reverseQuestions?: { question: string; why: string; picked: boolean }[];
   /** 회사별 답변 버전 (자기소개 30초/1분/2분, 지원 동기) */
   answers?: Partial<Record<AnswerKind, { text: string; keywords: string[]; updatedAt: string }>>;
+  /** 영어 자기소개 버전 (30초, 1분). 한국어 버전과 경험 카드로 만든 초안을 사용자가 확인하고 저장한 것 (english.ts) */
+  englishAnswers?: Partial<Record<import('./english.ts').EnglishIntroKind, { text: string; keywords: string[]; updatedAt: string }>>;
   /** 회사가 준 양식 문항에 맞춰 다시 쓴 답 */
   formRewrite?: FormRewriteDoc;
   /** 내가 쓴 자소서를 이 공고에 맞춰 고친 글 */
@@ -97,6 +99,8 @@ export interface Goal {
   /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
   docReadiness?: { complete: boolean; note: string; missing: string[]; docKey: string };
   debates?: { id: string; date: string; topic: string; score: number }[];
+  /** 영업 롤플레이 기록 */
+  roleplays?: import('./roleplay.ts').RoleplayLog[];
   debriefs?: Debrief[];
   /** 서류를 냈는지. 공고 마감 안내는 지원하기 전까지만 한다 */
   application?: {
@@ -498,8 +502,8 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
         { key: 'writing:filler', kind: 'speech', label: '글에도 보이는 "음", "뭐랄까" 같은 군말', hit: written.fillerTotal >= 2 },
         { key: 'speech:hedge', kind: 'speech', label: '"~것 같습니다" 같은 흐린 말끝', hit: written.hedgeCount >= 2 },
       ]
-    : // 거의 받아 적히지 않은 답변은 말하기 약점을 판단하지 않는다
-      m.measured === false
+    : // 거의 받아 적히지 않은 답변과 영어 답변은 말하기 약점을 판단하지 않는다 (약점 지도의 말버릇, 말속도는 한국어 답으로 잰다)
+      m.measured === false || m.lang === 'en'
       ? []
       : [
           // 말버릇과 되풀이는 말한 그대로 받아 적었을 때만 본다 (브라우저 받아쓰기는 지워 버린다)
@@ -1289,6 +1293,8 @@ export interface ReminderPlan {
   title: string;
   body: string;
   url: string;
+  /** 이 시각이 지나면 소용없는 알림(마감 당일, 면접 직전). 알림이 오지 않는 시간대에 걸리면 미루지 않고 앞당긴다 */
+  latest?: string;
 }
 
 /**
@@ -1307,8 +1313,8 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
     d.setMinutes(d.getMinutes() + addMin);
     return d;
   };
-  const push = (id: string, d: Date, copy: NotifyCopy, url: string) => {
-    if (d.getTime() > now.getTime() && d.getTime() < week) out.push({ id, at: d.toISOString(), title: copy.title, body: copy.body, url });
+  const push = (id: string, d: Date, copy: NotifyCopy, url: string, latest?: Date) => {
+    if (d.getTime() > now.getTime() && d.getTime() < week) out.push({ id, at: d.toISOString(), title: copy.title, body: copy.body, url, ...(latest ? { latest: latest.toISOString() } : {}) });
   };
   for (const g of goals) {
     // 서류 마감: 3일 전, 전날 저녁, 당일 아침 (지원 표시를 하면 그만 알린다)
@@ -1317,21 +1323,21 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
       const url = `/#/goal/${g.id}`;
       push(`doc3-${g.id}`, at(deadline, '20:00', -3 * 24 * 60), deadlineCopy(g.company, 3, `doc3-${g.id}`), url);
       push(`doc1-${g.id}`, at(deadline, '20:00', -24 * 60), deadlineCopy(g.company, 1, `doc1-${g.id}`), url);
-      push(`doc0-${g.id}`, at(deadline, '09:00'), deadlineCopy(g.company, 0, `doc0-${g.id}`), url);
+      push(`doc0-${g.id}`, at(deadline, '09:00'), deadlineCopy(g.company, 0, `doc0-${g.id}`), url, at(deadline, deadlineTimeOf(g.posting!) ?? '23:59', -60));
     }
     // 다른 전형: 전날 밤과 시작 90분 전
     for (const e of g.schedule ?? []) {
       const name = eventName(e);
       const url = eventHref(g, e).replace(/^#/, '/#');
       push(`ev-eve-${e.id}`, at(e.date, '21:00', -24 * 60), eventCopy(g.company, name, e.kind.includes('검사'), 'eve', `ev-eve-${e.id}`), url);
-      push(`ev-warm-${e.id}`, at(e.date, e.time || '10:00', -90), eventCopy(g.company, name, e.kind.includes('검사'), 'warm', `ev-warm-${e.id}`), url);
+      push(`ev-warm-${e.id}`, at(e.date, e.time || '10:00', -90), eventCopy(g.company, name, e.kind.includes('검사'), 'warm', `ev-warm-${e.id}`), url, at(e.date, e.time || '10:00', -10));
     }
     if (!g.interviewDate) continue;
     const time = g.interviewTime || '10:00';
     const url = `/#/goal/${g.id}`;
     const eve = at(g.interviewDate, '21:00', -24 * 60);
     push(`eve-${g.id}`, eve, interviewCopy(g.company, 'eve', `eve-${g.id}`), url);
-    push(`warm-${g.id}`, at(g.interviewDate, time, -90), interviewCopy(g.company, 'warm', `warm-${g.id}`), url);
+    push(`warm-${g.id}`, at(g.interviewDate, time, -90), interviewCopy(g.company, 'warm', `warm-${g.id}`), url, at(g.interviewDate, time, -10));
     if (!(g.debriefs ?? []).some((d) => d.date >= g.interviewDate)) {
       push(`debrief-${g.id}`, debriefReminderAt(g.interviewDate, g.interviewTime), interviewCopy(g.company, 'debrief', `debrief-${g.id}`), `/${debriefHref(g.id)}`);
     }
@@ -1434,7 +1440,15 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
   } else if (/PT\s?면접|프레젠테이션|발표\s?면접/i.test(text)) {
     format = 'pt';
     reasons.format = '공고에 PT 면접이 있어서 발표로 연습해요.';
-  } else if (/다대일|임원\s?면접|패널\s?면접/.test(text) || (goal.schedule ?? []).some((e) => e.kind === '최종 면접' && daysUntil(e.date, today) >= 0)) {
+  } else if (
+    /임원\s?면접/.test(text) ||
+    (goal.schedule ?? []).some((e) => e.kind === '최종 면접' && daysUntil(e.date, today) >= 0) ||
+    // 2차, 최종 면접은 거의 모든 공고에 있어서, 한 번 연습해 본 뒤에만 임원면접으로 넘어간다
+    (done.length > 0 && (/(2차|최종)\s?면접/.test(text) || (goal.schedule ?? []).some((e) => e.kind === '2차 면접' && daysUntil(e.date, today) >= 0)))
+  ) {
+    format = 'exec';
+    reasons.format = /임원\s?면접/.test(text) ? '공고에 임원면접이 있어서 회사 사업을 묻는 임원면접으로 연습해요.' : '다음은 임원이 회사 사업을 묻는 자리라 임원면접으로 연습해요.';
+  } else if (/다대일|패널\s?면접/.test(text)) {
     format = 'panel';
     reasons.format = '임원 면접처럼 여러 명이 묻는 자리라 다대일로 연습해요.';
   } else {
