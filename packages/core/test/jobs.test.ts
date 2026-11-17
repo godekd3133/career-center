@@ -294,3 +294,122 @@ test('예전에 고른 넓은 "게임 개발"도 게임 개발 공고를 계속 
   assert.ok(scoreJob(j('캐주얼 게임 클라이언트 개발자 채용'), old).score >= 45);
   assert.ok(interestQueries(old).includes('게임 개발'));
 });
+
+test('학원 강사와 튜터 공고는 그 직무로 잡지 않는다 (교육 분야를 고른 사람에게는 그대로)', async () => {
+  const { teachingJob } = await import('../src/index.ts');
+  const j = (role: string, company = 'A'): JobPosting => ({ id: role, company, role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false });
+  const art: JobInterest = { roles: ['게임 원화'], skills: [], careerStage: 'new-grad', location: '' };
+  for (const [role, company] of [
+    ['게임원화 강사 채용 [SBS아카데미 게임학원 부산점]', '㈜에스씨에이게임부산'],
+    ['[게임원화/일러스트/웹툰] 아트트리와 함께하실 강사님을 모집합니다.', '아트트리아카데미학원'],
+    ['SBS아카데미 게임학원 수원 교육부 원화 강사채용', '㈜에스씨에이게임 수원'],
+  ])
+    assert.equal(scoreJob(j(role, company), art).score, 0, role);
+  // 진짜 원화 자리는 그대로
+  assert.ok(scoreJob(j('(신입가능) 캐릭터 원화 디자이너 모집합니다.', '㈜퍼니팩'), art).score >= 45);
+  const da: JobInterest = { roles: ['데이터 분석'], skills: [], careerStage: 'new-grad', location: '' };
+  assert.equal(scoreJob(j('[내일배움캠프] 온라인 튜터 (데이터 분석)', '팀스파르타㈜'), da).score, 0);
+  assert.equal(scoreJob(j('[국비지원] 데이터 분석 교육생 모집'), da).score, 0);
+  assert.equal(scoreJob(j('데이터 분석 수강생 모집'), da).score, 0);
+  // 학원이 낸 공고라도 마케팅이나 상담 일은 가르치는 자리가 아니다
+  assert.ok(!teachingJob(j('온라인 퍼포먼스 마케터 채용', '해커스어학원')));
+  assert.ok(!teachingJob(j('신입 멘토링 제공 백엔드 개발자')));
+  // 교육 분야를 고른 사람에게는 강사 공고도 보인다
+  const teacher: JobInterest = { roles: ['강사'], skills: [], careerStage: 'new-grad', location: '' };
+  assert.ok(scoreJob(j('게임원화 강사 채용', 'SBS아카데미게임학원'), teacher).score >= 20);
+});
+
+test('경력 조건: 년차와 범위 표기도 읽어 신입에게 경력 공고를 보이지 않는다', async () => {
+  const { careerFits } = await import('../src/index.ts');
+  assert.equal(careerOf('', '2D 모바일 게임 클라이언트 개발자 모집(3년차 이상)'), '3년↑');
+  assert.equal(careerOf('', '[보안] 정보보호 전략 기획 (6년차 이상)'), '6년↑');
+  assert.equal(careerOf('', '백엔드 개발자 경력 3년차'), '3년↑');
+  assert.equal(careerOf('', '서버 개발자 (2~5년차)'), '2년↑');
+  assert.equal(careerOf('', '프론트엔드 개발자 주니어(1~3년)'), '1년↑');
+  assert.equal(careerOf('', 'UE5 클라이언트 프로그래머 (7년)'), '7년↑');
+  assert.equal(careerOf('', '백엔드 5년차↑'), '5년↑');
+  assert.equal(careerOf('', '커머스 시니어 백엔드 개발자'), '경력');
+  assert.equal(careerOf('', '코스메틱 BX 디자이너(Sr.)'), '경력');
+  // 신입도 받는다고 적었으면 신입에게 보인다
+  assert.equal(careerOf('', '[아키텍트] 클라이언트 프로그래머 채용 (신입/경력 3년차)'), '신입, 경력');
+  assert.equal(careerOf('', '(신입가능) 캐릭터 원화 디자이너'), '신입');
+  assert.equal(careerOf('', '백엔드 개발자 (신입/경력)'), '신입, 경력');
+  assert.equal(careerOf('', '[신입] 2026년 하반기 공개채용'), '신입');
+  assert.equal(careerOf('', '영업관리 (경력무관)'), '경력무관');
+  // "이하"는 최소 연차가 아니다
+  assert.equal(careerOf('', 'Server Developer (3년 이하)'), '');
+  assert.equal(careerOf('', 'Data Analyst 3년차 이하'), '');
+
+  const j = (role: string, career = ''): JobPosting => ({ id: role, company: 'A', role, location: '', employment: '', career, fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false });
+  const be: JobInterest = { roles: ['백엔드 개발'], skills: [], careerStage: 'new-grad', location: '' };
+  assert.equal(scoreJob(j('백엔드 개발자 (3년차 이상)'), be).score, 0);
+  assert.equal(scoreJob(j('백엔드 개발자 2~5년차'), be).score, 0);
+  assert.equal(scoreJob(j('백엔드 개발자 주니어(1~3년)'), be).score, 0);
+  assert.ok(scoreJob(j('백엔드 개발자 (경력무관)'), be).score >= 45);
+  assert.ok(scoreJob(j('백엔드 개발자 (신입/경력)'), be).score >= 45);
+  assert.ok(scoreJob(j('백엔드 개발자 신입 가능'), be).score >= 45);
+  // 경력 3년차 사람에게는 그대로 보인다
+  assert.ok(scoreJob(j('백엔드 개발자 (3년차 이상)'), { ...be, careerStage: 'mid' }).score >= 45);
+
+  // 목록 거르기: 사이트가 경력을 비워 둔 공고도 제목으로 거른다
+  assert.ok(!careerFits(j('백엔드 개발자 (3년차 이상)'), '신입'));
+  assert.ok(careerFits(j('백엔드 개발자 (3년차 이상)'), '경력'));
+  assert.ok(careerFits(j('백엔드 개발자', '경력무관'), '신입'));
+  assert.ok(careerFits(j('백엔드 개발자', '신입/경력'), '신입'));
+  assert.ok(careerFits(j('백엔드 개발자'), '신입'), '모르면 남긴다');
+});
+
+test('다른 분야 세부 직무: 데이터 분석, 임베디드, 풀스택, 데이터 PM, 운영 기획, 프로덕트 디자인, BX, 모션, 3D, 그로스', async () => {
+  const { ROLE_MATCH, roleSynonyms } = await import('../src/index.ts');
+  const j = (role: string, company = 'A'): JobPosting => ({ id: role, company, role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false });
+  const pick = (role: string): JobInterest => ({ roles: [role], skills: [], careerStage: 'new-grad', location: '' });
+  const hit = (role: string, title: string, min = 45) => assert.ok(scoreJob(j(title), pick(role)).score >= min, `${role} ← ${title}`);
+  const miss = (role: string, title: string) => assert.ok(scoreJob(j(title), pick(role)).score < 20, `${role} ✕ ${title}`);
+
+  hit('데이터 분석', 'Data Analyst (Growth)');
+  hit('데이터 분석', '비즈니스 분석가 (BA)');
+  hit('데이터 사이언티스트', '[AI Lab] Data Scientist');
+  hit('데이터 사이언티스트', '데이터 과학자 신입');
+  hit('임베디드 개발', '임베디드 SW 개발자 (신입)');
+  hit('임베디드 개발', 'MCU 펌웨어 개발');
+  hit('임베디드 개발', 'Firmware Engineer');
+  hit('풀스택 개발', '풀스택 개발자 (React, Node.js)');
+  hit('풀스택 개발', 'Full Stack Engineer');
+  hit('풀스택 개발', '웹 개발자 신입', 20);
+  hit('데이터 PM', '데이터 PM (데이터 플랫폼)');
+  hit('데이터 PM', '데이터 기획자');
+  hit('운영 기획', '서비스 운영 기획 담당자');
+  hit('운영 기획', 'Business Operations 담당자');
+  hit('프로덕트 디자인', 'Product Designer (커머스)');
+  hit('프로덕트 디자인', '프로덕트 디자이너 신입');
+  hit('프로덕트 디자인', 'UX/UI 디자이너', 20);
+  hit('BX 디자인', 'BX 디자이너 (브랜드 경험)');
+  hit('BX 디자인', '브랜드 디자이너', 20);
+  hit('모션 디자인', '모션그래픽 디자이너');
+  hit('모션 디자인', 'Motion Designer');
+  hit('3D 디자인', '3D 디자이너 (제품 렌더링)');
+  hit('3D 디자인', '3D 그래픽 디자이너');
+  hit('그로스 마케팅', '그로스 마케터 (앱)');
+  hit('CRM 마케팅', 'CRM 기획 담당자');
+  hit('CRM 마케팅', 'CRM 마케터');
+
+  miss('임베디드 개발', '백엔드 개발자');
+  miss('데이터 PM', '데이터 엔지니어');
+  miss('프로덕트 디자인', '산업 디자이너 (가전)');
+  miss('CRM 마케팅', 'Software Engineer, Backend - 비즈프로필 CRM');
+  miss('모션 디자인', '게임 애니메이터');
+
+  // 검색어는 국내 공고에서 쓰는 이름으로, 붙여 쓴 꼴도 함께
+  assert.deepEqual(interestQueries(pick('데이터 분석')).slice(0, 2), ['데이터 분석', '데이터분석']);
+  assert.ok(interestQueries(pick('임베디드 개발')).includes('펌웨어'));
+  assert.ok(interestQueries(pick('프로덕트 디자인')).includes('프로덕트 디자이너'));
+  // 새 직무 이름이 원래 있던 직무 묶음을 가로채지 않는다
+  assert.ok(!roleSynonyms('UX/UI 디자인').includes('product design'));
+  assert.ok(!roleSynonyms('브랜드 디자인').includes('bx 디자이너'));
+  assert.ok(roleSynonyms('퍼포먼스 마케팅').includes('마케터'));
+  assert.ok(roleSynonyms('백엔드 개발').includes('backend'));
+  for (const role of ['데이터 분석', '데이터 사이언티스트', '임베디드 개발', '풀스택 개발', '데이터 PM', '운영 기획', '프로덕트 디자인', 'BX 디자인', '모션 디자인', '3D 디자인', '그로스 마케팅', 'CRM 마케팅']) {
+    assert.ok(ROLE_MATCH[role], role);
+    assert.ok(!roleSynonyms(role).some((w) => /게임/.test(w)), role);
+  }
+});
