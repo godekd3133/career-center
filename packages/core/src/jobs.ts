@@ -313,6 +313,70 @@ export const ROLE_MATCH: Record<string, RoleMatch> = {
     same: ['게임 개발', '게임개발', '게임 프로그래머', 'game developer', 'game programmer', '게임 클라이언트', '게임 서버', '클라이언트 프로그래머', '서버 프로그래머', '엔진 프로그래머'],
     gameNear: ['클라이언트', '서버', 'unity', '유니티', 'unreal', '언리얼', '엔진'],
   },
+  // 개발과 IT
+  '데이터 분석': {
+    search: ['데이터 분석', '데이터분석', 'Data Analyst'],
+    same: ['데이터 분석', '데이터분석', '데이터 분석가', 'data analyst', 'data analytics', 'analytics', '비즈니스 분석가', 'business analyst', 'bi 분석', '프로덕트 분석가', 'product analyst'],
+    near: ['데이터 사이언티스트', 'data scientist', '데이터 과학자'],
+  },
+  '데이터 사이언티스트': {
+    search: ['데이터 사이언티스트', 'Data Scientist', '데이터 과학자'],
+    same: ['데이터 사이언티스트', 'data scientist', '데이터 과학자', 'ml 사이언티스트', '머신러닝 사이언티스트', 'applied scientist', 'research scientist'],
+    near: ['데이터 분석가', 'data analyst', '머신러닝 엔지니어', 'ml engineer', '추천 시스템', '추천시스템'],
+  },
+  '임베디드 개발': {
+    search: ['임베디드', '펌웨어', 'Embedded'],
+    same: ['임베디드', 'embedded', '펌웨어', 'firmware', 'bsp', 'mcu', 'rtos', '디바이스 드라이버', '디바이스드라이버', 'fw 개발'],
+    near: ['autosar', '제어 sw', '제어 소프트웨어', '차량 sw', '차량용 sw', '하드웨어 제어'],
+  },
+  '풀스택 개발': {
+    search: ['풀스택', 'Full Stack', '웹 개발자'],
+    same: ['풀스택', '풀 스택', 'full stack', 'fullstack', 'full-stack'],
+    near: ['웹 개발자', '웹개발자', 'web developer', '웹 개발', '웹 서비스 개발'],
+  },
+  // 기획과 PM
+  '데이터 PM': {
+    search: ['데이터 PM', '데이터 기획', '데이터 프로덕트'],
+    same: ['데이터 pm', 'data pm', '데이터 기획', '데이터 프로덕트 매니저', 'data product manager', '데이터 플랫폼 기획', '데이터 po', 'data po'],
+    near: ['데이터 거버넌스', '데이터 전략', 'bi 기획', '데이터 프로덕트'],
+  },
+  '운영 기획': {
+    search: ['운영 기획', '운영기획', '서비스 운영'],
+    same: ['운영 기획', '서비스 운영 기획', '서비스 운영', '비즈니스 운영', 'business operations', 'biz ops', 'bizops', '오퍼레이션 기획'],
+    near: ['운영 관리', '플랫폼 운영', '콘텐츠 운영', '컨텐츠 운영', '운영 매니저', 'operation manager', 'operations manager'],
+  },
+  // 디자인
+  '프로덕트 디자인': {
+    search: ['프로덕트 디자이너', '프로덕트 디자인', 'Product Designer'],
+    same: ['프로덕트 디자이너', '프로덕트 디자인', 'product designer', 'product design'],
+    near: ['ux 디자이너', 'ui 디자이너', 'ux/ui', 'ui/ux', 'ux 디자인', 'ui 디자인', '서비스 디자이너', 'uxui', 'uiux'],
+  },
+  'BX 디자인': {
+    search: ['BX 디자이너', 'BX 디자인', '브랜드 디자이너'],
+    same: ['bx 디자이너', 'bx 디자인', 'bx designer', '브랜드 경험 디자인', 'brand experience'],
+    near: ['브랜드 디자이너', '브랜드 디자인', '브랜딩 디자이너', 'brand designer', 'bi 디자인', 'ci 디자인'],
+  },
+  '모션 디자인': {
+    search: ['모션 디자이너', '모션그래픽', '모션 그래픽'],
+    same: ['모션 디자이너', '모션 디자인', '모션그래픽', 'motion designer', 'motion graphic', 'motion graphics'],
+    near: ['영상 디자이너', '영상 그래픽', '영상 편집 디자이너'],
+  },
+  '3D 디자인': {
+    search: ['3D 디자이너', '3D 그래픽 디자이너', '3D 모델링'],
+    same: ['3d 디자이너', '3d 디자인', '3d 그래픽 디자이너', '3d 모델링', '3d 모델러', '3d 아티스트', '3d artist', '3d designer', 'cg 디자이너', '3d 제너럴리스트'],
+    near: ['블렌더', 'blender', '시네마4d', 'cinema 4d', 'c4d', '3d 그래픽', '3d 영상'],
+  },
+  // 마케팅 (CRM 기획은 CRM 마케팅에서 함께 찾는다)
+  '그로스 마케팅': {
+    search: ['그로스 마케팅', '그로스 마케터', 'Growth Marketing'],
+    same: ['그로스 마케팅', '그로스 마케터', 'growth marketing', 'growth marketer', '그로스 해커', 'growth hacker', '그로스 매니저', 'growth manager'],
+    near: ['퍼포먼스 마케팅', '퍼포먼스 마케터', 'crm 마케팅', 'crm 마케터', '디지털 마케팅', '디지털 마케터', 'ua 마케터'],
+  },
+  'CRM 마케팅': {
+    search: ['CRM 마케팅', 'CRM 마케터', 'CRM 기획'],
+    same: ['crm 마케팅', 'crm 마케터', 'crm 기획', 'crm 매니저', 'crm marketing', 'crm marketer', '리텐션 마케팅', '라이프사이클 마케팅', 'lifecycle marketing'],
+    near: ['그로스 마케팅', '그로스 마케터', '퍼포먼스 마케팅', '퍼포먼스 마케터'],
+  },
 };
 
 /** 게임 회사 이름 (공고 제목에 "게임"이 없어도 게임 일로 본다) */
@@ -345,7 +409,6 @@ export const ROLE_SYNONYMS: string[][] = [
   ...Object.entries(ROLE_MATCH).map(([role, m]) => [role, ...m.same]),
   ['백엔드', 'backend', 'back-end', '서버 개발', '서버개발', 'server developer', 'server engineer'],
   ['프론트엔드', 'frontend', 'front-end', '프론트 개발', '웹 프론트'],
-  ['데이터 분석', '데이터분석', 'data analyst', 'data analytics', '데이터 분석가', 'analytics'],
   ['데이터 엔지니어', 'data engineer', '데이터엔지니어'],
   ['마케팅', '마케터', 'marketing', 'marketer', '그로스 마케팅', '퍼포먼스 마케팅'],
   ['영업관리', '영업 관리', '영업지원', '영업 지원', 'sales operations', 'sales ops'],
@@ -399,17 +462,38 @@ function hasSkill(hay: string, skill: string): boolean {
   return hay.includes(k);
 }
 
-/** 제목에서 읽은 경력 조건 ("6년 이상", "(경력)", "신입") */
+/**
+ * 학원 강사, 튜터, 수강생 모집처럼 가르치는 자리인지. "게임원화 강사"가 원화 직무로 잡히지 않게 쓴다.
+ * 학원이 낸 공고나 강의 관련 공고라도 마케팅, 상담, 기획, 디자인, 개발 같은 일은 가르치는 자리로 보지 않는다.
+ */
+export function teachingJob(job: Pick<JobPosting, 'company' | 'role'>): boolean {
+  const t = job.role;
+  if (/강사|튜터|tutor|instructor|교육생|수강생|훈련생|멘토(?!링)|교수\s*요원/i.test(t)) return true;
+  if (!/학원|아카데미|교육센터|직업전문학교|강의/.test(`${t} ${job.company}`)) return false;
+  return !/마케팅|마케터|홍보|상담|운영|행정|사무|영업|경영|회계|인사|총무|기획|pm|매니저|디자이너|개발자|엔지니어|프로그래머/i.test(t);
+}
+
+/** 가르치는 일을 찾는 사람인지 (교육 분야 직무를 골랐거나 직접 썼을 때) */
+const wantsTeaching = (roles: string[]) => roles.some((r) => /강사|교사|교육|튜터|학습|HRD|훈련|멘토/i.test(r));
+
+/** 제목에서 읽은 경력 조건 ("6년 이상", "3년차 이상", "(경력)", "신입") */
 function careerFromTitle(title: string): string {
   // "경력무관", "신입/경력 무관"은 누구나
   if (/경력\s*무관|무관/.test(title)) return '경력무관';
-  const y = title.match(/(\d+)\s*년\s*(이상|↑)/);
+  // "신입/경력 3년차", "신입 가능"처럼 신입도 받는다고 적었으면 연차보다 그쪽을 따른다
+  const newbie = /신입(?!\s*(제외|불가))/.test(title);
+  if (newbie && /경력|(?<!\d)\d{1,2}\s*년/.test(title)) return '신입, 경력';
+  // "6년 이상", "3년차 이상", "5년차↑", "3년+"
+  const y = title.match(/(?<!\d)(\d{1,2})\s*년\s*차?\s*(이상|↑|\+)/);
   if (y) return `${y[1]}년↑`;
-  // "3-7년", "(3~10년)", "2-5" 같은 범위는 최소 연차로
+  // "3-7년", "(3~10년)", "2~5년차", "주니어(1~3년)", "2-5" 같은 범위는 최소 연차로
   const range = title.match(/(?:^|[^\d])(\d{1,2})\s*[-~]\s*\d{1,2}\s*(?:년|yrs?|years?|\))/i);
   if (range) return Number(range[1]) === 0 ? '신입, 경력' : `${range[1]}년↑`;
-  if (/신입/.test(title)) return /경력/.test(title) ? '신입, 경력' : '신입';
-  if (/경력|시니어|senior|\bsr\.?(\s|$)|리드|lead\b|팀장/i.test(title)) return '경력';
+  // "경력 3년차", "3년차", "경력 5년", "(7년)", "5+ years"
+  const yrs = title.match(/(?<!\d)(\d{1,2})\s*년\s*차(?!\s*(이하|미만))/) ?? title.match(/경력\s*(\d{1,2})\s*년(?!\s*(이하|미만))/) ?? title.match(/\(\s*(\d{1,2})\s*년\s*\)/) ?? title.match(/(\d{1,2})\s*\+\s*(?:yrs?|years?)/i);
+  if (yrs && Number(yrs[1]) > 0) return `${yrs[1]}년↑`;
+  if (newbie) return '신입';
+  if (/경력|시니어|senior|\bsr\.?(\s|$|\))|리드|lead\b|팀장/i.test(title)) return '경력';
   if (/주니어|junior|\bjr\.?(\s|$)/i.test(title)) return '주니어';
   if (/인턴/.test(title)) return '인턴';
   return '';
@@ -466,6 +550,8 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
   if (foreignJob(job)) return { ...job, score: 0, reasons: [] };
   // 알바, 라벨링 같은 단기 일은 찾는 직무가 그런 일일 때만
   if (/알바|아르바이트|파트타임|파트타이머|라벨링|단기\s?근무/.test(job.role) && !i.roles.some((r) => /알바|아르바이트|파트|라벨링/.test(r))) return { ...job, score: 0, reasons: [] };
+  // 학원 강사나 튜터 자리는 가르치는 일을 찾는 사람에게만 ("게임원화 강사"는 원화 자리가 아니다)
+  if (teachingJob(job) && !wantsTeaching(i.roles)) return { ...job, score: 0, reasons: [] };
   for (const role of i.roles) {
     const r = role.toLowerCase().trim();
     if (r && titleHasRole(job.role, role)) {
@@ -696,7 +782,8 @@ export function isGoalJob(
 /** 경력 조건으로 거른다. 사이트가 경력을 비워 둔 공고는 남긴다 */
 export function careerFits(job: JobPosting, want: string): boolean {
   if (!want) return true;
-  const y = minYears(job.career);
+  // 사이트가 비워 둔 경력도 제목의 "3년차 이상", "(2~5년)"으로 읽는다
+  const y = minYears(careerOf(job.career, job.role));
   if (y === null) return true;
   if (want === '신입') return y === 0;
   if (want === '경력') return y >= 1 || /경력/.test(job.career);

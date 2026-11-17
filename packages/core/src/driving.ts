@@ -62,6 +62,20 @@ export interface CommandHit {
 /** 명령 하나가 들어갈 만한 낱말 수. 이보다 길게 붙은 말은 명령으로 보지 않는다 */
 const MAX_COMMAND_WORDS = 5;
 
+export interface DriveCommandTable {
+  rules: { command: DriveCommand; pattern: string; edge: boolean }[];
+  lead: string[];
+  maxWords: number;
+}
+
+/**
+ * 아이폰 앱이 화면이 꺼진 동안 기기 받아쓰기에서 말 명령을 찾을 때 쓰는 표.
+ * 명령 목록을 앱에 따로 적지 않고 여기 것을 넘겨서 같은 말을 같은 명령으로 읽게 한다
+ */
+export function driveCommandTable(): DriveCommandTable {
+  return { rules: COMMANDS.map((r) => ({ command: r.command, pattern: r.pattern.source, edge: r.edge })), lead: [...LEAD], maxWords: MAX_COMMAND_WORDS };
+}
+
 /**
  * 받아쓰기 처음이나 끝 몇 낱말에서 말 명령을 찾는다. 찾으면 그 말은 답에서 뺀다.
  * 짧고 흔한 말("다시", "그만")은 그 말만 했을 때만 명령으로 본다 ("한 번 더 해 보자고 다시"를 명령으로 읽지 않게)

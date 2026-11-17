@@ -13,7 +13,7 @@ export function isEnglish(t: { language?: AnswerLang } | null | undefined): bool
   return t?.language === 'en';
 }
 
-/** 영어 자기소개 세트의 질문 수: 자기소개 하나, 지원 동기까지 하면 둘 (꼬리질문은 답마다 하나씩 붙는다) */
+/** 영어 자기소개 세트의 질문 수: 자기소개 하나, 지원 동기까지 하면 둘 (꼬리질문은 원 질문 하나에 둘까지 이어 붙는다, followUpChain.ts) */
 export function englishQuestionCount(withMotivation: boolean): number {
   return withMotivation ? 2 : 1;
 }
