@@ -1,5 +1,7 @@
-import { quoteIn, RoleplayReview, RoleplaySetup, RoleplayTurn, type RoleplayContext, type RoleplayLine, type RoleplayStats } from '@cc/core';
+import { z } from 'zod';
+import { quoteIn, RoleplayMood, RoleplayReview, RoleplaySetup, RoleplayTurn, type RoleplayContext, type RoleplayLine, type RoleplayStats } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
+import type { AIProvider } from './providers/types.ts';
 
 /**
  * 영업 롤플레이: 상황 만들기, 고객 대사, 결과 프롬프트와 응답 다듬기를 한곳에 둔다.
@@ -64,34 +66,75 @@ ${a.avoid?.length ? `\n지난번과 겹치지 않게, 이 물건이나 숨은 �
 
 const talk = (history: RoleplayLine[], s: RoleplaySetup) => history.map((h) => `${h.speaker === 'me' ? '지원자' : s.customerName}: ${h.text}`).join('\n');
 
-export function roleplayTurnPrompt(a: { setup: RoleplaySetup; history: RoleplayLine[]; myTurns: number; last: boolean; revealed: boolean }): string {
-  const s = a.setup;
-  const pace = a.last
-    ? '이번이 마지막 대답이에요. 지금까지 대화에 맞게 대화를 끝내세요. 설득됐으면 "그럼 일단 조금만 두고 가 보세요"처럼 작게 받아 주고, 아니면 "오늘은 됐어요, 다음에 오세요"처럼 정중하게 끊으세요. 질문으로 끝내지 마세요. ended는 true.'
-    : a.myTurns < 2
-      ? '아직 초반이에요. 대화를 끝내지 말고 반박을 하나 하세요. ended는 false.'
-      : '중반이에요. 대화를 이어 가되, 지원자가 계속 같은 말만 하면 끊어도 돼요.';
-  return `영업 롤플레이에서 고객 "${s.customerName}"(${s.customerRole}) 역할로 다음 말을 하세요.
+/**
+ * 고객 대사 한 번에 받는 것. 대사, 표정, 끝냈는지만 받는다.
+ * 숨은 사정을 찾았는지 같은 판단은 결과(review)에서 대화 전체를 보고 한다. 짧게 받아야 대답이 빨리 온다
+ */
+export const RoleplayCustomerLine = z.object({
+  reply: z.string(),
+  mood: RoleplayMood.catch('cold'),
+  ended: z.boolean().catch(false),
+});
 
-[상황]
-${s.place}. 지원자가 ${s.product}을(를) 팔러 왔어요.
-고객 성격: ${s.personality}
+/** 고객 대사에 넘길 최근 대화 줄 수. 앞 대화는 줄였다고만 알린다 */
+export const ROLEPLAY_RECENT_LINES = 6;
+const clip = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s);
+
+/**
+ * 고객 역할 지시. 한 번의 롤플레이 동안 바뀌지 않는 것(역할, 숨은 사정, 반응하는 법)만 담아 매 턴 같은 앞부분이 되게 한다.
+ * 회사 조사, 공고 같은 긴 자료는 상황을 만들 때만 쓰고 여기에는 넣지 않는다
+ */
+export function roleplayCustomerSystem(s: RoleplaySetup): string {
+  return `${SYSTEM_ROLEPLAY_CUSTOMER}
+
+[이번 역할]
+${s.customerName}(${s.customerRole}). ${s.place}. 지원자가 ${s.product}을(를) 팔러 왔어요.
+성격: ${s.personality}
 숨은 사정 (먼저 말하지 않기): ${s.hiddenNeed}
 쓸 수 있는 반박: ${s.objections.join(' / ')}
-${a.revealed ? '숨은 사정은 이미 털어놓았어요. 그 사정을 지원자가 풀어 주는지 봐요.' : ''}
 
-[지금까지 대화]
-${talk(a.history, s)}
+반응하는 법:
+- 지원자 마지막 말에 바로 반응해요. 그 말 한 구절을 받아서 되묻거나 반박하면 좋아요.
+- 숨은 사정은 지원자가 가게, 손님, 고민을 물어볼 때만 털어놓아요. 그 전에는 짐작하게 하는 말도 하지 않아요. 지원자가 세 번째 차례까지 한 번도 묻지 않았으면 한 번쯤 넌지시 흘려도 돼요.
+- 장점만 늘어놓거나 혼자 길게 말하면 시큰둥하게 끊어요 ("그래서요?", "다 좋다고들 하시죠.").
+- 숨은 사정을 털어놓은 뒤 지원자가 풀 방법을 말하면 태도를 풀어요.
+- 지원자가 말한 제품 사실과 숫자는 믿되, 새 사실이나 숫자는 만들지 않아요.
+- 한국어로만 말해요. 한자나 중국어를 섞지 않아요.
 
-이렇게 반응하세요:
-- 지원자 마지막 말에 바로 반응하세요. 지원자 말 중 한 구절을 받아서 되묻거나 반박하면 좋아요.
-- 숨은 사정을 털어놓기 전에는 그 사정을 짐작하게 하는 말도 하지 마세요. 반박은 겉으로 드러나는 것(이미 있다, 비싸다, 자리 없다, 바쁘다)으로. 다만 지원자가 세 번째 차례까지 한 번도 묻지 않았다면 한 번쯤 넌지시 흘려도 돼요.
-- 지원자가 장점만 늘어놓거나 길게 혼자 말하면 시큰둥하게 끊으세요 ("그래서요?", "다 좋다고들 하시죠.", "저 그런 거 많은데요?"). mood는 cold.
-- 지원자가 고객 가게나 일, 손님, 고민을 묻는 질문을 하면 솔직하게 짧게 답하세요. 숨은 사정과 가까운 질문이면 그 사정을 털어놓고 needRevealed는 true, mood는 curious.
-- 숨은 사정을 털어놓은 뒤 지원자가 그 사정을 풀어 줄 방법을 말하면 태도를 풀어 주세요. mood는 open.
-- 지원자가 제품 사실이나 숫자를 말하면 그대로 믿되, 당신이 새로운 제품 사실이나 숫자를 만들지는 마세요.
-- ${pace}
-- reply는 1~3문장, 50자 안팎. 실제 사장님이나 담당자가 말하듯.`;
+답은 JSON 하나: reply는 고객 대사 1~3문장 50자 안팎, mood는 cold(시큰둥) curious(관심이 생김) open(마음이 풀림) 중 하나, ended는 대화를 끝냈으면 true.`;
+}
+
+export function roleplayTurnPrompt(a: { setup: RoleplaySetup; history: RoleplayLine[]; myTurns: number; last: boolean }): string {
+  const pace = a.last
+    ? '이번이 마지막 대답이에요. 설득됐으면 "그럼 일단 조금만 두고 가 보세요"처럼 작게 받아 주고, 아니면 "오늘은 됐어요, 다음에 오세요"처럼 정중하게 끊어요. 질문으로 끝내지 않아요. ended는 true.'
+    : a.myTurns < 2
+      ? '아직 초반이에요. 끝내지 말고 반박을 하나 해요. ended는 false.'
+      : '중반이에요. 이어 가되, 지원자가 같은 말만 되풀이하면 끊어도 돼요.';
+  // 최근 대화만 보낸다. 마지막 지원자 말은 길게, 앞의 말은 짧게 자른다
+  const recent = a.history.slice(-ROLEPLAY_RECENT_LINES);
+  const cut = a.history.length - recent.length;
+  const lines = recent.map((h, i) => ({ ...h, text: clip(h.text, i === recent.length - 1 ? 800 : 200) }));
+  return `[최근 대화]${cut > 0 ? ` (앞의 ${cut}마디는 줄였어요)` : ''}
+${talk(lines, a.setup)}
+
+${a.setup.customerName}의 다음 말을 하세요. ${pace}`;
+}
+
+/** 고객 대사 요청 한 번. 짧은 지시, 최근 대화, 가벼운 형식으로 빠른 모델에 보낸다 */
+export function roleplayTurnTask(a: { setup: RoleplaySetup; history: RoleplayLine[]; myTurns: number; last: boolean }) {
+  return { kind: 'roleplayTurn' as const, system: roleplayCustomerSystem(a.setup), prompt: roleplayTurnPrompt(a), schema: RoleplayCustomerLine, fast: true };
+}
+
+/** 한자나 중국어가 섞인 대사 (빠른 모델이 가끔 "好几개"처럼 섞는다) */
+export const hasHan = (s: string) => /\p{Script=Han}/u.test(s);
+
+/** 고객 대사를 받는다. 중국어가 섞이면 한 번 더 받고, 그래도 섞이면 그 글자를 걷어 낸다 */
+export async function runRoleplayTurn(p: AIProvider, a: { setup: RoleplaySetup; history: RoleplayLine[]; myTurns: number; last: boolean }, input?: unknown): Promise<RoleplayTurn> {
+  const task = { ...roleplayTurnTask(a), input };
+  let r = await p.run(task);
+  if (hasHan(r.reply)) r = await p.run(task);
+  if (hasHan(r.reply)) r = { ...r, reply: r.reply.replace(/\p{Script=Han}+/gu, '') };
+  return cleanRoleplayTurn(r, a);
 }
 
 export function roleplayReviewPrompt(a: { setup: RoleplaySetup; history: RoleplayLine[]; stats: RoleplayStats & { elapsedSec: number; longTurns: number }; revealed: boolean }): string {
@@ -148,9 +191,10 @@ export function cleanRoleplaySetup(r: RoleplaySetup, context?: RoleplayContext |
   };
 }
 
-export function cleanRoleplayTurn(r: RoleplayTurn, a: { setup: RoleplaySetup; last: boolean; myTurns: number }): RoleplayTurn {
+export function cleanRoleplayTurn(r: z.infer<typeof RoleplayCustomerLine> & { needRevealed?: boolean }, a: { setup: RoleplaySetup; last: boolean; myTurns: number }): RoleplayTurn {
   const reply = tidyLine(r.reply, a.setup.customerName) || '네, 그래서요?';
-  return { ...r, reply, ended: a.last ? true : a.myTurns < 2 ? false : r.ended };
+  // 숨은 사정을 찾았는지는 결과에서 본다. 화면과 저장값 형식을 그대로 두려고 false로 채운다
+  return { reply, mood: r.mood, needRevealed: r.needRevealed ?? false, ended: a.last ? true : a.myTurns < 2 ? false : r.ended };
 }
 
 /**

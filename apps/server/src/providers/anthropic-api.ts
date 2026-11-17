@@ -58,7 +58,8 @@ export class AnthropicApiProvider implements AIProvider {
               : prompt,
           },
         ],
-        output_config: { effort: 'medium', format: betaZodOutputFormat(task.schema) },
+        // 짧은 일(꼬리질문, 롤플레이 고객 대사)은 생각을 줄여 빨리 받는다
+        output_config: { effort: task.fast ? 'low' : 'medium', format: betaZodOutputFormat(task.schema) },
         betas: [FALLBACK_BETA],
         fallbacks: 'default',
       });

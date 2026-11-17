@@ -107,7 +107,8 @@ export class ClaudeSubscriptionProvider implements AIProvider {
       '--output-format', 'json',
       ...(task.fast ? [] : ['--json-schema', schema]),
       '--no-session-persistence',
-      '--append-system-prompt', task.system,
+      // 짧은 일은 Claude Code 기본 지시, MCP 서버, 사용자 설정을 싣지 않는다. 시작이 3~4초 빨라진다
+      ...(task.fast ? ['--system-prompt', task.system, '--strict-mcp-config', '--setting-sources', '', '--disable-slash-commands'] : ['--append-system-prompt', task.system]),
       '--tools', task.web ? 'WebSearch,WebFetch' : '',
     ];
     if (task.web) args.push('--allowedTools', 'WebSearch', 'WebFetch');
@@ -122,7 +123,8 @@ export class ClaudeSubscriptionProvider implements AIProvider {
       const files = await writeImages(cwd, task.images);
       let prompt = files.length ? `${task.prompt}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : task.prompt;
       if (task.fast) prompt += `\n\n설명 없이 아래 JSON 스키마에 맞는 JSON 객체 하나만 출력하세요.\n${schema}`;
-      return run(this.bin!, args, { stdin: prompt, cwd });
+      // 짧은 일은 생각하기를 끈다. 켜 두면 50자 대사에도 생각을 수천 토큰 써서 20초 넘게 걸린다
+      return run(this.bin!, args, { stdin: prompt, cwd, env: task.fast ? { ...process.env, MAX_THINKING_TOKENS: '0' } : undefined });
     });
     let parsed: { structured_output?: unknown; result?: string; is_error?: boolean };
     try {

@@ -1,5 +1,5 @@
 import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics } from '@cc/core';
-import { countEnglishWords, englishWordBudget, numbersNotInSource } from '@cc/core';
+import { countEnglishWords, englishWordBudget, nextProbeChoices, numbersNotInSource } from '@cc/core';
 import { toneRule, type CoachTone, type FollowUpContext } from './prompts.ts';
 
 /**
@@ -33,8 +33,16 @@ ${withMotivation ? `- q2는 지원 동기(category=motivation, timeLimitSec 60).
 }
 
 /** 답을 들은 뒤 영어로 바로 묻는 꼬리질문 */
-export function englishFollowUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; asked?: string[] }): string {
-  const { target, question, transcript, asked = [] } = args;
+export function englishFollowUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; asked?: string[]; prevProbe?: FollowUpProbe | null }): string {
+  const { target, question, transcript, asked = [], prevProbe } = args;
+  // 두 번째 꼬리질문: [Question]은 앞 꼬리질문, [Candidate's answer]는 그 답. 앞과 다른 종류로 묻는다
+  const choices = prevProbe ? nextProbeChoices(prevProbe) : [];
+  const second = prevProbe
+    ? `
+This is your SECOND follow-up in a row on the same topic. Your previous follow-up (the [Question] above) was a "${prevProbe}" probe, and the candidate just answered it.
+Now ask a DIFFERENT kind of question. probe MUST be "${choices[0]}" or "${choices[1]}"${choices[0] === 'learned' ? ' (prefer learned: "What did you learn from that?" is exactly where candidates freeze)' : ''}. Never ask "${prevProbe}" again.
+`
+    : '';
   const style =
     target.interviewerStyle === 'warm'
       ? 'Friendly tone: start softly ("That sounds interesting.") then ask.'
@@ -46,7 +54,7 @@ Pick ONE follow-up question that digs into the candidate's answer. This is the m
 
 [Question] ${question.text}
 [Candidate's answer] ${transcript.slice(0, 4000) || '(almost no answer)'}
-${asked.length ? `[Phrases already probed - do not pick again]\n${asked.slice(0, 10).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
+${second}${asked.length ? `[Phrases already probed - do not pick again]\n${asked.slice(0, 10).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
 How to make it:
 1. Pick one phrase where the candidate claimed an experience, achievement, or role (e.g. "I grew sales", "I led the team", "I handled key accounts"). Prefer big claims with missing details.
 2. Copy that phrase exactly as it appears in the answer into quote (max ~8 words). Do not fix grammar or paraphrase.
@@ -56,6 +64,7 @@ How to make it:
    - myPart: what part they personally owned
    - result: what changed, how much
    - example: one concrete case (when the answer only has adjectives like "I'm passionate")
+   - redo: what they would do differently if they did it again
 4. followUpQuestion: one natural spoken English question, under 20 words, that starts by referring to the phrase. Examples:
    - "You mentioned you grew sales in the convenience channel. What did you learn from that?"
    - "You said you led the team. What exactly was your part?"
@@ -170,17 +179,17 @@ export function isGenericEnglishFollowUp(text: string): boolean {
 /** 집은 말로 묻는 기본 영어 꼬리질문. AI 질문이 뻔하거나 인용이 틀렸을 때 쓴다 */
 export function englishProbeQuestion(probe: FollowUpProbe | null, quote: string | null): string {
   if (!probe || probe === 'example') return 'Could you give me one example from your work?';
-  const head = quote ? `You mentioned "${quote}".` : 'About what you just said,';
+  const head = quote ? `You mentioned "${quote}". ` : '';
   switch (probe) {
     case 'learned':
-      return `${head} What did you learn from that?`;
+      return `${head}What did you learn from that?`;
     case 'didIt':
-      return `${head} What exactly did you do?`;
+      return `${head}What exactly did you do?`;
     case 'myPart':
-      return `${head} Which part was yours?`;
+      return `${head}Which part was yours?`;
     case 'result':
-      return `${head} What was the result?`;
+      return `${head}What was the result?`;
     case 'redo':
-      return `${head} What would you do differently?`;
+      return `${head}What would you do differently?`;
   }
 }

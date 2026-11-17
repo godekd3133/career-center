@@ -28,7 +28,7 @@ import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
 import { researchFacts, withFactSources, withPerformance } from './researchFacts.ts';
 import { fixQuestionTalk, QuestionRewrite } from './questionStyle.ts';
-import { checkEnglishIntro, ENGLISH_SUMMARY_NOTE, ENGLISH_SYSTEM_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishIntroPrompt, englishQuestionsPrompt } from './english.ts';
+import { checkEnglishIntro, ENGLISH_SUMMARY_NOTE, ENGLISH_SYSTEM_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishIntroPrompt, englishProbeQuestion, englishQuestionsPrompt } from './english.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT, unknownCompanyPrompt } from './company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from './yio.ts';
 import { NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
@@ -37,9 +37,9 @@ import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
-import { cleanRoleplayReview, cleanRoleplaySetup, cleanRoleplayTurn, roleplayReviewPrompt, roleplaySetupPrompt, roleplayTurnPrompt, RoleplayReview, RoleplaySetup, RoleplayTurn, SYSTEM_ROLEPLAY_CUSTOMER, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
+import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
-import { FollowUpProbe } from '@cc/core';
+import { FollowUpProbe, probeToReplace } from '@cc/core';
 import { cleanFollowUp } from './followUp.ts';
 import { ptQnaPrompt, ptTopicPrompt } from './prompts.ts';
 import { answerVersionPrompt, formRewritePrompt, formSplitPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, docFollowUpsPrompt, discoveryPrompt, evaluatePrompt, followUpPrompt, questCardPrompt, questionsPrompt, researchPrompt, reverseQuestionsPrompt, roadmapPrompt, summaryPrompt, SYSTEM_COACH } from './prompts.ts';
@@ -356,21 +356,28 @@ app.post(
       upcoming: z.array(z.string().max(500)).max(30).default([]),
       // 이 면접에서 이미 꼬리질문으로 파고든 말. 같은 말을 두 번 집지 않게
       asked: z.array(z.string().max(200)).max(30).default([]),
+      // 영어 연습의 두 번째 꼬리질문이면 앞 꼬리질문의 종류. 같은 종류를 다시 묻지 않게
+      prevProbe: FollowUpProbe.nullable().optional(),
     }),
-    async (b, p) =>
-      cleanFollowUp(
+    async (b, p) => {
+      const en = b.target.language === 'en';
+      const out = cleanFollowUp(
         await p.run({
           kind: 'followUp',
           system: systemFor(b.target),
-          prompt: b.target.language === 'en' ? englishFollowUpPrompt(b) : followUpPrompt(b),
+          prompt: en ? englishFollowUpPrompt(b) : followUpPrompt(b),
           schema: FollowUp,
           fast: true,
           input: b,
         }),
         b.transcript,
         b.asked,
-        b.target.language === 'en' ? 'en' : 'ko',
-      ),
+        en ? 'en' : 'ko',
+      );
+      // 두 번째 꼬리질문이 앞과 같은 종류로 오면 다른 종류의 기본 질문으로 바꾼다
+      const swap = en && out.followUpQuestion ? probeToReplace(b.prevProbe, out.probe) : null;
+      return swap ? { ...out, probe: swap, followUpQuestion: englishProbeQuestion(swap, out.quote) } : out;
+    },
   ),
 );
 
@@ -738,7 +745,8 @@ app.post(
   route(z.object({ provider: ProviderIdSchema, setup: RoleplaySetupIn, history: RoleplayHistory, last: z.boolean().default(false), revealed: z.boolean().default(false) }), async (b, p) => {
     const myTurns = b.history.filter((h) => h.speaker === 'me').length;
     const args = { ...b, myTurns };
-    return cleanRoleplayTurn(await p.run({ kind: 'roleplayTurn', system: SYSTEM_ROLEPLAY_CUSTOMER, prompt: roleplayTurnPrompt(args), schema: RoleplayTurn, fast: true, input: b }), args);
+    // 고객 대사는 짧은 지시와 최근 대화만 보내고 대사와 표정만 받는다 (roleplay.ts roleplayTurnTask)
+    return runRoleplayTurn(p, args, b);
   }),
 );
 app.post(
