@@ -14,6 +14,7 @@ import { EveNotice } from '../components/Energy.tsx';
 import { useCelebrationFree } from '../components/Overlays.tsx';
 import type { WardrobeItem } from '@cc/core';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
+import { usePrefetchList } from '../lib/companyPrefetch.ts';
 import { XpGauge } from '../components/XpGauge.tsx';
 import { SceneFx } from '../components/SceneFx.tsx';
 import { SeedIcon } from '../components/Shop.tsx';
@@ -119,6 +120,8 @@ const TASK_STICKER: Record<TodayTask['kind'], string> = {
 
 export function TodayPage() {
   const j = useJourney();
+  // 목표 카드의 회사 정보와 로고를 뒤에서 미리 받아, 목표를 열자마자 보이게 한다 (카드에는 로고가 없어서 로고도 받는다)
+  usePrefetchList(j.goals.slice(0, 3).map((g) => ({ company: g.company, location: g.posting?.location ?? '', url: g.posting?.url || undefined, logo: true })));
   const delta = statDelta(j.stats, j.yesterday);
   const comp = profileCompleteness(j.profile);
   const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));

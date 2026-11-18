@@ -1,5 +1,5 @@
 import { cleanName, hangulReading, headOffice, inPostingArea, renamedTo, matchDart, matchNps, sameBusiness, searchTerm, type DartCorp, type Match } from './match.ts';
-import { dartCorps, dartFinance, dartOverview, dartReady, mergeBusinessMonths, npsBusinessSites, npsDetail, npsId, npsMonth, npsReady, searchNps, siteFacts, siteReady, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
+import { cachedFresh, dartCorps, dartFinance, dartOverview, dartReady, mergeBusinessMonths, npsBusinessSites, npsDetail, npsId, npsMonth, npsReady, npsSearchKey, searchNps, siteFacts, siteFactsKey, siteReady, type DartOverview, type FinanceYear, type NpsSiteMonths } from './sources.ts';
 
 /**
  * 공고 회사 이름으로 회사 정보를 모은다.
@@ -135,17 +135,34 @@ async function findNps(name: string, location: string): Promise<Match<NpsSiteMon
   return matchNps(read, await safely(() => searchNps(searchTerm(read) || read), []), location);
 }
 
-/** location은 공고의 근무 지역. 이름이 같은 회사가 여러 곳일 때 좁히는 데 쓴다 */
-export async function lookupCompany(name: string, pick?: string, location = ''): Promise<CompanyLookup> {
-  // 잘려 온 괄호를 떼고, 옛 이름이 남은 회사는 지금 이름으로 찾는다
-  const clean = cleanName(name);
-  const found = await lookupOnce(renamedTo(clean) ?? clean, pick, location);
-  // 지점 이름으로 못 찾으면 본사 이름으로
-  const head = found.status === 'none' ? headOffice(clean) : null;
-  return head ? lookupOnce(head, pick, location) : found;
+export interface LookupOptions {
+  /**
+   * 미리 데우기용: 국민연금에 이름이 같은 사업장이 여러 곳이고 지역과 사업자번호로도 하나로 안 가려지면,
+   * 사업장마다 직원 수를 묻지 않고 후보 목록(검색 결과)만 저장해 둔다
+   */
+  candidatesOnly?: boolean;
 }
 
-async function lookupOnce(name: string, pick: string | undefined, location: string): Promise<CompanyLookup> {
+/** location은 공고의 근무 지역. 이름이 같은 회사가 여러 곳일 때 좁히는 데 쓴다 */
+export async function lookupCompany(name: string, pick?: string, location = '', opts: LookupOptions = {}): Promise<CompanyLookup> {
+  // 잘려 온 괄호를 떼고, 옛 이름이 남은 회사는 지금 이름으로 찾는다
+  const clean = cleanName(name);
+  const found = await lookupOnce(renamedTo(clean) ?? clean, pick, location, opts);
+  // 지점 이름으로 못 찾으면 본사 이름으로
+  const head = found.status === 'none' ? headOffice(clean) : null;
+  return head ? lookupOnce(head, pick, location, opts) : found;
+}
+
+/** 최근(30일)에 누가 이 회사를 찾아본 적이 있는지: 첫 단계 검색 결과가 저장돼 있으면 (파일 하나만 본다) */
+export async function companyLooked(name: string): Promise<boolean> {
+  const clean = cleanName(name);
+  const n = renamedTo(clean) ?? clean;
+  if (npsReady()) return cachedFresh(npsSearchKey(searchTerm(n) || n));
+  if (siteReady()) return cachedFresh(siteFactsKey(n));
+  return false;
+}
+
+async function lookupOnce(name: string, pick: string | undefined, location: string, opts: LookupOptions = {}): Promise<CompanyLookup> {
   if (pick?.startsWith('site:')) return fromSite(name, location, pick);
   const [nps, corps] = await Promise.all([findNps(name, location), dartReady() ? safely(() => dartCorps(), []) : []]);
   const dart = matchDart(name, corps);
@@ -176,6 +193,8 @@ async function lookupOnce(name: string, pick: string | undefined, location: stri
       if (one && byDart && sameBusiness(one.overview?.bizrNo, byDart.bzowrRgstNo)) {
         site = byDart;
         linked = one;
+      } else if (opts.candidatesOnly) {
+        return { status: 'many', candidates: nps.items.slice(0, MAX_CANDIDATES).map((s) => ({ id: npsId(s), name: s.wkplNm, address: s.address || null, employees: null })), total: nps.items.length };
       } else {
         // 직원 수를 알아야 고르기 쉬워서 모두 묻고(사업장마다 0.4초쯤, 30일 저장) 많은 곳부터 보여 준다
         const details = await Promise.all(nps.items.slice(0, 60).map((s) => safely(() => npsDetail(s.seq), null)));

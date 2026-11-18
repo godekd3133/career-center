@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, PencilLine } from 'lucide-react';
 import { daysUntil, roleSearch, type Goal } from '@cc/core';
 import { CompanyMark, JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
@@ -8,6 +8,7 @@ import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { Coach } from '../components/Character.tsx';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
+import { usePrefetchOnView } from '../lib/companyPrefetch.ts';
 
 /** 목표 화면 아래: 나에게 맞는 공고 몇 개 */
 function JobPeek() {
@@ -58,8 +59,10 @@ function GoalRow({ g }: { g: Goal }) {
   const active = qs.filter((q) => q.status === 'accepted').length;
   const sessions = j.sessions.filter((s) => s.goalId === g.id && s.answers.length).length;
   const dday = g.interviewDate ? daysUntil(g.interviewDate) : null;
+  const rowRef = useRef<HTMLAnchorElement>(null);
+  usePrefetchOnView(rowRef, { company: g.company, location: g.posting?.location ?? '' });
   return (
-    <a href={`#/goal/${g.id}`} className={`card card--link goal-row ${g.archivedAt ? 'is-archived' : ''}`}>
+    <a ref={rowRef} href={`#/goal/${g.id}`} className={`card card--link goal-row ${g.archivedAt ? 'is-archived' : ''}`}>
       <CompanyMark company={g.company} size={48} url={g.posting?.url} />
       <div className="grow">
         <strong className="goal-name">{g.company}</strong>

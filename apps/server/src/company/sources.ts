@@ -1,8 +1,9 @@
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import type { DartCorp, NpsSite } from './match.ts';
+import { noteLoadFailure, noteSourceCall, warmTurn } from '../warm/scope.ts';
 
 /**
  * 회사 정보를 주는 공공 API 두 곳. 키는 서버에만 둔다 (DATA_GO_KR_KEY, DART_API_KEY).
@@ -24,16 +25,33 @@ const pending = new Map<string, Promise<unknown>>();
 /** 파일에 30일 저장해 두고 다시 쓴다. 같은 것을 동시에 물으면 요청 하나를 나눠 쓴다 */
 export async function cachedJson<T>(key: string, load: () => Promise<T>, ttl = TTL): Promise<T> {
   const file = fileOf(key);
-  try {
-    const hit = JSON.parse(await readFile(file, 'utf8')) as { at: number; value: T };
-    if (Date.now() - hit.at < ttl) return hit.value;
-  } catch {
-    // 없거나 깨졌으면 새로 받는다
+  const fresh = async (): Promise<{ value: T } | null> => {
+    try {
+      const hit = JSON.parse(await readFile(file, 'utf8')) as { at: number; value: T };
+      if (Date.now() - hit.at < ttl) return { value: hit.value };
+    } catch {
+      // 없거나 깨졌으면 새로 받는다
+    }
+    return null;
+  };
+  let hit = await fresh();
+  if (hit) return hit.value;
+  // 캐시 데우기면 사용자 요청이 끝나길 기다렸다가 받는다 (그사이 누가 받아 뒀으면 그것을 쓴다)
+  if (!pending.has(key)) {
+    await warmTurn();
+    hit = pending.has(key) ? null : await fresh();
+    if (hit) return hit.value;
   }
   const running = pending.get(key);
   if (running) return running as Promise<T>;
   const job = (async () => {
-    const value = await load();
+    let value: T;
+    try {
+      value = await load();
+    } catch (err) {
+      noteLoadFailure();
+      throw err;
+    }
     await mkdir(DIR(), { recursive: true });
     const tmp = `${file}.${process.pid}.tmp`;
     await writeFile(tmp, JSON.stringify({ at: Date.now(), value }));
@@ -42,6 +60,15 @@ export async function cachedJson<T>(key: string, load: () => Promise<T>, ttl = T
   })().finally(() => pending.delete(key));
   pending.set(key, job);
   return job;
+}
+
+/** 저장해 둔 것이 아직 쓸 만한지 (파일 정보 한 번만 본다) */
+export async function cachedFresh(key: string, ttl = TTL): Promise<boolean> {
+  try {
+    return Date.now() - (await stat(fileOf(key))).mtimeMs < ttl;
+  } catch {
+    return false;
+  }
 }
 
 async function getJson(url: string, timeoutMs: number): Promise<any> {
@@ -62,6 +89,7 @@ export interface NpsSiteMonths extends NpsSite {
 
 async function npsPage(op: string, params: Record<string, string | number>): Promise<{ items: any[]; total: number }> {
   const q = new URLSearchParams(Object.entries(params).map(([k, v]) => [k, String(v)]));
+  noteSourceCall('nps');
   // 공공데이터포털 키는 인코딩해서 그대로 붙인다 (URLSearchParams로 한 번 더 바꾸지 않게)
   const j = await getJson(`${NPS}/${op}?serviceKey=${encodeURIComponent(process.env.DATA_GO_KR_KEY ?? '')}&${q}&dataType=json`, 25_000);
   const header = j?.response?.header;
@@ -83,9 +111,11 @@ async function npsSearchRows(params: Record<string, string>): Promise<any[]> {
   return [first.items, ...rest].flat().filter((r) => !seen.has(Number(r.seq)) && !!seen.add(Number(r.seq)));
 }
 
+/** 사업장 검색 결과를 저장해 두는 이름 */
+export const npsSearchKey = (name: string) => `nps:search:${name}`;
 /** 이름이 들어간 사업장 검색. 달마다 한 줄씩 나와서 사업장별로 묶는다 */
 export async function searchNps(name: string): Promise<NpsSiteMonths[]> {
-  return groupSites(await cachedJson(`nps:search:${name}`, () => npsSearchRows({ wkplNm: name })));
+  return groupSites(await cachedJson(npsSearchKey(name), () => npsSearchRows({ wkplNm: name })));
 }
 
 /**
@@ -193,6 +223,7 @@ let corpList: { at: number; list: Promise<DartCorp[]> } | null = null;
 export function dartCorps(): Promise<DartCorp[]> {
   if (corpList && Date.now() - corpList.at < TTL) return corpList.list;
   const list = cachedJson('dart:corpCode', async () => {
+    noteSourceCall('dart');
     const res = await fetch(`${DART}/corpCode.xml?crtfc_key=${encodeURIComponent(process.env.DART_API_KEY ?? '')}`, { signal: AbortSignal.timeout(60_000) });
     if (!res.ok) throw new Error(`dart corpCode ${res.status}`);
     const buf = Buffer.from(await res.arrayBuffer());
@@ -209,6 +240,7 @@ export function dartCorps(): Promise<DartCorp[]> {
 
 async function dart(op: string, params: Record<string, string>): Promise<any | null> {
   const q = new URLSearchParams({ crtfc_key: process.env.DART_API_KEY ?? '', ...params });
+  noteSourceCall('dart');
   const j = await getJson(`${DART}/${op}?${q}`, 20_000);
   // 013: 자료 없음. 그 밖의 코드는 키나 한도 문제라 저장하지 않게 던진다
   if (j?.status === '013') return null;
@@ -298,13 +330,16 @@ export interface SiteFacts {
   employees: number | null;
 }
 export const siteReady = () => !!process.env.READER_ORIGIN;
+/** 채용 사이트 회사 소개를 저장해 두는 이름 */
+export const siteFactsKey = (name: string) => `site:company:v2:${name}`;
 
 /**
  * 회사 이름으로 잡코리아, 사람인 회사 소개를 찾아 읽은 기업 정보 (사이트마다 따로, 이름만 같은 다른 회사일 수 있다).
  * homepage는 원문 읽기 서버가 찾은 홈페이지.
  */
 export async function siteFacts(name: string): Promise<{ homepage: string | null; sets: SiteFacts[] }> {
-  return cachedJson(`site:company:v2:${name}`, async () => {
+  return cachedJson(siteFactsKey(name), async () => {
+    noteSourceCall('reader');
     const res = await fetch(`${process.env.READER_ORIGIN}/v1/company?name=${encodeURIComponent(name.slice(0, 80))}`, {
       headers: process.env.READER_TOKEN ? { Authorization: `Bearer ${process.env.READER_TOKEN}` } : {},
       signal: AbortSignal.timeout(90_000),

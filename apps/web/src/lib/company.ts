@@ -1,4 +1,6 @@
+import { COMPANY_CACHE_MAX, companyCacheKey, isCompanyFresh, overflowKeys } from '@cc/core';
 import { apiUrl } from './api.ts';
+import { kv } from './kv.ts';
 
 /** 서버 /api/company 의 답 (apps/server/src/company/index.ts 와 같은 모양) */
 export interface FinanceYear {
@@ -33,21 +35,111 @@ export interface CompanyCandidate {
 }
 export type CompanyLookup = { status: 'found'; info: CompanyInfo } | { status: 'many'; candidates: CompanyCandidate[]; total?: number } | { status: 'none' };
 
-// 같은 회사를 다시 열면 지난 답을 쓴다 (실패는 기억하지 않는다)
+/*
+ * 회사 정보 조회. 받은 답은 이 기기(kv, 동기화하지 않음)에 회사마다 따로 두고, 앱을 다시 켜도 바로 쓴다.
+ * - 찾은 회사는 7일, 못 찾았거나 여러 곳이면 하루가 지나면, 지난 답을 먼저 보여 주고 뒤에서 새로 받는다
+ * - 최근 300곳까지만 두고 오래된 것부터 지운다. 실패는 기억하지 않는다
+ */
+const SAVED_PREFIX = 'cc.coInfo.v1:';
+interface Saved {
+  at: number;
+  res: CompanyLookup;
+}
 const memo = new Map<string, Promise<CompanyLookup>>();
+/** 지난 답을 주고 뒤에서 새로 받는 중인 것 */
+const refreshing = new Map<string, Promise<unknown>>();
+const changed = new Set<(key: string) => void>();
+/** 뒤에서 새로 받은 답이 저장된 답과 다를 때 */
+export function onCompanyChange(fn: (key: string) => void): () => void {
+  changed.add(fn);
+  return () => void changed.delete(fn);
+}
+function readSaved(key: string): Saved | null {
+  try {
+    const v = JSON.parse(kv.getItem(SAVED_PREFIX + key) || 'null') as Saved | null;
+    return v && typeof v.at === 'number' && v.res?.status ? v : null;
+  } catch {
+    return null;
+  }
+}
+function writeSaved(key: string, res: CompanyLookup) {
+  try {
+    kv.setItem(SAVED_PREFIX + key, JSON.stringify({ at: Date.now(), res } satisfies Saved));
+    const keys = kv.keys().filter((k) => k.startsWith(SAVED_PREFIX));
+    if (keys.length <= COMPANY_CACHE_MAX) return;
+    const all = keys.map((k) => ({ key: k, at: readSaved(k.slice(SAVED_PREFIX.length))?.at ?? 0 }));
+    for (const k of overflowKeys(all)) kv.removeItem(k);
+  } catch {
+    // 저장 공간이 차도 화면에는 보여 준다
+  }
+}
+
+/** 기다리지 않고 지금 가진 답 (없으면 null). 지역만 다른 답이 있으면 찾은 회사일 때만 먼저 쓴다 */
+export function peekCompany(name: string, pick?: string, location = ''): CompanyLookup | null {
+  const exact = readSaved(companyCacheKey(name, pick, location));
+  if (exact) return exact.res;
+  const head = SAVED_PREFIX + companyCacheKey(name, pick, '');
+  let best: Saved | null = null;
+  for (const k of kv.keys()) {
+    if (!k.startsWith(head)) continue;
+    const s = readSaved(k.slice(SAVED_PREFIX.length));
+    if (s?.res.status === 'found' && (!best || s.at > best.at)) best = s;
+  }
+  return best?.res ?? null;
+}
+
+/** 이미 받아 두어 새로 받을 필요가 없는지 (미리 받기가 쓴다) */
+export function hasFreshCompany(name: string, pick?: string, location = ''): boolean {
+  const key = companyCacheKey(name, pick, location);
+  if (memo.has(key)) return true;
+  const s = readSaved(key);
+  return !!s && isCompanyFresh({ at: s.at, status: s.res.status }, Date.now());
+}
+
+function fetchCompany(key: string, name: string, pick: string | undefined, location: string): Promise<CompanyLookup | null> {
+  const p = new URLSearchParams({ name, ...(pick ? { pick } : {}), ...(location ? { location: location.slice(0, 200) } : {}) });
+  return fetch(apiUrl(`/api/company?${p}`), { signal: AbortSignal.timeout(60_000) })
+    .then((r) => (r.ok ? (r.json() as Promise<CompanyLookup>) : Promise.reject(new Error(String(r.status)))))
+    .then((res) => {
+      writeSaved(key, res);
+      return res;
+    })
+    .catch(() => null);
+}
+
 export function companyLookup(name: string, pick?: string, location = ''): Promise<CompanyLookup> {
-  const key = `${name}\n${pick ?? ''}\n${location}`;
+  const key = companyCacheKey(name, pick, location);
   const hit = memo.get(key);
   if (hit) return hit;
-  const p = new URLSearchParams({ name, ...(pick ? { pick } : {}), ...(location ? { location: location.slice(0, 200) } : {}) });
-  const job = fetch(apiUrl(`/api/company?${p}`), { signal: AbortSignal.timeout(60_000) })
-    .then((r) => (r.ok ? (r.json() as Promise<CompanyLookup>) : Promise.reject(new Error(String(r.status)))))
-    .catch((): CompanyLookup => {
-      memo.delete(key);
-      return { status: 'none' };
-    });
+  const saved = readSaved(key);
+  if (saved) {
+    // 지난 답을 바로 주고, 기한이 지났으면 뒤에서 새로 받아 바뀐 경우에만 알린다
+    const now = Promise.resolve(saved.res);
+    memo.set(key, now);
+    if (!isCompanyFresh({ at: saved.at, status: saved.res.status }, Date.now())) {
+      const again = fetchCompany(key, name, pick, location).then((res) => {
+        refreshing.delete(key);
+        if (!res) return;
+        memo.set(key, Promise.resolve(res));
+        if (JSON.stringify(res) !== JSON.stringify(saved.res)) changed.forEach((fn) => fn(key));
+      });
+      refreshing.set(key, again);
+    }
+    return now;
+  }
+  const job = fetchCompany(key, name, pick, location).then((res): CompanyLookup => {
+    if (res) return res;
+    memo.delete(key);
+    return { status: 'none' };
+  });
   memo.set(key, job);
   return job;
+}
+
+/** 미리 받기: 받아 둔 답이 새것이 될 때까지 기다린다 (지난 답이면 새로 받는 것까지) */
+export async function prefetchCompany(name: string, pick?: string, location = ''): Promise<void> {
+  await companyLookup(name, pick, location);
+  await refreshing.get(companyCacheKey(name, pick, location));
 }
 
 /** 원 단위 금액을 조, 억, 만 원으로 */
@@ -109,3 +201,8 @@ export function change(from: number | null, to: number | null): string | null {
   const p = Math.round(((to - from) / from) * 100);
   return `${p > 0 ? '+' : ''}${p}%`;
 }
+
+/** 로고에 쓰는 회사 이름: (주), 주식회사 같은 말을 뺀다 */
+export const logoName = (company: string) => company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').trim();
+/** 회사 로고 주소. 줄의 동그라미와 미리 받기가 같은 주소를 써야 브라우저가 한 번만 받는다 */
+export const logoUrl = (name: string, url?: string, again = false) => apiUrl(`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}${again ? '&again=1' : ''}`);
