@@ -11,7 +11,8 @@ import { TestPrepSection } from '../components/TestPrep.tsx';
 import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
 import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
 import { RoleplayCard } from '../components/RoleplayCard.tsx';
-import { isSalesRole } from '@cc/core';
+import { CodeAskEntry } from './CodeAsk.tsx';
+import { isDevRole, isSalesRole } from '@cc/core';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -46,6 +47,8 @@ export function PracticeHub() {
   const start = useStartPractice();
   // 영업 쪽을 준비하면 영업 롤플레이를 위로 올린다
   const sales = j.goals.some((g) => !g.archivedAt && isSalesRole(g.role)) || j.profile.desiredRoles.some(isSalesRole);
+  // 개발 쪽을 준비하면 내 코드로 기술면접을 보여 준다
+  const dev = j.goals.some((g) => !g.archivedAt && isDevRole(g.role)) || j.profile.desiredRoles.some(isDevRole);
 
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
@@ -93,6 +96,7 @@ export function PracticeHub() {
       )}
 
       {sales && <RoleplayCard goals={j.goals} />}
+      {dev && <CodeAskEntry />}
       <ToughQuestionsCard />
       <NumberDrillEntry />
 

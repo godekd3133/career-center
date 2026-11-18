@@ -1,0 +1,52 @@
+/* 내 코드로 기술면접 */
+.code-hero { display: flex; align-items: center; gap: 14px; margin-bottom: 14px; }
+.code-hero .coach { flex: none; animation: bob 2.4s ease-in-out infinite; }
+.code-hero h1 { margin: 0 0 4px; }
+.code-hero .lead { margin: 0; word-break: keep-all; }
+.code-step { display: flex; flex-direction: column; gap: 12px; animation: code-in 0.3s ease both; }
+.code-field { display: flex; flex-direction: column; gap: 6px; font-weight: 800; font-size: 0.92rem; }
+.code-field small { font-weight: 500; line-height: 1.45; word-break: keep-all; }
+.code-warn { margin: -4px 0 0; color: var(--red); }
+.code-privacy, .code-note { margin: 0; line-height: 1.5; word-break: keep-all; }
+.code-repo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
+.code-repo strong { overflow-wrap: anywhere; }
+.code-badge { background: var(--primary-soft); color: var(--primary); margin: 0; }
+.code-tools { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.code-tools .toggle { flex: none; }
+.code-find { flex: 1 1 160px; min-height: 42px; padding: 8px 12px; }
+.code-count { margin: 0; font-weight: 700; color: var(--primary); }
+.code-files { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.code-files > li { border-radius: 14px; background: var(--surface); border: 2px solid var(--line); padding: 8px 10px; transition: border-color 0.15s, background 0.15s; }
+.code-files > li.on { border-color: var(--primary); background: var(--primary-soft); }
+.code-file { display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 10px; row-gap: 2px; align-items: center; cursor: pointer; }
+.code-file input { width: 20px; height: 20px; min-height: 0; margin: 0; accent-color: var(--primary); }
+.code-file-name { min-width: 0; overflow-wrap: anywhere; font-size: 0.92rem; line-height: 1.4; }
+.code-file-meta { grid-column: 2; display: flex; gap: 8px; flex-wrap: wrap; }
+.code-mine { color: var(--primary); font-weight: 700; }
+.code-file-note { margin-top: 8px; min-height: 40px; padding: 8px 12px; font-size: 0.9rem; }
+.code-go { position: sticky; z-index: 5; bottom: calc(12px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 8px; padding: 12px; border-radius: 18px; background: var(--surface); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.12); }
+.code-questions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; }
+.code-questions > li { display: flex; flex-direction: column; gap: 6px; word-break: keep-all; animation: code-in 0.35s ease both; }
+.code-questions > li:nth-child(2) { animation-delay: 0.05s; }
+.code-questions > li:nth-child(3) { animation-delay: 0.1s; }
+.code-questions > li:nth-child(4) { animation-delay: 0.15s; }
+.code-questions > li:nth-child(5) { animation-delay: 0.2s; }
+.code-questions strong { line-height: 1.45; }
+.code-kind { align-self: flex-start; font-size: 0.76rem; font-weight: 800; color: var(--primary); background: var(--primary-soft); padding: 2px 10px; border-radius: 999px; }
+.code-where { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.code-where code { font-size: 0.82rem; padding: 1px 6px; border-radius: 6px; background: var(--surface-2); overflow-wrap: anywhere; }
+.code-start { margin-top: 4px; }
+.code-entry { display: flex; align-items: center; gap: 12px; margin: 16px 0; color: inherit; text-decoration: none; }
+.code-entry > svg { flex: none; color: var(--primary); }
+.code-entry .task-body { display: flex; flex-direction: column; gap: 2px; word-break: keep-all; }
+/* 휴대폰: 아래 탭 바 위에 띄우고, 햄스터는 작게 */
+@media (max-width: 699px) {
+  .code-go { bottom: calc(92px + env(safe-area-inset-bottom)); }
+  html.kb-open .code-go { bottom: 12px; }
+  .code-hero { align-items: flex-start; }
+  .code-hero .coach { width: 72px !important; height: auto !important; }
+}
+@keyframes code-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .code-step, .code-questions > li, .code-hero .coach { animation: none; }
+}
