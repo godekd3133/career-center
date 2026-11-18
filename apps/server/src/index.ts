@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { roleplayStats } from '@cc/core';
 import { factBasis } from '@cc/core';
-import { NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
+import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
@@ -38,6 +38,7 @@ import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
+import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { FollowUpProbe, probeToReplace } from '@cc/core';
@@ -90,6 +91,8 @@ const Target = z.object({
   format: z.enum(['one', 'pt', 'panel', 'exec']).optional(),
   // 영어로 답하기 연습이면 'en'. 없으면 한국어
   language: z.enum(['ko', 'en']).optional(),
+  // 내 코드로 기술면접이면 지원자가 고른 코드 묶음 (꼬리질문과 평가 때 본다)
+  codeContext: z.string().max(40000).optional(),
 });
 /** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
 const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
@@ -657,6 +660,29 @@ app.post(
 app.post(
   '/api/number-drill/wrap',
   route(z.object(NumberDrillBody), async (b, p) => cleanNumberWrap(await p.run({ kind: 'numberWrap', system: SYSTEM_NUMBERS, prompt: numberWrapPrompt(b), schema: NumberDrillWrap, fast: true, input: b }), b)),
+);
+
+// ───────── 내 코드로 기술면접 (프롬프트와 다듬기는 codeAsk.ts, 주소 읽기와 파일 고르기는 core codeAsk.ts) ─────────
+// 저장소는 앱이 GitHub에서 직접 받고, 서버는 지원자가 고른 파일만 받는다
+app.use('/api/code', rateLimit('ai', LIMITS.ai));
+app.post(
+  '/api/code/questions',
+  route(
+    z
+      .object({
+        provider: ProviderIdSchema,
+        repo: z.string().min(3).max(200),
+        role: z.string().max(200).default(''),
+        company: z.string().max(200).default(''),
+        unity: z.boolean().default(false),
+        files: z
+          .array(z.object({ path: z.string().min(1).max(400), text: z.string().min(1).max(CODE_FILE_MAX + 200), mine: z.boolean().default(true), note: z.string().max(200).default('') }))
+          .min(1, '파일을 하나 이상 골라 주세요.')
+          .max(CODE_PICK_MAX, `파일은 ${CODE_PICK_MAX}개까지 고를 수 있어요.`),
+      })
+      .refine((b) => b.files.reduce((n, f) => n + f.text.length, 0) <= CODE_TOTAL_MAX + 1000, '고른 코드가 너무 길어요. 파일을 줄여 주세요.'),
+    async (b, p) => cleanCodeQuestionsOut(await p.run({ kind: 'codeQuestions', system: SYSTEM_CODE, prompt: codeQuestionsPrompt(b), schema: CodeQuestions, input: b }), b.files),
+  ),
 );
 
 // ───────── 지원 돌아보기 (프롬프트와 다듬기는 retro.ts) ─────────
