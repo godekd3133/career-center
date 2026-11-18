@@ -3,9 +3,11 @@ import { Award, Bookmark, BookmarkCheck, Clock, ExternalLink, MapPin, Search, Sp
 import { careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
-import { api, apiUrl } from '../lib/api.ts';
+import { api } from '../lib/api.ts';
 import { Dialog, DialogCloseButton } from './Dialog.tsx';
 import { CompanyCard } from './CompanyCard.tsx';
+import { logoName, logoUrl } from '../lib/company.ts';
+import { usePrefetchOnView } from '../lib/companyPrefetch.ts';
 import { PostingImage } from './PostingImage.tsx';
 import { careerJobs, jobDetail, prefetchDetails, readyDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
@@ -22,7 +24,7 @@ const noLogo = new Set<string>();
  * 로고는 서버가 회사 홈페이지를 아는 회사만 있다. 잘 알려진 회사는 바로, 나머지는 공고 주소(url)로 서버가 홈페이지를 알아본 뒤.
  */
 export function CompanyMark({ company, color, size = 44, url }: { company: string; color?: string; size?: number; url?: string }) {
-  const name = company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').trim();
+  const name = logoName(company);
   const [logo, setLogo] = useState<'loading' | 'ok' | 'none'>(noLogo.has(name) ? 'none' : 'loading');
   // 처음 보는 회사는 서버가 홈페이지를 알아보는 동안 없다고 답할 수 있어서, 한 번만 잠시 뒤에 다시 묻는다
   const [retry, setRetry] = useState(0);
@@ -33,7 +35,7 @@ export function CompanyMark({ company, color, size = 44, url }: { company: strin
       {logo !== 'ok' && (name.slice(0, 1) || '?')}
       {logo !== 'none' && name && (
         <img
-          src={apiUrl(`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}${retry ? '&again=1' : ''}`)}
+          src={logoUrl(name, url, !!retry)}
           alt=""
           loading="lazy"
           onLoad={() => setLogo('ok')}
@@ -99,8 +101,12 @@ const shown = (list: string[]) => [...new Set(list.map(filled).filter(Boolean))]
 
 export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => void }) {
   const meta = shown([job.career, job.location, job.employment]);
+  // 화면에 보이면 회사 정보를 뒤에서 미리 받아, 상세를 열자마자 회사 정보가 보이게 한다
+  const rowRef = useRef<HTMLButtonElement>(null);
+  usePrefetchOnView(rowRef, { company: job.company, location: job.location });
   return (
     <button
+      ref={rowRef}
       className={`job-row ${job.strong ? 'job-row--strong' : ''}`}
       // 손가락이 닿거나 마우스가 올라오면 상세를 미리 받아, 열었을 때 기다리는 시간을 줄인다
       onPointerEnter={() => void prefetchDetails([job.id])}

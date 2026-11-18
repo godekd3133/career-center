@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Building2, ExternalLink, Sparkles } from 'lucide-react';
+import { companyCacheKey } from '@cc/core';
 import { useCompanyPicks, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
-import { change, companyLookup, saveReport, savedReport, won, ym, ymd, type CompanyCandidate, type CompanyInfo, type CompanyLookup, type CompanyReport } from '../lib/company.ts';
+import { change, companyLookup, onCompanyChange, peekCompany, saveReport, savedReport, won, ym, ymd, type CompanyCandidate, type CompanyInfo, type CompanyLookup, type CompanyReport } from '../lib/company.ts';
 
 /**
  * 공고 상세의 회사 정보: 국민연금 가입 정보(직원 수, 입사와 퇴사)와 금융감독원 전자공시(개요, 재무).
@@ -14,14 +15,18 @@ import { change, companyLookup, saveReport, savedReport, won, ym, ymd, type Comp
 export function CompanyCard({ company, location = '', role = '', posting = '' }: { company: string; location?: string; role?: string; posting?: string }) {
   const [picks, setPicks] = useCompanyPicks();
   const pick = picks[company];
-  const [res, setRes] = useState<CompanyLookup | null>(null);
+  // 목록에서 미리 받았거나 기기에 둔 답이 있으면 기다리지 않고 바로 그린다 (지난 답이면 뒤에서 새로 받아 바꾼다)
+  const [res, setRes] = useState<CompanyLookup | null>(() => (pick === 'none' ? { status: 'none' } : peekCompany(company, pick, location)));
   useEffect(() => {
     if (pick === 'none') return setRes({ status: 'none' });
     let alive = true;
-    setRes(null);
-    void companyLookup(company, pick, location).then((r) => alive && setRes(r));
+    const load = () => void companyLookup(company, pick, location).then((r) => alive && setRes(r));
+    setRes(peekCompany(company, pick, location));
+    load();
+    const off = onCompanyChange((key) => key === companyCacheKey(company, pick, location) && load());
     return () => {
       alive = false;
+      off();
     };
   }, [company, pick, location]);
   const choose = (id: string | null) => setPicks((p) => (id ? { ...p, [company]: id } : Object.fromEntries(Object.entries(p).filter(([k]) => k !== company))));
