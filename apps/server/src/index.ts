@@ -26,6 +26,7 @@ import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speec
 import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCanceled, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
+import { trackUserRequests, warmFromJobs } from './warm/index.ts';
 import { researchFacts, withFactSources, withPerformance } from './researchFacts.ts';
 import { fixQuestionTalk, QuestionRewrite } from './questionStyle.ts';
 import { checkEnglishIntro, ENGLISH_SUMMARY_NOTE, ENGLISH_SYSTEM_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishIntroPrompt, englishProbeQuestion, englishQuestionsPrompt } from './english.ts';
@@ -98,6 +99,8 @@ export const app = express();
 if (process.env.CC_TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.CC_TRUST_PROXY) ? Number(process.env.CC_TRUST_PROXY) : process.env.CC_TRUST_PROXY);
 // DNS 리바인딩 대비: 루프백 이름과 CC_ALLOWED_HOSTS에 적은 이름으로 온 요청만 받는다
 app.use(hostGuard);
+// 캐시 데우기는 사용자 요청이 없을 때만 돈다 (켜져 있을 때만 센다)
+app.use('/api', trackUserRequests);
 app.use('/api/sync', express.json({ limit: '9mb' }));
 // 양식 사진을 함께 받는다
 app.use('/api/form-split', express.json({ limit: '9mb' }));
@@ -841,6 +844,8 @@ app.get('/api/jobs/search', async (req, res, next) => {
       q.cursor ? Promise.resolve({ jobs: [], pending: false }) : careerBoardJobs('', q.q),
     ]);
     const known = new Set(company.map((j) => j.id));
+    // 목록에 나온 회사의 정보와 로고를 뒤에서 미리 받아 둔다 (응답은 기다리지 않는다)
+    warmFromJobs([...company, ...result.jobs, ...careers.jobs]);
     res.json({ ...result, company, careers: careers.jobs.filter((j) => !known.has(j.id)) });
   } catch (err) {
     next(err);
@@ -850,7 +855,9 @@ app.get('/api/jobs/search', async (req, res, next) => {
 app.get('/api/jobs/careers', async (req, res, next) => {
   try {
     const q = z.object({ group: z.enum(['대기업', '공공기관', '외국계', '스타트업', '']).default(''), q: z.string().max(60).default('') }).parse(req.query);
-    res.json(await careerBoardJobs(q.group, q.q));
+    const boards = await careerBoardJobs(q.group, q.q);
+    warmFromJobs(boards.jobs);
+    res.json(boards);
   } catch (err) {
     next(err);
   }
@@ -989,7 +996,9 @@ app.get('/api/company', async (req, res, next) => {
 // 내 직무와 기술에 맞는 공고. 사용자 정보 중 관심 직무, 기술, 경력 단계만 받는다
 app.post('/api/jobs/recommend', async (req, res, next) => {
   try {
-    res.json({ jobs: await recommendJobs(JobInterest.parse(req.body.interest)) });
+    const jobs = await recommendJobs(JobInterest.parse(req.body.interest));
+    warmFromJobs(jobs);
+    res.json({ jobs });
   } catch (err) {
     next(err);
   }
