@@ -1,4 +1,5 @@
 import type { CompanyInsight, InterviewQuestion, RoadmapPlan } from './schemas.ts';
+import type { DebriefTold } from './debriefTalk.ts';
 import type { AnswerRecord, Experience, InterviewSession, InterviewTarget, NextOne, ProviderId } from './types.ts';
 import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
@@ -50,6 +51,8 @@ export interface Debrief {
   final?: boolean;
   /** 면접 종류 (실무진, 팀, 임원 등) */
   format?: InterviewFormat;
+  /** 받은 질문과 내 답을 말로 털어놓고 받은 정리 (debriefTalk.ts) */
+  told?: DebriefTold;
 }
 
 export interface Goal {
