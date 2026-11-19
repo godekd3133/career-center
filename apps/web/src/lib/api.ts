@@ -31,6 +31,7 @@ import type {
 } from '@cc/core';
 import type { PtTopic } from '@cc/core';
 import type { ToughQuestions } from '@cc/core';
+import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
@@ -229,6 +230,9 @@ export const api = {
   numberNext: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillNext>('/api/number-drill/next', args, signal),
   /** 성과 숫자 털기: 답을 모아 다시 쓴 한 줄 (사용자가 말한 숫자만) */
   numberWrap: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillWrap>('/api/number-drill/wrap', args, signal),
+  /** 내 코드로 기술면접: 고른 파일을 보고 "왜 이렇게 짰어요?" 질문 5개 */
+  codeQuestions: (args: { provider: ProviderId; repo: string; role: string; company: string; unity: boolean; files: PickedCode[] }, signal?: AbortSignal) =>
+    post<CodeQuestions>('/api/code/questions', args, signal, LONG_TIMEOUT_MS),
   /** 내 이력에서 나올 곤란한 질문 (공백기, 계약 만료, 짧은 근무 등) */
   toughQuestions: (args: { provider: ProviderId; digest: string; company: string; role: string; postingText: string; today: string }, signal?: AbortSignal) =>
     post<ToughQuestions>('/api/tough-questions', args, signal, LONG_TIMEOUT_MS),

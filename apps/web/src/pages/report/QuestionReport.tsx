@@ -14,14 +14,15 @@ function highlightWritten(text: string) {
   return markWritingHabits(text).map((s, i) => (s.kind === 'filler' ? <mark key={i}>{s.text}</mark> : s.kind === 'hedge' ? <mark key={i} className="hedge">{s.text}</mark> : s.text));
 }
 
-function WrittenChips({ text }: { text: string }) {
+function WrittenChips({ text, story = true }: { text: string; story?: boolean }) {
   const h = writingHabits(text);
   return (
     <div className="chips">
       <span className="chip static">글로 답했어요</span>
       <span className={`chip static ${h.fillerTotal >= 2 ? 'warn' : ''}`}>군말 {h.fillerTotal}번</span>
       <span className={`chip static ${h.hedgeCount >= 2 ? 'warn' : ''}`}>흐린 말끝 {h.hedgeCount}번</span>
-      <span className={`chip static ${h.hasResult ? '' : 'warn'}`}>{h.hasResult ? '결과 문장 있어요' : '결과 문장 없어요'}</span>
+      {/* 기술 질문은 경험 이야기가 아니라 결과 문장을 보지 않는다 */}
+      {story && <span className={`chip static ${h.hasResult ? '' : 'warn'}`}>{h.hasResult ? '결과 문장 있어요' : '결과 문장 없어요'}</span>}
     </div>
   );
 }
@@ -78,7 +79,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
       <h3 className="q-text-sm">{a.question.text}</h3>
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
-      {a.typed ? <WrittenChips text={a.transcript} /> : <MetricChips m={a.metrics} />}
+      {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical'} /> : <MetricChips m={a.metrics} />}
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
       <blockquote className="transcript">
         {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}

@@ -521,13 +521,17 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
           { key: 'speech:hesitate', kind: 'speech', label: '말하다 자주 머뭇거림', hit: (m.shortPauses ?? 0) / Math.max(m.durationSec / 60, 1 / 6) >= 3 },
         ];
   const fb = a.feedback;
+  // 기술 질문(내 코드 질문 포함)은 경험 이야기가 아니라 상황, 한 일, 결과 순서와 인재상은 보지 않는다
+  const story = a.question.category !== 'technical';
   // 평가를 받지 못한 글 답변도 결과 문장이 있는지는 글에서 바로 본다
-  if (!fb && written) obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !written.hasResult });
+  if (!fb && written && story) obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !written.hasResult });
   if (fb) {
-    obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !fb.structure.hasResult });
-    obs.push({ key: 'content:action', kind: 'content', label: '내가 한 행동이 드러나지 않음', hit: !fb.structure.hasAction });
+    if (story) {
+      obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !fb.structure.hasResult });
+      obs.push({ key: 'content:action', kind: 'content', label: '내가 한 행동이 드러나지 않음', hit: !fb.structure.hasAction });
+    }
     obs.push({ key: 'consistency', kind: 'consistency', label: '서류와 다른 답변', hit: fb.consistencyIssues.length > 0 });
-    for (const t of fb.traitFit) {
+    if (story) for (const t of fb.traitFit) {
       obs.push({ key: `trait:${t.trait}`, kind: 'trait', label: `${t.trait} 보여주기`, hit: t.level === 'missing' || t.level === 'conflict' });
     }
   }
