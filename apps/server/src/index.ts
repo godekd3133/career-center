@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { roleplayStats } from '@cc/core';
 import { factBasis } from '@cc/core';
-import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
+import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
@@ -39,6 +39,7 @@ import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './lette
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
 import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
+import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
 import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { FollowUpProbe, probeToReplace } from '@cc/core';
@@ -682,6 +683,25 @@ app.post(
       })
       .refine((b) => b.files.reduce((n, f) => n + f.text.length, 0) <= CODE_TOTAL_MAX + 1000, '고른 코드가 너무 길어요. 파일을 줄여 주세요.'),
     async (b, p) => cleanCodeQuestionsOut(await p.run({ kind: 'codeQuestions', system: SYSTEM_CODE, prompt: codeQuestionsPrompt(b), schema: CodeQuestions, input: b }), b.files),
+  ),
+);
+
+// ───────── 면접 본 날 말로 털어놓는 복기 (프롬프트와 다듬기는 debriefTalk.ts, 합치기와 되풀이 세기는 core debriefTalk.ts) ─────────
+app.use('/api/debrief', rateLimit('ai', LIMITS.ai));
+app.post(
+  '/api/debrief/review',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().min(1).max(200),
+      role: z.string().max(200).default(''),
+      round: z.string().max(40).default(''),
+      format: z.string().max(40).default(''),
+      postingText: z.string().max(40000).default(''),
+      traits: z.array(z.string().max(100)).max(12).default([]),
+      told: z.string().min(20, '기억나는 질문과 답을 조금 더 말해 주세요.').max(20000),
+    }),
+    async (b, p) => cleanDebriefReviewOut(await p.run({ kind: 'debriefReview', system: SYSTEM_DEBRIEF, prompt: debriefReviewPrompt(b), schema: DebriefReview, input: b }), b.told),
   ),
 );
 
