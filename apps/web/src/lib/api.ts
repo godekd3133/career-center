@@ -32,6 +32,7 @@ import type {
 import type { PtTopic } from '@cc/core';
 import type { ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
+import type { DebriefReview } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
@@ -230,6 +231,9 @@ export const api = {
   numberNext: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillNext>('/api/number-drill/next', args, signal),
   /** 성과 숫자 털기: 답을 모아 다시 쓴 한 줄 (사용자가 말한 숫자만) */
   numberWrap: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillWrap>('/api/number-drill/wrap', args, signal),
+  /** 면접 본 날 말로 털어놓은 질문과 답을 면접관 자리에서 다시 듣고 정리 */
+  debriefReview: (args: { provider: ProviderId; company: string; role: string; round: string; format: string; postingText: string; traits: string[]; told: string }, signal?: AbortSignal) =>
+    post<DebriefReview>('/api/debrief/review', args, signal, LONG_TIMEOUT_MS),
   /** 내 코드로 기술면접: 고른 파일을 보고 "왜 이렇게 짰어요?" 질문 5개 */
   codeQuestions: (args: { provider: ProviderId; repo: string; role: string; company: string; unity: boolean; files: PickedCode[] }, signal?: AbortSignal) =>
     post<CodeQuestions>('/api/code/questions', args, signal, LONG_TIMEOUT_MS),

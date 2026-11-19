@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { FINAL_ROUND, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, recentInterviewFor, warmupQuestions, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
+import { FINAL_ROUND, repeatedSlips, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, recentInterviewFor, warmupQuestions, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -11,6 +11,7 @@ import { InlineWaiting } from './Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import { RetroCta } from '../pages/retro/RetroCta.tsx';
 import { FormatPick, FormatStrategyCard } from './StageCheck.tsx';
+import { DebriefTalk, ToldView } from './DebriefTalk.tsx';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
@@ -303,6 +304,10 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
   };
   const debriefs = goal.debriefs ?? [];
   const retry = debriefPracticeQuestions(goal);
+  // 말로 털어놓는 중이면 그 복기(적던 질문이 있으면 그 질문들과 함께)
+  const [talk, setTalk] = useState<Debrief | null>(null);
+  const j = useJourney();
+  const repeats = repeatedSlips(j.goals);
 
   const save = () => {
     if (!draft) return;
@@ -330,11 +335,30 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
     go(`interview/${id}`);
   };
 
+  if (talk)
+    return (
+      <DebriefTalk
+        goal={goal}
+        base={talk}
+        onCancel={() => setTalk(null)}
+        onSave={(d) => {
+          update({ debriefs: [d, ...debriefs.filter((x) => x.id !== d.id)] });
+          toast('복기를 저장했어요', '아쉬웠던 질문은 다시 연습할 수 있게 모아 뒀어요');
+          setTalk(null);
+          setDraft(null);
+          setLines('');
+        }}
+      />
+    );
+
   if (draft)
     return (
       <div className="debrief-form">
         <h3>받은 질문 적어 두기</h3>
         <p className="muted small">결과 나오기 전에 받은 질문만 적어 두면 돼요. 나머지는 안 써도 괜찮아요.</p>
+        <button className="link-btn small talk-switch" onClick={() => setTalk(draft)}>
+          적기 어려우면 말로 털어놓기
+        </button>
         <label className="small">
           받은 질문을 한 줄에 하나씩 적어 주세요
           <textarea
@@ -402,10 +426,20 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
           <h3>면접 보고 왔어요</h3>
           <p className="muted small">받은 질문을 적어 두면 내 기출이 되고, 아쉬운 질문은 바로 다시 연습할 수 있어요.</p>
         </div>
-        <button className="btn btn--primary btn--sm" onClick={() => setDraft({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>
-          복기하기
-        </button>
+        <div className="debrief-ways">
+          <button className="btn btn--primary btn--sm" onClick={() => setTalk({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>
+            말로 털어놓기
+          </button>
+          <button className="btn btn--sm" onClick={() => setDraft({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>
+            글로 적기
+          </button>
+        </div>
       </div>
+      {repeats.length > 0 && (
+        <p className="small told-repeat-line">
+          지금까지 털어놓은 면접에서 되풀이된 것: {repeats.slice(0, 2).map((r) => `${r.label} (${r.times}번)`).join(', ')}
+        </p>
+      )}
       {debriefs.map((d, i) => (
         <div key={d.id} className="debrief">
           <div className="row spread">
@@ -429,6 +463,18 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
           <div className="small muted">
             질문 {d.questions.length}개, 아쉬웠던 질문 {d.questions.filter((q) => q.felt === 'meh').length}개
           </div>
+          {d.told ? (
+            <details className="told-saved">
+              <summary>털어놓은 복기 보기</summary>
+              <ToldView told={d.told} repeats={[]} />
+            </details>
+          ) : (
+            d.outcome === 'waiting' && (
+              <button className="link-btn small" onClick={() => setTalk(d)}>
+                내가 한 답도 말로 털어놓기
+              </button>
+            )
+          )}
           {d.outcome === 'pass' && (
             <div className="cheer">
               <Coach pose="cheer" size={64} />
