@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Mic, SkipForward, Square, X } from 'lucide-react';
-import { updateWeaknessMap, type AnswerRecord, type DebateFeedback, type DebateSetup, type Goal } from '@cc/core';
+import { Keyboard, Mic, SkipForward, Square, Timer, X } from 'lucide-react';
+import { DEBATE_CUT_IN_SEC, DEBATE_TOTAL_SEC, DEBATE_WRAP_SEC, debateHabitOf, updateWeaknessMap, type AnswerRecord, type DebateFeedback, type DebateSetup, type Goal } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { readWeakness, useGoals, useSettings, writeWeakness, useAvatar } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -15,11 +15,16 @@ import { useBusy } from '../lib/useBusy.ts';
 /**
  * 토론 면접: 사회자(코치 햄스터)와 AI 참가자 셋, 그리고 나.
  * 순서: 사회자 → A → 나 → B → 나 → C → 나(정리 발언) → 평가
+ * 참가자는 말을 자르는 사람(A), 거의 말 안 하는 사람(B), 결론 없이 긴 사람(C).
+ * 토론 시간이 정해져 있고, 시간이 얼마 안 남거나 마지막 차례가 오면 사회자가 결론을 재촉한다.
+ * 내 말이 길어지면 끼어드는 참가자가 한 번 말을 자른다.
  */
 
 interface Line {
   speaker: string;
   text: string;
+  /** 말하는 도중에 잘린 내 발언 */
+  cut?: boolean;
 }
 
 const ORDER = ['지원자 A', '나', '지원자 B', '나', '지원자 C', '나'] as const;
@@ -55,6 +60,11 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
   const turn = useBusy();
   const review = useBusy();
   const started = useRef(false);
+  // 토론 시계: 시작한 때, 사회자가 결론을 재촉했는지, 말 자르기를 했는지
+  const startedAt = useRef(0);
+  const [now, setNow] = useState(() => Date.now());
+  const wrapAsked = useRef(false);
+  const cutDone = useRef(false);
 
   useEffect(() => () => {
     rec.current?.cancel();
@@ -83,17 +93,39 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
 
   const voiceOf = (name: string) => (name === '지원자 A' ? 1 : name === '지원자 B' ? 2 : 3);
 
-  const runAi = async (k: number, s: DebateSetup) => {
-    const speaker = ORDER[k];
+  const leftSec = () => (startedAt.current ? DEBATE_TOTAL_SEC - Math.floor((Date.now() - startedAt.current) / 1000) : DEBATE_TOTAL_SEC);
+
+  /** AI 참가자 한 마디. cutIn이면 내 말을 자르며 끼어드는 발언 */
+  const say = async (speaker: string, round: number, s: DebateSetup, cutIn = false) => {
     setSpeaking(speaker);
     // 실패하면 그 참가자는 건너뛰고 이어 간다
     await turn.run(async (signal) => {
-      const { utterance } = await api.debateTurn({ provider: settings.provider, setup: s, history: linesRef.current, speaker, round: Math.floor(k / 2) }, signal);
+      const { utterance } = await api.debateTurn({ provider: settings.provider, setup: s, history: linesRef.current, speaker, round, cutIn, wrapUp: wrapAsked.current }, signal);
       add({ speaker, text: utterance });
       await speak(utterance, 'warm', voiceOf(speaker));
     });
     setSpeaking(null);
+  };
+
+  const runAi = async (k: number, s: DebateSetup) => {
+    // 토론 시간이 다 됐으면 남은 참가자는 건너뛰고 내 정리 발언으로
+    if (leftSec() <= 0) {
+      setStep(ORDER.length - 1);
+      return;
+    }
+    await say(ORDER[k], Math.floor(k / 2), s);
     setStep(k + 1);
+  };
+
+  /** 사회자: 시간이 얼마 안 남았으니 결론을 내 달라고 재촉한다 (토론 한 번에 한 번) */
+  const askWrap = async () => {
+    wrapAsked.current = true;
+    const left = Math.max(0, leftSec());
+    const text = left > 0 ? `시간이 ${Math.max(1, Math.round(left / 60))}분쯤 남았어요. 이제 결론 내 주세요.` : '시간이 다 됐어요. 이제 결론 내 주세요.';
+    setSpeaking('사회자');
+    add({ speaker: '사회자', text });
+    await speak(text, 'warm', 0);
+    setSpeaking(null);
   };
 
   const begin = async () => {
@@ -103,19 +135,31 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     add({ speaker: '사회자', text: intro });
     await speak(intro, 'warm', 0);
     setSpeaking(null);
+    startedAt.current = Date.now();
+    setNow(Date.now());
     setStep(0);
     void runAi(0, setup);
   };
 
-  // 내 차례가 아니면 AI가 이어서 말한다
+  // 내 차례가 아니면 AI가 이어서 말한다. 내 마지막 차례이거나 시간이 얼마 안 남았으면 사회자가 먼저 재촉한다
   useEffect(() => {
     if (!setup || step <= 0 || step >= ORDER.length) return;
     if (ORDER[step] !== '나') void runAi(step, setup);
+    else if (!wrapAsked.current && (step === ORDER.length - 1 || leftSec() <= DEBATE_WRAP_SEC)) void askWrap();
   }, [step]);
 
-  // 시간이 다 되면 자동으로 끝낸다
+  // 토론 시계는 1초마다
   useEffect(() => {
-    if (recording && live && live.elapsedMs > MY_TURN_SEC * 1000 + 5000) void stopMine();
+    if (step < 0 || step >= ORDER.length) return;
+    const t = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(t);
+  }, [step]);
+
+  // 내 차례 시간이 다 되면 자동으로 끝낸다. 마지막 정리 발언이 아닌데 말이 길어지면 끼어드는 참가자가 한 번 자른다
+  useEffect(() => {
+    if (!recording || !live) return;
+    if (live.elapsedMs > MY_TURN_SEC * 1000 + 5000) void stopMine();
+    else if (!cutDone.current && step < ORDER.length - 1 && live.elapsedMs > DEBATE_CUT_IN_SEC * 1000) void stopMine(true);
   }, [live?.elapsedMs]);
 
   const startMine = async () => {
@@ -137,12 +181,17 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
 
   const debateQuestion = (k: number) => ({ id: `debate-${k}`, text: setup!.topic, category: 'situation' as const, intent: '토론', traitsProbed: [], timeLimitSec: MY_TURN_SEC, fromPastQuestion: false, basis: null, askedBy: null });
 
-  /** 내 발언을 남기고 다음 차례로 넘긴다 */
-  const afterMine = async (record: AnswerRecord) => {
+  /** 내 발언을 남기고 다음 차례로 넘긴다. cut이면 끼어드는 참가자가 먼저 한 마디 한다 */
+  const afterMine = async (record: AnswerRecord, cut = false) => {
     myAnswers.current.push(record);
-    add({ speaker: '나', text: record.transcript });
+    add({ speaker: '나', text: record.transcript, cut });
     setSpeaking(null);
     setLive(null);
+    if (cut && setup) {
+      cutDone.current = true;
+      const who = setup.participants.find((_, i) => debateHabitOf(i) === 'interrupter')?.name ?? '지원자 A';
+      await say(who, Math.floor(step / 2), setup, true);
+    }
     const next = step + 1;
     if (next >= ORDER.length) await finish();
     else setStep(next);
@@ -154,7 +203,7 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     void afterMine(typedRecord(debateQuestion(step), text, writingMs));
   };
 
-  const stopMine = async () => {
+  const stopMine = async (cut = false) => {
     const r0 = rec.current;
     if (!r0) return;
     rec.current = null;
@@ -162,7 +211,7 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
     const r = await r0.stop();
     const { transcript, metrics } = await measureAnswer(r, MY_TURN_SEC);
     const text = transcript || '(말이 잘 들리지 않았어요)';
-    await afterMine({ questionId: `debate-${step}`, question: debateQuestion(step), transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics });
+    await afterMine({ questionId: `debate-${step}`, question: debateQuestion(step), transcript: text, rawTranscript: text, segments: [], pauses: r.pauses, durationMs: r.durationMs, metrics }, cut);
   };
 
   const evaluate = () =>
@@ -186,6 +235,9 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
       ]
     : [];
   const myTurn = step >= 0 && step < ORDER.length && ORDER[step] === '나' && !speaking;
+  const running = step >= 0 && step < ORDER.length && startedAt.current > 0;
+  const left = running ? Math.max(0, DEBATE_TOTAL_SEC - Math.floor((now - startedAt.current) / 1000)) : DEBATE_TOTAL_SEC;
+  const clock = `${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   const isLast = step === ORDER.length - 1;
 
   return (
@@ -215,6 +267,11 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
           <div className="debate-topic">
             <span className="eyebrow">토론 주제</span>
             <strong>{setup.topic}</strong>
+            {running && (
+              <span className={`debate-clock ${left <= DEBATE_WRAP_SEC ? 'is-low' : ''}`} aria-live="off">
+                <Timer size={14} aria-hidden /> 남은 시간 {clock}
+              </span>
+            )}
           </div>
           <div className="seats">
             {people.map((p) => (
@@ -237,6 +294,9 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
                   ))}
                 </ul>
                 <p className="muted small">내 차례가 세 번 와요. 마지막은 토론을 정리하는 발언이에요. 한 번에 {MY_TURN_SEC}초까지 말할 수 있어요.</p>
+                <p className="muted small">
+                  토론은 {DEBATE_TOTAL_SEC / 60}분이에요. 실제처럼 말을 자르는 사람, 거의 말이 없는 사람, 결론 없이 길게 말하는 사람이 함께해요. 내 말이 {DEBATE_CUT_IN_SEC}초를 넘으면 끼어들 수 있고, 시간이 얼마 안 남으면 사회자가 결론을 재촉해요.
+                </p>
                 <button className="btn btn--primary" onClick={begin}>
                   토론 시작하기
                 </button>
@@ -244,7 +304,10 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
             )}
             {lines.map((l, i) => (
               <div key={i} className={`dline ${l.speaker === '나' ? 'mine' : ''}`}>
-                <span className="dname">{l.speaker}</span>
+                <span className="dname">
+                  {l.speaker}
+                  {l.cut && <span className="dcut"> 말이 잘렸어요</span>}
+                </span>
                 <div className="bubble">{l.text}</div>
               </div>
             ))}
@@ -319,7 +382,7 @@ function DebateRoom({ goal, onSave }: { goal: Goal; onSave: (patch: Partial<Goal
                 <span className="small">
                   {Math.floor((live?.elapsedMs ?? 0) / 1000)}초 / {MY_TURN_SEC}초
                 </span>
-                <button className="mic mic--on mic--sm" onClick={stopMine} aria-label="말하기 끝내기">
+                <button className="mic mic--on mic--sm" onClick={() => void stopMine()} aria-label="말하기 끝내기">
                   <Square size={24} fill="currentColor" />
                 </button>
               </>

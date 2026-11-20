@@ -33,6 +33,7 @@ import type { PtTopic } from '@cc/core';
 import type { ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
+import type { PauseSpan, TimedSegment } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
@@ -196,7 +197,8 @@ export const api = {
     post<LetterImportResult>('/api/letter-import', args, signal, LONG_TIMEOUT_MS),
   debateSetup: (args: { provider: ProviderId; company: string; role: string; insight: CompanyInsight }, signal?: AbortSignal) =>
     post<DebateSetup>('/api/debate/setup', args, signal),
-  debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number }, signal?: AbortSignal) =>
+  /** cutIn: 내 말이 길어져 끼어드는 참가자가 말을 자르는 발언, wrapUp: 사회자가 결론을 재촉한 뒤 */
+  debateTurn: (args: { provider: ProviderId; setup: DebateSetup; history: { speaker: string; text: string }[]; speaker: string; round: number; cutIn?: boolean; wrapUp?: boolean }, signal?: AbortSignal) =>
     post<{ utterance: string }>('/api/debate/turn', args, signal),
   debateEvaluate: (args: { provider: ProviderId; company: string; role: string; setup: DebateSetup; history: { speaker: string; text: string }[] }, signal?: AbortSignal) =>
     post<DebateFeedback>('/api/debate/evaluate', args, signal),
@@ -217,6 +219,11 @@ export const api = {
     upcoming?: string[];
     /** 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말 */
     followUpOf?: { question: string; transcript: string; quote: string | null; probe: FollowUpProbe | null };
+    /** 말로 한 답의 받아쓰기 조각 시간과 끊김. 외운 듯 빨라진 구간을 잰다 */
+    segments?: TimedSegment[];
+    pauses?: PauseSpan[];
+    /** 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다 */
+    earlier?: { transcript: string; typed?: boolean }[];
   }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
   /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말, prevProbe는 영어 연습의 두 번째 꼬리질문일 때 앞 꼬리질문 종류 */
   followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[]; prevProbe?: FollowUpProbe | null }, signal?: AbortSignal) =>

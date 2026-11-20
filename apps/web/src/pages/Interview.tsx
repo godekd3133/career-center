@@ -554,6 +554,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         typed: record.typed,
         upcoming: s0.questions.slice(atIndex + 1).map((q) => q.text),
         followUpOf: followUpContext(s0, record),
+        segments: record.typed ? undefined : record.segments,
+        pauses: record.typed ? undefined : record.pauses,
+        // 같은 문장을 여러 답에 되풀이했는지 보려고 앞 답들을 함께 보낸다
+        earlier: s0.answers.filter((a) => a !== record && !(a.questionId === record.questionId && a.durationMs === record.durationMs)).map((a) => ({ transcript: a.transcript, typed: a.typed })),
       });
       const s = sessionRef.current!;
       const answers = s.answers.map((a) => (a === record || (a.questionId === record.questionId && a.durationMs === record.durationMs) ? { ...a, feedback: fb } : a));
