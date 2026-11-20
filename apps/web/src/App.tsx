@@ -57,6 +57,7 @@ const PacePage = page(() => import('./pages/Practice.tsx'), 'PacePage');
 const NumberDrillPage = page(() => import('./pages/NumberDrill.tsx'), 'NumberDrillPage');
 const CodeAskPage = page(() => import('./pages/CodeAsk.tsx'), 'CodeAskPage');
 const ScreenAskPage = page(() => import('./pages/ScreenAsk.tsx'), 'ScreenAskPage');
+const ForeignAskPage = page(() => import('./pages/ForeignAsk.tsx'), 'ForeignAskPage');
 const ResultsPage = page(() => import('./pages/Results.tsx'), 'ResultsPage');
 const InterviewPage = page(() => import('./pages/Interview.tsx'), 'InterviewPage');
 const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
@@ -91,6 +92,7 @@ const TITLES: Record<string, string> = {
   'practice/numbers': '성과 숫자 털기',
   'practice/code': '내 코드로 기술면접',
   'practice/screens': '내 화면으로 포트폴리오 면접',
+  'practice/foreign': '외국인 지원자 질문 연습',
   me: '나',
   'me/cards': '경험 카드',
   'me/discover': '대화로 경험 찾기',
@@ -200,7 +202,7 @@ export function App() {
       body = <RetroPage goalId={params[0]} />;
       break;
     case 'practice':
-      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'code' ? <CodeAskPage /> : params[0] === 'screens' ? <ScreenAskPage /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub />;
+      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'code' ? <CodeAskPage /> : params[0] === 'screens' ? <ScreenAskPage /> : params[0] === 'foreign' ? <ForeignAskPage /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub />;
       break;
     case 'me':
       body =

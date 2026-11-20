@@ -13,6 +13,7 @@ import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
 import { RoleplayCard } from '../components/RoleplayCard.tsx';
 import { CodeAskEntry } from './CodeAsk.tsx';
 import { ScreenAskEntry } from './ScreenAsk.tsx';
+import { ForeignAskEntry } from './ForeignAsk.tsx';
 import { isDesignRole, isDevRole, isPublicOrg, isSalesRole } from '@cc/core';
 
 /**
@@ -151,6 +152,9 @@ export function PracticeHub() {
       </div>
 
       {!sales && <RoleplayCard goals={j.goals} />}
+
+      {/* 국적 정보가 없어서 늘 보여 준다 */}
+      <ForeignAskEntry />
 
       <section className="aptitude-block">
         <h2>인적성 검사 준비</h2>

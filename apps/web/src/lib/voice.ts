@@ -45,7 +45,7 @@ function bestEnglishVoice(): SpeechSynthesisVoice | undefined {
   return voices.sort((a, b) => score(b) - score(a))[0];
 }
 
-function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
+function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
   return new Promise((resolve) => {
     if (!('speechSynthesis' in window)) return resolve();
     window.speechSynthesis.cancel();
@@ -53,7 +53,7 @@ function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko'): Promis
     const en = lang === 'en';
     u.lang = en ? 'en-US' : 'ko-KR';
     // 기기 목소리가 하나뿐이어도 사람마다 조금씩 다르게 들리도록 높낮이를 바꾼다
-    u.rate = [1, 1.06, 0.96, 1.02][voice % 4];
+    u.rate = [1, 1.06, 0.96, 1.02][voice % 4] * rate;
     u.pitch = [1, 1.25, 0.8, 1.1][voice % 4];
     const voices = window.speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().startsWith(en ? 'en' : 'ko'));
     const v = voice > 0 && voices.length > 1 ? voices[voice % voices.length] : en ? bestEnglishVoice() : bestKoreanVoice();
@@ -61,7 +61,7 @@ function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko'): Promis
     u.onend = () => resolve();
     u.onerror = () => resolve();
     window.speechSynthesis.speak(u);
-    window.setTimeout(resolve, Math.max(4000, text.length * 220));
+    window.setTimeout(resolve, Math.max(4000, (text.length * 220) / Math.min(1, rate)));
   });
 }
 
@@ -90,14 +90,17 @@ export function askerVoice(questions: { askedBy: string | null }[], index: numbe
   return 0;
 }
 
-/** lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습) */
-export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
+/**
+ * lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습).
+ * rate는 읽는 빠르기(1이 보통, 0.8이 천천히). 외국인 지원자 질문 연습에서만 1이 아닌 값을 넘긴다
+ */
+export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
   stopSpeaking();
   const mine = generation;
   const stale = () => mine !== generation;
   const status = await voiceStatus();
   if (stale()) return;
-  if (status.tts === 'browser') return speakBrowser(text, voice, lang);
+  if (status.tts === 'browser') return speakBrowser(text, voice, lang, rate);
   let blob: Blob;
   try {
     const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
@@ -105,12 +108,13 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'wa
     blob = await res.blob();
   } catch {
     // 서버 음성이 실패하면 브라우저 음성으로라도 읽는다
-    if (!stale()) await speakBrowser(text, voice, lang);
+    if (!stale()) await speakBrowser(text, voice, lang, rate);
     return;
   }
   if (stale()) return;
   const url = URL.createObjectURL(blob);
   const audio = new Audio(url);
+  if (rate !== 1) audio.playbackRate = rate;
   await new Promise<void>((resolve) => {
     let done = false;
     const finish = () => {
