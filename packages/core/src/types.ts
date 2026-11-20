@@ -91,6 +91,10 @@ export interface InterviewTarget {
   codeContext?: string;
   /** 내 화면으로 포트폴리오 면접이면 화면마다 지원자가 적은 한 줄과 AI가 본 것. 꼬리질문과 평가 때 면접관이 본다 (screenAsk.ts) */
   screenContext?: string;
+  /** 외국인 지원자 질문 연습이면 true. 꼬리질문과 평가가 한국어 문법보다 뜻이 통했는지, 되물어 확인했는지를 본다 (foreignAsk.ts) */
+  foreignApplicant?: boolean;
+  /** 질문 읽어 주기 속도. 외국인 지원자 질문 연습에서만 고른다. 없으면 보통 */
+  speechPace?: 'slow' | 'normal' | 'fast';
 }
 
 export interface TimedSegment {
@@ -105,7 +109,11 @@ export interface PauseSpan {
 }
 
 /** 면접 중 질문. 꼬리질문이면 앞 답변에서 집은 말(quote)과 묻는 종류(probe)를 함께 둔다 */
-export type SessionQuestion = InterviewQuestion & { followUp?: { quote: string | null; probe: FollowUpProbe | null } };
+export type SessionQuestion = InterviewQuestion & {
+  followUp?: { quote: string | null; probe: FollowUpProbe | null };
+  /** 어려울 만한 단어와 쉬운 한국어 풀이. 면접 화면에서 눌러 본다 (외국인 지원자 질문 연습) */
+  glossary?: { word: string; easy: string }[];
+};
 
 export interface AnswerRecord {
   questionId: string;
@@ -136,8 +144,8 @@ export interface InterviewSession {
   goalId?: string;
   /** 'drill'은 연습 탭에서 한 연습이에요. 약점 지도와 말하기 성장에는 들어가고, 목표 단계와 지원 기록에는 들어가지 않아요 */
   kind?: 'goal' | 'drill';
-  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접 */
-  drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens';
+  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접, 외국인 지원자 질문 연습 */
+  drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens' | 'foreign';
   /** 이 면접을 시작할 때 지난번에 정해 둔 한 가지 */
   focus?: NextOne;
   /** 이 면접을 마치고 정한 다음 한 가지 */
