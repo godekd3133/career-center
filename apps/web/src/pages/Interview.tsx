@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Car, Mic, Pause, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { countSyllables, digestProfile, decideNextOne, isDrill, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
+import { countSyllables, digestProfile, decideNextOne, isDrill, screenOfQuestion, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -14,6 +14,7 @@ import { measureAnswer } from '../lib/measure.ts';
 import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { AnswerModePick } from '../components/AnswerModePick.tsx';
 import { RehearsalSteps } from './goal/Rehearsal.tsx';
+import { ScreenPeek } from './ScreenAsk.tsx';
 import { isPtFlow, isPtPresentation, panelAskers, PT_QNA_COUNT, ptPresentationQuestion, ptQnaQuestions, ptReduce, ptResume, startPt, topicFromQuestion, type PtState } from '@cc/core';
 import { PtBrief, PtNotesPeek, PtPrep, PtSteps } from '../components/PtStage.tsx';
 import { PanelIntro, PanelSeats } from '../components/PanelSeats.tsx';
@@ -895,6 +896,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {question.followUp?.quote && <p className="follow-heard">내 답에서 "{question.followUp.quote}"</p>}
           <h1 className="q-text">{question.text}</h1>
           {question.basis && <p className="basis">{question.basis}</p>}
+          {/* 내 화면으로 포트폴리오 면접: 이 질문이 짚는 화면 (이 기기에 그림이 있을 때만) */}
+          {session.drill === 'screens' && <ScreenPeek sessionId={session.id} screen={screenOfQuestion(question.id)} />}
           {pt && isPtPresentation(question) && (phase === 'ready' || phase === 'recording') && <PtNotesPeek pt={pt} sessionId={session.id} />}
           {session.focus && phase !== 'recording' && (
             <div className="focus-pill">

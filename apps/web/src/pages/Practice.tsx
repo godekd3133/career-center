@@ -12,7 +12,8 @@ import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
 import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
 import { RoleplayCard } from '../components/RoleplayCard.tsx';
 import { CodeAskEntry } from './CodeAsk.tsx';
-import { isDevRole, isSalesRole } from '@cc/core';
+import { ScreenAskEntry } from './ScreenAsk.tsx';
+import { isDesignRole, isDevRole, isSalesRole } from '@cc/core';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -49,6 +50,8 @@ export function PracticeHub() {
   const sales = j.goals.some((g) => !g.archivedAt && isSalesRole(g.role)) || j.profile.desiredRoles.some(isSalesRole);
   // 개발 쪽을 준비하면 내 코드로 기술면접을 보여 준다
   const dev = j.goals.some((g) => !g.archivedAt && isDevRole(g.role)) || j.profile.desiredRoles.some(isDevRole);
+  // 디자인 쪽을 준비하면 내 화면으로 포트폴리오 면접을 보여 준다
+  const design = j.goals.some((g) => !g.archivedAt && isDesignRole(g.role)) || j.profile.desiredRoles.some(isDesignRole);
 
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
@@ -97,6 +100,7 @@ export function PracticeHub() {
 
       {sales && <RoleplayCard goals={j.goals} />}
       {dev && <CodeAskEntry />}
+      {design && <ScreenAskEntry />}
       <ToughQuestionsCard />
       <NumberDrillEntry />
 
