@@ -97,6 +97,8 @@ const Target = z.object({
   codeContext: z.string().max(40000).optional(),
   // 내 화면으로 포트폴리오 면접이면 화면 설명 (꼬리질문과 평가 때 본다)
   screenContext: z.string().max(8000).optional(),
+  // 외국인 지원자 질문 연습이면 true (꼬리질문과 평가가 문법보다 뜻이 통했는지, 되물어 확인했는지를 본다)
+  foreignApplicant: z.boolean().optional(),
 });
 /** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
 const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
