@@ -18,6 +18,7 @@ import { EnergyChip, TiredSheet } from './components/Energy.tsx';
 import { useHomeWidget } from './lib/widget.ts';
 import { StageCheckHost } from './components/StageCheck.tsx';
 import { SyncNudgeHost } from './components/SyncNudge.tsx';
+import { InstallNudge } from './components/InstallNudge.tsx';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
 
 // 첫 화면(오늘, 시작)만 먼저 받고, 나머지 화면은 열 때 받는다.
@@ -264,6 +265,8 @@ export function App() {
       {!inRoom && !fresh && page !== 'legal' && <StageCheckHost />}
       {/* 경험 카드가 쌓이면 보관함(기기 간 동기화)을 켜 두자고 두 번까지만 권한다. 조용한 화면에서만 */}
       {!inRoom && !fresh && (page === 'today' || page === 'home' || page === 'goals' || (page === 'me' && !params[0])) && <SyncNudgeHost />}
+      {/* 안드로이드 브라우저면 홈 화면에 추가하는 법을 한 번만 */}
+      {!inRoom && !fresh && (page === 'today' || page === 'home' || page === 'goals') && <InstallNudge />}
       <main className="main">
         <div key={`${page}/${params[0] ?? ''}`} className="route">
           <RouteBoundary>

@@ -1719,3 +1719,13 @@ html.dark .co-stats .co-out { color: var(--pink); }
 .drive-paused { gap: 12px; }
 .drive-paused .drive-icon { padding: 14px; }
 .drive-resume { width: 100%; border: 1px solid var(--primary); text-align: left; cursor: pointer; color: inherit; font: inherit; }
+
+/* 안드로이드 홈 화면에 추가 안내 (한 번만) */
+.install-nudge { position: fixed; z-index: 45; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom)); max-width: 520px; margin: 0 auto; display: flex; align-items: flex-start; gap: 10px; padding: 14px 12px 14px 14px; background: var(--surface); border: 1px solid var(--line); border-radius: 18px; box-shadow: 0 8px 28px rgba(46, 30, 120, 0.14); box-sizing: border-box; }
+.install-nudge-icon { flex: none; color: var(--primary); background: var(--primary-soft); padding: 8px; border-radius: 12px; box-sizing: content-box; }
+.install-nudge-body { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.install-nudge-body p { margin: 0; overflow-wrap: anywhere; }
+.install-nudge-x { flex: none; border: 0; background: none; color: var(--muted); padding: 4px; cursor: pointer; }
+html.kb-open .install-nudge { display: none; }
+@media (prefers-reduced-motion: no-preference) { .install-nudge { animation: install-nudge-in 0.35s ease-out; } }
+@keyframes install-nudge-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
