@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { roleplayStats } from '@cc/core';
 import { factBasis } from '@cc/core';
-import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
+import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
@@ -40,6 +40,7 @@ import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.t
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
 import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
+import { cleanScreenQuestionsOut, screenQuestionsPrompt, SYSTEM_SCREEN } from './screenAsk.ts';
 import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { FollowUpProbe, probeToReplace } from '@cc/core';
@@ -94,6 +95,8 @@ const Target = z.object({
   language: z.enum(['ko', 'en']).optional(),
   // 내 코드로 기술면접이면 지원자가 고른 코드 묶음 (꼬리질문과 평가 때 본다)
   codeContext: z.string().max(40000).optional(),
+  // 내 화면으로 포트폴리오 면접이면 화면 설명 (꼬리질문과 평가 때 본다)
+  screenContext: z.string().max(8000).optional(),
 });
 /** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
 const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
@@ -108,6 +111,8 @@ app.use('/api', trackUserRequests);
 app.use('/api/sync', express.json({ limit: '9mb' }));
 // 양식 사진을 함께 받는다
 app.use('/api/form-split', express.json({ limit: '9mb' }));
+// 내 화면으로 포트폴리오 면접: 화면 그림 4장까지
+app.use('/api/screens', express.json({ limit: '9mb' }));
 app.use(express.json({ limit: '2mb' }));
 
 // 모바일 앱(capacitor://localhost 등)처럼 다른 주소에서 부를 때 허용할 주소. 쉼표로 여러 개
@@ -683,6 +688,32 @@ app.post(
       })
       .refine((b) => b.files.reduce((n, f) => n + f.text.length, 0) <= CODE_TOTAL_MAX + 1000, '고른 코드가 너무 길어요. 파일을 줄여 주세요.'),
     async (b, p) => cleanCodeQuestionsOut(await p.run({ kind: 'codeQuestions', system: SYSTEM_CODE, prompt: codeQuestionsPrompt(b), schema: CodeQuestions, input: b }), b.files),
+  ),
+);
+
+// ───────── 내 화면으로 포트폴리오 면접 (프롬프트와 다듬기는 screenAsk.ts, 순서와 답하지 못한 곳은 core screenAsk.ts) ─────────
+// 화면 그림은 질문을 만드는 데만 쓰고 남기지 않는다
+app.use('/api/screens', rateLimit('ai', LIMITS.ai));
+app.post(
+  '/api/screens/questions',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      role: z.string().max(200).default(''),
+      company: z.string().max(200).default(''),
+      project: z.string().max(300).default(''),
+      images: z.array(FormImage).min(1, '화면을 하나 이상 올려 주세요.').max(SCREEN_MAX, `화면은 ${SCREEN_MAX}장까지 올릴 수 있어요.`),
+      captions: z.array(z.string().max(200)).max(SCREEN_MAX).default([]),
+    }),
+    async (b, p) => {
+      const images = b.images.map((u) => {
+        const [, mediaType, data] = u.match(/^data:(image\/\w+);base64,(.*)$/)!;
+        return { data: Buffer.from(data, 'base64'), mediaType };
+      });
+      const captions = b.images.map((_, i) => b.captions[i] ?? '');
+      const out = await p.run({ kind: 'screenQuestions', system: SYSTEM_SCREEN, prompt: screenQuestionsPrompt({ role: b.role, company: b.company, project: b.project, captions }), schema: ScreenQuestions, images, input: { role: b.role, captions } });
+      return cleanScreenQuestionsOut(out, images.length);
+    },
   ),
 );
 

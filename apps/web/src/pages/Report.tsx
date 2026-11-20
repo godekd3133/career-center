@@ -12,6 +12,7 @@ import { ReportSection, ReportSheet, ReportStats } from '../components/report-sh
 import { LEVEL_LABEL, QuestionReport } from './report/QuestionReport.tsx';
 import { NextStep } from './report/NextStep.tsx';
 import { DailyNudge } from './report/DailyNudge.tsx';
+import { ScreenGapsCard } from './ScreenAsk.tsx';
 import { XpGauge } from '../components/XpGauge.tsx';
 import '../rehearsal.css';
 
@@ -290,6 +291,12 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
               <RotateCcw size={15} /> {summarizing.error ? '다시 정리하기' : '전체 정리하기'}
             </button>
           )}
+        </ReportSection>
+      )}
+
+      {session.drill === 'screens' && (
+        <ReportSection tone="bare" title="화면마다 답하지 못한 곳">
+          <ScreenGapsCard session={session} />
         </ReportSection>
       )}
 

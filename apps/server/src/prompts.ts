@@ -3,6 +3,7 @@ import { writingHabits } from '@cc/core';
 import { PRACTICE_DONE_WHEN } from './postprocess.ts';
 import type { DiscoveryCardRef } from './discovery.ts';
 import { codeEvaluateNote, codeFollowUpNote } from './codeAsk.ts';
+import { screenEvaluateNote, screenFollowUpNote } from './screenAsk.ts';
 
 export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번 진행해 본 면접관이자 면접 코치입니다.
 원칙:
@@ -206,7 +207,7 @@ ${
 ${typed ? '' : `- 권장 시간: ${question.timeLimitSec}초\n`}
 ${typed ? '[답변 - 지원자가 직접 쓴 글]' : '[답변 - 음성 인식 결과이므로 인식 오류가 있을 수 있음]'}
 ${transcript || '(답변 없음)'}
-${args.followUpOf ? followUpBlock(args.followUpOf) : ''}${target.codeContext ? codeEvaluateNote(target.codeContext) : ''}
+${args.followUpOf ? followUpBlock(args.followUpOf) : ''}${target.codeContext ? codeEvaluateNote(target.codeContext) : ''}${target.screenContext ? screenEvaluateNote(target.screenContext) : ''}
 ${speechBlock}
 ${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
 ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\n${profileDigest.slice(0, 20000)}` : '[제출 서류 없음] consistencyIssues는 빈 배열로 두세요.'}
@@ -472,7 +473,7 @@ export function followUpPrompt(args: { target: InterviewTarget; question: Interv
 [질문] ${question.text}
 [질문 의도] ${question.intent}
 ${target.format === 'exec' ? `[임원면접] 답이 회사 사업 숫자나 사실과 이어지는지 몰아붙이세요. 사업 이야기를 한 구절을 집어 "그 수익원이 지금 매출에서 차지하는 비중은 얼마로 보세요?"처럼 숫자나 회사 사실로 답하게 물으세요(probe=result).${question.basis ? ` 이 질문이 기댄 회사 사실: ${question.basis}` : ''}\n` : ''}[지원자 답변] ${transcript.slice(0, 4000) || '(답변이 거의 없음)'}
-${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
+${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${target.screenContext ? screenFollowUpNote(target.screenContext) : ''}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
 만드는 법:
 1. 답변에서 지원자가 한 일, 성과, 역할, 방법을 말한 구절 하나를 고르세요. "개선했다", "주도했다", "조율했다", "줄였다"처럼 크게 말했는데 무엇을 어떻게 했는지, 누가 했는지, 얼마나 달라졌는지가 빠진 말일수록 좋아요.
 2. 그 구절을 답변에서 글자 그대로 quote에 옮기세요. 20자 안팎으로, 고치거나 요약하지 마세요.
