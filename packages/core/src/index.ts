@@ -36,6 +36,7 @@ export * from './rehearsal.ts';
 export * from './driving.ts';
 export * from './driveQueue.ts';
 export * from './syncNudge.ts';
+export * from './installNudge.ts';
 export * from './docText.ts';
 export * from './tough.ts';
 export * from './pt.ts';
