@@ -271,11 +271,16 @@ const MetricsInput = z.object({
   deliveryScore: num(),
   notes: z.array(z.string().max(500)).max(20).default([]),
 });
+// 말로 한 답의 받아쓰기 조각 시간과 끊김. 외운 듯 빨라진 구간을 잴 때만 쓴다
+const SegmentsInput = z.array(z.object({ text: z.string().max(2000), startMs: num(1e8), endMs: num(1e8) })).max(600).optional().catch(undefined);
+const PausesInput = z.array(z.object({ startMs: num(1e8), durationMs: num(1e8) })).max(600).optional().catch(undefined);
 const AnswerInput = z.object({
   question: QuestionInput,
   transcript: z.string().max(20000),
   typed: z.boolean().optional(),
   metrics: MetricsInput,
+  segments: SegmentsInput,
+  pauses: PausesInput,
   feedback: z
     .object({ contentScore: num(1000), deliveryScore: num(1000), fitScore: num(1000), improvements: z.array(z.string().max(1000)).max(20).default([]) })
     .optional(),
@@ -341,6 +346,10 @@ app.post(
       followUpOf: z
         .object({ question: z.string().max(1000), transcript: z.string().max(20000), quote: z.string().max(200).nullable().default(null), probe: FollowUpProbe.nullable().catch(null).default(null) })
         .optional(),
+      segments: SegmentsInput,
+      pauses: PausesInput,
+      // 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다
+      earlier: z.array(z.object({ transcript: z.string().max(20000), typed: z.boolean().optional() })).max(30).optional(),
     }),
     async (b, p) =>
       cleanFeedback(
@@ -859,7 +868,8 @@ app.post(
 );
 app.post(
   '/api/debate/turn',
-  route(z.object({ provider: ProviderIdSchema, setup: Setup, history: History, speaker: z.string().max(40), round: z.number().int().min(0).max(10) }), (b, p) =>
+  // cutIn: 내 말이 길어져 끼어드는 참가자가 말을 자르는 발언, wrapUp: 사회자가 결론을 재촉한 뒤
+  route(z.object({ provider: ProviderIdSchema, setup: Setup, history: History, speaker: z.string().max(40), round: z.number().int().min(0).max(10), cutIn: z.boolean().optional(), wrapUp: z.boolean().optional() }), (b, p) =>
     p.run({ kind: 'debateTurn', system: '당신은 토론 면접에 참가한 한국인 취업 준비생입니다. 자연스러운 구어체로 말합니다.', prompt: debateTurnPrompt(b), schema: DebateTurn, input: b }),
   ),
 );
