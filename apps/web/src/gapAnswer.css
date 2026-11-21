@@ -1,0 +1,24 @@
+/* 공백기 첫 질문 30초 답 */
+.gap-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border-radius: 16px; background: var(--surface-2); border: 2px solid var(--primary-soft); word-break: keep-all; overflow-wrap: anywhere; animation: gap-in 0.3s ease both; }
+.gap-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+.gap-close { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; color: var(--muted); }
+.gap-q { margin: 0; font-weight: 700; line-height: 1.45; }
+.gap-card > p { margin: 0; line-height: 1.5; }
+.gap-field { display: flex; flex-direction: column; gap: 4px; font-size: 0.92rem; font-weight: 600; }
+.gap-field textarea { width: 100%; box-sizing: border-box; font-weight: 400; }
+.gap-meter { display: flex; flex-direction: column; gap: 6px; }
+.gap-meter-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; }
+.gap-meter-bar { position: relative; height: 10px; border-radius: 999px; background: var(--line); overflow: hidden; }
+.gap-meter-zone { position: absolute; top: 0; bottom: 0; background: var(--mint); opacity: 0.45; }
+.gap-meter-fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 999px; background: var(--primary); transition: width 0.3s ease; }
+.gap-meter--long .gap-meter-fill { background: var(--red); }
+.gap-meter-copy { margin: 0; line-height: 1.5; }
+.gap-meter--ok .gap-meter-copy { color: var(--primary); font-weight: 600; }
+.gap-meter--long .gap-meter-copy { color: var(--red); }
+.gap-follow b { display: block; margin-bottom: 4px; }
+.gap-follow ol { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.gap-follow li { display: flex; flex-direction: column; gap: 2px; line-height: 1.45; }
+.gap-entry { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 12px 14px; border-radius: 16px; background: var(--sun-soft); word-break: keep-all; }
+.gap-entry p { margin: 0; line-height: 1.5; }
+@keyframes gap-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .gap-card { animation: none; } .gap-meter-fill { transition: none; } }

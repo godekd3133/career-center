@@ -1,0 +1,10 @@
+/* 근무 조건 문의 문장 */
+.inquiry { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; word-break: keep-all; }
+.inquiry-head { display: flex; align-items: flex-start; gap: 10px; }
+.inquiry-head svg { flex: none; margin-top: 2px; color: var(--primary); }
+.inquiry-head p { margin: 2px 0 0; line-height: 1.5; }
+.inquiry .chips { margin: 0; }
+.inquiry-channel { display: flex; flex-wrap: wrap; gap: 6px; }
+.inquiry-channel .chip { display: inline-flex; align-items: center; gap: 4px; }
+.inquiry-text { margin: 0; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); font: inherit; font-size: 0.92rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.inquiry > .btn { align-self: flex-start; }

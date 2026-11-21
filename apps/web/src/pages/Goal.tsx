@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, Compass, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, type Goal } from '@cc/core';
+import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, vagueConditions, type Goal } from '@cc/core';
 import { DueTime } from '../components/Jobs.tsx';
 import { clearReturnGoal, readReturnGoal, setGoalArchived } from '../lib/store.ts';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
@@ -128,6 +128,11 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
           {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline.slice(0, 10)}${earlyDeadline(dueTime) ? ` ${koreanTime(dueTime)}` : ''} 마감` : ''}.{' '}
           <a href={`#/goal/${goal.id}/posting`}>원문 보기</a>
           {goal.application?.status === 'applied' && <span className="applied-tag">지원했어요</span>}
+        </p>
+      )}
+      {vagueConditions(goal.postingText).length > 0 && (
+        <p className="small muted goal-posting">
+          공고에 근무 조건이 협의로 적혀 있어요. <a href={`#/goal/${goal.id}/posting`}>전화 말고 글로 묻기</a>
         </p>
       )}
       {deadline && (

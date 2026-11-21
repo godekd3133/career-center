@@ -9,6 +9,7 @@ import { StatBars } from '../components/StatBars.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
+import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import '../numbers.css';
 
 export function MePage() {
@@ -147,6 +148,7 @@ export function CardsPage() {
           </span>
         </a>
       )}
+      <AiPrivacyNote />
       {editing && (
         <div className="card form">
           <label>

@@ -30,7 +30,7 @@ import type {
   DocReviewLetter,
 } from '@cc/core';
 import type { PtTopic } from '@cc/core';
-import type { ToughQuestions } from '@cc/core';
+import type { GapAnswer, ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
@@ -280,6 +280,10 @@ export const api = {
   /** 내 이력에서 나올 곤란한 질문 (공백기, 계약 만료, 짧은 근무 등) */
   toughQuestions: (args: { provider: ProviderId; digest: string; company: string; role: string; postingText: string; today: string }, signal?: AbortSignal) =>
     post<ToughQuestions>('/api/tough-questions', args, signal, LONG_TIMEOUT_MS),
+  gapAnswer: (
+    args: { provider: ProviderId; digest: string; gapLine: string; question: string; did: string; prepared: string; ready: string; company: string; role: string; postingText: string },
+    signal?: AbortSignal,
+  ) => post<GapAnswer>('/api/gap-answer', args, signal, LONG_TIMEOUT_MS),
   /** 지원 돌아보기: 앱 기록을 보고 햄스터가 물을 질문을 고른다 */
   retroQuestions: (args: { provider: ProviderId; outcome: RetroOutcome; digest: string }, signal?: AbortSignal) => post<RetroQuestions>('/api/retro/questions', args, signal),
   /** 지원 돌아보기 리포트. real은 실제 전형에서 있었던 말(복기 질문, 메모) */
