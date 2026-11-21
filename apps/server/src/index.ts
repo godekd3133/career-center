@@ -38,6 +38,7 @@ import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanSalaryLine, cleanSalaryReview, salaryReviewPrompt, salaryTurnPrompt, SalaryInterviewerLine, SalaryReview, SYSTEM_SALARY_INTERVIEWER, SYSTEM_SALARY_REVIEW } from './salaryTalk.ts';
+import { cleanGapAnswer, GapAnswer, gapPrompt, SYSTEM_GAP } from './gapAnswer.ts';
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
 import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
@@ -235,7 +236,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/pt', '/api/roleplay'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/gap-answer', '/api/pt', '/api/roleplay'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -690,6 +691,28 @@ app.post(
       const args = { ...b, today: b.today ?? localDay() };
       return cleanTough(await p.run({ kind: 'toughQuestions', system: SYSTEM_TOUGH, prompt: toughPrompt(args), schema: ToughQuestions, input: b }), b);
     },
+  ),
+);
+
+// 공백기 첫 질문 30초 답과 이어지는 되물음. 지원자가 말한 상황으로만 초안을 쓴다 (프롬프트와 다듬기는 gapAnswer.ts, 공백 찾기와 길이 재기는 core gapAnswer.ts)
+app.post(
+  '/api/gap-answer',
+  route(
+    z
+      .object({
+        provider: ProviderIdSchema,
+        digest: z.string().max(20000).default(''),
+        gapLine: z.string().max(400).default(''),
+        question: z.string().max(300).default(''),
+        did: z.string().max(1000).default(''),
+        prepared: z.string().max(1000).default(''),
+        ready: z.string().max(500).default(''),
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+      })
+      .refine((b) => b.did.trim().length >= 2 || b.prepared.trim().length >= 2, '공백 동안 한 일이나 지금 준비한 것을 짧게라도 적어 주세요.'),
+    async (b, p) => cleanGapAnswer(await p.run({ kind: 'gapAnswer', system: SYSTEM_GAP, prompt: gapPrompt(b), schema: GapAnswer, input: b }), b),
   ),
 );
 
