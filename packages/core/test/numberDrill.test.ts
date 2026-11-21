@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { addNumberChecks, applyLine, cardHasFigure, completedLine, drillDone, emptyProfile, figureLines, fillNumberCheck, fillTemplate, hasResultNumber, isBigClaim, isUnknownAnswer, nextAngle, openNumberChecks, templateNeeds, type NumberTurn, type Profile } from '../src/index.ts';
+import { addNumberChecks, angleOrder, applyLine, asksNumber, cardHasFigure, completedLine, drillDone, emptyProfile, figureLines, fillNumberCheck, fillTemplate, hasResultNumber, isBigClaim, isUnknownAnswer, nextAngle, openNumberChecks, templateNeeds, type NumberTurn, type Profile } from '../src/index.ts';
 
 const card = (patch: Partial<Profile['experiences'][number]> = {}) => ({ id: 'c1', title: '편의점 채널 영업관리', org: '한빛음료', period: '2021.03 ~ 2026.09', situation: '편의점 3사 담당', action: '신규 입점 SKU 30개 확대', result: '담당 채널 매출 전년 대비 12% 성장. 반품률 개선', skills: [], ...patch });
 const profile = (patch: Partial<Profile> = {}): Profile => ({ ...emptyProfile(), ...patch });
@@ -34,10 +34,15 @@ test('cardHasFigure: 날짜만 있는 카드는 숫자가 없다', () => {
   assert.equal(cardHasFigure(card({ action: '거래처 관리', result: '반품률 개선' })), false);
 });
 
-test('nextAngle: 숫자 줄은 시장 대비부터, 물은 각도는 건너뛴다', () => {
-  assert.equal(nextAngle(true, []), 'market');
-  assert.equal(nextAngle(true, [{ angle: 'market' }]), 'myPart');
-  assert.equal(nextAngle(false, []), 'scale');
+test('nextAngle: 쉬운 장면과 내 몫부터, 시장 대비 같은 숫자는 뒤에', () => {
+  assert.equal(nextAngle(true, []), 'scene');
+  assert.equal(nextAngle(true, [{ angle: 'scene' }]), 'myPart');
+  assert.equal(nextAngle(false, []), 'scene');
+  const order = angleOrder(true);
+  assert.ok(order.indexOf('market') > order.indexOf('myPart'), '시장 대비는 내 몫 뒤에');
+  assert.ok(order.indexOf('market') >= 3, '시장 대비는 세 번째 뒤에');
+  assert.equal(asksNumber('scene'), false);
+  assert.equal(asksNumber('market'), true);
 });
 
 test('isUnknownAnswer: 모른다는 말만 있으면 모름, 숫자를 말했으면 답한 것', () => {
@@ -48,20 +53,23 @@ test('isUnknownAnswer: 모른다는 말만 있으면 모름, 숫자를 말했으
   assert.equal(isUnknownAnswer('제가 직접 점주님들을 설득해서 늘렸어요'), false);
 });
 
-test('drillDone: 세 번까지, 모두 모르면 두 번에서 멈춘다', () => {
+test('drillDone: 네 번까지, 두 번 내리 모르면 멈춘다', () => {
   assert.equal(drillDone([turn()]), false);
   assert.equal(drillDone([turn(), turn({ angle: 'myPart' })]), true);
   assert.equal(drillDone([turn({ unknown: false }), turn({ angle: 'myPart' })]), false);
-  assert.equal(drillDone([turn({ unknown: false }), turn({ angle: 'myPart' }), turn({ angle: 'source' })]), true);
+  assert.equal(drillDone([turn({ unknown: false }), turn({ angle: 'myPart' }), turn({ angle: 'source' })]), true, '장면은 답하고 숫자 두 개를 모르면 멈춘다');
+  const known = (angle: NumberTurn['angle']) => turn({ angle, unknown: false });
+  assert.equal(drillDone([known('scene'), known('myPart'), known('source')]), false);
+  assert.equal(drillDone([known('scene'), known('myPart'), known('source'), known('market')]), true);
 });
 
 test('확인할 숫자: 모른 것만 더하고, 같은 줄의 같은 숫자는 한 번만, 나중에 숫자만 채운다', () => {
   let n = 0;
   const makeId = () => `n${++n}`;
   const line = '담당 채널 매출 전년 대비 12% 성장';
-  const turns = [turn(), turn({ angle: 'myPart', need: '내가 만든 몫', answer: '신제품 입점이 컸어요', unknown: false })];
+  const turns = [turn(), turn({ angle: 'myPart', need: '내가 만든 몫', answer: '신제품 입점이 컸어요', unknown: false }), turn({ angle: 'scene', need: '그때 품목과 상황' })];
   let list = addNumberChecks([], { line, turns, template: '시장 성장률 {같은 기간 시장 성장률}보다 높은 12% 성장', now: '2026-10-20', makeId });
-  assert.equal(list.length, 1);
+  assert.equal(list.length, 1, '장면 질문은 확인할 숫자로 남기지 않는다');
   list = addNumberChecks(list, { line, turns, now: '2026-10-21', makeId });
   assert.equal(list.length, 1, '다시 해도 같은 숫자는 하나');
   assert.equal(list[0].createdAt, '2026-10-20');
