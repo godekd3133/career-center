@@ -146,8 +146,8 @@ export interface InterviewSession {
   goalId?: string;
   /** 'drill'은 연습 탭에서 한 연습이에요. 약점 지도와 말하기 성장에는 들어가고, 목표 단계와 지원 기록에는 들어가지 않아요 */
   kind?: 'goal' | 'drill';
-  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접, 외국인 지원자 질문 연습, 경험으로 만든 1분 답 */
-  drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens' | 'foreign' | 'story';
+  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접, 외국인 지원자 질문 연습, 경험으로 만든 1분 답, 공백기 30초 답 */
+  drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens' | 'foreign' | 'story' | 'gap';
   /** 이 면접을 시작할 때 지난번에 정해 둔 한 가지 */
   focus?: NextOne;
   /** 이 면접을 마치고 정한 다음 한 가지 */

@@ -39,6 +39,8 @@ export * from './syncNudge.ts';
 export * from './installNudge.ts';
 export * from './docText.ts';
 export * from './tough.ts';
+export * from './gapAnswer.ts';
+export * from './inquiry.ts';
 export * from './pt.ts';
 export * from './companyFacts.ts';
 export * from './roleplay.ts';
