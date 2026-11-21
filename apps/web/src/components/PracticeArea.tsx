@@ -13,6 +13,7 @@ import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { AnswerModePick } from './AnswerModePick.tsx';
 import { ToughQuestionsCard } from './ToughQuestions.tsx';
 import { NumberDrillEntry } from './NumberDrillEntry.tsx';
+import { SalaryTalkEntry } from './SalaryTalkEntry.tsx';
 import { RoleplayCard } from './RoleplayCard.tsx';
 import { DriveResumeCard } from './DriveResume.tsx';
 import { isSalesRole } from '@cc/core';
@@ -48,6 +49,7 @@ export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; 
           <MockSetup goal={goal} makeTarget={makeTarget} />
           <ToughQuestionsCard goal={goal} makeTarget={makeTarget} />
           <NumberDrillEntry goalId={goal.id} />
+          <SalaryTalkEntry goalId={goal.id} />
           {!isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
         </>
       )}

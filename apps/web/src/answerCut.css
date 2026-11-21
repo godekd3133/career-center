@@ -1,0 +1,10 @@
+/* 답 길이와 자를 곳 (질문별 보고서) */
+.length-cut { margin: 10px 0; padding: 12px 14px; border-radius: 14px; background: var(--sun-soft); display: flex; flex-direction: column; gap: 6px; word-break: keep-all; overflow-wrap: anywhere; }
+.length-cut p { margin: 0; }
+.length-cut-head { display: flex; align-items: flex-start; gap: 6px; font-weight: 600; }
+.length-cut-head svg { flex: none; margin-top: 3px; }
+.length-cut-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.length-cut-list li { display: flex; gap: 6px; align-items: flex-start; }
+.length-cut-list li svg { flex: none; margin-top: 4px; color: var(--muted); }
+.length-cut-list li > span { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.length-cut-list del { color: var(--muted); text-decoration-color: var(--red); }

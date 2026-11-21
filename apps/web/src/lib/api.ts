@@ -36,6 +36,7 @@ import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
 import type { CompanyFit, CompanyFitArgs } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
+import type { SalaryAsker, SalaryInterviewerLine, SalaryLine, SalaryReview, SalaryScene } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 import type { CompanyReport } from './company.ts';
@@ -43,6 +44,18 @@ import type { CompanyReport } from './company.ts';
 
 /** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
 export const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
+
+/** 연봉 이야기 연습 요청. current와 offer는 사용자가 쓴 그대로 */
+export interface SalaryTalkArgs {
+  provider: ProviderId;
+  company: string;
+  role: string;
+  asker: SalaryAsker;
+  scene: SalaryScene;
+  current: string;
+  offer: string;
+  history: SalaryLine[];
+}
 
 /** 성과 숫자 털기 요청 */
 export type NumberDrillArgs = { provider: ProviderId; line: string; context: string; company: string; role: string; turns: NumberTurn[] };
@@ -237,6 +250,10 @@ export const api = {
   ptQna: (args: { provider: ProviderId; target: InterviewTarget; topic: PtTopic; transcript: string; count?: number }, signal?: AbortSignal) => post<{ questions: string[] }>('/api/pt/qna', args, signal),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
+  /** 연봉 이야기 연습: 면접관(대표나 인사 담당자)의 다음 말 */
+  salaryTurn: (args: SalaryTalkArgs, signal?: AbortSignal) => post<SalaryInterviewerLine>('/api/salary/turn', args, signal),
+  /** 연봉 이야기 연습: 내 말을 인용한 고칠 점 하나 */
+  salaryReview: (args: SalaryTalkArgs, signal?: AbortSignal) => post<SalaryReview>('/api/salary/review', args, signal, LONG_TIMEOUT_MS),
   /** 성과 숫자 털기: 이력서 한 줄을 파고드는 다음 질문 */
   numberNext: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillNext>('/api/number-drill/next', args, signal),
   /** 성과 숫자 털기: 답을 모아 다시 쓴 한 줄 (사용자가 말한 숫자만) */

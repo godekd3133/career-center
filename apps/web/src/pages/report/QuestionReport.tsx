@@ -1,12 +1,13 @@
-import { Mic, RotateCcw, Square, Timer } from 'lucide-react';
+import { Mic, RotateCcw, Scissors, Square, Timer } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { answerDiff, diffWorthShowing, deliveryCounts, digestProfile, fillersCount, markWritingHabits, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
+import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, needsCut, deliveryCounts, digestProfile, fillersCount, markWritingHabits, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
 import { api } from '../../lib/api.ts';
 import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
 import '../../answer-diff.css';
+import '../../answerCut.css';
 
 export const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
 
@@ -64,6 +65,43 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
   );
 }
 
+/**
+ * 답 길이와 자를 곳: 권장 시간을 넘긴 답이면 몇 분 썼는지와, 답에서 그대로 옮긴 "없어도 되는 부분"을 보여 준다.
+ * 자를 곳은 AI가 고르고 서버가 답에 실제로 있는 말인지 확인했다
+ */
+function LengthCut({ a }: { a: AnswerRecord }) {
+  if (!needsCut(a)) return null;
+  const cut = a.feedback?.cut ?? [];
+  const m = a.metrics;
+  const saved = cutSavedSec(a.transcript, cut.map((c) => c.quote), m.durationSec);
+  return (
+    <div className="length-cut">
+      <p className="length-cut-head">
+        <Timer size={15} aria-hidden /> {formatElapsed(m.durationSec * 1000)} 동안 말했어요. 이 질문은 {formatElapsed(m.timeLimitSec * 1000)} 안에 끝내면 좋아요.
+      </p>
+      {cut.length > 0 ? (
+        <>
+          <p className="small muted">아래는 없어도 되는 부분이에요. 면접관이 궁금하면 되물어요.</p>
+          <ul className="length-cut-list">
+            {cut.map((c) => (
+              <li key={c.quote}>
+                <Scissors size={14} aria-hidden />
+                <span>
+                  <del>{c.quote}</del>
+                  {c.why && <span className="small muted">{c.why}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+          {saved >= 5 && <p className="small">이 부분을 빼면 {formatElapsed(saved * 1000)}쯤 줄어요.</p>}
+        </>
+      ) : (
+        a.feedback && <p className="small muted">한 일 앞에 깐 배경이나 조직 설명이 길었다면 그 부분부터 줄여 보세요.</p>
+      )}
+    </div>
+  );
+}
+
 export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void }) {
   const a = attempts[attempts.length - 1];
   const firstTry = attempts[0];
@@ -80,6 +118,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
       {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical'} /> : <MetricChips m={a.metrics} />}
+      <LengthCut a={a} />
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
       <blockquote className="transcript">
         {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}

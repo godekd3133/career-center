@@ -17,7 +17,7 @@ export function NumberDrillEntry({ goalId }: { goalId?: string }) {
       <span className="task-body">
         <strong>성과 숫자 털기</strong>
         <span className="muted small">
-          {sample ? `"${sample.text.slice(0, 40)}" 같은 줄을 면접관처럼 파고들어요. 시장 대비는요? 본인이 한 건요?` : '이력서의 숫자 한 줄을 면접관처럼 파고들어요. 시장 대비는요? 본인이 한 건요?'}
+          {sample ? `"${sample.text.slice(0, 40)}" 같은 줄을 면접관처럼 파고들어요. 어떤 품목이었는지부터 묻고 숫자는 마지막에 물어요.` : '이력서의 숫자 한 줄을 면접관처럼 파고들어요. 어떤 품목이었는지부터 묻고 숫자는 마지막에 물어요.'}
         </span>
         {open > 0 && <span className="small numbers-open">회사에서 확인할 숫자 {open}개</span>}
       </span>

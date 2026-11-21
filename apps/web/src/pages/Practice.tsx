@@ -10,6 +10,7 @@ import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
 import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
+import { SalaryTalkEntry } from '../components/SalaryTalkEntry.tsx';
 import { RoleplayCard } from '../components/RoleplayCard.tsx';
 import { CodeAskEntry } from './CodeAsk.tsx';
 import { ScreenAskEntry } from './ScreenAsk.tsx';
@@ -106,6 +107,7 @@ export function PracticeHub() {
       {design && <ScreenAskEntry />}
       <ToughQuestionsCard />
       <NumberDrillEntry />
+      <SalaryTalkEntry />
 
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">
