@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { needsCut, roleplayStats, SALARY_MAX_TURNS, SalaryAsker, SalaryScene } from '@cc/core';
 import { factBasis } from '@cc/core';
-import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
+import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap, GroupReview, GroupSetup, StoryDraft, StoryGoal, StoryNext, STORY_MAX_TURNS } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
@@ -43,6 +43,8 @@ import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeA
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
 import { cleanScreenQuestionsOut, screenQuestionsPrompt, SYSTEM_SCREEN } from './screenAsk.ts';
 import { cleanCompanyFit, companyFitPrompt, SYSTEM_FIT } from './companyFit.ts';
+import { cleanStoryDraft, cleanStoryNext, oneFix, storyDraftPrompt, storyNextPrompt, SYSTEM_STORY } from './storyDig.ts';
+import { cleanGroupReview, cleanGroupSetupOut, groupReviewPrompt, groupSetupPrompt, SYSTEM_GROUP } from './groupInterview.ts';
 import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { FollowUpProbe, probeToReplace } from '@cc/core';
@@ -84,6 +86,11 @@ const CONTINUES: Record<string, (body: Record<string, unknown>) => boolean> = {
   // 연봉 이야기 연습: 첫마디 뒤의 꼬리 대사와 결과는 끝까지
   '/api/salary/turn': (b) => Array.isArray(b.history) && b.history.length > 0,
   '/api/salary/review': () => true,
+  // 1분 답 만들기: 첫 답 뒤의 질문과 1분 답 정리는 끝까지
+  '/api/story/next': () => true,
+  '/api/story/draft': () => true,
+  // 조별 인성면접: 질문과 다른 지원자 답을 받은 뒤의 돌아보기는 끝까지
+  '/api/group/review': () => true,
 };
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
@@ -104,6 +111,8 @@ const Target = z.object({
   screenContext: z.string().max(8000).optional(),
   // 외국인 지원자 질문 연습이면 true (꼬리질문과 평가가 문법보다 뜻이 통했는지, 되물어 확인했는지를 본다)
   foreignApplicant: z.boolean().optional(),
+  // 경험으로 만든 1분 답 연습이면 그 1분 답과 말한 사실 (평가 때 고칠 점을 하나만)
+  storyContext: z.string().max(8000).optional(),
 });
 /** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
 const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
@@ -358,8 +367,8 @@ app.post(
       // 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다
       earlier: z.array(z.object({ transcript: z.string().max(20000), typed: z.boolean().optional() })).max(30).optional(),
     }),
-    async (b, p) =>
-      cleanFeedback(
+    async (b, p) => {
+      const fb = cleanFeedback(
         await p.run({
           kind: 'evaluate',
           system: systemFor(b.target),
@@ -370,7 +379,10 @@ app.post(
         b.transcript,
         // 권장 시간을 넘긴 말 답에서만 자를 곳을 남긴다
         { over: needsCut(b) },
-      ),
+      );
+      // 1분 답 연습은 고칠 점을 하나만
+      return b.target.storyContext ? oneFix(fb) : fb;
+    },
   ),
 );
 
@@ -775,6 +787,48 @@ app.post(
       const out = await p.run({ kind: 'screenQuestions', system: SYSTEM_SCREEN, prompt: screenQuestionsPrompt({ role: b.role, company: b.company, project: b.project, captions }), schema: ScreenQuestions, images, input: { role: b.role, captions } });
       return cleanScreenQuestionsOut(out, images.length);
     },
+  ),
+);
+
+// ───────── 경험을 질문으로 끌어내 1분짜리 말로 (프롬프트와 다듬기는 storyDig.ts, 순서와 남은 개수는 core storyDig.ts) ─────────
+app.use('/api/story', rateLimit('ai', LIMITS.ai));
+const StoryBody = {
+  provider: ProviderIdSchema,
+  goal: StoryGoal.catch('hardship'),
+  role: z.string().max(200).default(''),
+  turns: z
+    .array(z.object({ question: z.string().max(400), answer: z.string().max(2000).default('') }))
+    .min(1)
+    .max(STORY_MAX_TURNS),
+};
+app.post(
+  '/api/story/next',
+  route(z.object(StoryBody), async (b, p) => cleanStoryNext(await p.run({ kind: 'storyNext', system: SYSTEM_STORY, prompt: storyNextPrompt(b), schema: StoryNext, fast: true, input: b }), b)),
+);
+app.post(
+  '/api/story/draft',
+  route(z.object(StoryBody), async (b, p) => cleanStoryDraft(await p.run({ kind: 'storyDraft', system: SYSTEM_STORY, prompt: storyDraftPrompt(b), schema: StoryDraft, input: b }), b)),
+);
+
+// ───────── 조별 인성면접 (프롬프트와 다듬기는 groupInterview.ts, 순서와 견주기는 core groupInterview.ts) ─────────
+app.use('/api/group', rateLimit('ai', LIMITS.ai));
+app.post(
+  '/api/group/setup',
+  route(z.object({ provider: ProviderIdSchema, role: z.string().max(200).default(''), company: z.string().max(200).default('') }), async (b, p) =>
+    cleanGroupSetupOut(await p.run({ kind: 'groupSetup', system: SYSTEM_GROUP, prompt: groupSetupPrompt(b), schema: GroupSetup, input: b })),
+  ),
+);
+app.post(
+  '/api/group/review',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      role: z.string().max(200).default(''),
+      questions: z.array(z.object({ text: z.string().max(400) })).min(1).max(6),
+      lines: z.array(z.object({ speaker: z.string().max(40), text: z.string().max(3000), question: z.number().int().min(0).max(6), sec: z.number().finite().min(0).max(600).default(0), typed: z.boolean().optional() })).max(60),
+      compare: z.string().max(400).default(''),
+    }),
+    async (b, p) => cleanGroupReview(await p.run({ kind: 'groupReview', system: SYSTEM_GROUP, prompt: groupReviewPrompt(b), schema: GroupReview, input: b }), b),
   ),
 );
 
