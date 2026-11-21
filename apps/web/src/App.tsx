@@ -59,6 +59,8 @@ const SalaryTalkPage = page(() => import('./pages/SalaryTalk.tsx'), 'SalaryTalkP
 const CodeAskPage = page(() => import('./pages/CodeAsk.tsx'), 'CodeAskPage');
 const ScreenAskPage = page(() => import('./pages/ScreenAsk.tsx'), 'ScreenAskPage');
 const ForeignAskPage = page(() => import('./pages/ForeignAsk.tsx'), 'ForeignAskPage');
+const StoryDigPage = page(() => import('./pages/StoryDig.tsx'), 'StoryDigPage');
+const GroupInterviewPage = page(() => import('./pages/GroupInterview.tsx'), 'GroupInterviewPage');
 const ResultsPage = page(() => import('./pages/Results.tsx'), 'ResultsPage');
 const InterviewPage = page(() => import('./pages/Interview.tsx'), 'InterviewPage');
 const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
@@ -95,6 +97,8 @@ const TITLES: Record<string, string> = {
   'practice/code': '내 코드로 기술면접',
   'practice/screens': '내 화면으로 포트폴리오 면접',
   'practice/foreign': '외국인 지원자 질문 연습',
+  'practice/story': '내 경험을 1분 말로',
+  'practice/group': '조별 인성면접',
   me: '나',
   'me/cards': '경험 카드',
   'me/discover': '대화로 경험 찾기',
@@ -204,7 +208,7 @@ export function App() {
       body = <RetroPage goalId={params[0]} />;
       break;
     case 'practice':
-      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'code' ? <CodeAskPage /> : params[0] === 'screens' ? <ScreenAskPage /> : params[0] === 'foreign' ? <ForeignAskPage /> : params[0] === 'salary' ? <SalaryTalkPage key={params.join('/')} goalId={params[1] === 'goal' ? params[2] : undefined} /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub />;
+      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'code' ? <CodeAskPage /> : params[0] === 'screens' ? <ScreenAskPage /> : params[0] === 'foreign' ? <ForeignAskPage /> : params[0] === 'story' ? <StoryDigPage /> : params[0] === 'group' ? <GroupInterviewPage /> : params[0] === 'salary' ? <SalaryTalkPage key={params.join('/')} goalId={params[1] === 'goal' ? params[2] : undefined} /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub />;
       break;
     case 'me':
       body =

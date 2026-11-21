@@ -5,9 +5,9 @@ import { transcribeAnswer } from '../lib/voice.ts';
 
 /**
  * 말이나 글로 짧게 답하는 칸. 말로 답하면 받아 적은 글을 고친 뒤 보낸다.
- * 성과 숫자 털기와 연봉 이야기 연습에서 쓴다. skipLabel을 주면 "지금은 몰라요" 같은 버튼이 붙는다
+ * 성과 숫자 털기, 연봉 이야기 연습, 내 경험을 1분 말로에서 쓴다. skipLabel을 주면 "지금은 몰라요" 같은 버튼이 붙는다
  */
-export function SpokenAnswerBox({ onAnswer, placeholder, skipLabel, className = '' }: { onAnswer: (text: string, skipped: boolean) => void; placeholder: string; skipLabel?: string; className?: string }) {
+export function SpokenAnswerBox({ onAnswer, placeholder, skipLabel, className = '', rows = 3 }: { onAnswer: (text: string, skipped: boolean) => void; placeholder: string; skipLabel?: string; className?: string; rows?: number }) {
   const [text, setText] = useState('');
   const [recording, setRecording] = useState(false);
   const [hearing, setHearing] = useState(false);
@@ -46,7 +46,7 @@ export function SpokenAnswerBox({ onAnswer, placeholder, skipLabel, className = 
 
   return (
     <div className={`card ${className}`}>
-      <textarea rows={3} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} disabled={recording || hearing} />
+      <textarea rows={rows} value={text} placeholder={placeholder} onChange={(e) => setText(e.target.value)} disabled={recording || hearing} />
       {err && <p className="small alert">{err}</p>}
       <div className="row">
         {recording ? (

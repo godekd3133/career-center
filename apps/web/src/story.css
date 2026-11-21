@@ -1,0 +1,36 @@
+/* 내 경험을 1분 말로 */
+.story-hero { display: flex; align-items: center; gap: 14px; }
+.story-hero .coach { flex: none; animation: bob 2.4s ease-in-out infinite; }
+.story-hero h1 { margin: 0 0 4px; }
+.story-hero .lead { margin: 0; word-break: keep-all; }
+.story-note { margin: 10px 0 14px; word-break: keep-all; line-height: 1.5; }
+.story-goals { display: flex; flex-direction: column; gap: 10px; }
+.story-goal { width: 100%; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; text-align: left; font: inherit; color: inherit; cursor: pointer; word-break: keep-all; animation: story-in 0.35s ease both; }
+.story-goal:nth-child(2) { animation-delay: 0.06s; }
+.story-goal strong { font-size: 1.08rem; }
+.story-progress { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 0; background: var(--bg, var(--surface)); }
+.story-dots { display: inline-flex; gap: 6px; }
+.story-dots i { width: 22px; height: 8px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--line); transition: background 0.3s, transform 0.3s; }
+.story-dots i.done { background: var(--primary); border-color: var(--primary); }
+.story-dots i.now { background: var(--primary-soft); border-color: var(--primary); transform: scaleX(1.15); }
+.bubble.story-q { font-size: 1.08rem; font-weight: 700; }
+.story-draft { display: flex; flex-direction: column; gap: 10px; word-break: keep-all; animation: story-pop 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; }
+.story-draft-head { display: flex; align-items: center; gap: 10px; }
+.story-draft-head .coach { flex: none; }
+.story-why { margin: 0; font-weight: 800; line-height: 1.5; color: var(--primary); }
+.story-answer { margin: 0; padding: 14px; border-radius: 16px; background: var(--primary-soft); font-size: 1.05rem; line-height: 1.7; white-space: pre-wrap; }
+.story-draft p { margin: 0; }
+.story-draft .ok { display: inline-flex; align-items: center; gap: 4px; }
+.story-entry { display: flex; align-items: center; gap: 12px; margin: 16px 0; color: inherit; text-decoration: none; }
+.story-entry > svg { flex: none; color: var(--primary); }
+.story-entry .task-body { display: flex; flex-direction: column; gap: 2px; word-break: keep-all; }
+.story-entry--on { border-color: var(--primary); background: var(--primary-soft); }
+/* 모의면접 중 "내 1분 답 보기" */
+.story-peek { margin: 8px 0; padding: 10px 14px; border-radius: 14px; background: var(--surface-2); word-break: keep-all; }
+.story-peek summary { cursor: pointer; font-weight: 700; font-size: 0.9rem; }
+.story-peek p { margin: 8px 0 0; line-height: 1.6; }
+@keyframes story-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes story-pop { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) {
+  .story-hero .coach, .story-goal, .story-draft, .story-dots i { animation: none !important; transition: none !important; }
+}

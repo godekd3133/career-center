@@ -35,6 +35,7 @@ import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
 import type { CompanyFit, CompanyFitArgs } from '@cc/core';
+import type { GroupLine, GroupQuestion, GroupReview, GroupStyle, StoryDraft, StoryGoal, StoryNext, StoryTurn } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
 import type { SalaryAsker, SalaryInterviewerLine, SalaryLine, SalaryReview, SalaryScene } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
@@ -261,6 +262,15 @@ export const api = {
   /** 내 화면으로 포트폴리오 면접: 올린 화면을 보고 디자인 결정을 묻는 질문 5개와 화면 설명 */
   screenQuestions: (args: { provider: ProviderId; role: string; company: string; project: string; images: string[]; captions: string[] }, signal?: AbortSignal) =>
     post<ScreenQuestions>('/api/screens/questions', args, signal, LONG_TIMEOUT_MS),
+  /** 경험을 질문으로 끌어내기: 다음 짧은 질문 하나 (더 물을 게 없으면 null) */
+  storyNext: (args: { provider: ProviderId; goal: StoryGoal; role: string; turns: StoryTurn[] }, signal?: AbortSignal) => post<StoryNext>('/api/story/next', args, signal),
+  /** 경험을 질문으로 끌어내기: 말한 사실만으로 만든 1분 답과 경험 카드 칸 */
+  storyDraft: (args: { provider: ProviderId; goal: StoryGoal; role: string; turns: StoryTurn[] }, signal?: AbortSignal) => post<StoryDraft>('/api/story/draft', args, signal),
+  /** 조별 인성면접: 질문과 AI 지원자 넷의 답 (마지막 손 드는 질문 포함) */
+  groupSetup: (args: { provider: ProviderId; role: string; company: string }, signal?: AbortSignal) =>
+    post<{ questions: GroupQuestion[]; members: { name: string; style: GroupStyle; intro: string; answers: string[]; closing: string }[] }>('/api/group/setup', args, signal, LONG_TIMEOUT_MS),
+  /** 조별 인성면접: 끝난 뒤 내 답을 다른 지원자 답 사이에서 돌아보기 */
+  groupReview: (args: { provider: ProviderId; role: string; questions: { text: string }[]; lines: GroupLine[]; compare: string }, signal?: AbortSignal) => post<GroupReview>('/api/group/review', args, signal),
   /** 면접 본 날 말로 털어놓은 질문과 답을 면접관 자리에서 다시 듣고 정리 */
   debriefReview: (args: { provider: ProviderId; company: string; role: string; round: string; format: string; postingText: string; traits: string[]; told: string }, signal?: AbortSignal) =>
     post<DebriefReview>('/api/debrief/review', args, signal, LONG_TIMEOUT_MS),
