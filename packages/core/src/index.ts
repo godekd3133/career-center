@@ -57,3 +57,5 @@ export * from './publicInterview.ts';
 export * from './foreignAsk.ts';
 export * from './taskCheck.ts';
 export * from './companyFit.ts';
+export * from './answerCut.ts';
+export * from './salaryTalk.ts';
