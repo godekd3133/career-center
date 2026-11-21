@@ -55,3 +55,5 @@ export * from './screenAsk.ts';
 export * from './rehearsed.ts';
 export * from './publicInterview.ts';
 export * from './foreignAsk.ts';
+export * from './taskCheck.ts';
+export * from './companyFit.ts';
