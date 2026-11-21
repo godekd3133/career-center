@@ -4,6 +4,7 @@ import {
   applyTailorEdits,
   countChars,
   findPastAnswers,
+  FIT_TOTAL_MINUTES,
   TAILOR_KIND_TEXT,
   type CharUnit,
   type Experience,
@@ -102,6 +103,11 @@ export function TailorPage({ goal, update }: { goal: Goal; update: (patch: Parti
       </a>
       <h1>공고에 맞춰 고치기</h1>
       <p className="muted">내가 쓴 자소서를 {withJosa(goal.company, '이', '가')} 보는 것에 맞춰 고칠 곳만 골라 드려요. 내 문장은 최대한 그대로 두고, 내가 적지 않은 경험이나 숫자는 넣지 않아요.</p>
+      {!goal.fit?.done.includes('write') && !saved.length && (
+        <p className="small muted">
+          아직 쓴 글이 없다면 <a href={`#/goal/${goal.id}/fit`}>이 회사에 맞추기(약 {FIT_TOTAL_MINUTES}분)</a>로 첫 문단부터 써 보세요.
+        </p>
+      )}
 
       {saved.length > 0 && (
         <div className="tl-saved" role="tablist" aria-label="고친 글">

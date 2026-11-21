@@ -1,4 +1,4 @@
-import { Archive, FilePenLine, MoreHorizontal, Trash2, WandSparkles } from 'lucide-react';
+import { Archive, Compass, FilePenLine, MoreHorizontal, Trash2, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Goal } from '@cc/core';
 import { toast } from '../../lib/celebrate.ts';
@@ -7,7 +7,7 @@ import { Dialog, DialogCloseButton } from '../../components/Dialog.tsx';
 import { go } from '../../lib/router.ts';
 import { cancelPrep } from '../../lib/goalPrep.ts';
 
-/** 목표 메뉴: 양식에 맞춰 쓰기, 공고에 맞춰 고치기, 보관하기, 지우기 */
+/** 목표 메뉴: 이 회사에 맞추기, 양식에 맞춰 쓰기, 공고에 맞춰 고치기, 보관하기, 지우기 */
 export function GoalMenu({ goal }: { goal: Goal }) {
   const [open, setOpen] = useState(false);
   const [asking, setAsking] = useState(false);
@@ -42,6 +42,15 @@ export function GoalMenu({ goal }: { goal: Goal }) {
       </button>
       {open && (
         <div className="goal-menu-list" role="menu">
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              go(`goal/${goal.id}/fit`);
+            }}
+          >
+            <Compass size={17} /> 이 회사에 맞추기
+          </button>
           <button
             role="menuitem"
             onClick={() => {

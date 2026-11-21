@@ -34,6 +34,7 @@ import type { ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
+import type { CompanyFit, CompanyFitArgs } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
@@ -187,6 +188,8 @@ export const api = {
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; question: string; limit: number; unit: CharUnit; text: string; cards: { title: string; detail: string }[] },
     signal?: AbortSignal,
   ) => post<TailorReview>('/api/tailor', args, signal, LONG_TIMEOUT_MS),
+  /** 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄 */
+  companyFit: (args: CompanyFitArgs & { provider: ProviderId }, signal?: AbortSignal) => post<CompanyFit>('/api/company-fit', args, signal, LONG_TIMEOUT_MS),
   /** 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 */
   docReview: (
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; letters: DocReviewLetter[]; noNews: boolean },

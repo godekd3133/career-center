@@ -1,0 +1,29 @@
+/* 이 회사에 맞추기 (#/goal/<id>/fit). 단계 상자와 고르기 버튼은 formRewrite.css, tailor.css를 함께 쓴다 */
+.cf-time { display: inline-flex; align-items: center; gap: 4px; margin: 0 0 6px; font-weight: 800; color: var(--primary-ink); background: var(--primary-soft); border-radius: 999px; padding: 3px 10px; font-size: 0.86rem; }
+.cf-steps { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.cf-steps li { display: inline-flex; align-items: center; gap: 4px; font-size: 0.82rem; font-weight: 700; background: var(--surface-2); border-radius: 999px; padding: 4px 10px; transition: background-color 0.2s; }
+.cf-steps li.done { background: var(--mint-soft); }
+.cf-steps li .muted { font-weight: 500; }
+.cf-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.cf-lines li { display: flex; flex-direction: column; gap: 4px; background: var(--surface); border-radius: 12px; padding: 9px 11px; animation: fadeUp 0.35s backwards; overflow-wrap: anywhere; }
+.cf-lines li:nth-child(2) { animation-delay: 0.06s; }
+.cf-lines li:nth-child(3) { animation-delay: 0.12s; }
+.cf-lines .tl-kind { margin-left: 0; align-self: flex-start; }
+.cf-next { align-self: flex-end; }
+.cf-best { margin-left: 6px; color: var(--mint-dark); font-weight: 800; }
+.cf-hint { background: var(--sun-soft); border-radius: 12px; padding: 9px 11px; }
+.cf-hint p { margin: 2px 0 0; overflow-wrap: anywhere; }
+.company-fit textarea { width: 100%; box-sizing: border-box; }
+.cf-after a.tl-pick { text-decoration: none; color: inherit; }
+.cf-after a.tl-pick strong { display: inline-flex; align-items: center; gap: 4px; }
+.cf-again { margin-top: 12px; }
+.cf-again .link-btn { display: inline-flex; align-items: center; gap: 4px; }
+@media (prefers-reduced-motion: reduce) {
+  .cf-lines li { animation: none; }
+  .cf-steps li { transition: none; }
+}
+/* 목표 화면의 입구 */
+.card.cf-entry { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; text-decoration: none; color: inherit; }
+.cf-entry > svg { flex: 0 0 auto; color: var(--primary); }
+.cf-entry .grow { min-width: 0; }
+.cf-entry-time { flex: 0 0 auto; font-weight: 800; color: var(--primary-ink); background: var(--primary-soft); border-radius: 999px; padding: 2px 8px; white-space: nowrap; }
