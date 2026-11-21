@@ -1,4 +1,4 @@
-import { cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
+import { CUT_MAX, cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -39,8 +39,32 @@ function dropVague(lines: string[]): string[] {
   return kept.length ? kept : lines;
 }
 
-export function cleanFeedback(fb: AnswerFeedback, transcript: string): AnswerFeedback {
+/**
+ * 자를 곳을 확인한다. 권장 시간을 넘긴 답(over)일 때만 남기고,
+ * 인용이 답에 실제로 있는 말인 것만, 너무 짧거나 답 대부분을 덮는 인용은 빼고, 같은 곳은 한 번만, 많아야 CUT_MAX개
+ */
+export function cleanCuts(cut: AnswerFeedback['cut'], transcript: string, over: boolean): NonNullable<AnswerFeedback['cut']> {
+  if (!over || !Array.isArray(cut)) return [];
+  const total = squash(transcript).length;
+  const seen: string[] = [];
+  const out: NonNullable<AnswerFeedback['cut']> = [];
+  for (const c of cut) {
+    const quote = stripQuote(c?.quote ?? '');
+    const key = squash(quote);
+    if (key.length < 6 || !contains(transcript, quote)) continue; // 답에 없는 말은 자르라고 하지 않는다
+    if (key.length > total * 0.6) continue; // 답 대부분을 자르라는 건 자를 곳이 아니다
+    if (seen.some((k) => k.includes(key) || key.includes(k))) continue;
+    seen.push(key);
+    const why = (c?.why ?? '').trim();
+    out.push({ quote, why: isVagueAdvice(why) ? '' : why });
+    if (out.length >= CUT_MAX) break;
+  }
+  return out;
+}
+
+export function cleanFeedback(fb: AnswerFeedback, transcript: string, opts: { over?: boolean } = {}): AnswerFeedback {
   const f = unescapeDeep(fb);
+  const cut = cleanCuts(f.cut, transcript, !!opts.over);
   f.improvements = dropVague(f.improvements ?? []);
   const flagged = f.consistencyIssues.map((c) => c.answerSays);
   const seen = new Set<string>();
@@ -53,7 +77,7 @@ export function cleanFeedback(fb: AnswerFeedback, transcript: string): AnswerFee
     seen.add(key);
     return true;
   });
-  return { ...f, awkwardExpressions };
+  return { ...f, awkwardExpressions, cut };
 }
 
 type TopFix = SessionSummary['topFix'];

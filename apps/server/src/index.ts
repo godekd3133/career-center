@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
-import { roleplayStats } from '@cc/core';
+import { needsCut, roleplayStats, SALARY_MAX_TURNS, SalaryAsker, SalaryScene } from '@cc/core';
 import { factBasis } from '@cc/core';
 import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
@@ -37,6 +37,7 @@ import { cleanTailor, tailorPrompt } from './tailor.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
+import { cleanSalaryLine, cleanSalaryReview, salaryReviewPrompt, salaryTurnPrompt, SalaryInterviewerLine, SalaryReview, SYSTEM_SALARY_INTERVIEWER, SYSTEM_SALARY_REVIEW } from './salaryTalk.ts';
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
 import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
@@ -80,6 +81,9 @@ const CONTINUES: Record<string, (body: Record<string, unknown>) => boolean> = {
   // 성과 숫자 털기: 첫 질문 뒤의 꼬리질문과 정리는 끝까지
   '/api/number-drill/next': (b) => Array.isArray(b.turns) && b.turns.length > 0,
   '/api/number-drill/wrap': () => true,
+  // 연봉 이야기 연습: 첫마디 뒤의 꼬리 대사와 결과는 끝까지
+  '/api/salary/turn': (b) => Array.isArray(b.history) && b.history.length > 0,
+  '/api/salary/review': () => true,
 };
 
 const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
@@ -364,6 +368,8 @@ app.post(
           input: b,
         }),
         b.transcript,
+        // 권장 시간을 넘긴 말 답에서만 자를 곳을 남긴다
+        { over: needsCut(b) },
       ),
   ),
 );
@@ -676,6 +682,32 @@ app.post(
 );
 
 // ───────── 성과 숫자 털기 (프롬프트와 다듬기는 numberDrill.ts, 줄 고르기와 확인할 숫자는 core numberDrill.ts) ─────────
+// ───────── 연봉 이야기 연습 (프롬프트와 다듬기는 salaryTalk.ts) ─────────
+app.use('/api/salary', rateLimit('ai', LIMITS.ai));
+const SalaryBody = {
+  provider: ProviderIdSchema,
+  company: z.string().max(200).default(''),
+  role: z.string().max(200).default(''),
+  asker: SalaryAsker.catch('ceo'),
+  scene: SalaryScene.catch('ask'),
+  current: z.string().max(80).default(''),
+  offer: z.string().max(80).default(''),
+  history: z.array(z.object({ speaker: z.enum(['interviewer', 'me']), text: z.string().max(3000) })).max(8).default([]),
+};
+app.post(
+  '/api/salary/turn',
+  route(z.object(SalaryBody), async (b, p) => {
+    const last = b.history.filter((h) => h.speaker === 'me').length >= SALARY_MAX_TURNS;
+    return cleanSalaryLine(await p.run({ kind: 'salaryTurn', system: SYSTEM_SALARY_INTERVIEWER, prompt: salaryTurnPrompt(b, last), schema: SalaryInterviewerLine, fast: true, input: b }), b, last);
+  }),
+);
+app.post(
+  '/api/salary/review',
+  route(z.object({ ...SalaryBody, history: SalaryBody.history.refine((h) => h.some((x) => x.speaker === 'me'), '내 답이 없어요') }), async (b, p) =>
+    cleanSalaryReview(await p.run({ kind: 'salaryReview', system: SYSTEM_SALARY_REVIEW, prompt: salaryReviewPrompt(b), schema: SalaryReview, input: b }), b),
+  ),
+);
+
 app.use('/api/number-drill', rateLimit('ai', LIMITS.ai));
 const NumberDrillBody = {
   provider: ProviderIdSchema,
