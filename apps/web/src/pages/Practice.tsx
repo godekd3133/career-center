@@ -13,7 +13,8 @@ import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
 import { RoleplayCard } from '../components/RoleplayCard.tsx';
 import { CodeAskEntry } from './CodeAsk.tsx';
 import { ScreenAskEntry } from './ScreenAsk.tsx';
-import { isDesignRole, isDevRole, isSalesRole } from '@cc/core';
+import { ForeignAskEntry } from './ForeignAsk.tsx';
+import { isDesignRole, isDevRole, isPublicOrg, isSalesRole } from '@cc/core';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -52,6 +53,8 @@ export function PracticeHub() {
   const dev = j.goals.some((g) => !g.archivedAt && isDevRole(g.role)) || j.profile.desiredRoles.some(isDevRole);
   // 디자인 쪽을 준비하면 내 화면으로 포트폴리오 면접을 보여 준다
   const design = j.goals.some((g) => !g.archivedAt && isDesignRole(g.role)) || j.profile.desiredRoles.some(isDesignRole);
+  // 공기업, 공공기관 목표가 있으면 인적성 목록에 NCS 안내를 한 줄 둔다
+  const publicGoal = j.goals.find((g) => !g.archivedAt && isPublicOrg(g.company));
 
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
@@ -150,9 +153,18 @@ export function PracticeHub() {
 
       {!sales && <RoleplayCard goals={j.goals} />}
 
+      {/* 국적 정보가 없어서 늘 보여 준다 */}
+      <ForeignAskEntry />
+
       <section className="aptitude-block">
         <h2>인적성 검사 준비</h2>
         <p className="muted small prep-note">대기업이나 공공기관에 지원한다면 면접 전에 미리 풀어 봐요.</p>
+        {publicGoal && (
+          <p className="small prep-note public-note">
+            NCS 문제는 여기 없어요. 공기업 필기는 따로 준비하고, 여기서는 인성검사와{' '}
+            <a href={`#/goal/${publicGoal.id}`}>{publicGoal.company} 2차 인성면접</a>을 연습해요.
+          </p>
+        )}
         <div className="grid2">
           <a className="card card--link drill" href="#/practice/personality">
             <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden loading="lazy" decoding="async" />

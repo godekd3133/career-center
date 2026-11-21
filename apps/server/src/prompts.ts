@@ -1,9 +1,11 @@
-import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord } from '@cc/core';
+import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord, PauseSpan, TimedSegment } from '@cc/core';
 import { writingHabits } from '@cc/core';
 import { PRACTICE_DONE_WHEN } from './postprocess.ts';
 import type { DiscoveryCardRef } from './discovery.ts';
 import { codeEvaluateNote, codeFollowUpNote } from './codeAsk.ts';
 import { screenEvaluateNote, screenFollowUpNote } from './screenAsk.ts';
+import { DEBATE_EVALUATE_NOTE, debateSetupNote, debateTurnNote, publicFollowUpNote, publicQuestionsNote, publicResearchNote, rehearsedEvaluateNote, rehearsedSummaryNote } from './publicInterview.ts';
+import { foreignEvaluateNote, foreignFollowUpNote } from './foreignAsk.ts';
 
 export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번 진행해 본 면접관이자 면접 코치입니다.
 원칙:
@@ -44,7 +46,7 @@ ${
     ? '- resultTiming에는 이 회사의 지난 서류 발표 시기와 방법을 적은 후기(잡플래닛, 독취사, 블라인드 등)를 찾았을 때만 넣으세요. text는 해요체로 전해 듣는 말투 한 문장, 연도 말은 빼고(모양 예시: "마감 2주쯤 뒤 문자로 발표했대요"), source는 후기가 실린 곳 이름, year는 후기에 적힌 해(모르면 null). 출처를 댈 수 없거나 다른 회사 이야기면 null로 두고, 지어내지 마세요.'
     : '- 웹 검색을 할 수 없으니 resultTiming은 null로 두세요.'
 }
-${businessRule(withWeb)}
+${businessRule(withWeb)}${publicResearchNote(target.company)}
 - caveats에는 정보가 오래되었거나 추정인 부분을 적으세요.`;
 }
 
@@ -82,7 +84,7 @@ ${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지
 - 지원자 정보가 있으면 구체적인 경험을 짚어 묻는 질문을 넣으세요 (예: "OO 프로젝트에서 ~하셨는데").
 - 면접 유형이 technical이면 직무 지식 질문 비중을 높이세요.
 - 마지막은 지원 동기나 마지막 한마디처럼 마무리 질문.
-${formatRule(target)}${exec ? execFactsBlock(insight) : ''}${styleRule(target)}
+${formatRule(target)}${exec ? execFactsBlock(insight) : ''}${styleRule(target)}${publicQuestionsNote(target.company)}
 ${exec ? '- 임원면접의 basis는 위 회사 사실 번호만 씁니다. 아래 근거 표시 규칙은 자기소개와 마무리 질문에만 따르세요.\n' : ''}- 근거 표시(basis): verified=true인 인재상, 공고에 명시된 요건, 기출 질문에서 나온 질문만 "이 질문은 OO 인재상에서 나왔어요"처럼 긍정적인 한 문장으로 쓰세요. verified=false인 인재상이나 일반 직무 질문은 basis=null. 자기소개와 지원 동기 질문은 기출에서 그대로 가져온 경우가 아니면 basis=null.
 - 기출이 없으면 category=past와 fromPastQuestion=true를 쓰지 마세요.
 - verified=false인 인재상은 회사 고유 기준처럼 다루지 말고 직무 공통 질문으로 자연스럽게 바꾸세요. 질문 문장이나 basis에 "추정", "확인되지 않은" 같은 불확실성 표현을 쓰지 마세요.
@@ -166,6 +168,11 @@ export function evaluatePrompt(args: {
   upcoming?: string[];
   /** 꼬리질문 답이면 앞 질문과 답, 면접관이 집은 말 */
   followUpOf?: FollowUpContext;
+  /** 말로 한 답의 받아쓰기 조각 시간과 끊김. 외운 듯 빨라진 구간을 잰다 */
+  segments?: TimedSegment[];
+  pauses?: PauseSpan[];
+  /** 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다 */
+  earlier?: { transcript: string; typed?: boolean }[];
 }): string {
   const { target, insight, question, transcript, metrics, profileDigest, typed, upcoming = [] } = args;
   const written = typed ? writingHabits(transcript) : null;
@@ -207,7 +214,7 @@ ${
 ${typed ? '' : `- 권장 시간: ${question.timeLimitSec}초\n`}
 ${typed ? '[답변 - 지원자가 직접 쓴 글]' : '[답변 - 음성 인식 결과이므로 인식 오류가 있을 수 있음]'}
 ${transcript || '(답변 없음)'}
-${args.followUpOf ? followUpBlock(args.followUpOf) : ''}${target.codeContext ? codeEvaluateNote(target.codeContext) : ''}${target.screenContext ? screenEvaluateNote(target.screenContext) : ''}
+${args.followUpOf ? followUpBlock(args.followUpOf) : ''}${target.codeContext ? codeEvaluateNote(target.codeContext) : ''}${target.screenContext ? screenEvaluateNote(target.screenContext) : ''}${target.foreignApplicant ? foreignEvaluateNote() : ''}${rehearsedEvaluateNote(args)}
 ${speechBlock}
 ${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
 ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\n${profileDigest.slice(0, 20000)}` : '[제출 서류 없음] consistencyIssues는 빈 배열로 두세요.'}
@@ -227,7 +234,7 @@ ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\
 }
 
 /** 요약에 쓰는 답변 기록. 서버가 받는 필드만 */
-export type SummaryAnswer = Pick<AnswerRecord, 'question' | 'transcript' | 'typed' | 'metrics'> & {
+export type SummaryAnswer = Pick<AnswerRecord, 'question' | 'transcript' | 'typed' | 'metrics'> & Partial<Pick<AnswerRecord, 'segments' | 'pauses'>> & {
   feedback?: Pick<NonNullable<AnswerRecord['feedback']>, 'contentScore' | 'deliveryScore' | 'fitScore' | 'improvements'>;
 };
 
@@ -265,7 +272,7 @@ export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, 
 
 [문항별 결과]
 ${JSON.stringify(rows)}
-
+${rehearsedSummaryNote(answers.map((a, i) => ({ n: i + 1, text: a.transcript, typed: a.typed, segments: a.segments, pauses: a.pauses })))}
 - topFix는 이번 면접에서 가장 먼저 고칠 점 딱 하나예요. 지원자는 고칠 게 여러 개면 하나도 안 고쳐요. 그래서 한 답변의 실수가 아니라, 이 사람 답 전체에 되풀이되는 약점 하나를 골라야 해요. 면접관이 답을 다 듣고 평가표에 "이 사람은 늘 ~"이라고 적을 만한 것이요. 예를 들면:
   - 숫자는 많은데 왜 그 숫자를 목표로 잡았는지, 무엇과 비교한 숫자인지가 없어요
   - 팀 성과와 내 몫이 섞여 "저희가"로만 말해요
@@ -425,12 +432,14 @@ export function debateSetupPrompt(args: { company: string; role: string; insight
 회사가 찾는 모습: ${args.insight.talentTraits.map((t) => t.trait).join(', ')}
 
 - 주제는 이 회사·직무와 관련 있고, 정답이 하나로 정해지지 않아 의견이 갈리는 것으로.
-- 참가자 3명은 서로 다른 입장과 성격. 한 명은 상대 말을 자주 끊는 등 지원자가 대응해 볼 만한 성격을 넣으세요.
+- 참가자 3명은 서로 다른 입장과 성격.
+${debateSetupNote(args.company)}
 - 이름은 "지원자 A", "지원자 B", "지원자 C".`;
 }
 
-export function debateTurnPrompt(args: { setup: { topic: string; participants: { name: string; stance: string; personality: string }[] }; history: { speaker: string; text: string }[]; speaker: string; round: number }): string {
-  const me = args.setup.participants.find((p) => p.name === args.speaker);
+export function debateTurnPrompt(args: { setup: { topic: string; participants: { name: string; stance: string; personality: string }[] }; history: { speaker: string; text: string }[]; speaker: string; round: number; cutIn?: boolean; wrapUp?: boolean }): string {
+  const index = args.setup.participants.findIndex((p) => p.name === args.speaker);
+  const me = args.setup.participants[index];
   return `토론 면접에서 "${args.speaker}" 역할로 다음 발언을 하세요.
 주제: ${args.setup.topic}
 내 입장: ${me?.stance ?? ''}
@@ -440,7 +449,8 @@ export function debateTurnPrompt(args: { setup: { topic: string; participants: {
 ${args.history.map((h) => `${h.speaker}: ${h.text}`).join('\n') || '(아직 없음, 첫 발언)'}
 
 규칙:
-- 실제 지원자처럼 자연스러운 구어체 존댓말 2~4문장. 30초 안에 말할 길이.
+- 실제 지원자처럼 자연스러운 구어체 존댓말 2~4문장. 30초 안에 말할 길이. 단 아래 버릇이 길이를 정하면 그것을 따르세요.
+${debateTurnNote({ index: Math.max(0, index), cutIn: args.cutIn, wrapUp: args.wrapUp })}
 - 바로 앞 발언, 특히 "나(지원자)"의 말이 있으면 그 내용을 짚어 동의하거나 반박하세요.
 - ${args.round >= 2 ? '토론 후반이니 합의할 지점을 찾거나 입장을 조금 좁혀 보세요.' : '처음에는 내 입장과 근거를 분명히 말하세요.'}
 - 회사나 사람을 비방하지 마세요.`;
@@ -453,7 +463,7 @@ export function debateEvaluatePrompt(args: { company: string; role: string; setu
 [토론 기록]
 ${args.history.map((h) => `${h.speaker}: ${h.text}`).join('\n')}
 
-토론 면접 평가는 이기는 것보다 경청, 근거 있는 주장, 협력, 흐름 정리를 봅니다. 다른 참가자(AI)는 평가하지 마세요. 음성 인식 결과라 오타가 있을 수 있어요.`;
+토론 면접 평가는 이기는 것보다 경청, 근거 있는 주장, 협력, 흐름 정리를 봅니다. 다른 참가자(AI)는 평가하지 마세요. 음성 인식 결과라 오타가 있을 수 있어요.${DEBATE_EVALUATE_NOTE}`;
 }
 
 /** 꼬리질문을 면접관 스타일마다 얼마나 세게 파고들지 */
@@ -473,7 +483,7 @@ export function followUpPrompt(args: { target: InterviewTarget; question: Interv
 [질문] ${question.text}
 [질문 의도] ${question.intent}
 ${target.format === 'exec' ? `[임원면접] 답이 회사 사업 숫자나 사실과 이어지는지 몰아붙이세요. 사업 이야기를 한 구절을 집어 "그 수익원이 지금 매출에서 차지하는 비중은 얼마로 보세요?"처럼 숫자나 회사 사실로 답하게 물으세요(probe=result).${question.basis ? ` 이 질문이 기댄 회사 사실: ${question.basis}` : ''}\n` : ''}[지원자 답변] ${transcript.slice(0, 4000) || '(답변이 거의 없음)'}
-${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${target.screenContext ? screenFollowUpNote(target.screenContext) : ''}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
+${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${target.screenContext ? screenFollowUpNote(target.screenContext) : ''}${target.foreignApplicant ? foreignFollowUpNote() : ''}${publicFollowUpNote(target.company)}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
 만드는 법:
 1. 답변에서 지원자가 한 일, 성과, 역할, 방법을 말한 구절 하나를 고르세요. "개선했다", "주도했다", "조율했다", "줄였다"처럼 크게 말했는데 무엇을 어떻게 했는지, 누가 했는지, 얼마나 달라졌는지가 빠진 말일수록 좋아요.
 2. 그 구절을 답변에서 글자 그대로 quote에 옮기세요. 20자 안팎으로, 고치거나 요약하지 마세요.
@@ -585,6 +595,7 @@ ${transcript.slice(0, 6000) || '(발표가 거의 없음)'}
 규칙:
 - 발표에서 실제로 말한 방안, 숫자, 순서를 짚어 파고드세요 ("~라고 하셨는데"). 발표가 빈약하면 빠진 부분(결론, 실행 방안, 비용, 일정, 위험)을 물으세요.
 - 질문마다 보는 것이 다르게: 실행할 수 있는지, 자료를 제대로 읽었는지, 반대 의견이나 위험에 어떻게 할지, 우선순위.
+- 숫자를 따지는 질문을 꼭 하나 넣으세요. 발표에 예상 매출, 목표, 비용, 효과 같은 숫자가 나왔으면 그 숫자를 어떻게 셈했는지 물으세요 (예: "예상 매출 ○○은 어떤 계산으로 나온 숫자인가요?", "그 비용이면 손익분기점은 언제쯤으로 보세요?"). 숫자가 하나도 없었으면 "이 방안으로 얼마나 늘 거라고 보세요? 그렇게 본 이유는요?"처럼 숫자로 답하게 물으세요. 발표와 자료에 없는 숫자를 질문에 지어 넣지 마세요.
 - 한 질문에는 하나만 묻고, 실제 면접관 말투로 짧은 한두 문장 ("~하셨나요?", "~라면 어떻게 하시겠어요?").
 - 자기소개, 지원 동기처럼 발표와 상관없는 질문은 넣지 마세요.`;
 }

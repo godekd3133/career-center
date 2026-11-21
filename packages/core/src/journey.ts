@@ -13,6 +13,7 @@ import type { TailoredLetter } from './tailor.ts';
 import { stageReminders, type InterviewFormat, type StageCheckKind } from './stageCheck.ts';
 import { deadlineTimeOf, earlyDeadline, koreanTime } from './savedDeadline.ts';
 import { reviewState } from './review.ts';
+import { currentTaskStep, isTaskEvent, taskReminders, type TaskCheck } from './taskCheck.ts';
 
 /**
  * 성장 여정의 핵심 고리: 목표 → 갭 → 퀘스트 → 경험 카드 → 면접 → 약점 지도.
@@ -98,6 +99,8 @@ export interface Goal {
   formRewrite?: FormRewriteDoc;
   /** 내가 쓴 자소서를 이 공고에 맞춰 고친 글 */
   tailored?: TailoredLetter[];
+  /** 이 회사에 맞추기: 회사 세 줄, 고른 내 이야기, 직접 쓴 첫 문단 (companyFit.ts) */
+  fit?: import('./companyFit.ts').CompanyFitDoc;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
   /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
   docReadiness?: { complete: boolean; note: string; missing: string[]; docKey: string };
@@ -138,12 +141,16 @@ export interface GoalEvent {
   date: string;
   /** HH:MM (알림 계산용) */
   time?: string;
+  /** 과제 제출만: 과제를 받은 날과 기간 중 체크포인트 (taskCheck.ts) */
+  task?: TaskCheck;
 }
 export const eventName = (e: GoalEvent) => (e.kind === '기타' ? e.label?.trim() || '전형' : e.kind);
 
 /** 전형 일정마다 준비할 곳 (인적성이면 모의검사, 면접이면 목표 화면) */
 export function eventHref(goal: Pick<Goal, 'id'>, e: GoalEvent): string {
-  return e.kind === '인적성 검사' || e.kind === 'AI 역량검사' ? '#/practice/aptitude' : `#/goal/${goal.id}`;
+  if (e.kind === '인적성 검사' || e.kind === 'AI 역량검사') return '#/practice/aptitude';
+  // 과제는 체크포인트가 있는 면접 보기 단계를 열어 둔다
+  return e.kind === '과제 제출' ? `#/goal/${goal.id}/interview` : `#/goal/${goal.id}`;
 }
 
 /**
@@ -881,10 +888,23 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   // 다른 전형 일정이 사흘 안이면 알린다 (인적성은 모의검사로, 면접은 목표 화면으로)
   for (const g of goals) {
     for (const e of g.schedule ?? []) {
-      const left = daysUntil(e.date);
+      const left = daysUntil(e.date, now);
+      // 과제 기간이면 오늘 할 체크포인트를 (과제를 받은 날부터 마감까지)
+      const step = isTaskEvent(e) ? currentTaskStep(e, now) : null;
+      if (step) {
+        tasks.unshift({ kind: 'dday', title: `${g.company} 과제 ${step.title}`, detail: step.detail, href: eventHref(g, e), date: e.date, step: step.title });
+        continue;
+      }
       if (left < 0 || left > 3) continue;
       const when = left === 0 ? '오늘' : left === 1 ? '내일' : `D-${left}`;
-      const detail = e.kind === '인적성 검사' || e.kind === 'AI 역량검사' ? '실전처럼 시간을 재고 모의검사를 한 번 풀어 봐요.' : '예상 질문 몇 개를 소리 내어 답해 봐요.';
+      const detail =
+        e.kind === '인적성 검사' || e.kind === 'AI 역량검사'
+          ? '실전처럼 시간을 재고 모의검사를 한 번 풀어 봐요.'
+          : isTaskEvent(e)
+            ? e.task?.start
+              ? '내기 전에 부분마다 문제 정의의 어디를 해결하는지 확인해요.'
+              : '과제를 받은 날을 넣으면 중간에 멈춰 볼 곳 세 번을 알려 드려요.'
+            : '예상 질문 몇 개를 소리 내어 답해 봐요.';
       tasks.unshift({ kind: 'dday', title: `${when} ${g.company} ${eventName(e)}`, detail, href: eventHref(g, e), date: e.date, step: eventName(e) });
     }
   }
@@ -1336,6 +1356,14 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
     for (const e of g.schedule ?? []) {
       const name = eventName(e);
       const url = eventHref(g, e).replace(/^#/, '/#');
+      // 과제 기간 체크포인트를 켠 과제는 전날 밤과 직전 알림 대신 체크포인트만 (하루 한 번까지)
+      if (isTaskEvent(e) && e.task?.start) {
+        for (const r of taskReminders(g.company, e, url, now)) {
+          const d = new Date(r.at);
+          if (d.getTime() > now.getTime() && d.getTime() < week) out.push(r);
+        }
+        continue;
+      }
       push(`ev-eve-${e.id}`, at(e.date, '21:00', -24 * 60), eventCopy(g.company, name, e.kind.includes('검사'), 'eve', `ev-eve-${e.id}`), url);
       push(`ev-warm-${e.id}`, at(e.date, e.time || '10:00', -90), eventCopy(g.company, name, e.kind.includes('검사'), 'warm', `ev-warm-${e.id}`), url, at(e.date, e.time || '10:00', -10));
     }

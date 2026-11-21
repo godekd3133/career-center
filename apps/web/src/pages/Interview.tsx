@@ -15,6 +15,8 @@ import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { AnswerModePick } from '../components/AnswerModePick.tsx';
 import { RehearsalSteps } from './goal/Rehearsal.tsx';
 import { ScreenPeek } from './ScreenAsk.tsx';
+import { GlossaryChips } from './ForeignAsk.tsx';
+import { speechRateOf } from '@cc/core';
 import { isPtFlow, isPtPresentation, panelAskers, PT_QNA_COUNT, ptPresentationQuestion, ptQnaQuestions, ptReduce, ptResume, startPt, topicFromQuestion, type PtState } from '@cc/core';
 import { PtBrief, PtNotesPeek, PtPrep, PtSteps } from '../components/PtStage.tsx';
 import { PanelIntro, PanelSeats } from '../components/PanelSeats.tsx';
@@ -456,7 +458,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const driving = drivingNow();
     if (speakOn || driving) {
       setPhase('asking');
-      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language);
+      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
       // 읽는 동안 화면을 떠났거나 운전 연습을 멈췄으면 녹음을 시작하지 않는다
       if (!alive.current || drivePausedNow()) return;
     }
@@ -554,6 +556,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         typed: record.typed,
         upcoming: s0.questions.slice(atIndex + 1).map((q) => q.text),
         followUpOf: followUpContext(s0, record),
+        segments: record.typed ? undefined : record.segments,
+        pauses: record.typed ? undefined : record.pauses,
+        // 같은 문장을 여러 답에 되풀이했는지 보려고 앞 답들을 함께 보낸다
+        earlier: s0.answers.filter((a) => a !== record && !(a.questionId === record.questionId && a.durationMs === record.durationMs)).map((a) => ({ transcript: a.transcript, typed: a.typed })),
       });
       const s = sessionRef.current!;
       const answers = s.answers.map((a) => (a === record || (a.questionId === record.questionId && a.durationMs === record.durationMs) ? { ...a, feedback: fb } : a));
@@ -792,7 +798,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
   useEffect(() => {
-    if (!auto && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language);
+    if (!auto && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
   }, [index]);
 
   // 핸즈프리: 다음 질문 자동 진행
@@ -895,6 +901,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {/* 꼬리질문이 내 답의 어느 말을 듣고 묻는지 */}
           {question.followUp?.quote && <p className="follow-heard">내 답에서 "{question.followUp.quote}"</p>}
           <h1 className="q-text">{question.text}</h1>
+          {/* 외국인 지원자 질문 연습: 어려울 만한 단어를 누르면 쉬운 한국어 풀이 */}
+          {question.glossary?.length ? <GlossaryChips key={question.id} words={question.glossary} /> : null}
           {question.basis && <p className="basis">{question.basis}</p>}
           {/* 내 화면으로 포트폴리오 면접: 이 질문이 짚는 화면 (이 기기에 그림이 있을 때만) */}
           {session.drill === 'screens' && <ScreenPeek sessionId={session.id} screen={screenOfQuestion(question.id)} />}
@@ -976,7 +984,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 <Mic size={42} strokeWidth={2.4} />
               </button>
               <div className="row center">
-                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language)}>
+                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target))}>
                   <Volume2 size={16} /> 질문 다시 듣기
                 </button>
                 {index === session.answers.length && session.answers.length === 0 && settings.handsFree && (

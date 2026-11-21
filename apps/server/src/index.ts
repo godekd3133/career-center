@@ -9,7 +9,7 @@ import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { roleplayStats } from '@cc/core';
 import { factBasis } from '@cc/core';
 import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
-import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
 import { OpenRouterProvider, MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
@@ -41,6 +41,7 @@ import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, S
 import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
 import { cleanScreenQuestionsOut, screenQuestionsPrompt, SYSTEM_SCREEN } from './screenAsk.ts';
+import { cleanCompanyFit, companyFitPrompt, SYSTEM_FIT } from './companyFit.ts';
 import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { FollowUpProbe, probeToReplace } from '@cc/core';
@@ -97,6 +98,8 @@ const Target = z.object({
   codeContext: z.string().max(40000).optional(),
   // 내 화면으로 포트폴리오 면접이면 화면 설명 (꼬리질문과 평가 때 본다)
   screenContext: z.string().max(8000).optional(),
+  // 외국인 지원자 질문 연습이면 true (꼬리질문과 평가가 문법보다 뜻이 통했는지, 되물어 확인했는지를 본다)
+  foreignApplicant: z.boolean().optional(),
 });
 /** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
 const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
@@ -219,7 +222,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt', '/api/roleplay'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/pt', '/api/roleplay'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -271,11 +274,16 @@ const MetricsInput = z.object({
   deliveryScore: num(),
   notes: z.array(z.string().max(500)).max(20).default([]),
 });
+// 말로 한 답의 받아쓰기 조각 시간과 끊김. 외운 듯 빨라진 구간을 잴 때만 쓴다
+const SegmentsInput = z.array(z.object({ text: z.string().max(2000), startMs: num(1e8), endMs: num(1e8) })).max(600).optional().catch(undefined);
+const PausesInput = z.array(z.object({ startMs: num(1e8), durationMs: num(1e8) })).max(600).optional().catch(undefined);
 const AnswerInput = z.object({
   question: QuestionInput,
   transcript: z.string().max(20000),
   typed: z.boolean().optional(),
   metrics: MetricsInput,
+  segments: SegmentsInput,
+  pauses: PausesInput,
   feedback: z
     .object({ contentScore: num(1000), deliveryScore: num(1000), fitScore: num(1000), improvements: z.array(z.string().max(1000)).max(20).default([]) })
     .optional(),
@@ -341,6 +349,10 @@ app.post(
       followUpOf: z
         .object({ question: z.string().max(1000), transcript: z.string().max(20000), quote: z.string().max(200).nullable().default(null), probe: FollowUpProbe.nullable().catch(null).default(null) })
         .optional(),
+      segments: SegmentsInput,
+      pauses: PausesInput,
+      // 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다
+      earlier: z.array(z.object({ transcript: z.string().max(20000), typed: z.boolean().optional() })).max(30).optional(),
     }),
     async (b, p) =>
       cleanFeedback(
@@ -613,6 +625,23 @@ app.post(
   ),
 );
 
+// 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄. 문단은 지원자가 직접 쓴다 (프롬프트와 다듬기는 companyFit.ts)
+app.post(
+  '/api/company-fit',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      research: z.string().min(10, '회사 알아보기를 먼저 해 주세요.').max(8000),
+      cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+      portfolio: z.string().max(10000).default(''),
+    }),
+    async (b, p) => cleanCompanyFit(await p.run({ kind: 'companyFit', system: SYSTEM_FIT, prompt: companyFitPrompt(b), schema: CompanyFit, input: b }), b),
+  ),
+);
+
 // 예전에 낸 자소서를 한꺼번에 받아 회사, 문항별 답으로 나누고 경험 카드 초안을 뽑는다 (프롬프트와 다듬기는 letterImport.ts)
 app.post(
   '/api/letter-import',
@@ -859,7 +888,8 @@ app.post(
 );
 app.post(
   '/api/debate/turn',
-  route(z.object({ provider: ProviderIdSchema, setup: Setup, history: History, speaker: z.string().max(40), round: z.number().int().min(0).max(10) }), (b, p) =>
+  // cutIn: 내 말이 길어져 끼어드는 참가자가 말을 자르는 발언, wrapUp: 사회자가 결론을 재촉한 뒤
+  route(z.object({ provider: ProviderIdSchema, setup: Setup, history: History, speaker: z.string().max(40), round: z.number().int().min(0).max(10), cutIn: z.boolean().optional(), wrapUp: z.boolean().optional() }), (b, p) =>
     p.run({ kind: 'debateTurn', system: '당신은 토론 면접에 참가한 한국인 취업 준비생입니다. 자연스러운 구어체로 말합니다.', prompt: debateTurnPrompt(b), schema: DebateTurn, input: b }),
   ),
 );

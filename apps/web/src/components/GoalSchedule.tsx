@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { Bell, CalendarArrowDown, CalendarPlus, Trash2 } from 'lucide-react';
-import { daysUntil, eventName, goalCalendarItems, GOAL_EVENT_KINDS, type Goal, type GoalEvent, type GoalEventKind } from '@cc/core';
+import { daysUntil, eventName, goalCalendarItems, GOAL_EVENT_KINDS, isTaskEvent, type Goal, type GoalEvent, type GoalEventKind, type TaskCheck } from '@cc/core';
+import { TaskCheckpoints } from './TaskCheck.tsx';
 import { uid, useGoals, useSettings } from '../lib/store.ts';
 import { enableNotifications, notifyEnabled, notifySupported, syncReminders } from '../lib/notify.ts';
 import { toast } from '../lib/celebrate.ts';
@@ -25,6 +26,9 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
     setLabel('');
   };
   const remove = (id: string) => update({ schedule: (goal.schedule ?? []).filter((e) => e.id !== id) });
+  // 과제 기간 체크포인트를 켜고 끄거나 적은 글을 저장한다
+  const setTask = (id: string, task: TaskCheck | undefined) =>
+    update({ schedule: (goal.schedule ?? []).map((e) => (e.id === id ? (task ? { ...e, task } : (({ task: _t, ...rest }) => rest)(e)) : e)) });
   // 면접, 서류 마감, 전형 일정 중 오늘부터 남은 것
   const upcoming = goalCalendarItems([goal]);
   const toCalendar = async () => {
@@ -38,13 +42,14 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
   return (
     <section className="goal-schedule">
       <h3>다른 전형 일정</h3>
-      <p className="muted small">인적성 검사나 2차 면접 날짜를 넣으면, 그날에 맞춰 할 일과 알림을 드려요.</p>
+      <p className="muted small">인적성 검사, 과제 제출, 2차 면접 날짜를 넣으면 그날에 맞춰 할 일과 알림을 드려요.</p>
       {events.length > 0 && (
         <ul className="schedule-list">
           {events.map((e) => {
             const left = daysUntil(e.date);
             return (
-              <li key={e.id} className={left < 0 ? 'past' : ''}>
+              <Fragment key={e.id}>
+              <li className={left < 0 ? 'past' : ''}>
                 <span className="schedule-when">{left === 0 ? '오늘' : left > 0 ? `D-${left}` : '지남'}</span>
                 <span className="grow">
                   <strong>{eventName(e)}</strong>
@@ -58,6 +63,8 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
                   <Trash2 size={18} />
                 </button>
               </li>
+              {isTaskEvent(e) && left >= 0 && <li className="schedule-task"><TaskCheckpoints event={e} onChange={(t) => setTask(e.id, t)} /></li>}
+              </Fragment>
             );
           })}
         </ul>

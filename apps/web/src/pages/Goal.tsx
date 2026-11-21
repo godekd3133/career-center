@@ -1,6 +1,6 @@
-import { ArrowLeft, Check, Mic } from 'lucide-react';
+import { ArrowLeft, Check, Compass, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, type Goal } from '@cc/core';
+import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, type Goal } from '@cc/core';
 import { DueTime } from '../components/Jobs.tsx';
 import { clearReturnGoal, readReturnGoal, setGoalArchived } from '../lib/store.ts';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
@@ -12,6 +12,8 @@ import { PracticeArea } from '../components/PracticeArea.tsx';
 import { GoalMenu } from './goal/GoalMenu.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
 import { TailorPage } from './goal/Tailor.tsx';
+import { CompanyFitPage } from './goal/CompanyFit.tsx';
+import './goal/companyFit.css';
 import { PostingPage } from './goal/PostingPage.tsx';
 import { ResearchStage } from './goal/ResearchStage.tsx';
 import { CompareStage } from './goal/CompareStage.tsx';
@@ -75,6 +77,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   if (stage === 'form') return <FormRewritePage goal={goal} update={updateGoal} />;
   // 공고에 맞춰 고치기도 따로 된 화면이다 (#/goal/<id>/tailor)
   if (stage === 'tailor') return <TailorPage goal={goal} update={updateGoal} />;
+  // 이 회사에 맞추기도 따로 된 화면이다 (#/goal/<id>/fit)
+  if (stage === 'fit') return <CompanyFitPage goal={goal} update={updateGoal} />;
   // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)
   // 면접 전날 30분 연습도 따로 된 화면이다 (#/goal/<id>/rehearsal)
   if (stage === 'rehearsal') return <RehearsalPage goal={goal} />;
@@ -155,6 +159,20 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
             )}
           </div>
         </div>
+      )}
+      {/* 지원서를 쓰는 동안: 회사 세 줄, 내 이야기 하나, 첫 문단까지 20분 */}
+      {!goal.archivedAt && !goal.interviewDate && goal.application?.status !== 'applied' && (
+        <a className="card card--link cf-entry" href={`#/goal/${goal.id}/fit`}>
+          <Compass size={20} aria-hidden />
+          <span className="grow">
+            <strong>이 회사에 맞추기</strong>
+            <span className="muted small">
+              {' '}
+              {goal.fit?.done.includes('write') ? '맞춰 둔 첫 문단 보기' : '회사가 원하는 것과 내 이야기 하나, 첫 문단까지'}
+            </span>
+          </span>
+          <span className="cf-entry-time small">{goal.fit ? (fitMinutesLeft(goal.fit.done) ? `${fitMinutesLeft(goal.fit.done)}분 남음` : '다 했어요') : `약 ${FIT_TOTAL_MINUTES}분`}</span>
+        </a>
       )}
       <DocWaitCard goal={goal} />
       <GoalResumeCard goal={goal} />

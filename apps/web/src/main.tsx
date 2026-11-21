@@ -19,6 +19,7 @@ if (native) {
   for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
 }
 import { registerServiceWorker } from './lib/offline.ts';
+import { captureInstallPrompt } from './lib/install.ts';
 import { listenNotificationTaps } from './lib/notify.ts';
 import { startMotion } from './lib/motion.ts';
 import { watchTyping } from './lib/typingMode.ts';
@@ -47,6 +48,8 @@ const ready = openRecords().then(({ unavailable }) => {
 
 // 연결이 없어도 앱과 기록을 볼 수 있게 화면을 기기에 저장해 둔다
 registerServiceWorker();
+// 안드로이드 크롬이 보내는 홈 화면 설치 창을 화면이 그려지기 전부터 받아 둔다
+captureInstallPrompt();
 // 휴대폰 앱에서 예약 알림을 누르면 그 알림의 화면으로 간다
 listenNotificationTaps();
 
