@@ -9,7 +9,7 @@ import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { roleplayStats } from '@cc/core';
 import { factBasis } from '@cc/core';
 import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap } from '@cc/core';
-import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
+import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
 import { OpenRouterProvider, MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
@@ -41,6 +41,7 @@ import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, S
 import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
 import { cleanScreenQuestionsOut, screenQuestionsPrompt, SYSTEM_SCREEN } from './screenAsk.ts';
+import { cleanCompanyFit, companyFitPrompt, SYSTEM_FIT } from './companyFit.ts';
 import { cleanRoleplayReview, cleanRoleplaySetup, roleplayReviewPrompt, roleplaySetupPrompt, runRoleplayTurn, RoleplayReview, RoleplaySetup, SYSTEM_ROLEPLAY_REVIEW, SYSTEM_ROLEPLAY_SETUP } from './roleplay.ts';
 import { cleanRetroQuestions, cleanRetroReport, retroQuestionsPrompt, retroReportPrompt, RetroQuestions, RetroReport, SYSTEM_RETRO } from './retro.ts';
 import { FollowUpProbe, probeToReplace } from '@cc/core';
@@ -221,7 +222,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/letter-import', '/api/tough-questions', '/api/pt', '/api/roleplay'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/pt', '/api/roleplay'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -621,6 +622,23 @@ app.post(
       cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
     }),
     async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
+  ),
+);
+
+// 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄. 문단은 지원자가 직접 쓴다 (프롬프트와 다듬기는 companyFit.ts)
+app.post(
+  '/api/company-fit',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      research: z.string().min(10, '회사 알아보기를 먼저 해 주세요.').max(8000),
+      cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+      portfolio: z.string().max(10000).default(''),
+    }),
+    async (b, p) => cleanCompanyFit(await p.run({ kind: 'companyFit', system: SYSTEM_FIT, prompt: companyFitPrompt(b), schema: CompanyFit, input: b }), b),
   ),
 );
 
