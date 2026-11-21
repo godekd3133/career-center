@@ -59,3 +59,5 @@ export * from './taskCheck.ts';
 export * from './companyFit.ts';
 export * from './answerCut.ts';
 export * from './salaryTalk.ts';
+export * from './storyDig.ts';
+export * from './groupInterview.ts';
