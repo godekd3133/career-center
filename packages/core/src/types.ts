@@ -97,6 +97,8 @@ export interface InterviewTarget {
   speechPace?: 'slow' | 'normal' | 'fast';
   /** 경험을 끌어내 만든 1분 답을 소리 내어 해 보는 연습이면 그 1분 답과 지원자가 말한 사실. 평가 때 고칠 점을 하나만 고른다 (storyDig.ts) */
   storyContext?: string;
+  /** 구조를 글로 적고 묻기면 지원자가 적은 클래스와 부르는 방향. 꼬리질문과 평가 때 면접관이 본다 (structureAsk.ts) */
+  structureContext?: string;
 }
 
 export interface TimedSegment {
@@ -131,6 +133,8 @@ export interface AnswerRecord {
   typed?: boolean;
   feedback?: AnswerFeedback;
   feedbackError?: string;
+  /** 사용자가 "이 평가 틀렸어요"를 누른 시각. 이 평가에서 나온 약점은 약점 지도와 다음 연습에 넣지 않는다 (evalCheck.ts) */
+  feedbackDisputed?: string;
 }
 
 export interface InterviewSession {
@@ -146,8 +150,10 @@ export interface InterviewSession {
   goalId?: string;
   /** 'drill'은 연습 탭에서 한 연습이에요. 약점 지도와 말하기 성장에는 들어가고, 목표 단계와 지원 기록에는 들어가지 않아요 */
   kind?: 'goal' | 'drill';
-  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접, 외국인 지원자 질문 연습, 경험으로 만든 1분 답, 공백기 30초 답 */
-  drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens' | 'foreign' | 'story' | 'gap';
+  /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접, 외국인 지원자 질문 연습, 경험으로 만든 1분 답, 공백기 30초 답, 구조를 글로 적고 묻기 */
+  drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens' | 'foreign' | 'story' | 'gap' | 'structure';
+  /** 이 면접을 글로 답하기로 시작할지. 서류 합격 직후 첫 연습처럼 말할 준비가 안 된 때 (없으면 지난번 고른 방법) */
+  startTyped?: boolean;
   /** 이 면접을 시작할 때 지난번에 정해 둔 한 가지 */
   focus?: NextOne;
   /** 이 면접을 마치고 정한 다음 한 가지 */

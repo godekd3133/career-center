@@ -4,6 +4,7 @@ import { ANSWER_KIND, type Goal } from './journey.ts';
 import { daysUntil } from './date.ts';
 import { fillersCount } from './speech.ts';
 import { withJosa } from './jobs.ts';
+import { isCheckItem } from './evalCheck.ts';
 
 /**
  * 면접 전날 30분 연습.
@@ -101,7 +102,8 @@ export function topFixOf(session: InterviewSession): TopFix | null {
   const target = pickRetryAnswer(session);
   if (!target?.feedback) return null;
   const n = firsts.indexOf(target) + 1;
-  const tip = target.feedback.improvements?.[0]?.trim();
+  // "확인해 볼 것"은 고칠 점이 아니라 공부할 것이라 건너뛴다
+  const tip = target.feedback.improvements?.find((x) => !isCheckItem(x))?.trim();
   if (tip) return { questionId: target.questionId, n, quote: quotedIn(tip, target.transcript), problem: tip, rewrite: '' };
   const awk = target.feedback.awkwardExpressions?.[0];
   if (awk) return { questionId: target.questionId, n, quote: awk.original, problem: awk.reason || '이 말은 면접에서 고쳐 말하는 게 좋아요.', rewrite: awk.suggestion };
