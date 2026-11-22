@@ -8,7 +8,7 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { needsCut, roleplayStats, SALARY_MAX_TURNS, SalaryAsker, SalaryScene } from '@cc/core';
 import { factBasis } from '@cc/core';
-import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap, GroupReview, GroupSetup, StoryDraft, StoryGoal, StoryNext, STORY_MAX_TURNS } from '@cc/core';
+import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, parseStructure, STRUCTURE_MAX_CHARS, structureContext, StructureQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap, GroupReview, GroupSetup, StoryDraft, StoryGoal, StoryNext, STORY_MAX_TURNS } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { DeepSeekProvider, MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
@@ -40,7 +40,7 @@ import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.t
 import { cleanSalaryLine, cleanSalaryReview, salaryReviewPrompt, salaryTurnPrompt, SalaryInterviewerLine, SalaryReview, SYSTEM_SALARY_INTERVIEWER, SYSTEM_SALARY_REVIEW } from './salaryTalk.ts';
 import { cleanGapAnswer, GapAnswer, gapPrompt, SYSTEM_GAP } from './gapAnswer.ts';
 import { cleanNumberNext, cleanNumberWrap, numberNextPrompt, numberWrapPrompt, SYSTEM_NUMBERS } from './numberDrill.ts';
-import { cleanCodeQuestionsOut, codeQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
+import { cleanCodeQuestionsOut, cleanStructureQuestionsOut, codeQuestionsPrompt, structureQuestionsPrompt, SYSTEM_CODE } from './codeAsk.ts';
 import { cleanDebriefReviewOut, debriefReviewPrompt, SYSTEM_DEBRIEF } from './debriefTalk.ts';
 import { cleanScreenQuestionsOut, screenQuestionsPrompt, SYSTEM_SCREEN } from './screenAsk.ts';
 import { cleanCompanyFit, companyFitPrompt, SYSTEM_FIT } from './companyFit.ts';
@@ -114,6 +114,8 @@ const Target = z.object({
   foreignApplicant: z.boolean().optional(),
   // 경험으로 만든 1분 답 연습이면 그 1분 답과 말한 사실 (평가 때 고칠 점을 하나만)
   storyContext: z.string().max(8000).optional(),
+  // 구조를 글로 적고 묻기면 지원자가 적은 클래스와 부르는 방향 (꼬리질문과 평가 때 본다)
+  structureContext: z.string().max(4000).optional(),
 });
 /** 영어 연습이면 코치 원칙 뒤에 영어 규칙을 붙인다 */
 const systemFor = (t: { language?: 'ko' | 'en' }) => (t.language === 'en' ? SYSTEM_COACH + ENGLISH_SYSTEM_NOTE : SYSTEM_COACH);
@@ -784,6 +786,25 @@ app.post(
       })
       .refine((b) => b.files.reduce((n, f) => n + f.text.length, 0) <= CODE_TOTAL_MAX + 1000, '고른 코드가 너무 길어요. 파일을 줄여 주세요.'),
     async (b, p) => cleanCodeQuestionsOut(await p.run({ kind: 'codeQuestions', system: SYSTEM_CODE, prompt: codeQuestionsPrompt(b), schema: CodeQuestions, input: b }), b.files),
+  ),
+);
+// 구조를 글로 적고 묻기: "BattleManager -> EnemySpawner, UIManager" 같은 줄에서 화살표 하나를 집어 묻는다 (core structureAsk.ts)
+app.post(
+  '/api/code/structure',
+  route(
+    z
+      .object({
+        provider: ProviderIdSchema,
+        structure: z.string().min(3).max(STRUCTURE_MAX_CHARS + 500),
+        role: z.string().max(200).default(''),
+        project: z.string().max(100).default(''),
+      })
+      .refine((b) => parseStructure(b.structure).length > 0, '"BattleManager -> UIManager"처럼 화살표로 한 줄 이상 적어 주세요.'),
+    async (b, p) => {
+      const edges = parseStructure(b.structure);
+      const prompt = structureQuestionsPrompt({ structure: structureContext(edges), role: b.role, project: b.project });
+      return cleanStructureQuestionsOut(await p.run({ kind: 'structureQuestions', system: SYSTEM_CODE, prompt, schema: StructureQuestions, input: b }), edges);
+    },
   ),
 );
 

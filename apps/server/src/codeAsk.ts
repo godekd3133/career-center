@@ -1,4 +1,4 @@
-import { cleanCodeQuestions, codeContext, type CodeQuestions, type PickedCode } from '@cc/core';
+import { cleanCodeQuestions, cleanStructureQuestions, codeContext, type CodeQuestions, type PickedCode, type StructureEdge, type StructureQuestions } from '@cc/core';
 import { unescapeDeep } from './postprocess.ts';
 
 /**
@@ -79,5 +79,80 @@ ${codeCtx.slice(0, 24000)}
 - 기술적으로 맞다, 틀리다는 받은 코드와 널리 확인된 사실로 분명할 때만 말하세요. 엔진이나 언어 버전에 따라 다르거나 확신이 없으면 맞다, 틀리다를 매기지 말고 improvements에 "확인해 볼 것: (확인할 내용)"으로 한 줄만 남기세요. 이 때문에 contentScore를 깎지 마세요.
 - 내용 점수는 왜 그렇게 짰는지, 그 방법의 단점이나 다른 방법, 다시 짠다면 무엇을 바꿀지를 지원자 말로 설명했는지를 크게 보세요. "편해서요"처럼 이유가 한 마디로 끝나면 그 말을 짚으세요.
 - improvedAnswer는 지원자가 말한 이유와 코드에 있는 사실만으로 다듬고, 말하지 않은 단점이나 숫자는 "(이 방법의 단점)"처럼 괄호로 비워 두세요.
+`;
+}
+
+/**
+ * 일반 기술 면접(목표의 기술 면접, 직무 위주 질문)의 답변 평가에 붙이는 말.
+ * 틀린 기술 평가 한 번이 신뢰를 다 깎으므로, 확신 없는 판단은 매기지 않고 "확인해 볼 것"으로 남긴다
+ */
+export function techEvaluateNote(): string {
+  return `
+[기술 질문 평가]
+- 기술적으로 맞다, 틀리다는 널리 확인된 사실로 분명할 때만 말하세요. 엔진, 언어, 프레임워크 버전에 따라 답이 다르거나(예: Unity의 GC 방식, C# 버전별 기능) 확신이 없으면 맞다, 틀리다를 매기지 말고 improvements에 "확인해 볼 것: (확인할 내용)"으로 한 줄만 남기세요. 이 때문에 contentScore를 깎지 마세요.
+- "확인해 볼 것"에는 무엇을 확인할지만 짧게 쓰고, 정답을 단정하는 말이나 문서 주소는 넣지 마세요.
+- 분명히 틀린 내용은 지원자 말을 따옴표로 짚고 무엇이 왜 틀렸는지 한 줄로 쓰세요.
+- 지식만 보지 말고, 결론부터 말했는지, 왜 그렇게 하는지 이유를 말했는지, 모르는 부분을 모른다고 정리했는지도 보세요.
+- improvedAnswer에 지원자가 말하지 않은 기술 사실을 정답처럼 넣지 마세요. 확인이 필요한 곳은 "(확인한 내용)"처럼 괄호로 비워 두세요.
+`;
+}
+
+// ───────── 구조를 글로 적고 묻기 (화이트보드 대신) ─────────
+
+export interface StructureQuestionsArgs {
+  structure: string;
+  role: string;
+  project: string;
+}
+
+export function structureQuestionsPrompt(a: StructureQuestionsArgs): string {
+  return `지원자가 자기 프로젝트 구조를 글로 적었어요. 한 줄은 "부르는 클래스 -> 불리는 클래스들" 모양이에요. 기술면접관으로서 화살표를 하나씩 집어 물을 질문 5개를 만드세요.
+${a.role ? `지원하는 직무: ${a.role}\n` : ''}${a.project ? `프로젝트: ${a.project}\n` : ''}
+[지원자가 적은 구조]
+${a.structure}
+
+질문 고르는 법:
+1. 각 질문은 위에 적힌 화살표 하나(from -> to)를 짚어요. from과 to에는 적힌 클래스 이름을 글자 그대로 쓰세요. 적히지 않은 방향이나 클래스는 쓰지 마세요.
+2. kind는 이렇게 섞으세요: why 2~3개, alternative 1~2개, change 1개.
+   - why: 왜 이쪽이 저쪽을 참조하는지. 예: "BattleManager가 UIManager를 직접 부르는 이유가 있어요?"
+   - alternative: 반대 방향이나 이벤트, 인터페이스처럼 다른 방법이면 무엇이 달라지는지. 예: "UIManager가 BattleManager 이벤트를 듣게 했다면 뭐가 달라질까요?"
+   - change: 새 기능이 들어오거나 한쪽이 바뀌면 어디를 고쳐야 하는지. 예: "적 종류가 늘면 EnemySpawner 말고 어디를 고쳐야 해요?"
+3. 화살표가 여러 개 나가거나 들어오는 클래스, 서로 부르는 것처럼 보이는 곳을 먼저 집으세요.
+4. question은 면접관이 소리 내어 할 말 한 문장, 60자 안팎. 하나만 물어요. intent는 확인하려는 것 한 문장.
+5. "(메모: ...)"는 지원자가 알려 준 사실이에요. 메모와 어긋나게 묻지 마세요.
+
+하지 말 것:
+- 적힌 구조에 없는 기능이나 코드를 있다고 가정하기.
+- "디자인 패턴이 뭔가요?"처럼 구조와 상관없는 일반 지식 질문.
+- 한 질문에 두 가지 묻기, 지원자를 깎아내리는 말.`;
+}
+
+/** AI가 만든 구조 질문을 다듬는다: 적지 않은 화살표를 짚은 질문은 버린다 (core structureAsk.ts) */
+export function cleanStructureQuestionsOut(out: StructureQuestions, edges: StructureEdge[]): StructureQuestions {
+  const tidy = (s: string) => unescapeDeep(s ?? '').replace(/\s*·\s*/g, ', ').trim();
+  return { questions: cleanStructureQuestions((out.questions ?? []).map((q) => ({ ...q, question: tidy(q.question), intent: tidy(q.intent) })), edges) };
+}
+
+/** 구조 설명 연습의 꼬리질문에 붙이는 말 */
+export function structureFollowUpNote(ctx: string): string {
+  return `
+[구조 설명 연습] 지원자가 적은 구조예요(부르는 클래스 -> 불리는 클래스).
+${ctx.slice(0, 3000)}
+- 답에서 참조 방향의 이유를 말한 구절을 짚어, 그 방법의 단점이나 반대 방향과 비교(probe=redo), 또는 실제로 그렇게 짜서 생긴 일(probe=didIt)을 물으세요.
+- 적힌 구조에 없는 클래스나 기능을 있다고 가정하지 마세요.
+`;
+}
+
+/** 구조 설명 연습의 답변 평가에 붙이는 말 */
+export function structureEvaluateNote(ctx: string): string {
+  return `
+[구조 설명 연습 - 지원자가 적은 구조]
+${ctx.slice(0, 3000)}
+
+이 연습은 지원자가 자기 구조를 말로 설명하는 연습이에요. 평가할 때:
+- 내용 점수는 참조 방향을 왜 그렇게 정했는지, 그 방법의 단점이나 다른 방법, 바뀌면 어디를 고칠지를 지원자 말로 설명했는지를 크게 보세요.
+- 답이 적은 구조와 다르면(구조에는 A -> B인데 "B가 A를 부른다"고 하는 식) consistencyIssues에 넣고 documentSays에 그 줄을 옮기세요.
+- 기술적으로 맞다, 틀리다는 분명할 때만 말하고, 확신이 없으면 improvements에 "확인해 볼 것: (확인할 내용)"으로 한 줄만 남기세요. 이 때문에 contentScore를 깎지 마세요.
+- improvedAnswer는 지원자가 말한 이유만으로 다듬고, 말하지 않은 단점은 "(이 방법의 단점)"처럼 괄호로 비워 두세요.
 `;
 }

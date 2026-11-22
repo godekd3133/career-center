@@ -1,8 +1,8 @@
 import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord, PauseSpan, TimedSegment } from '@cc/core';
-import { needsCut, writingHabits } from '@cc/core';
+import { isCheckItem, needsCut, writingHabits } from '@cc/core';
 import { PRACTICE_DONE_WHEN } from './postprocess.ts';
 import type { DiscoveryCardRef } from './discovery.ts';
-import { codeEvaluateNote, codeFollowUpNote } from './codeAsk.ts';
+import { codeEvaluateNote, codeFollowUpNote, structureEvaluateNote, structureFollowUpNote, techEvaluateNote } from './codeAsk.ts';
 import { screenEvaluateNote, screenFollowUpNote } from './screenAsk.ts';
 import { DEBATE_EVALUATE_NOTE, debateSetupNote, debateTurnNote, publicFollowUpNote, publicQuestionsNote, publicResearchNote, rehearsedEvaluateNote, rehearsedSummaryNote } from './publicInterview.ts';
 import { foreignEvaluateNote, foreignFollowUpNote } from './foreignAsk.ts';
@@ -165,6 +165,15 @@ export function cutRule(args: { typed?: boolean; metrics: SpeechMetrics; questio
   return `- cut: 이 답은 ${durationSec}초로, 권장 ${timeLimitSec || args.question.timeLimitSec}초보다 ${overBySec}초 길었어요. 지원자는 짧게 말해야 하는 건 알지만 어디를 잘라야 하는지 몰라요. 질문에 답하는 데 없어도 되는 부분을 1~3곳 골라 quote에 답에서 한 글자도 바꾸지 말고 그대로 옮기세요(15~80자). 흔히 잘라도 되는 곳은 한 일 앞에 길게 깐 배경, 조직이나 부서 소개, 협력사나 다른 팀 사정 설명, 같은 말 되풀이, 질문이 묻지 않은 곁가지예요. 결론, 내가 한 일, 결과는 자르지 마세요. why에는 왜 빼도 되는지 한 줄(예: "면접관은 조직 구조보다 본인이 한 일을 먼저 듣고 싶어 해요"). 면접관이 궁금하면 되물을 거라 빼도 괜찮다는 걸 알려 주세요.`;
 }
 
+/**
+ * 일반 기술 면접 답변이면 확신 없는 기술 판단을 "확인해 볼 것"으로 남기라는 말을 붙인다.
+ * 내 코드 면접과 구조 설명 연습은 자기 평가 문구에 같은 규칙이 들어 있어 두 번 붙이지 않는다
+ */
+export function needsTechNote(target: InterviewTarget, question: Pick<InterviewQuestion, 'category'>): boolean {
+  if (target.codeContext || target.structureContext) return false;
+  return target.interviewType === 'technical' || question.category === 'technical';
+}
+
 export function evaluatePrompt(args: {
   tone?: CoachTone;
   target: InterviewTarget;
@@ -225,7 +234,7 @@ ${
 ${typed ? '' : `- 권장 시간: ${question.timeLimitSec}초\n`}
 ${typed ? '[답변 - 지원자가 직접 쓴 글]' : '[답변 - 음성 인식 결과이므로 인식 오류가 있을 수 있음]'}
 ${transcript || '(답변 없음)'}
-${args.followUpOf ? followUpBlock(args.followUpOf) : ''}${target.codeContext ? codeEvaluateNote(target.codeContext) : ''}${target.screenContext ? screenEvaluateNote(target.screenContext) : ''}${target.foreignApplicant ? foreignEvaluateNote() : ''}${target.storyContext ? storyEvaluateNote(target.storyContext) : ''}${rehearsedEvaluateNote(args)}
+${args.followUpOf ? followUpBlock(args.followUpOf) : ''}${target.codeContext ? codeEvaluateNote(target.codeContext) : ''}${target.screenContext ? screenEvaluateNote(target.screenContext) : ''}${target.foreignApplicant ? foreignEvaluateNote() : ''}${target.storyContext ? storyEvaluateNote(target.storyContext) : ''}${target.structureContext ? structureEvaluateNote(target.structureContext) : ''}${needsTechNote(target, question) ? techEvaluateNote() : ''}${rehearsedEvaluateNote(args)}
 ${speechBlock}
 ${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}
 ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\n${profileDigest.slice(0, 20000)}` : '[제출 서류 없음] consistencyIssues는 빈 배열로 두세요.'}
@@ -274,7 +283,7 @@ export function summaryPrompt(target: InterviewTarget, insight: CompanyInsight, 
           pace: a.metrics.paceStatus,
         },
     feedback: a.feedback
-      ? { content: a.feedback.contentScore, delivery: a.typed ? null : a.feedback.deliveryScore, fit: a.feedback.fitScore, improvements: a.feedback.improvements.slice(0, 3) }
+      ? { content: a.feedback.contentScore, delivery: a.typed ? null : a.feedback.deliveryScore, fit: a.feedback.fitScore, improvements: a.feedback.improvements.filter((x) => !isCheckItem(x)).slice(0, 3) }
       : null,
   }));
   return `모의면접 세션 전체 결과로 최종 보고서 요약을 작성하세요.
@@ -495,7 +504,7 @@ export function followUpPrompt(args: { target: InterviewTarget; question: Interv
 [질문] ${question.text}
 [질문 의도] ${question.intent}
 ${target.format === 'exec' ? `[임원면접] 답이 회사 사업 숫자나 사실과 이어지는지 몰아붙이세요. 사업 이야기를 한 구절을 집어 "그 수익원이 지금 매출에서 차지하는 비중은 얼마로 보세요?"처럼 숫자나 회사 사실로 답하게 물으세요(probe=result).${question.basis ? ` 이 질문이 기댄 회사 사실: ${question.basis}` : ''}\n` : ''}[지원자 답변] ${transcript.slice(0, 4000) || '(답변이 거의 없음)'}
-${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${target.screenContext ? screenFollowUpNote(target.screenContext) : ''}${target.foreignApplicant ? foreignFollowUpNote() : ''}${target.storyContext ? storyFollowUpNote(target.storyContext) : ''}${publicFollowUpNote(target.company)}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
+${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${target.screenContext ? screenFollowUpNote(target.screenContext) : ''}${target.foreignApplicant ? foreignFollowUpNote() : ''}${target.storyContext ? storyFollowUpNote(target.storyContext) : ''}${target.structureContext ? structureFollowUpNote(target.structureContext) : ''}${publicFollowUpNote(target.company)}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
 만드는 법:
 1. 답변에서 지원자가 한 일, 성과, 역할, 방법을 말한 구절 하나를 고르세요. "개선했다", "주도했다", "조율했다", "줄였다"처럼 크게 말했는데 무엇을 어떻게 했는지, 누가 했는지, 얼마나 달라졌는지가 빠진 말일수록 좋아요.
 2. 그 구절을 답변에서 글자 그대로 quote에 옮기세요. 20자 안팎으로, 고치거나 요약하지 마세요.
