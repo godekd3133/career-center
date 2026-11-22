@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
-import { aptitudeDrillHref, cardHasFigure, inResume, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -10,6 +10,7 @@ import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
 import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
+import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
 import '../numbers.css';
 
 export function MePage() {
@@ -86,6 +87,8 @@ export function CardsPage() {
   usePrefetchOpening();
   const [editing, setEditing] = useState<Experience | null>(null);
   const [making, setMaking] = useState(false);
+  // 개발 직무를 준비하면 카드마다 포트폴리오 README "내가 맡은 부분" 뼈대를 만들 수 있다
+  const dev = j.profile.desiredRoles.some(isDevRole) || j.goals.some((g) => !g.archivedAt && isDevRole(g.role));
   const add = (card: Experience) => {
     j.setProfile({ ...j.profile, experiences: [...j.cards, card], updatedAt: new Date().toISOString() });
     toast('경험 카드가 생겼어요', `"${card.title}"`);
@@ -232,6 +235,7 @@ export function CardsPage() {
                 <TrendingUp size={14} /> 이 숫자 파고들기
               </a>
             )}
+            {dev && <ReadmeSkeletonButton card={c} />}
             {c.traits && c.traits.length > 0 && (
               <div className="chips">
                 {c.traits.map((t) => (

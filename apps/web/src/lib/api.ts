@@ -1,4 +1,5 @@
 import type {
+  StructureQuestions,
   FollowUp,
   FollowUpProbe,
   CharUnit,
@@ -277,6 +278,9 @@ export const api = {
   /** 내 코드로 기술면접: 고른 파일을 보고 "왜 이렇게 짰어요?" 질문 5개 */
   codeQuestions: (args: { provider: ProviderId; repo: string; role: string; company: string; unity: boolean; files: PickedCode[] }, signal?: AbortSignal) =>
     post<CodeQuestions>('/api/code/questions', args, signal, LONG_TIMEOUT_MS),
+  /** 구조를 글로 적고 묻기: 적은 화살표를 집어 "이건 왜 이쪽을 참조해요?" 질문 5개 */
+  structureQuestions: (args: { provider: ProviderId; structure: string; role: string; project: string }, signal?: AbortSignal) =>
+    post<StructureQuestions>('/api/code/structure', args, signal, LONG_TIMEOUT_MS),
   /** 내 이력에서 나올 곤란한 질문 (공백기, 계약 만료, 짧은 근무 등) */
   toughQuestions: (args: { provider: ProviderId; digest: string; company: string; role: string; postingText: string; today: string }, signal?: AbortSignal) =>
     post<ToughQuestions>('/api/tough-questions', args, signal, LONG_TIMEOUT_MS),

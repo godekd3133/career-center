@@ -1,0 +1,13 @@
+/* 서류 합격 직후 첫 화면: 목표 화면 맨 위 */
+.first-iv { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 16px; padding: 16px; border-radius: 20px; background: var(--primary-soft); border: 2px solid var(--primary); min-width: 0; animation: first-iv-in 0.3s ease both; }
+.first-iv-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.first-iv-head svg { flex: none; }
+.first-iv-dday { font-size: 1.35rem; line-height: 1.3; word-break: keep-all; }
+.first-iv-label { font-weight: 800; }
+.first-iv-past ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; }
+.first-iv-past li { line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }
+.first-iv-past li .small { display: block; }
+.first-iv-go { align-self: stretch; justify-content: center; }
+.first-iv-note { margin: 0; line-height: 1.5; word-break: keep-all; }
+@keyframes first-iv-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .first-iv { animation: none; } }

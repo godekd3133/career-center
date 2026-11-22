@@ -1,6 +1,6 @@
-import { Mic, RotateCcw, Scissors, Square, Timer } from 'lucide-react';
+import { BookOpen, Mic, RotateCcw, Scissors, Square, Timer, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, needsCut, deliveryCounts, digestProfile, fillersCount, markWritingHabits, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
+import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, needsCut, deliveryCounts, digestProfile, fillersCount, markWritingHabits, retractFeedback, splitChecks, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
 import { api } from '../../lib/api.ts';
 import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
@@ -8,6 +8,7 @@ import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
 import '../../answer-diff.css';
 import '../../answerCut.css';
+import '../../evalCheck.css';
 
 export const LEVEL_LABEL = { strong: '잘 보여줬어요', partial: '조금 보였어요', missing: '안 보였어요', conflict: '반대로 들려요' } as const;
 
@@ -107,6 +108,15 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
   const firstTry = attempts[0];
   const fb = a.feedback;
   const [retrying, setRetrying] = useState(false);
+  // 확신 없는 기술 판단은 "확인해 볼 것"으로 따로 모은다. 고칠 것과 섞지 않는다
+  const split = fb ? splitChecks(fb.improvements) : { fixes: [], checks: [] };
+  const disputed = !!a.feedbackDisputed;
+  /** "이 평가 틀렸어요": 평가를 접고, 이 평가에서 나온 약점을 약점 지도에서 거둔다. 되돌리면 다시 넣는다 */
+  const dispute = (on: boolean) => {
+    const next: AnswerRecord = { ...a, feedbackDisputed: on ? new Date().toISOString() : undefined };
+    writeWeakness(on ? retractFeedback(readWeakness(), next) : updateWeaknessMap(readWeakness(), [next]));
+    onUpdate({ ...session, answers: session.answers.map((x) => (x === a ? next : x)) });
+  };
   return (
     <section className="card qreport">
       <div className="q-meta">
@@ -131,7 +141,17 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
         </ul>
       )}
       {a.feedbackError && <div className="alert">이 답변은 평가하지 못했어요. {a.feedbackError}</div>}
-      {fb && (
+      {fb && disputed && (
+        <div className="dispute-note">
+          <p className="small">
+            <strong>틀렸다고 표시했어요.</strong> 이 평가는 접어 두고, 다음 연습 약점에 넣지 않아요.
+          </p>
+          <button className="link-btn small" onClick={() => dispute(false)}>
+            <Undo2 size={14} /> 되돌리기
+          </button>
+        </div>
+      )}
+      {fb && !disputed && (
         <div className="feedback">
           <div className="mini-scores">
             <span>내용 {fb.contentScore}</span>
@@ -140,10 +160,23 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
             <span>적합도 {fb.fitScore}</span>
           </div>
           <p>{fb.summary}</p>
-          {fb.improvements[0] && (
+          {split.fixes[0] && (
             <p className="fb-top">
-              <strong>먼저 고칠 것</strong> {fb.improvements[0]}
+              <strong>먼저 고칠 것</strong> {split.fixes[0]}
             </p>
+          )}
+          {split.checks.length > 0 && (
+            <div className="check-list">
+              <h4>
+                <BookOpen size={15} aria-hidden /> 확인해 볼 것
+              </h4>
+              <p className="muted small">면접관도 확신하지 못한 내용이라 맞다, 틀리다를 매기지 않았어요. 점수도 깎지 않았어요.</p>
+              <ul>
+                {split.checks.map((x) => (
+                  <li key={x}>{x}</li>
+                ))}
+              </ul>
+            </div>
           )}
           <details className="fb-more">
           <summary>이 답변 평가 더 보기</summary>
@@ -211,7 +244,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
             <div>
               <h4>더 채우면 좋은 점</h4>
               <ol>
-                {fb.improvements.map((x) => (
+                {split.fixes.map((x) => (
                   <li key={x}>{x}</li>
                 ))}
               </ol>
@@ -237,6 +270,9 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
             <p className="improved">{fb.improvedAnswer}</p>
           </details>
           </details>
+          <button className="link-btn small dispute-btn" onClick={() => dispute(true)}>
+            이 평가 틀렸어요
+          </button>
         </div>
       )}
       {retrying ? (

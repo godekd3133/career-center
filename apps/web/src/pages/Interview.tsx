@@ -75,7 +75,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [error, setError] = useState('');
   const [typed, setTyped] = useState('');
   // 글로 답하기: 마이크를 쓸 수 없거나 소리 내기 어려운 곳에서
-  const [textMode, setTextModeState] = useState(prefersTyped);
+  // 서류 합격 직후 첫 연습처럼 글로 시작하라고 정해 둔 면접은 글로 답하기부터
+  const [textMode, setTextModeState] = useState(() => (initial.startTyped !== undefined && !initial.answers.length ? initial.startTyped : prefersTyped()));
   // 고른 방법은 다음 면접에도 이어 간다
   const setTextMode = (typed: boolean) => {
     setTextModeState(typed);

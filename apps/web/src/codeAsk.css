@@ -50,3 +50,7 @@
 @media (prefers-reduced-motion: reduce) {
   .code-step, .code-questions > li, .code-hero .coach { animation: none; }
 }
+
+/* 구조를 글로 적고 묻기 */
+.code-mode { margin-bottom: 12px; }
+.structure-text { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; line-height: 1.5; min-height: 150px; resize: vertical; max-width: 100%; }

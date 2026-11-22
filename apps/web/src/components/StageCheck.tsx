@@ -117,7 +117,7 @@ export function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; g
       setStep('review');
     } else {
       answer({ kind: 'interviewResult', result: 'fail' });
-      toast('수고 많았어요', '받은 질문을 남겨 두면 다음 면접이 쉬워져요.', { ms: 6000, action: { label: '복기하기', run: () => go(`goal/${goal.id}`) } });
+      toast('결과를 적어 뒀어요', '받은 질문을 남겨 두면 다음 면접에 쓸 수 있어요.', { ms: 6000, action: { label: '복기하기', run: () => go(`goal/${goal.id}`) } });
     }
   };
   const saveNext = (next: NextInterview | 'final') => {
