@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, Quote, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { decideNextOne, isDailySession, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
+import { decideNextOne, isDailySession, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -297,6 +297,23 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
       {session.drill === 'screens' && (
         <ReportSection tone="bare" title="화면마다 답하지 못한 곳">
           <ScreenGapsCard session={session} />
+        </ReportSection>
+      )}
+
+      {sessionChecks(session).length > 0 && (
+        // 면접관이 확신하지 못해 맞다, 틀리다를 매기지 않은 기술 내용. 외우기 전에 공식 문서로 확인할 목록
+        <ReportSection tone="bare" title="공부할 것">
+          <div className="study-list">
+            <p className="muted small">면접관이 확신하지 못해 맞다, 틀리다를 매기지 않은 내용이에요. 외우기 전에 공식 문서로 확인해 보세요.</p>
+            <ul>
+              {sessionChecks(session).map((c) => (
+                <li key={c.text}>
+                  {c.text}
+                  <span className="muted small">{c.question}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
         </ReportSection>
       )}
 

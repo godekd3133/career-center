@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Car, Mic, Pause, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { countSyllables, digestProfile, decideNextOne, isDrill, screenOfQuestion, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
+import { countSyllables, digestProfile, decideNextOne, isDrill, screenOfQuestion, storyAnswerOf, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -25,6 +25,7 @@ import { canKeepScreenOn, CommandListener, driveAudio, keepScreenOn, onAudioInte
 import { driveQueue, driveQueueStart, nativeAnswersToRecord, queueItem, wantsDriveFollowUp, type NativeDriveAnswer } from '@cc/core';
 import { nativeAnswerToResult, nativeDrive, nativeDriveSupported, onNativeDrive, speechAudio, startNativeDrive, type NativeDriveState } from '../lib/driveNative.ts';
 import { canAskFollowUp, followUpDepth, isEnglish, overlapsUpcoming } from '@cc/core';
+import '../story.css';
 
 type Phase = 'ready' | 'asking' | 'recording' | 'thinking' | 'finishing';
 
@@ -74,7 +75,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [error, setError] = useState('');
   const [typed, setTyped] = useState('');
   // 글로 답하기: 마이크를 쓸 수 없거나 소리 내기 어려운 곳에서
-  const [textMode, setTextModeState] = useState(prefersTyped);
+  // 서류 합격 직후 첫 연습처럼 글로 시작하라고 정해 둔 면접은 글로 답하기부터
+  const [textMode, setTextModeState] = useState(() => (initial.startTyped !== undefined && !initial.answers.length ? initial.startTyped : prefersTyped()));
   // 고른 방법은 다음 면접에도 이어 간다
   const setTextMode = (typed: boolean) => {
     setTextModeState(typed);
@@ -586,7 +588,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     // 전날 30분 연습은 질문 5개로 시간을 맞춰서 붙이지 않고, 운전 중에는 25분에 맞춰 하나만
     const english = isEnglish(s0.target);
     const depth = followUpDepth(record.question.id);
-    if (canAskFollowUp(record.question.id, { english, rehearsal: !!s0.rehearsal, driving: drivingNow() }) && countSyllables(record.transcript) >= 10) {
+    if (canAskFollowUp(record.question.id, { english, rehearsal: !!s0.rehearsal || s0.drill === 'story', driving: drivingNow() }) && countSyllables(record.transcript) >= 10) {
       const ctrl = new AbortController();
       // 운전 중에는 말없이 오래 기다리지 않게 짧게. 기다리는 동안 소리로 알려 주고 "다음 질문"을 듣는다
       const driving = drivingNow();
@@ -906,6 +908,13 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {question.basis && <p className="basis">{question.basis}</p>}
           {/* 내 화면으로 포트폴리오 면접: 이 질문이 짚는 화면 (이 기기에 그림이 있을 때만) */}
           {session.drill === 'screens' && <ScreenPeek sessionId={session.id} screen={screenOfQuestion(question.id)} />}
+          {/* 1분 답 연습: 처음엔 보면서, 다음부터는 접어 두고 */}
+          {session.drill === 'story' && storyAnswerOf(session.target.storyContext) && (
+            <details key={index} className="story-peek" open={index === 0}>
+              <summary>내 1분 답 보기</summary>
+              <p>{storyAnswerOf(session.target.storyContext)}</p>
+            </details>
+          )}
           {pt && isPtPresentation(question) && (phase === 'ready' || phase === 'recording') && <PtNotesPeek pt={pt} sessionId={session.id} />}
           {session.focus && phase !== 'recording' && (
             <div className="focus-pill">

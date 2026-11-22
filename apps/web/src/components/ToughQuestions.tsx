@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { ChevronDown, FileText, Mic, RotateCcw, ShieldQuestion } from 'lucide-react';
-import { GENERIC_INSIGHT, localDay, OFF_LIMITS_TIP, TOUGH_KIND_LABEL, toughDigest, toughKey, toughReady, toughSessionQuestions, type Goal, type InterviewQuestion, type InterviewTarget, type ToughQuestion } from '@cc/core';
+import { ChevronDown, FileText, Hourglass, Mic, RotateCcw, ShieldQuestion } from 'lucide-react';
+import { careerGap, GENERIC_INSIGHT, localDay, OFF_LIMITS_TIP, TOUGH_KIND_LABEL, toughDigest, toughKey, toughReady, toughSessionQuestions, type Goal, type InterviewQuestion, type InterviewTarget, type ToughQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { InlineWaiting } from './Waiting.tsx';
+import { GapAnswerCard } from './GapAnswer.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import '../tough.css';
 
@@ -50,6 +51,22 @@ export function ToughQuestionsCard({ goal, makeTarget }: { goal?: Goal; makeTarg
   // 이력이나 고른 회사가 바뀌었으면 지난 질문은 보여 주지 않는다
   const current = saved && saved.key === key ? saved : null;
   const list = current?.questions ?? [];
+  // 경력 공백이 보이면 공백기 첫 질문 30초 답부터 만들 수 있게 한다 (곤란한 질문에 공백기 질문이 있으면 그 질문으로)
+  const gap = careerGap(j.profile, localDay());
+  const gapQuestion = list.find((q) => q.kind === 'gap');
+  const [gapOpen, setGapOpen] = useState<{ question: string; gapLine: string } | null>(null);
+  const gapCard = gapOpen && (
+    <GapAnswerCard
+      question={gapOpen.question}
+      gapLine={gapOpen.gapLine}
+      goal={goal}
+      company={target?.company ?? ''}
+      role={target?.role ?? j.profile.desiredRoles[0] ?? ''}
+      postingText={target?.postingText ?? ''}
+      makeTarget={makeTarget}
+      onClose={() => setGapOpen(null)}
+    />
+  );
 
   const pick = (id: string) => {
     setPickedId(id);
@@ -128,6 +145,17 @@ export function ToughQuestionsCard({ goal, makeTarget }: { goal?: Goal; makeTarg
               ))}
             </div>
           )}
+          {gapCard}
+          {!gapOpen && gap && !gapQuestion && (
+            <div className="gap-entry">
+              <p className="small">
+                <Hourglass size={14} aria-hidden /> 마지막 일이 끝나고 {gap.label} 지났어요. 공백기 질문은 첫 질문보다 이어지는 질문에서 더 흔들려요. 30초 답부터 같이 만들어 두면 좋아요.
+              </p>
+              <button className="btn btn--sm" onClick={() => setGapOpen({ question: '', gapLine: gap.line })}>
+                공백기 30초 답 만들기
+              </button>
+            </div>
+          )}
           {error && <div className="alert">{error}</div>}
           {busy ? (
             <InlineWaiting text="내 이력을 면접관 눈으로 읽고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
@@ -154,6 +182,11 @@ export function ToughQuestionsCard({ goal, makeTarget }: { goal?: Goal; makeTarg
                     <button className="link-btn small tough-one" onClick={() => practice([q])}>
                       <Mic size={13} /> 이것만 연습하기
                     </button>
+                    {q.kind === 'gap' && (
+                      <button className="link-btn small tough-one" onClick={() => setGapOpen({ question: q.text, gapLine: q.fromRecord })}>
+                        <Hourglass size={13} /> 30초 답과 이어지는 질문 같이 만들기
+                      </button>
+                    )}
                   </li>
                 ))}
               </ol>

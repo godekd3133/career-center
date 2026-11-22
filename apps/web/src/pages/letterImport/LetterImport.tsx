@@ -9,6 +9,7 @@ import { toast } from '../../lib/celebrate.ts';
 import { go } from '../../lib/router.ts';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
+import { AiPrivacyNote } from '../../components/AiPrivacyNote.tsx';
 import '../goal/formRewrite.css';
 import './letterImport.css';
 
@@ -240,6 +241,7 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
             {fileLines.length > 0 && <FileSummary lines={fileLines} />}
             {fileNote && <p className="small muted">{fileNote}</p>}
             <p className="small muted">파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 경험을 찾을 때만 글을 AI에 보내요.</p>
+            <AiPrivacyNote />
           </section>
           {error && <div className="alert">{error}</div>}
           {busy ? (

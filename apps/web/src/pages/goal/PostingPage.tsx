@@ -1,8 +1,9 @@
 import { ArrowLeft, ExternalLink, MapPin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { dday, withJosa, type Goal } from '@cc/core';
+import { dday, vagueConditions, withJosa, type Goal } from '@cc/core';
 import { CompanyMark, ddayTone } from '../../components/Jobs.tsx';
 import { PostingImage } from '../../components/PostingImage.tsx';
+import { InquiryCard } from '../../components/InquiryCard.tsx';
 import { postingOriginal } from '../../lib/jobs.ts';
 import './posting.css';
 
@@ -122,6 +123,9 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
   };
   const d = posting ? dday(posting.deadline) : '';
   const tags = [posting?.location, posting?.career].filter(Boolean) as string[];
+  // 근무 조건이 "협의"로 적혀 있으면 문의 문장을 위에, 아니면 원문 아래에 둔다
+  const vague = vagueConditions(text).length > 0;
+  const inquiry = text.trim() ? <InquiryCard key={vague ? 'top' : 'bottom'} goal={goal} postingText={text} /> : null;
 
   return (
     <div className="page narrow posting-page">
@@ -146,6 +150,8 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
           <span className="tag">{posting.source}</span>
         </div>
       )}
+
+      {vague && inquiry}
 
       {sections.length > 1 && (
         <div className="posting-tabs" ref={tabsRef} role="tablist" aria-label="공고 칸">
@@ -195,6 +201,8 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
         </div>
       )}
       {state === 'failed' && !!sections.length && <p className="small muted">채용 사이트에서 새로 읽지 못해서, 저장해 둔 내용을 보여 드려요.</p>}
+
+      {!vague && inquiry}
 
       {posting && (
         <a className="btn btn--ghost posting-out" href={posting.url} target="_blank" rel="noreferrer">

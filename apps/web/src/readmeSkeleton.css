@@ -1,0 +1,9 @@
+/* 경험 카드의 README "내가 맡은 부분" 뼈대 */
+.readme-open { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; }
+.readme-sk { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; padding: 10px; border-radius: 12px; background: var(--surface-2); min-width: 0; animation: readme-in 0.25s ease both; }
+.readme-sk p { margin: 0; line-height: 1.45; word-break: keep-all; }
+.readme-sk-field { display: flex; flex-direction: column; gap: 4px; font-weight: 700; }
+.readme-sk-field input { min-height: 40px; padding: 8px 12px; }
+.readme-sk-md { margin: 0; max-height: 280px; overflow: auto; padding: 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--line); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.82rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+@keyframes readme-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .readme-sk { animation: none; } }

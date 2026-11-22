@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { localDay } from './date.ts';
+import { isCheckItem } from './evalCheck.ts';
 import type { InterviewSession } from './types.ts';
 import { goalSessions, quoteInPosting, type Debrief, type Goal, type Quest } from './journey.ts';
 
@@ -171,7 +172,7 @@ export function retroDigest(goal: Goal, sessions: InterviewSession[], quests: Qu
     out.push(`[모의면접 ${practice.length}번]`);
     for (const s of practice.slice(-6)) {
       const qs = s.answers.map((a) => {
-        const imp = a.feedback?.improvements[0];
+        const imp = a.feedbackDisputed ? undefined : a.feedback?.improvements.find((x) => !isCheckItem(x));
         return `- ${a.question.text}${imp ? ` (보강점: ${imp})` : ''}`;
       });
       out.push(`${localDay(s.createdAt)}${s.summary?.nextOne ? ` 다음에 고칠 점: ${s.summary.nextOne}` : ''}\n${qs.join('\n')}`);

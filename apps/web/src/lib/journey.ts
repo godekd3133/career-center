@@ -15,9 +15,10 @@ export function useJourney() {
   const cards = profile.experiences;
   // 저장 값이 그대로면 같은 객체라서, 바뀐 때만 다시 계산한다
   const { stats, yesterday } = useMemo(() => {
-    const input = { sessions, cards, quests };
+    // 면접을 보고 온 것도 해낸 일로 친다 (면접 날짜가 지난 목표)
+    const input = { sessions, cards, quests, goals };
     return { stats: computeGrowth(input), yesterday: computeGrowth(input, new Date(Date.now() - 24 * 3600_000).toISOString()) };
-  }, [sessions, cards, quests]);
+  }, [sessions, cards, quests, goals]);
   // 한 번 받은 아이템과 가장 높았던 단계는 남겨 둔다. 기록을 모두 지웠으면 처음으로
   const hasRecord = useMemo(() => hasAnyRecord({ profile, quests, sessions, goals }), [profile, quests, sessions, goals]);
   const owned = hasRecord ? avatar?.owned ?? [] : [];

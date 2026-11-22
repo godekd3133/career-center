@@ -1,0 +1,15 @@
+/* 기술 평가: 확인해 볼 것, 이 평가 틀렸어요 */
+.check-list { margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); border: 1px dashed var(--line); min-width: 0; }
+.check-list h4 { display: flex; align-items: center; gap: 6px; margin: 0 0 4px; }
+.check-list p { margin: 0 0 6px; line-height: 1.45; word-break: keep-all; }
+.check-list ul { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.check-list li { line-height: 1.45; overflow-wrap: anywhere; word-break: keep-all; }
+.dispute-btn { display: inline-block; margin-top: 8px; color: var(--muted); }
+.dispute-note { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin: 10px 0; padding: 10px 12px; border-radius: 12px; background: var(--surface-2); animation: dispute-in 0.25s ease both; }
+.dispute-note p { margin: 0; line-height: 1.45; word-break: keep-all; }
+.dispute-note .link-btn { display: inline-flex; align-items: center; gap: 4px; }
+.study-list ul { margin: 6px 0 0; padding-left: 18px; display: flex; flex-direction: column; gap: 8px; }
+.study-list li { line-height: 1.45; overflow-wrap: anywhere; word-break: keep-all; }
+.study-list li .small { display: block; }
+@keyframes dispute-in { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .dispute-note { animation: none; } }

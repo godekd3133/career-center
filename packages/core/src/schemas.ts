@@ -163,6 +163,16 @@ export const AnswerFeedback = z.object({
     concern: z.string().describe('면접관이 걱정하거나 더 확인하고 싶은 점 한 가지. 없으면 빈 문자열'),
   }),
   followUpQuestion: z.string().nullable().describe('실제 면접관이 이어서 물을 꼬리질문. 필요 없으면 null'),
+  cut: z
+    .array(
+      z.object({
+        quote: z.string().describe('답에서 없어도 되는 부분을 글자 그대로 (15~80자)'),
+        why: z.string().describe('왜 빼도 되는지 한 줄'),
+      }),
+    )
+    .optional()
+    .catch(undefined)
+    .describe('권장 시간보다 길게 말한 답에서 잘라도 되는 곳 1~3개. 길지 않았으면 빈 배열'),
 });
 export type AnswerFeedback = z.infer<typeof AnswerFeedback>;
 

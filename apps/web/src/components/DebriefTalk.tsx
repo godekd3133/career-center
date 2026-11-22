@@ -8,6 +8,7 @@ import { useBusy } from '../lib/useBusy.ts';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
 import { InlineWaiting } from './Waiting.tsx';
+import { AiPrivacyNote } from './AiPrivacyNote.tsx';
 import '../debriefTalk.css';
 
 type Draft = { answers: Record<string, string>; free: string };
@@ -119,6 +120,7 @@ export function DebriefTalk({ goal, base, onSave, onCancel }: { goal: Goal; base
         onChange={(v) => setDraft({ ...draft, free: v })}
       />
       <p className="small muted talk-hint">한 번에 2분 안쪽으로, 여러 번 이어서 말해도 돼요. 받아 적은 글은 고칠 수 있어요.</p>
+      <AiPrivacyNote spoken />
       {busy ? (
         <InlineWaiting text="면접관 자리에서 다시 들어 보는 중이에요." onCancel={() => cancel('기다리지 않고 멈췄어요.')} />
       ) : (

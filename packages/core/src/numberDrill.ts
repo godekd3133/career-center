@@ -4,17 +4,19 @@ import { hasFigure, splitSentences } from './resume.ts';
 
 /**
  * 성과 숫자 털기: 이력서나 경험 카드의 숫자 한 줄("담당 채널 매출 전년 대비 12% 성장")이나 숫자 없이 크게 말한 줄("반품률 개선")을 골라,
- * 면접관처럼 "시장 대비는요?", "본인이 한 건요?", "그 숫자 어디서 확인돼요?"를 줄 하나에 2~3번 파고든다.
+ * 면접관처럼 줄 하나에 2~4번 파고든다. "시장 대비는요?"부터 물으면 막히니까, 쉬운 것(어떤 품목, 그해 상황, 본인 파트 몫)부터 물어
+ * 장면을 떠올리게 하고 숫자(시장 대비, 전년 값)는 마지막에 묻는다.
  * - 회사 자료나 엑셀은 받지 않는다. 사용자가 말로 답한 숫자만 쓴다
  * - 답하지 못한 숫자는 "회사에서 확인할 숫자"로 이 기기에만 남겨, 나중에 숫자만 채운다
  * - 여기에는 줄 고르기, 질문 순서, 확인할 숫자 목록, 카드와 이력서에 넣기 같은 순수한 일만 둔다. 질문 자체는 AI가 만든다
  */
 
-/** 무엇을 파고드는지: 이전 값, 시장 대비, 팀 평균 대비, 내 몫, 목표, 어디서 확인되는지, 규모 */
-export const NumberAngle = z.enum(['baseline', 'market', 'team', 'myPart', 'target', 'source', 'scale']);
+/** 무엇을 파고드는지: 그때 장면(숫자 없이), 이전 값, 시장 대비, 팀 평균 대비, 내 몫, 목표, 어디서 확인되는지, 규모 */
+export const NumberAngle = z.enum(['scene', 'baseline', 'market', 'team', 'myPart', 'target', 'source', 'scale']);
 export type NumberAngle = z.infer<typeof NumberAngle>;
 
 export const NUMBER_ANGLE_LABEL: Record<NumberAngle, string> = {
+  scene: '그때 장면',
   baseline: '전과 비교',
   market: '시장과 비교',
   team: '팀 평균과 비교',
@@ -27,7 +29,7 @@ export const NUMBER_ANGLE_LABEL: Record<NumberAngle, string> = {
 /** 다음 꼬리질문 하나 (AI 응답) */
 export const NumberDrillNext = z.object({
   question: z.string().nullable().describe('면접관이 이어서 물을 질문 한 문장. 더 물을 게 없으면 null'),
-  angle: NumberAngle.catch('myPart').describe('baseline 전과 비교, market 시장 대비, team 팀 평균 대비, myPart 내 몫, target 목표와 그 이유, source 어디서 확인되는 숫자, scale 절대 규모'),
+  angle: NumberAngle.catch('myPart').describe('scene 그때 장면(어떤 품목, 그해 상황), baseline 전과 비교, market 시장 대비, team 팀 평균 대비, myPart 내 몫, target 목표와 그 이유, source 어디서 확인되는 숫자, scale 절대 규모'),
   need: z.string().catch('').describe('이 질문으로 받으려는 숫자의 이름, 15자 안팎 (예: "작년 담당 채널 매출", "같은 기간 시장 성장률")'),
 });
 export type NumberDrillNext = z.infer<typeof NumberDrillNext>;
@@ -36,6 +38,7 @@ export type NumberDrillNext = z.infer<typeof NumberDrillNext>;
 export const NumberDrillWrap = z.object({
   sentence: z.string().describe('지원자가 말한 숫자와 사실만으로 다시 쓴 이력서 한 줄. 모르는 숫자는 넣지 않는다'),
   template: z.string().catch('').describe('모른다고 한 숫자 자리를 {숫자 이름}으로 비워 둔 한 줄. 모르는 숫자가 없으면 빈 문자열'),
+  sayUnsure: z.string().catch('').describe('확인 못 한 숫자를 면접에서 거짓말 없이 말하는 법 한두 문장. 범위로 말해도 되는지, 어디서 본 숫자인지 붙이는 말, 빼야 하는지. 확인 못 한 숫자가 없으면 빈 문자열'),
 });
 export type NumberDrillWrap = z.infer<typeof NumberDrillWrap>;
 
@@ -49,9 +52,9 @@ export interface NumberTurn {
   unknown: boolean;
 }
 
-/** 줄 하나에 묻는 꼬리질문 수 */
+/** 줄 하나에 묻는 꼬리질문 수. 장면 질문 하나가 앞에 붙어 많으면 네 번 */
 export const MIN_PROBES = 2;
-export const MAX_PROBES = 3;
+export const MAX_PROBES = 4;
 
 /** 파고들 줄이 어디서 왔는지 */
 export type LineSource = { kind: 'card'; cardId: string; field: 'title' | 'situation' | 'action' | 'result' } | { kind: 'resume' };
@@ -123,10 +126,16 @@ export function cardHasFigure(card: Experience): boolean {
   return figureLines({ experiences: [card], resumeText: '' }).some((l) => l.hasNumber);
 }
 
-/** 줄 종류마다 파고드는 순서. 숫자가 있으면 시장 대비와 내 몫부터, 없으면 규모와 전과 비교부터 */
+/**
+ * 줄 종류마다 파고드는 순서. 쉬운 것부터 묻고 숫자는 마지막에 둔다.
+ * 그때 장면(어떤 품목, 그해 상황) → 내 파트 몫 → 그다음 숫자. 시장 대비처럼 바로 막히는 숫자는 뒤로
+ */
 export function angleOrder(hasNumber: boolean): NumberAngle[] {
-  return hasNumber ? ['market', 'myPart', 'source', 'target', 'team', 'baseline'] : ['scale', 'baseline', 'myPart', 'target', 'source', 'team'];
+  return hasNumber ? ['scene', 'myPart', 'source', 'market', 'baseline', 'target', 'team'] : ['scene', 'myPart', 'scale', 'baseline', 'source', 'target', 'team'];
 }
+
+/** 숫자를 받으려는 각도인지 (장면과 내 몫은 숫자 없이도 답할 수 있다) */
+export const asksNumber = (angle: NumberAngle) => angle !== 'scene' && angle !== 'myPart';
 
 /** 아직 묻지 않은 다음 각도 */
 export function nextAngle(hasNumber: boolean, turns: Pick<NumberTurn, 'angle'>[]): NumberAngle {
@@ -137,6 +146,8 @@ export function nextAngle(hasNumber: boolean, turns: Pick<NumberTurn, 'angle'>[]
 /** AI 질문을 쓸 수 없을 때 묻는 기본 질문 */
 export function fallbackNumberQuestion(angle: NumberAngle): { question: string; need: string } {
   switch (angle) {
+    case 'scene':
+      return { question: '그게 어떤 품목이었고, 그해 상황은 어땠어요?', need: '그때 품목과 상황' };
     case 'baseline':
       return { question: '그 전 해에는 얼마였어요? 대충이라도 괜찮아요.', need: '전년 수치' };
     case 'market':
@@ -165,11 +176,14 @@ export function isUnknownAnswer(answer: string): boolean {
   return UNKNOWN.test(a);
 }
 
-/** 더 물을지. 줄 하나에 MAX_PROBES번까지, 답을 모두 모르면 MIN_PROBES번에서 멈춘다 */
+/** 더 물을지. 줄 하나에 MAX_PROBES번까지, 두 번 내리 모른다고 하면 멈춘다 */
 export function drillDone(turns: NumberTurn[]): boolean {
   if (turns.length >= MAX_PROBES) return true;
-  return turns.length >= MIN_PROBES && turns.every((t) => t.unknown);
+  return turns.length >= MIN_PROBES && turns.slice(-2).every((t) => t.unknown);
 }
+
+/** 확인 못 한 숫자를 면접에서 말하는 법. AI가 이번 답에 맞춰 쓰지 못했을 때 보여 준다 */
+export const UNSURE_NUMBER_TIP = '확인 못 한 숫자는 "약 10억 원대"처럼 범위로 말해도 돼요. 대신 "제 기억으로는", "당시 팀 보고에서 본 숫자로는"처럼 어디서 본 숫자인지 붙이세요. 범위조차 자신 없으면 숫자는 빼고 무엇이 달라졌는지만 말하는 게 나아요.';
 
 // ───────── 회사에서 확인할 숫자 (이 기기에만) ─────────
 
@@ -195,7 +209,8 @@ const checkKey = (line: string, need: string) => `${squash(line)}|${squash(need)
 /** 이번에 답하지 못한 숫자를 목록에 더한다. 같은 줄의 같은 숫자는 한 번만 (template은 새 것으로) */
 export function addNumberChecks(list: NumberCheck[], args: { line: string; turns: NumberTurn[]; template?: string; source?: LineSource; now: string; makeId: () => string }): NumberCheck[] {
   const next = [...list];
-  for (const t of args.turns.filter((x) => x.unknown && x.need.trim())) {
+  // 장면 질문은 숫자가 아니라 확인할 목록에 남기지 않는다
+  for (const t of args.turns.filter((x) => x.unknown && x.need.trim() && x.angle !== 'scene')) {
     const key = checkKey(args.line, t.need);
     const at = next.findIndex((c) => checkKey(c.line, c.need) === key);
     const item: NumberCheck = { id: at >= 0 ? next[at].id : args.makeId(), line: args.line, need: t.need.trim(), question: t.question, value: at >= 0 ? next[at].value : '', template: args.template || undefined, source: args.source, createdAt: at >= 0 ? next[at].createdAt : args.now };

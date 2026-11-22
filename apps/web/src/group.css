@@ -1,0 +1,36 @@
+/* 조별 인성면접 (토론 면접 자리와 다대일 면접관 자리를 함께 쓴다) */
+.group .panel-seats { margin-top: 8px; }
+/* 다대일 자리 CSS(pt.css)의 흐리게 하기는 면접관 자리에만 */
+.group-seats .seat { opacity: 1; transform: none; flex: 0 0 auto; min-width: 0; width: 64px; }
+.group-seats .seat.talking { transform: translateY(-4px); }
+.group-seats .seat-name { font-size: 0.72rem; padding: 2px 8px; border-width: 1px; }
+.group-seats .seat.me .seat-name { border-color: var(--pink, var(--primary)); color: var(--ink); }
+.group-status { display: flex; justify-content: center; flex-wrap: wrap; gap: 6px 14px; padding: 2px 16px 6px; color: var(--muted); font-weight: 700; }
+.group-status span:first-child { color: var(--primary); }
+.group-intro ul { padding-left: 18px; line-height: 1.6; word-break: keep-all; }
+.group-intro p { word-break: keep-all; line-height: 1.5; }
+.dline.group-ask { align-items: center; text-align: center; }
+.dline.group-ask .bubble { background: var(--sun-soft); border-color: var(--sun-soft); font-weight: 700; }
+.group-result { display: flex; flex-direction: column; gap: 10px; word-break: keep-all; animation: pop 0.5s cubic-bezier(0.3, 1.6, 0.5, 1) both; }
+.group-result h2 { margin: 0; }
+.group-result p { margin: 0; line-height: 1.55; }
+.group-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.group-bars li { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 8px; animation: group-in 0.35s ease both; }
+.group-bar-name { font-size: 0.82rem; font-weight: 800; color: var(--muted); white-space: nowrap; }
+.group-bar-track { height: 12px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
+.group-bar-fill { display: block; height: 100%; border-radius: 999px; background: var(--line); transform-origin: left; animation: group-grow 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.group-bars li.me .group-bar-name { color: var(--primary); }
+.group-bars li.me .group-bar-fill { background: var(--primary); }
+.group-bar-num { white-space: nowrap; font-weight: 700; }
+.group-review { display: flex; flex-direction: column; gap: 10px; padding-top: 10px; border-top: 2px dashed var(--line); }
+.group-heard { display: flex; gap: 10px; align-items: flex-start; }
+.group-heard .coach { flex: none; }
+.group-fix { padding: 12px 14px; border-radius: 16px; background: var(--primary-soft); display: flex; flex-direction: column; gap: 4px; }
+.group-fix b { color: var(--primary); font-size: 0.9rem; }
+.group-example { font-weight: 700; }
+@keyframes group-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes group-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .group-bars li, .group-bar-fill, .group-result { animation: none !important; }
+  .group-seats .seat { transition: none !important; }
+}

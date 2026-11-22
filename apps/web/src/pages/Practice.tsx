@@ -10,11 +10,14 @@ import { itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
 import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
+import { SalaryTalkEntry } from '../components/SalaryTalkEntry.tsx';
 import { RoleplayCard } from '../components/RoleplayCard.tsx';
 import { CodeAskEntry } from './CodeAsk.tsx';
 import { ScreenAskEntry } from './ScreenAsk.tsx';
 import { ForeignAskEntry } from './ForeignAsk.tsx';
-import { isDesignRole, isDevRole, isPublicOrg, isSalesRole } from '@cc/core';
+import { StoryDigEntry } from './StoryDig.tsx';
+import { GroupInterviewEntry } from './GroupInterview.tsx';
+import { isDesignRole, isDevRole, isProductionRole, isPublicOrg, isSalesRole } from '@cc/core';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -55,6 +58,8 @@ export function PracticeHub() {
   const design = j.goals.some((g) => !g.archivedAt && isDesignRole(g.role)) || j.profile.desiredRoles.some(isDesignRole);
   // 공기업, 공공기관 목표가 있으면 인적성 목록에 NCS 안내를 한 줄 둔다
   const publicGoal = j.goals.find((g) => !g.archivedAt && isPublicOrg(g.company));
+  // 생산, 설비, 품질, 기능직을 준비하면 1분 답 만들기와 조별 인성면접을 맨 위로 올린다
+  const production = j.goals.some((g) => !g.archivedAt && isProductionRole(g.role)) || j.profile.desiredRoles.some(isProductionRole);
 
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
@@ -75,6 +80,9 @@ export function PracticeHub() {
     <div className="page">
       <h1>면접 연습</h1>
       <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
+
+      {production && <StoryDigEntry highlight />}
+      {production && <GroupInterviewEntry />}
 
       {doneToday ? (
         <div className="daily card daily--done">
@@ -106,6 +114,9 @@ export function PracticeHub() {
       {design && <ScreenAskEntry />}
       <ToughQuestionsCard />
       <NumberDrillEntry />
+      <SalaryTalkEntry />
+      {!production && <StoryDigEntry />}
+      {!production && <GroupInterviewEntry />}
 
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">

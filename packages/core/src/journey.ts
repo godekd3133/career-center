@@ -530,10 +530,11 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
           // 1분에 세 번 넘게 짧게 머뭇거리면
           { key: 'speech:hesitate', kind: 'speech', label: '말하다 자주 머뭇거림', hit: (m.shortPauses ?? 0) / Math.max(m.durationSec / 60, 1 / 6) >= 3 },
         ];
-  const fb = a.feedback;
+  // "이 평가 틀렸어요"를 누른 평가에서 나온 약점은 넣지 않는다 (말하기 지표처럼 앱이 잰 것은 그대로 본다)
+  const fb = a.feedbackDisputed ? undefined : a.feedback;
   // 기술 질문(내 코드 질문 포함)은 경험 이야기가 아니라 상황, 한 일, 결과 순서와 인재상은 보지 않는다
   const story = a.question.category !== 'technical';
-  // 평가를 받지 못한 글 답변도 결과 문장이 있는지는 글에서 바로 본다
+  // 평가를 받지 못한 글 답변도 결과 문장이 있는지는 글에서 바로 본다 (틀렸다고 표시한 평가도 평가가 없는 것으로 본다)
   if (!fb && written && story) obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !written.hasResult });
   if (fb) {
     if (story) {
@@ -552,6 +553,35 @@ const WINDOW = 8;
 
 export function updateWeaknessMap(map: WeaknessMap, answers: AnswerRecord[], at = new Date().toISOString()): WeaknessMap {
   return applyObservations(map, answers.flatMap(observeAnswer), at);
+}
+
+/**
+ * "이 평가 틀렸어요": 그 평가 때문에 약점 지도에 들어간 표시를 거둔다.
+ * 평가가 있을 때와 없을 때의 관측을 견주어, 평가 때문에 생긴 문제 표시만 가장 최근 것부터 하나씩 지운다
+ */
+export function retractFeedback(map: WeaknessMap, a: AnswerRecord): WeaknessMap {
+  if (!a.feedback) return map;
+  const withFb = observeAnswer({ ...a, feedbackDisputed: undefined });
+  const without = observeAnswer({ ...a, feedbackDisputed: a.feedbackDisputed ?? 'x' });
+  const fromFb = withFb.filter((o) => o.hit && !without.some((w) => w.key === o.key && w.hit));
+  if (!fromFb.length) return map;
+  const next: WeaknessMap = { ...map };
+  for (const o of fromFb) {
+    const prev = next[o.key];
+    if (!prev) continue;
+    const i = prev.history.map((h) => h.hit).lastIndexOf(true);
+    if (i < 0) continue;
+    const history = prev.history.filter((_, k) => k !== i);
+    const recentHits = history.filter((h) => h.hit).length;
+    next[o.key] = {
+      ...prev,
+      history,
+      hits: Math.max(0, prev.hits - 1),
+      seen: Math.max(0, prev.seen - 1),
+      severity: history.length ? Math.round((recentHits / history.length) * 100) : 0,
+    };
+  }
+  return next;
 }
 
 /** 편한 말속도: 1분에 280~340음절 */
@@ -662,6 +692,38 @@ export interface GrowthInput {
   sessions: InterviewSession[];
   cards: Experience[];
   quests: Quest[];
+  /** 실제로 면접을 보고 온 것도 해낸 일로 친다 (면접 날짜가 지난 목표와 복기) */
+  goals?: Pick<Goal, 'id' | 'interviewDate' | 'interviewTime' | 'debriefs'>[];
+}
+
+/** 면접 한 번을 보고 오면 실행력에 더하는 값. 붙고 떨어지고와 상관없이 보고 온 것만으로 */
+export const INTERVIEW_TAKEN_XP = 8;
+/** 실행력에 넣는 면접 수 상한. 면접 수만으로 햄스터가 다 크지 않게 */
+const INTERVIEW_TAKEN_MAX = 4;
+
+/**
+ * 면접이 끝났을 시각이 지났는지. 시작 시각을 알면 1시간 뒤, 모르면 그날 오후 3시부터 본 것으로 친다.
+ * 날짜가 지났으면 본 것이다
+ */
+export function interviewOver(date: string | undefined, time: string | undefined, now = new Date()): boolean {
+  if (!date) return false;
+  const today = localDay(now);
+  if (date < today) return true;
+  if (date > today) return false;
+  const hm = time?.match(/^(\d{1,2}):(\d{2})$/);
+  const [y, m, d] = date.split('-').map(Number);
+  const over = hm ? new Date(y, m - 1, d, Number(hm[1]) + 1, Number(hm[2])) : new Date(y, m - 1, d, 15, 0);
+  return now >= over;
+}
+
+/** 보고 온 면접 수. 목표의 면접 날짜와 복기 날짜를 목표마다 날짜 하나로 센다 (서류와 인적성 복기는 빼고) */
+export function interviewsTaken(goals: NonNullable<GrowthInput['goals']>, now = new Date()): number {
+  const days = new Set<string>();
+  for (const g of goals) {
+    if (interviewOver(g.interviewDate, g.interviewTime, now)) days.add(`${g.id}:${g.interviewDate}`);
+    for (const d of g.debriefs ?? []) if (d.round !== '서류' && d.round !== '인적성' && d.date && d.date <= localDay(now)) days.add(`${g.id}:${d.date}`);
+  }
+  return days.size;
 }
 
 function firstAttempts(s: InterviewSession): AnswerRecord[] {
@@ -788,7 +850,9 @@ export function computeGrowth(input: GrowthInput, asOf?: string): GrowthStats {
       perDay.set(day, n);
       return n <= EXECUTION_PER_DAY;
     });
-  const execution = Math.min(100, done.reduce((s, q) => s + (q.tier === 'required' ? 20 : 12) + (q.cardId ? 5 : 0), 0));
+  // 면접을 보고 온 것도 해낸 일이다. 붙든 떨어지든 조금 자란다
+  const taken = Math.min(INTERVIEW_TAKEN_MAX, interviewsTaken(input.goals ?? [], asOf ? new Date(asOf) : new Date()));
+  const execution = Math.min(100, done.reduce((s, q) => s + (q.tier === 'required' ? 20 : 12) + (q.cardId ? 5 : 0), 0) + taken * INTERVIEW_TAKEN_XP);
   return { speaking, fit, experience, execution };
 }
 
@@ -836,6 +900,19 @@ export interface TodayTask {
   say?: string;
   /** 오늘 몫을 이미 끝낸 할 일 (오늘의 3분 면접) */
   done?: boolean;
+  /** 면접 본 날의 조용한 할 일. 이게 있으면 다른 할 일과 응원 말을 더하지 않는다 */
+  quiet?: boolean;
+}
+
+/**
+ * 면접을 보고 온 날의 할 일 하나: 받은 질문 적어 두기(말로 털어놓아도 됨). 위로나 응원 말은 하지 않는다.
+ * 오늘 본 면접이 끝났을 시각이 지났고 아직 복기가 없을 때만
+ */
+export function interviewDayTask(goals: Goal[], now = new Date()): TodayTask | null {
+  const today = localDay(now);
+  const g = activeGoals(goals).find((x) => x.interviewDate === today && interviewOver(x.interviewDate, x.interviewTime, now) && !(x.debriefs ?? []).some((d) => d.date >= today));
+  if (!g) return null;
+  return { kind: 'debrief', title: '받은 질문 적어 두기', detail: `${g.company} 면접에서 받은 질문만 적어 두면 돼요. 말로 털어놓아도 돼요.`, href: debriefHref(g.id), say: '오늘은 받은 질문만 적어 두면 돼요.', quiet: true };
 }
 
 /** 보관하지 않은 목표만. 보관한 목표는 오늘 할 일에서 뺀다 */
@@ -847,6 +924,9 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   const { cards, quests, sessions, weakness } = args;
   const goals = activeGoals(args.goals);
   const now = args.today ?? new Date();
+  // 면접 보고 온 날에는 받은 질문 적어 두기 하나만 조용히 둔다
+  const quiet = interviewDayTask(goals, now);
+  if (quiet) return [quiet];
   const tasks: TodayTask[] = [];
   const discovery: TodayTask = { kind: 'discovery', title: '대화로 경험 찾기', detail: '대화하듯 답하면 면접에서 꺼낼 경험 카드가 만들어져요.', href: '#/me/discover' };
   const goal: TodayTask = args.hasJobInterest
@@ -1507,7 +1587,7 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
 
   let type: MockPlan['type'] = 'mixed';
   if (/인성\s?면접/.test(text) && !/(기술|직무)\s?면접/.test(text)) type = 'personality';
-  else if (/(기술|직무)\s?면접/.test(text) && !/인성\s?면접/.test(text)) type = 'technical';
+  else if (goal.interviewFormat === '기술 면접' || (/(기술|직무)\s?면접/.test(text) && !/인성\s?면접/.test(text))) type = 'technical';
   else if (done.length > 0 && TECH_ROLE.test(goal.role) && !done.some((s) => s.target.interviewType === 'technical')) type = 'technical';
 
   const count = soon ? 7 : done.length === 0 ? 3 : 5;

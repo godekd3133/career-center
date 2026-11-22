@@ -25,12 +25,15 @@
 .numbers-answer { display: flex; flex-direction: column; gap: 10px; animation: numbers-in 0.3s ease both; }
 .numbers-answer textarea { width: 100%; resize: vertical; }
 .numbers-answer .alert { margin: 0; }
-.numbers-rec { color: var(--red); }
+.numbers-rec, .spoken-rec { color: var(--red); }
 .numbers-wrap { display: flex; flex-direction: column; gap: 8px; animation: numbers-pop 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) both; word-break: keep-all; }
 .numbers-wrap-head { display: flex; align-items: center; gap: 10px; }
 .numbers-sentence { margin: 0; padding: 12px 14px; border-radius: 16px; background: var(--primary-soft); font-weight: 700; line-height: 1.5; }
 .numbers-wrap p { margin: 0; }
 .numbers-wrap .ok, .numbers-check .ok { display: inline-flex; align-items: center; gap: 4px; }
+.numbers-unsure { margin-top: 6px; padding: 10px 12px; border-radius: 12px; background: var(--sun-soft); word-break: keep-all; }
+.numbers-unsure b { display: inline-flex; align-items: center; gap: 4px; }
+.numbers-unsure p { margin: 4px 0 0; }
 .numbers-todo { margin-top: 6px; padding-top: 10px; border-top: 2px dashed var(--line); }
 .numbers-todo b { display: inline-flex; align-items: center; gap: 4px; }
 .numbers-todo ul { margin: 4px 0 6px; padding-left: 20px; }

@@ -1,4 +1,5 @@
 import type {
+  StructureQuestions,
   FollowUp,
   FollowUpProbe,
   CharUnit,
@@ -30,12 +31,14 @@ import type {
   DocReviewLetter,
 } from '@cc/core';
 import type { PtTopic } from '@cc/core';
-import type { ToughQuestions } from '@cc/core';
+import type { GapAnswer, ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
 import type { CompanyFit, CompanyFitArgs } from '@cc/core';
+import type { GroupLine, GroupQuestion, GroupReview, GroupStyle, StoryDraft, StoryGoal, StoryNext, StoryTurn } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
+import type { SalaryAsker, SalaryInterviewerLine, SalaryLine, SalaryReview, SalaryScene } from '@cc/core';
 import type { RoleplayContext, RoleplayLine, RoleplayReview, RoleplaySetup, RoleplayTurn } from '@cc/core';
 import { ensurePass, PLAN_EVENT, storedPass, TIRED_EVENT } from './plan.ts';
 import type { CompanyReport } from './company.ts';
@@ -43,6 +46,18 @@ import type { CompanyReport } from './company.ts';
 
 /** AI를 고르기 전에 AI 기능을 쓰려 할 때 보여 줄 말 */
 export const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
+
+/** 연봉 이야기 연습 요청. current와 offer는 사용자가 쓴 그대로 */
+export interface SalaryTalkArgs {
+  provider: ProviderId;
+  company: string;
+  role: string;
+  asker: SalaryAsker;
+  scene: SalaryScene;
+  current: string;
+  offer: string;
+  history: SalaryLine[];
+}
 
 /** 성과 숫자 털기 요청 */
 export type NumberDrillArgs = { provider: ProviderId; line: string; context: string; company: string; role: string; turns: NumberTurn[] };
@@ -237,6 +252,10 @@ export const api = {
   ptQna: (args: { provider: ProviderId; target: InterviewTarget; topic: PtTopic; transcript: string; count?: number }, signal?: AbortSignal) => post<{ questions: string[] }>('/api/pt/qna', args, signal),
   summary: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, answers: AnswerRecord[], tone?: 'cheer' | 'plain' | 'direct', signal?: AbortSignal) =>
     post<SessionSummary>('/api/summary', { provider, target, insight, answers, tone }, signal, LONG_TIMEOUT_MS),
+  /** 연봉 이야기 연습: 면접관(대표나 인사 담당자)의 다음 말 */
+  salaryTurn: (args: SalaryTalkArgs, signal?: AbortSignal) => post<SalaryInterviewerLine>('/api/salary/turn', args, signal),
+  /** 연봉 이야기 연습: 내 말을 인용한 고칠 점 하나 */
+  salaryReview: (args: SalaryTalkArgs, signal?: AbortSignal) => post<SalaryReview>('/api/salary/review', args, signal, LONG_TIMEOUT_MS),
   /** 성과 숫자 털기: 이력서 한 줄을 파고드는 다음 질문 */
   numberNext: (args: NumberDrillArgs, signal?: AbortSignal) => post<NumberDrillNext>('/api/number-drill/next', args, signal),
   /** 성과 숫자 털기: 답을 모아 다시 쓴 한 줄 (사용자가 말한 숫자만) */
@@ -244,15 +263,31 @@ export const api = {
   /** 내 화면으로 포트폴리오 면접: 올린 화면을 보고 디자인 결정을 묻는 질문 5개와 화면 설명 */
   screenQuestions: (args: { provider: ProviderId; role: string; company: string; project: string; images: string[]; captions: string[] }, signal?: AbortSignal) =>
     post<ScreenQuestions>('/api/screens/questions', args, signal, LONG_TIMEOUT_MS),
+  /** 경험을 질문으로 끌어내기: 다음 짧은 질문 하나 (더 물을 게 없으면 null) */
+  storyNext: (args: { provider: ProviderId; goal: StoryGoal; role: string; turns: StoryTurn[] }, signal?: AbortSignal) => post<StoryNext>('/api/story/next', args, signal),
+  /** 경험을 질문으로 끌어내기: 말한 사실만으로 만든 1분 답과 경험 카드 칸 */
+  storyDraft: (args: { provider: ProviderId; goal: StoryGoal; role: string; turns: StoryTurn[] }, signal?: AbortSignal) => post<StoryDraft>('/api/story/draft', args, signal),
+  /** 조별 인성면접: 질문과 AI 지원자 넷의 답 (마지막 손 드는 질문 포함) */
+  groupSetup: (args: { provider: ProviderId; role: string; company: string }, signal?: AbortSignal) =>
+    post<{ questions: GroupQuestion[]; members: { name: string; style: GroupStyle; intro: string; answers: string[]; closing: string }[] }>('/api/group/setup', args, signal, LONG_TIMEOUT_MS),
+  /** 조별 인성면접: 끝난 뒤 내 답을 다른 지원자 답 사이에서 돌아보기 */
+  groupReview: (args: { provider: ProviderId; role: string; questions: { text: string }[]; lines: GroupLine[]; compare: string }, signal?: AbortSignal) => post<GroupReview>('/api/group/review', args, signal),
   /** 면접 본 날 말로 털어놓은 질문과 답을 면접관 자리에서 다시 듣고 정리 */
   debriefReview: (args: { provider: ProviderId; company: string; role: string; round: string; format: string; postingText: string; traits: string[]; told: string }, signal?: AbortSignal) =>
     post<DebriefReview>('/api/debrief/review', args, signal, LONG_TIMEOUT_MS),
   /** 내 코드로 기술면접: 고른 파일을 보고 "왜 이렇게 짰어요?" 질문 5개 */
   codeQuestions: (args: { provider: ProviderId; repo: string; role: string; company: string; unity: boolean; files: PickedCode[] }, signal?: AbortSignal) =>
     post<CodeQuestions>('/api/code/questions', args, signal, LONG_TIMEOUT_MS),
+  /** 구조를 글로 적고 묻기: 적은 화살표를 집어 "이건 왜 이쪽을 참조해요?" 질문 5개 */
+  structureQuestions: (args: { provider: ProviderId; structure: string; role: string; project: string }, signal?: AbortSignal) =>
+    post<StructureQuestions>('/api/code/structure', args, signal, LONG_TIMEOUT_MS),
   /** 내 이력에서 나올 곤란한 질문 (공백기, 계약 만료, 짧은 근무 등) */
   toughQuestions: (args: { provider: ProviderId; digest: string; company: string; role: string; postingText: string; today: string }, signal?: AbortSignal) =>
     post<ToughQuestions>('/api/tough-questions', args, signal, LONG_TIMEOUT_MS),
+  gapAnswer: (
+    args: { provider: ProviderId; digest: string; gapLine: string; question: string; did: string; prepared: string; ready: string; company: string; role: string; postingText: string },
+    signal?: AbortSignal,
+  ) => post<GapAnswer>('/api/gap-answer', args, signal, LONG_TIMEOUT_MS),
   /** 지원 돌아보기: 앱 기록을 보고 햄스터가 물을 질문을 고른다 */
   retroQuestions: (args: { provider: ProviderId; outcome: RetroOutcome; digest: string }, signal?: AbortSignal) => post<RetroQuestions>('/api/retro/questions', args, signal),
   /** 지원 돌아보기 리포트. real은 실제 전형에서 있었던 말(복기 질문, 메모) */

@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, Compass, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, type Goal } from '@cc/core';
+import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, vagueConditions, type Goal } from '@cc/core';
 import { DueTime } from '../components/Jobs.tsx';
 import { clearReturnGoal, readReturnGoal, setGoalArchived } from '../lib/store.ts';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
@@ -9,6 +9,7 @@ import { DemoNote } from '../components/DemoNote.tsx';
 import { autoPrep, targetOf } from '../lib/goalPrep.ts';
 import { GoalSchedule, NotifyNudge } from '../components/GoalSchedule.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
+import { FirstInterviewCard } from '../components/FirstInterview.tsx';
 import { GoalMenu } from './goal/GoalMenu.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
 import { TailorPage } from './goal/Tailor.tsx';
@@ -109,6 +110,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
         {dday !== null && dday >= 0 && <span className={`dday ${dday <= 3 ? 'urgent' : ''}`}>{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
         <GoalMenu goal={goal} />
       </div>
+      {/* 막 만든 목표나 서류 합격(면접 날짜가 생김) 직후에는 면접까지 며칠과 기출, 첫 질문 버튼을 맨 위에 */}
+      <FirstInterviewCard goal={goal} />
       {!goal.archivedAt && (
         <a className={`btn ${dday !== null && dday >= 0 && dday <= 1 ? 'btn--primary btn--lg' : ''} rehearsal-btn`} href={`#/goal/${goal.id}/rehearsal`}>
           <Mic size={18} /> 이 회사 면접 연습
@@ -128,6 +131,11 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
           {goal.posting.source} 공고{goal.posting.deadline ? `, ${goal.posting.deadline.slice(0, 10)}${earlyDeadline(dueTime) ? ` ${koreanTime(dueTime)}` : ''} 마감` : ''}.{' '}
           <a href={`#/goal/${goal.id}/posting`}>원문 보기</a>
           {goal.application?.status === 'applied' && <span className="applied-tag">지원했어요</span>}
+        </p>
+      )}
+      {vagueConditions(goal.postingText).length > 0 && (
+        <p className="small muted goal-posting">
+          공고에 근무 조건이 협의로 적혀 있어요. <a href={`#/goal/${goal.id}/posting`}>전화 말고 글로 묻기</a>
         </p>
       )}
       {deadline && (

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, Code2, FileCode2, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Code2, FileCode2, GitBranch, RotateCcw } from 'lucide-react';
 import {
   CODE_KIND_LABEL,
   CODE_PICK_MAX,
@@ -11,7 +11,14 @@ import {
   isUnityRepo,
   markMine,
   parseRepoUrl,
+  parseStructure,
   settingFileCount,
+  STRUCTURE_INSIGHT,
+  STRUCTURE_KIND_LABEL,
+  structureContext,
+  structureNames,
+  structureSessionQuestions,
+  type StructureQuestion,
   suggestFiles,
   trimCode,
   type CodeFile,
@@ -93,6 +100,8 @@ export function CodeAskPage() {
   const [busyText, setBusyText] = useState('');
   const role = j.profile.desiredRoles.find(isDevRole) ?? j.goals.find((g) => !g.archivedAt && isDevRole(g.role))?.role ?? j.profile.desiredRoles[0] ?? '개발';
   const ref = parseRepoUrl(url);
+  // GitHub 파일로 묻기, 또는 구조를 글로 적고 묻기 (화이트보드 대신)
+  const [mode, setMode] = useState<'files' | 'structure'>('files');
 
   const open = () =>
     run(async (signal) => {
@@ -199,6 +208,19 @@ export function CodeAskPage() {
       </div>
 
       {!loaded && (
+        <div className="seg seg--wide code-mode" role="tablist">
+          <button role="tab" aria-selected={mode === 'files'} className={mode === 'files' ? 'on' : ''} onClick={() => setMode('files')}>
+            내 코드 파일로
+          </button>
+          <button role="tab" aria-selected={mode === 'structure'} className={mode === 'structure' ? 'on' : ''} onClick={() => setMode('structure')}>
+            구조를 글로 적고 묻기
+          </button>
+        </div>
+      )}
+
+      {!loaded && mode === 'structure' && <StructurePractice role={role} />}
+
+      {!loaded && mode === 'files' && (
         <section className="card code-step">
           <label className="code-field">
             <span>GitHub 저장소 주소</span>
@@ -326,8 +348,133 @@ export function CodeAskEntry() {
       <Code2 size={22} aria-hidden />
       <span className="task-body">
         <strong>내 코드로 기술면접</strong>
-        <span className="muted small">GitHub 저장소에서 파일을 고르면 면접관이 "이 클래스는 왜 싱글톤이에요? 단점은요?"처럼 내 코드를 보고 물어요.</span>
+        <span className="muted small">GitHub 파일을 고르거나 클래스 구조를 글로 적으면, 면접관이 "이 클래스는 왜 싱글톤이에요? 단점은요?"처럼 물어요.</span>
       </span>
     </a>
+  );
+}
+
+const STRUCTURE_LAST_KEY = 'cc.structureAsk.v1';
+const STRUCTURE_EXAMPLE = 'BattleManager -> EnemySpawner, UIManager\nEnemySpawner -> ObjectPool\nUIManager -> PlayerData // 체력 표시';
+function readStructureDraft(): { project: string; text: string } {
+  try {
+    const v = JSON.parse(localStorage.getItem(STRUCTURE_LAST_KEY) ?? 'null') as { project: string; text: string } | null;
+    return v && typeof v.text === 'string' ? v : { project: '', text: '' };
+  } catch {
+    return { project: '', text: '' };
+  }
+}
+function writeStructureDraft(v: { project: string; text: string }) {
+  try {
+    localStorage.setItem(STRUCTURE_LAST_KEY, JSON.stringify(v));
+  } catch {
+    /* 이 기기에 못 남겨도 다시 적으면 된다 */
+  }
+}
+
+/**
+ * 구조를 글로 적고 묻기: 클래스와 누가 누구를 부르는지 몇 줄 적으면 면접관이 화살표 하나를 집어 "이건 왜 이쪽을 참조해요?"를 묻는다.
+ * 막히는 건 그림이 아니라 화살표를 왜 그렇게 그었는지 말하는 것이라, 그리기 도구 없이 글로만 받는다 (core structureAsk.ts)
+ */
+function StructurePractice({ role }: { role: string }) {
+  const [settings] = useSettings();
+  const draft = useMemo(readStructureDraft, []);
+  const [project, setProject] = useState(draft.project);
+  const [text, setText] = useState(draft.text);
+  const [questions, setQuestions] = useState<StructureQuestion[] | null>(null);
+  const { busy, error, run, cancel } = useBusy();
+  const edges = useMemo(() => parseStructure(text), [text]);
+  const names = structureNames(edges);
+  const arrows = edges.reduce((n, e) => n + e.to.length, 0);
+
+  const make = () =>
+    run(async (signal) => {
+      if (!edges.length) return;
+      writeStructureDraft({ project, text });
+      const out = await api.structureQuestions({ provider: settings.provider, structure: text, role, project: project.trim() }, signal);
+      if (signal.aborted) return;
+      setQuestions(out.questions);
+    });
+
+  const start = () => {
+    if (!questions?.length) return;
+    const qs = structureSessionQuestions(questions);
+    const id = uid();
+    saveSession({
+      id,
+      createdAt: new Date().toISOString(),
+      provider: settings.provider,
+      target: {
+        company: project.trim() ? `${project.trim()} 구조` : '내 프로젝트 구조',
+        role,
+        jobPostingText: '',
+        extraNotes: '',
+        interviewType: 'technical',
+        questionCount: qs.length,
+        interviewerStyle: 'deep',
+        structureContext: structureContext(edges, project),
+      },
+      insight: STRUCTURE_INSIGHT,
+      questions: qs,
+      answers: [],
+      status: 'in-progress',
+      kind: 'drill',
+      drill: 'structure',
+    });
+    go(`interview/${id}`);
+  };
+
+  if (questions)
+    return (
+      <section className="code-step">
+        {questions.length === 0 ? (
+          <div className="card">
+            <p className="small">적은 화살표에서 물을 곳을 고르지 못했어요. 클래스를 몇 개 더 적거나, 서로 부르는 곳을 적어 주세요.</p>
+          </div>
+        ) : (
+          <>
+            <h2>면접관이 물을 질문</h2>
+            <ol className="code-questions">
+              {questions.map((q, i) => (
+                <li key={i} className="card">
+                  <span className="code-kind">{STRUCTURE_KIND_LABEL[q.kind]}</span>
+                  <strong>{q.question}</strong>
+                  <span className="code-where small muted">
+                    <GitBranch size={14} aria-hidden /> <code>{q.from} -&gt; {q.to}</code>
+                  </span>
+                </li>
+              ))}
+            </ol>
+            <p className="small muted code-note">답하면 면접관이 내 말을 집어 "반대로 했다면요?"처럼 한 번 더 물어요.</p>
+            <button className="btn btn--primary btn--lg code-start" onClick={start}>
+              면접 시작하기
+            </button>
+          </>
+        )}
+        <button className="btn btn--ghost btn--sm" onClick={() => setQuestions(null)}>
+          <RotateCcw size={14} /> 구조 고쳐서 다시 만들기
+        </button>
+      </section>
+    );
+
+  return (
+    <section className="card code-step">
+      <p className="small">면접에서 막히는 건 그림보다 "화살표를 왜 그렇게 그었는지" 말하는 거예요. 클래스와 누가 누구를 부르는지를 한 줄에 하나씩 적어 주세요.</p>
+      <label className="code-field">
+        <span>프로젝트 이름</span>
+        <input value={project} maxLength={100} placeholder="졸업 작품 이름 (안 적어도 돼요)" onChange={(e) => setProject(e.target.value)} />
+      </label>
+      <label className="code-field">
+        <span>구조</span>
+        <textarea className="structure-text" rows={7} value={text} spellCheck={false} autoCapitalize="off" autoCorrect="off" placeholder={STRUCTURE_EXAMPLE} onChange={(e) => setText(e.target.value)} />
+        <small className="muted">"부르는 클래스 -&gt; 불리는 클래스" 모양이에요. 여러 개는 쉼표로, 메모는 // 뒤에 적어요.</small>
+      </label>
+      {text.trim() && <p className={`small ${edges.length ? 'muted' : 'code-warn'}`}>{edges.length ? `클래스 ${names.length}개, 화살표 ${arrows}개를 읽었어요.` : '화살표(->)가 있는 줄을 찾지 못했어요. 예: BattleManager -> UIManager'}</p>}
+      <button className="btn btn--primary" disabled={!edges.length || busy} onClick={() => void make()}>
+        질문 만들기
+      </button>
+      {busy && <InlineWaiting text="적은 구조를 읽고 면접관 질문을 고르는 중이에요." onCancel={() => cancel('기다리지 않고 멈췄어요.')} />}
+      {error && !busy && <div className="alert">{error}</div>}
+    </section>
   );
 }

@@ -1,0 +1,9 @@
+/* 쓴 글이 어디로 가는지 한 줄 */
+.ai-privacy { margin: 8px 0; color: var(--muted); line-height: 1.5; word-break: keep-all; overflow-wrap: anywhere; }
+.ai-privacy summary { display: flex; align-items: flex-start; gap: 6px; cursor: pointer; list-style: none; color: var(--muted); font-weight: 400; font-size: inherit; padding: 0; background: none; }
+.ai-privacy summary::-webkit-details-marker { display: none; }
+.ai-privacy summary svg { flex: none; margin-top: 3px; color: var(--primary); }
+.ai-privacy summary span { text-decoration: underline dotted var(--line); text-underline-offset: 3px; }
+.ai-privacy[open] summary span { text-decoration: none; }
+.ai-privacy p { margin: 8px 0 0 19px; }
+.ai-privacy a { display: inline-block; margin: 8px 0 0 19px; }
