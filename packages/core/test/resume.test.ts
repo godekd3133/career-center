@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildResume, defaultResumeInfo, emptyProfile, RESUME_TEMPLATES, resumePlainText, resumeSectionOrder, toggleResume, type Profile } from '../src/index.ts';
+import { buildResume, defaultResumeInfo, emptyProfile, RESUME_TEMPLATES, resumePlainText, resumeSectionOrder, standardResumeParts, toggleResume, type Profile } from '../src/index.ts';
 
 const profile = (): Profile => ({
   ...emptyProfile(),
@@ -67,4 +67,16 @@ test('섹션 순서와 끄기를 따르고, 예전 저장값에 빠진 섹션은
   const info = { ...defaultResumeInfo(p), sections: [{ key: 'skills' as const, on: true, wide: false }, { key: 'intro' as const, on: false, wide: true }] };
   assert.deepEqual(resumeSectionOrder(info).map((s) => s.key), ['skills', 'intro', 'experience', 'education', 'certs', 'strengths']);
   assert.deepEqual(buildResume(p, info).sections.map((s) => s.key), ['skills', 'experience', 'certs', 'strengths']);
+});
+
+test('표준 이력서 칸: 학력까지 채워야 다 채운 것이다', () => {
+  const p = profile();
+  p.careerStage = 'new-grad';
+  const before = standardResumeParts(p);
+  assert.deepEqual(before.missing, ['education']);
+  assert.equal(before.percent, 80);
+  const after = standardResumeParts({ ...p, resumeInfo: { ...defaultResumeInfo(p), education: [{ id: 'ed1', school: '한빛대학교', major: '통계학', period: '', note: '' }] } });
+  assert.deepEqual(after.missing, []);
+  assert.equal(after.percent, 100);
+  assert.equal(standardResumeParts(emptyProfile()).percent, 0);
 });
