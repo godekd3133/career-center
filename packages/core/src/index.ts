@@ -3,6 +3,7 @@ export * from './types.ts';
 export * from './date.ts';
 export * from './speech.ts';
 export * from './prosody.ts';
+export * from './voiceData.ts';
 export * from './language.ts';
 export * from './review.ts';
 export * from './answer-diff.ts';

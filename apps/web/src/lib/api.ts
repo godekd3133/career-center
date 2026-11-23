@@ -102,6 +102,12 @@ function timeoutMessage(ms: number): string {
 }
 
 /**
+ * 목소리 데이터(SpeechMetrics.voice)는 기기에만 둔다. 답 평가나 면접 정리처럼 말하기 지표를 함께 싣는 요청이 어디서 오든, 서버로 보내기 전에 뺀다.
+ * 읽어 주기 요청의 voice(면접관 목소리 번호)는 숫자라 그대로 간다
+ */
+const withoutVoiceData = (key: string, value: unknown) => (key === 'voice' && !!value && typeof value === 'object' && 'contour' in value ? undefined : value);
+
+/**
  * JSON을 보내고 받는다.
  * signal로 취소하면 AbortError를 그대로 던지고, 제한 시간이 지나면 한국어 안내로 바꿔 던진다.
  */
@@ -125,7 +131,7 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
     // 커리어센터 AI는 구독하지 않아도 무료 몫이 있으니, 이용권이 없으면 먼저 받는다
     const pass = ours ? await ensurePass().catch(() => null) : provider === 'chatgpt-subscription' ? storedPass() : null;
     const headers: Record<string, string> = { 'content-type': 'application/json', ...(pass ? { 'x-cc-pass': pass } : {}) };
-    const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
+    const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body, withoutVoiceData), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
     if (ours) window.dispatchEvent(new Event(PLAN_EVENT));
     // 본문을 읽다 끊기면 json()이 빈 값으로 끝나므로 여기서 다시 확인한다

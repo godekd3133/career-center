@@ -2,8 +2,8 @@ import { readTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { deleteEverything, joinSync, STALL_AFTER, startSync, stopSync, syncNow, syncState } from '../lib/sync.ts';
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronRight, Zap } from 'lucide-react';
-import { exportAll, importAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
-import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_DEFAULT, type AnswerKind } from '@cc/core';
+import { exportAll, importAll, readSessions, useGoals, useProfile, useSettings } from '../lib/store.ts';
+import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_DEFAULT, voiceCsv, voiceRows, type AnswerKind } from '@cc/core';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
 import { useEffect, useRef, useState } from 'react';
 import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
@@ -73,6 +73,13 @@ export function SettingsPage() {
       for (const [k, v] of answers) lines.push(`### ${ANSWER_KIND[k as AnswerKind].label}`, v!.text, '');
     }
     downloadText(`내-경험-카드-${localDay()}.md`, lines.join('\n'), 'text/markdown');
+  };
+  // 말로 답한 답마다 잰 목소리 높낮이, 크기, 쉼을 표(CSV)로 받는다. 엑셀이나 분석 도구에서 여러 답을 견줄 때 쓴다
+  const exportVoice = () => {
+    const rows = voiceRows(readSessions());
+    if (!rows.length) return toast('아직 목소리 데이터가 없어요', '모의면접에서 말로 답하면 쌓여요');
+    downloadText(`목소리-데이터-${localDay()}.csv`, voiceCsv(rows), 'text/csv;charset=utf-8');
+    toast('목소리 데이터를 받았어요', `말로 답한 답 ${rows.length}개`);
   };
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled());
@@ -263,6 +270,9 @@ export function SettingsPage() {
         <div className="row">
           <button className="btn" onClick={exportDoc}>
             경험 카드와 답변 문서로 받기
+          </button>
+          <button className="btn btn--ghost" onClick={exportVoice}>
+            목소리 데이터 표로 받기
           </button>
           <button className="btn btn--ghost" onClick={download}>
             전체 백업 파일 받기
