@@ -77,6 +77,9 @@
 .rs-capture .rs-cover--page .rs-title { font-size: 2.3rem; }
 .rs-capture .rs-section, .rs-capture .rs-stat, .rs-capture .rs-cover { box-shadow: none; border: 1px solid var(--line); }
 .rs-capture .rs-tone-bare { border: 0; }
+/* 표지 안 알약과 EXP 숫자의 흐린 그림자는 PDF에서 회색, 흰색 네모로 찍혀서 빼고 테두리로 */
+.rs-capture .rs-cover-extra * { box-shadow: none !important; text-shadow: none !important; }
+.rs-capture .rs-cover-extra li { border: 1px solid var(--line); }
 .rs-capture .rs-screen-only, .rs-capture button, .rs-capture .btn, .rs-capture .retry { display: none !important; }
 .rs-capture .rs-print-only { display: revert; }
 /* 스크롤하면 나타나는 카드(lib/motion.ts)는 아직 안 본 것도 보이게 */
@@ -96,6 +99,8 @@
   #rs-print-root .report-sheet { margin: 0; gap: 10px; }
   #rs-print-root .rs-cover, #rs-print-root .rs-section, #rs-print-root .rs-stat { box-shadow: none; border: 1px solid var(--line); }
   #rs-print-root .rs-tone-bare { border: 0; }
+  #rs-print-root .rs-cover-extra * { box-shadow: none !important; text-shadow: none !important; }
+  #rs-print-root .rs-cover-extra li { border: 1px solid var(--line); }
   #rs-print-root .rs-cover--page { break-after: page; min-height: 260mm; flex-direction: column-reverse; justify-content: center; text-align: center; gap: 24px; }
   #rs-print-root .rs-cover--page .rs-kicker { align-self: center; }
   #rs-print-root .rs-cover--page .rs-title { font-size: 2.2rem; }
