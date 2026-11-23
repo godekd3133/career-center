@@ -211,3 +211,21 @@ export function resumePlainText(doc: ResumeDoc): string {
   });
   return [head, ...body].join('\n\n');
 }
+
+export type StandardResumePart = 'basic' | 'strengths' | 'experiences' | 'education' | 'motivation';
+
+/**
+ * 표준 이력서의 칸들. 공고마다 이력서와 자소서, 면접 질문이 모두 여기서 출발한다.
+ * 칸마다 채웠는지와, 다 채운 정도를 함께 돌려준다
+ */
+export function standardResumeParts(p: Profile): { parts: { key: StandardResumePart; label: string; done: boolean }[]; percent: number; missing: StandardResumePart[] } {
+  const parts: { key: StandardResumePart; label: string; done: boolean }[] = [
+    { key: 'basic', label: '희망 직무', done: !!p.careerStage && p.desiredRoles.length > 0 },
+    { key: 'strengths', label: '강점과 기술', done: p.strengths.length > 0 && p.skills.length > 0 },
+    { key: 'experiences', label: '경험 카드', done: p.experiences.length > 0 },
+    { key: 'education', label: '학력', done: !!p.resumeInfo?.education.some((e) => e.school.trim()) },
+    { key: 'motivation', label: '이루고 싶은 것', done: !!p.motivation.trim() },
+  ];
+  const done = parts.filter((x) => x.done).length;
+  return { parts, percent: Math.round((done / parts.length) * 100), missing: parts.filter((x) => !x.done).map((x) => x.key) };
+}
