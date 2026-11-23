@@ -262,7 +262,11 @@ export interface Quest {
   cardId?: string;
   /** 약점 지도에서 나온 연습 퀘스트 */
   weaknessKey?: string;
+  /** 공고 요건과 이어진 표준 이력서 빈칸을 채우는 과제 (docNudge.ts). 칸이 채워지면 끝난다 */
+  resumeBlank?: ResumeBlank;
 }
+
+export type ResumeBlank = 'skills' | 'education';
 
 export interface GapItem {
   target: string;
