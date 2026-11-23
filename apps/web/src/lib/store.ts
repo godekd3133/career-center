@@ -392,6 +392,8 @@ export function writeWeakness(map: WeaknessMap) {
   write(KEYS.weakness, map);
 }
 
+export const readSessions = () => read<InterviewSession[]>(KEYS.sessions, []);
+
 export function saveSession(session: InterviewSession): boolean {
   const list = read<InterviewSession[]>(KEYS.sessions, []);
   const idx = list.findIndex((s) => s.id === session.id);
