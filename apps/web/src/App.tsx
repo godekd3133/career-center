@@ -204,7 +204,7 @@ export function App() {
       body = <InboxPage />;
       break;
     case 'report':
-      body = <ReportPage sessionId={params[0]} />;
+      body = <ReportPage key={params.join('/')} sessionId={params[0]} retry={params[1] === 'retry'} />;
       break;
     case 'retro':
       body = <RetroPage goalId={params[0]} />;

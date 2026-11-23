@@ -1,8 +1,8 @@
 import { ArrowLeft, Check, Quote, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { decideNextOne, isDailySession, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
+import { decideNextOne, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, readWeakness, saveSession, useSettings } from '../lib/store.ts';
+import { getSession, readWeakness, saveSession, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { InsightView } from '../components/InsightView.tsx';
 import { InlineWaiting } from '../components/Waiting.tsx';
@@ -12,6 +12,7 @@ import { ReportSection, ReportSheet, ReportStats } from '../components/report-sh
 import { LEVEL_LABEL, QuestionReport } from './report/QuestionReport.tsx';
 import { NextStep } from './report/NextStep.tsx';
 import { DailyNudge } from './report/DailyNudge.tsx';
+import { TopRetry } from './report/TopRetry.tsx';
 import { ScreenGapsCard } from './ScreenAsk.tsx';
 import { XpGauge } from '../components/XpGauge.tsx';
 import '../rehearsal.css';
@@ -22,8 +23,10 @@ const VERDICT = {
   notYet: { label: '불합격 쪽', title: '아직 부족해요', badge: 'lv-missing' },
 } as const;
 
-export function ReportPage({ sessionId }: { sessionId: string }) {
+export function ReportPage({ sessionId, retry = false }: { sessionId: string; retry?: boolean }) {
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
+  // 오늘 할 일이나 연습 탭에서 "다시 답하기"로 들어오면 맨 위 다시 답하기를 연 채로 시작한다
+  const [retryOpen, setRetryOpen] = useState(retry);
   const summarizing = useBusy();
   const [settings] = useSettings();
   const j = useJourney();
@@ -81,6 +84,18 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
   const shareText = [`${session.target.company} ${session.target.role} ${drill ? '면접 연습' : '모의면접'} 결과예요.`, s?.overallScore != null ? `종합 ${s.overallScore}점` : '', nextOne ? `다음 연습에서 이것 하나만: ${nextOne.title}` : '', s?.headline ?? '']
     .filter(Boolean)
     .join('\n');
+
+  // 맨 위 고칠 점과 같은 질문. 여기서 다시 답해야 첫 시도와 나란히 비교된다
+  const target = retryTarget(session);
+  const retryDone = (rec: AnswerRecord | null) => {
+    setRetryOpen(false);
+    if (!rec) return;
+    // 다시 답한 결과도 약점 지도에 반영해 고친 만큼 줄어들게 한다
+    writeWeakness(updateWeaknessMap(readWeakness(), [rec]));
+    const latest = getSession(session.id) ?? session;
+    update({ ...latest, answers: [...latest.answers, rec] });
+  };
+  const topRetry = target && <TopRetry target={target} session={session} open={retryOpen} onOpen={() => setRetryOpen(true)} onDone={retryDone} />;
 
   const resummarize = () =>
     summarizing.run(async (signal) => {
@@ -164,16 +179,23 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
             </p>
           )}
           {nextOne && <p className="muted small">다음 면접 시작 화면에 "{nextOne.title}"도 띄워 둘게요.</p>}
+          {topRetry}
         </ReportSection>
       ) : nextOne ? (
           <ReportSection tone="sun" eyebrow="다음 연습에서 이것 하나만" title={nextOne.title}>
             {nextOne.key ? <span className="chip static">약점 지도: {nextOne.label}</span> : s?.topPriorities[0] && <p className="muted">{s.topPriorities[0]}</p>}
             <p className="muted small">{nextOne.key ? '다음 면접을 시작할 때 다시 보여 드리고, 끝나면 지켰는지 알려 드릴게요.' : '다음 면접을 시작할 때 다시 보여 드릴게요.'}</p>
+            {topRetry}
           </ReportSection>
         ) : s ? (
           // 예전 보고서에는 nextOne이 없어서 첫 우선순위의 첫 문장으로
           <ReportSection tone="sun" eyebrow="다음 연습에서 이것 하나만" title={(s.topPriorities[0] ?? s.headline).split(/(?<=[.!?])\s/)[0]}>
             <p className="muted">{s.headline}</p>
+            {topRetry}
+          </ReportSection>
+        ) : topRetry ? (
+          <ReportSection tone="sun" eyebrow="한 번 더 답해 봐요">
+            {topRetry}
           </ReportSection>
         ) : null}
 
@@ -319,7 +341,7 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
 
       <ReportSection tone="bare" title="질문마다 돌아보기" pageBreak>
         {groups.map(({ q, attempts }, i) => (
-          <QuestionReport key={q.id} n={i + 1} attempts={attempts} session={session} onUpdate={update} />
+          <QuestionReport key={q.id} n={i + 1} attempts={attempts} session={session} onUpdate={update} earlier={attempts.length === 1 ? earlierAnswer(j.sessions, session, q) : null} />
         ))}
       </ReportSection>
 
@@ -334,7 +356,7 @@ export function ReportPage({ sessionId }: { sessionId: string }) {
       )}
       </ReportSheet>
 
-      <NextStep session={session} nextOne={nextOne} />
+      <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !!target.first.typed, open: () => setRetryOpen(true) } : null} />
       {isDailySession(session) && <DailyNudge />}
     </div>
   );

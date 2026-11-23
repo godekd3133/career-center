@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Mic, Square, Timer } from 'lucide-react';
-import { countSyllables, dailyDoneToday, dailyQuestion, dailyStreak, GENERIC_INSIGHT, PACE_RANGE, PACE_SENTENCES, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { ArrowLeft, ChevronRight, Mic, RotateCcw, Square, Timer } from 'lucide-react';
+import { countSyllables, dailyDoneToday, dailyQuestion, dailyStreak, retryDue, retryHref, GENERIC_INSIGHT, PACE_RANGE, PACE_SENTENCES, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -61,6 +61,10 @@ export function PracticeHub() {
   // 생산, 설비, 품질, 기능직을 준비하면 1분 답 만들기와 조별 인성면접을 맨 위로 올린다
   const production = j.goals.some((g) => !g.archivedAt && isProductionRole(g.role)) || j.profile.desiredRoles.some(isProductionRole);
 
+  // 최근 면접에서 아쉬웠던 질문. 처음 답한 결과 화면에서 다시 답해야 첫 시도와 비교된다
+  const due = retryDue(j.sessions);
+  const dueSame = !!due && due.first.question.text.replace(/\s+/g, '') === daily.question.text.replace(/\s+/g, '');
+
   const unknownSet = (): InterviewQuestion[] => {
     const seed = Math.floor(Date.now() / 86400000);
     return [0, 1].map((k) => ({
@@ -81,10 +85,22 @@ export function PracticeHub() {
       <h1>면접 연습</h1>
       <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
 
-      {production && <StoryDigEntry highlight />}
-      {production && <GroupInterviewEntry />}
+      {due && (
+        <a className="daily card retry-due" href={retryHref(due.session.id)}>
+          <span className="daily-tag">
+            <RotateCcw size={16} /> {due.when} 아쉬웠던 질문
+          </span>
+          <strong className="daily-q">{due.first.question.text}</strong>
+          {/* 내가 한 말과 잰 값을 그대로 짚는다 */}
+          {(due.quote || due.reason) && <span className="small">{[due.quote && `"${due.quote}"라고 답했어요`, due.reason].filter(Boolean).join('. ')}.</span>}
+          <span className="muted small">{due.first.typed ? '글로 답했던 질문이에요. 이번엔 소리 내어 답하면 첫 시도와 나란히 비교해 드려요.' : '같은 질문에 다시 답하면 첫 시도와 나란히 비교해 드려요.'}</span>
+          <span className="btn btn--primary btn--sm daily-go">
+            <Mic size={15} /> 다시 답하기
+          </span>
+        </a>
+      )}
 
-      {doneToday ? (
+      {dueSame ? null : doneToday ? (
         <div className="daily card daily--done">
           <span className="daily-tag">
             <Timer size={16} /> 오늘의 3분 면접
@@ -103,23 +119,23 @@ export function PracticeHub() {
           </span>
           <strong className="daily-q">{daily.question.text}</strong>
           <span className="muted small">{daily.reason}</span>
-          <span className="btn btn--primary btn--sm daily-go">
+          {/* 다시 답할 질문이 위에 있으면 주 버튼은 그쪽 하나만 */}
+          <span className={`btn ${due ? 'btn--ghost' : 'btn--primary'} btn--sm daily-go`}>
             <Mic size={15} /> 답해 보기
           </span>
         </button>
       )}
 
-      {sales && <RoleplayCard goals={j.goals} />}
-      {dev && <CodeAskEntry />}
-      {design && <ScreenAskEntry />}
-      <ToughQuestionsCard />
-      <NumberDrillEntry />
-      <SalaryTalkEntry />
-      {!production && <StoryDigEntry />}
-      {!production && <GroupInterviewEntry />}
-
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">
+        <a className="card card--link drill" href="#/me/weakness">
+          <img className="sticker" src={itemSrc('scarf')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>내 약점 질문으로 연습하기</strong>
+            <span className="muted small">약점 지도에서 자주 나오는 것을 골라 3분 면접으로 고쳐 봐요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
         <button className="card card--link drill" onClick={() => start(unknownSet(), '모르는 질문 받아치기', 'unknown')}>
           <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
@@ -144,14 +160,6 @@ export function PracticeHub() {
           </span>
           <ChevronRight size={20} />
         </a>
-        <a className="card card--link drill" href="#/me/weakness">
-          <img className="sticker" src={itemSrc('scarf')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <span className="task-body">
-            <strong>내 약점 질문으로 연습하기</strong>
-            <span className="muted small">약점 지도에서 자주 나오는 것을 골라 3분 면접으로 고쳐 봐요.</span>
-          </span>
-          <ChevronRight size={20} />
-        </a>
         <a className="card card--link drill" href={j.goals.length ? '#/goals' : '#/goal/new'}>
           <img className="sticker" src={itemSrc('badge')} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
@@ -162,10 +170,28 @@ export function PracticeHub() {
         </a>
       </div>
 
-      {!sales && <RoleplayCard goals={j.goals} />}
-
-      {/* 국적 정보가 없어서 늘 보여 준다 */}
-      <ForeignAskEntry />
+      {/* 직무나 상황에 맞춘 연습은 접어 둔다. 준비하는 직무에 맞는 것이 먼저 보인다 */}
+      <details className="other-practice">
+        <summary>
+          <strong>다른 연습</strong>
+          <span className="muted small">곤란한 질문, 숫자 말하기, 연봉 이야기, 직무별 면접</span>
+        </summary>
+        <div className="other-practice-list">
+          {production && <StoryDigEntry highlight />}
+          {production && <GroupInterviewEntry />}
+          {sales && <RoleplayCard goals={j.goals} />}
+          {dev && <CodeAskEntry />}
+          {design && <ScreenAskEntry />}
+          <ToughQuestionsCard />
+          <NumberDrillEntry />
+          <SalaryTalkEntry />
+          {!production && <StoryDigEntry />}
+          {!production && <GroupInterviewEntry />}
+          {!sales && <RoleplayCard goals={j.goals} />}
+          {/* 국적 정보가 없어서 늘 보여 준다 */}
+          <ForeignAskEntry />
+        </div>
+      </details>
 
       <section className="aptitude-block">
         <h2>인적성 검사 준비</h2>
