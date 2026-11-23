@@ -1,6 +1,6 @@
 import { ArrowLeft, MessagesSquare } from 'lucide-react';
 import { useState } from 'react';
-import { applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
+import { safeHref, applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
@@ -358,7 +358,7 @@ function ResumeDraft({ profile }: { profile: Profile }) {
                 ))}
                 {e.link && (
                   <li>
-                    <a href={e.link} target="_blank" rel="noreferrer">
+                    <a href={safeHref(e.link)} target="_blank" rel="noreferrer">
                       {e.link}
                     </a>
                   </li>

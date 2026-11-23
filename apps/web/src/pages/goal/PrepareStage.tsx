@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Check, ExternalLink } from 'lucide-react';
-import { inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
+import { safeHref, inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
 import { uid } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { CompleteQuest } from './CompleteQuest.tsx';
@@ -212,7 +212,7 @@ export function QuestCard({ q, open = false, when, children }: { q: Quest; open?
       {q.links.length > 0 && (
         <div className="small">
           {q.links.map((l) => (
-            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="quest-link">
+            <a key={l.url} href={safeHref(l.url)} target="_blank" rel="noreferrer" className="quest-link">
               {l.title} <ExternalLink size={13} />
             </a>
           ))}

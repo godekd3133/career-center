@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { JobInterest, PostingFromImage } from '@cc/core';
 import { companyChecked, homepageFor, learnHomepage, logoFor } from '../logos.ts';
 import { ProviderError } from '../providers/types.ts';
+import { safeFetch } from '../safeFetch.ts';
 import { lookupCompany } from '../company/index.ts';
 import { warmFromJobs } from '../warm/index.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT, unknownCompanyPrompt } from '../company/report.ts';
@@ -54,11 +55,13 @@ export function jobsRoutes(app: Express) {
       const u = new URL(url);
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
       if (!POSTING_IMAGE_HOST.test(u.hostname)) return null;
-      const res = await fetch(u, { headers: { 'User-Agent': 'CareerCenterBot/0.1' }, signal: AbortSignal.timeout(15000) });
-      const type = (res.headers.get('content-type') ?? '').split(';')[0];
-      if (!res.ok || !/^image\/(jpeg|png|gif|webp)$/.test(type)) return null;
-      const data = Buffer.from(await res.arrayBuffer());
-      return data.length > 0 && data.length <= 5_000_000 ? { data, mediaType: type } : null;
+      // http로 적힌 주소도 https로 받는다 (위 채용 사이트는 모두 https를 받는다)
+      u.protocol = 'https:';
+      // 채용 사이트가 다른 곳으로 넘기더라도(리다이렉트) 내부 주소로는 가지 않고, 5MB를 넘으면 받다가 끊는다 (safeFetch)
+      const res = await safeFetch(u.toString(), { accept: 'image/*', userAgent: 'CareerCenterBot/0.1', maxBytes: 5_000_000, timeoutMs: 15000 });
+      const type = res.type.split(';')[0].trim().toLowerCase();
+      if (res.status < 200 || res.status >= 300 || !/^image\/(jpeg|png|gif|webp)$/.test(type)) return null;
+      return res.body.length > 0 ? { data: res.body, mediaType: type } : null;
     } catch {
       return null;
     }

@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Award, Bookmark, BookmarkCheck, Clock, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
+import { safeHref, careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
@@ -285,7 +285,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         <button className={`btn btn--ghost icon-btn ${isSaved ? 'is-saved' : ''}`} onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
           {isSaved ? <BookmarkCheck size={22} /> : <Bookmark size={22} />}
         </button>
-        <a className="btn btn--ghost" href={job.url} target="_blank" rel="noreferrer">
+        <a className="btn btn--ghost" href={safeHref(job.url)} target="_blank" rel="noreferrer">
           원문 보기 <ExternalLink size={16} />
         </a>
         {action && (

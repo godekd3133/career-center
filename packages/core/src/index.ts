@@ -100,3 +100,4 @@ export * from './growth.ts';
 export * from './recall.ts';
 export * from './letterQuestions.ts';
 export * from './prepPillars.ts';
+export * from './safeHref.ts';

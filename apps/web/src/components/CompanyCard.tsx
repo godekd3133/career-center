@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Building2, ExternalLink, Sparkles } from 'lucide-react';
-import { companyCacheKey } from '@cc/core';
+import { safeHref, companyCacheKey } from '@cc/core';
 import { useCompanyPicks, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
 import { change, companyLookup, onCompanyChange, peekCompany, saveReport, savedReport, won, ym, ymd, type CompanyCandidate, type CompanyInfo, type CompanyLookup, type CompanyReport } from '../lib/company.ts';
@@ -156,7 +156,7 @@ function CompanyFacts({ info, picked, onRepick, children }: { info: CompanyInfo;
   if (info.homepage)
     facts.push([
       '홈페이지',
-      <a href={info.homepage} target="_blank" rel="noreferrer">
+      <a href={safeHref(info.homepage)} target="_blank" rel="noreferrer">
         {info.homepage.replace(/^https?:\/\//, '').replace(/\/$/, '')} <ExternalLink size={13} />
       </a>,
     ]);

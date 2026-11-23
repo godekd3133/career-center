@@ -16,6 +16,7 @@ import {
   type ResumeLead,
   type SessionCard,
 } from '@cc/core';
+import { safeHref } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { uid } from '../lib/store.ts';
 import { takeOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
@@ -294,7 +295,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
                         {c.situation} {c.action} {c.result}
                       </p>
                       {c.evidenceUrl && (
-                        <a className="small disc-link" href={c.evidenceUrl} target="_blank" rel="noreferrer">
+                        <a className="small disc-link" href={safeHref(c.evidenceUrl)} target="_blank" rel="noreferrer">
                           {c.evidenceUrl}
                         </a>
                       )}
