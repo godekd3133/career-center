@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
-import { aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, profileCompleteness, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -11,11 +11,11 @@ import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
 import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
+import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx';
 import '../numbers.css';
 
 export function MePage() {
   const j = useJourney();
-  const comp = profileCompleteness(j.profile);
   const weak = topWeaknesses(j.weakness, 3);
   return (
     <div className="page">
@@ -30,6 +30,7 @@ export function MePage() {
         </div>
       </section>
       <div className="me-links">
+        <StandardResumeCard />
         <a className="card card--link" href="#/me/cards">
           <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>경험 카드</strong>
@@ -53,17 +54,6 @@ export function MePage() {
           <strong>지원 기록</strong>
           <span className="big-num">{j.goals.filter((g) => (g.debriefs ?? []).length).length}</span>
           <span className="muted small">결과와 그 전까지 한 연습</span>
-        </a>
-        <a className="card card--link" href="#/me/resume">
-          <img className="sticker" src={itemSrc('redtie')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>이력서 디자인</strong>
-          <span className="muted small">템플릿 8개 중 골라 PDF와 Word로 받기</span>
-        </a>
-        <a className="card card--link" href="#/me/profile">
-          <img className="sticker" src={itemSrc('laptop')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>내 정보와 서류</strong>
-          <span className="big-num">{comp.percent}%</span>
-          <span className="muted small">{comp.missing.length ? `${comp.missing.length}개만 더 채우면 돼요` : '다 채웠어요'}</span>
         </a>
         <a className="card card--link" href="#/me/plan">
           <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />

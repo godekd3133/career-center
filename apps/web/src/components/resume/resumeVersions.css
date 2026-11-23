@@ -10,3 +10,14 @@
 .goal-resume-head strong { color: var(--ink); }
 .goal-resume p { margin: 0; }
 .goal-resume .row { gap: 6px; flex-wrap: wrap; align-items: flex-start; }
+.goal-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.goal-docs li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: 14px; background: var(--surface-2); }
+.goal-docs-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.goal-docs .row { gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
+.goal-resume > .btn--primary { align-self: flex-start; }
+/* 나 탭의 표준 이력서 카드 */
+.std-resume { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
+.std-resume-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.std-resume-head strong { color: var(--ink); font-weight: 850; }
+.std-resume p { margin: 0; }
+.std-resume .row { gap: 6px; flex-wrap: wrap; }
