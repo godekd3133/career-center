@@ -70,6 +70,8 @@ export interface Profile {
   pastLetters?: PastLetter[];
   /** 회사마다 낸 이력서와 경력기술서 버전 (resumeVersion.ts) */
   resumeVersions?: ResumeVersion[];
+  /** 준비 과제에 하루 쓸 수 있는 시간(분). 처음 계획을 짤 때 한 번 묻는다 (questPlan.ts) */
+  prepMinutesPerDay?: number;
   updatedAt: string;
 }
 

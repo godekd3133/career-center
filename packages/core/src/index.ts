@@ -18,6 +18,7 @@ export * from './stageCheck.ts';
 export * from './retro.ts';
 export * from './docWait.ts';
 export * from './docNudge.ts';
+export * from './questPlan.ts';
 export * from './docReview.ts';
 export * from './wardrobe.ts';
 export * from './shop.ts';
