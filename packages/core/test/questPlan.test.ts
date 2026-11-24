@@ -17,6 +17,7 @@ const quest = (x: Partial<Quest> & { id: string }): Quest => ({ goalId: 'g', tit
 test('effortMinutes: 예상 기간을 작업 시간으로', () => {
   assert.equal(effortMinutes('10분'), 10);
   assert.equal(effortMinutes('2시간'), 120);
+  assert.equal(effortMinutes('2시간 20분'), 140);
   assert.equal(effortMinutes('하루'), 120);
   assert.equal(effortMinutes('3일'), 360);
   assert.equal(effortMinutes('1주'), 420);
@@ -81,7 +82,13 @@ test('applyPlan: 담고 날짜를 적고, 줄인 과제는 원래 제목을 남�
   assert.equal(short.status, 'accepted');
   assert.equal(short.trimmedFrom, '영미권 숏폼 광고 사례 30개 보고 트렌드 노트 만들기');
   assert.equal(short.plannedFor, '2026-10-26');
+  assert.equal(short.effort, '2시간 20분');
   assert.equal(out.find((q) => q.id === 'cert')!.status, 'suggested');
+  // 담은 그날 다시 놓아도 같은 계획이고, 다시 짜자는 말을 하지 않는다
+  const live = livePlan(goal, out, 60, today)!;
+  assert.deepEqual(live.slots.map((s) => [s.id, s.title, s.start]), plan.slots.map((s) => [s.id, s.title, s.start]));
+  assert.equal(live.slots.find((s) => s.id === 'short')?.trimmed, undefined);
+  assert.equal(replanNote(live, out, today), null);
 });
 
 test('livePlan: 하루를 건너뛰면 지난 몫을 오늘로 옮기고, 벌점 같은 말은 하지 않는다', () => {
