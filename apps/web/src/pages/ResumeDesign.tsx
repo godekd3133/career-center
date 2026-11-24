@@ -194,6 +194,15 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
       </a>
       <h1>이력서 디자인</h1>
       <p className="muted">자유 양식으로 낼 때 쓰는 이력서와 경력기술서예요. 템플릿을 고르면 내 정보와 경험 카드로 채워져요. 내가 적지 않은 내용은 넣지 않아요.</p>
+      {!goal && (
+        <a className="card rd-card rd-ask" href="#/start/resume">
+          <FilePenLine size={20} aria-hidden />
+          <span>
+            <strong>질문에 답하며 채우기</strong>
+            <span className="small muted">학력, 경험, 기술을 하나씩 물어보고 아래 칸에 넣어 드려요.</span>
+          </span>
+        </a>
+      )}
 
       {activeGoals.length > 0 && (
         <section className="card rd-card rd-for">

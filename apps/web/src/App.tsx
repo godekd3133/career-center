@@ -5,6 +5,7 @@ import { checkInbox } from './lib/jobs.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
 import { StartPage, WarmupPage } from './pages/Start.tsx';
+import { ResumeBuilderPage } from './pages/ResumeBuilder.tsx';
 import { rememberRoute } from './lib/startFlow.ts';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
@@ -196,7 +197,7 @@ export function App() {
       body = <RoleplayPage key={params[0] ?? 'basic'} goalId={params[0]} />;
       break;
     case 'start':
-      body = params[0] === 'warmup' ? <WarmupPage /> : <StartPage />;
+      body = params[0] === 'warmup' ? <WarmupPage /> : params[0] === 'resume' ? <ResumeBuilderPage /> : <StartPage />;
       break;
     case 'jobs':
       body = <JobsPage pick={params[0]} />;

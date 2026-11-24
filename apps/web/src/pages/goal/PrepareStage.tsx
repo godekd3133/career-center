@@ -1,6 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Check, ExternalLink } from 'lucide-react';
-import { useEffect } from 'react';
 import { inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
 import { uid } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
@@ -56,7 +55,6 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           <strong>{[done.length > 0 && `${done.length}개 끝냈어요`, active.length > 0 && `${active.length}개 하는 중이에요`].filter(Boolean).join(', ')}</strong>
         </div>
       )}
-      <QuestPlanCard goal={goal} quests={quests} />
       {active.length > 0 && (
         <>
           <h3>하는 중</h3>
@@ -75,6 +73,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           </div>
         </>
       )}
+      <QuestPlanCard goal={goal} quests={quests} />
       {suggested.length > 0 && (
         <>
           <h3>제안하는 과제</h3>
@@ -107,7 +106,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           <div className="quests">
             {blanks.map((b) => (
               <QuestCard key={b.resumeBlank} q={{ ...b, id: b.resumeBlank, goalId: goal.id, status: 'suggested', createdAt: '' }}>
-                <div className="row">
+                <div className="quest-actions">
                   <button className="btn btn--primary btn--sm" onClick={() => takeBlank(b, 'accepted')}>
                     담기
                   </button>
@@ -221,8 +220,8 @@ export function QuestCard({ q, open = false, when, children }: { q: Quest; open?
   return (
     <div className={`quest ${q.tier === 'required' ? 'quest--req' : ''}`}>
       <div className="quest-meta">
-        {q.tier === 'required' && <span className="badge badge--req">필수</span>}
         {when && <span className="quest-when">{when}</span>}
+        {q.tier === 'required' && <span className="badge badge--req">필수</span>}
         {!q.resumeBlank && <span>{QUEST_CATEGORY_LABEL[q.category]}</span>}
         {q.round && <span>{q.round} 대비</span>}
         {q.effort && <span>예상 {q.effort}</span>}

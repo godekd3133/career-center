@@ -1,7 +1,7 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, RotateCcw, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
-import { rehearsalGoal, hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
+import { rehearsalGoal, hasInterest, jobInterest, profileCompleteness, resumeStarted, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
@@ -136,7 +136,13 @@ export function TodayPage() {
   if (lead) tasks.splice(0, tasks.length, lead, ...tasks.filter((t) => t.kind !== 'goal'));
   // 조금이라도 채웠는데 덜 채운 게 있으면 이력서 채우기를 맨 앞 할 일 바로 다음에 둔다. 경험 카드는 '대화로 경험 찾기'가 따로 권한다
   const left = comp.missing.filter((m) => m !== '경험 카드');
-  if (!quiet && comp.percent > 0 && left.length) {
+  // 시작 흐름에서 이력서 초안을 나중으로 미뤘으면 첫 할 일로 (면접이 잡힌 사람은 면접 준비 다음에)
+  const needResume = !quiet && !resumeStarted(j.profile);
+  if (needResume) {
+    const at = j.profile.situation === 'interview' && tasks.length ? 1 : 0;
+    tasks.splice(at, 0, { kind: 'profile', title: '질문에 답하며 이력서 초안 만들기', detail: '고르거나 짧게 답하면 학력, 경험, 기술이 이력서 칸에 채워져요.', href: '#/start/resume', say: '이력서 초안, 질문 몇 개로 같이 만들어 볼까요?' });
+  }
+  if (!quiet && !needResume && comp.percent > 0 && left.length) {
     const more = left.length > 2 ? ` 외 ${left.length - 2}개` : '';
     const href = left.includes('이력서 또는 포트폴리오') ? '#/me/profile/docs' : '#/me/profile';
     tasks.splice(1, 0, { kind: 'profile', title: '이력서 완성하러 가기', detail: `${left.slice(0, 2).join(', ')}${more}만 채우면 돼요.`, href });

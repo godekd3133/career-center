@@ -68,3 +68,8 @@
 .rd-version-actions { margin: 12px 0; align-items: flex-start; }
 .rd-version-preview { max-width: 720px; }
 .rd-from-chat { font-size: 0.78rem; font-weight: 700; opacity: 0.75; }
+
+/* 질문에 답하며 채우기로 가는 줄 */
+.rd-ask { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.rd-ask > svg { flex: none; color: var(--primary); }
+.rd-ask > span { display: flex; flex-direction: column; gap: 2px; }
