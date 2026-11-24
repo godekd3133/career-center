@@ -1,9 +1,10 @@
 import { Check, ExternalLink } from 'lucide-react';
 import { useEffect } from 'react';
-import { inResume, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
+import { inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
 import { uid } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { CompleteQuest } from './CompleteQuest.tsx';
+import { QuestPlanCard } from './QuestPlanCard.tsx';
 
 // ③ 준비하기
 
@@ -25,6 +26,10 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
     if (filled.length) j.setQuests((list) => list.map((q) => (filled.includes(q.id) ? { ...q, status: 'done', doneAt: new Date().toISOString() } : q)));
   }, [filled.join(',')]);
 
+  // 담은 과제를 오늘부터 다시 놓은 날짜 (진행 중 카드의 날짜 칩)
+  const plan = livePlan(goal, quests, j.profile.prepMinutesPerDay ?? DEFAULT_DAILY_MINUTES);
+  const when = new Map((plan?.slots ?? []).map((s) => [s.id, planDayLabel(s.start)]));
+
   const addPractice = (key: string) => {
     const w = j.weakness[key];
     const p = practiceQuestFor(w);
@@ -35,6 +40,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
     return <p className="muted">나와 비교하기를 하면 채울 과제를 골라 드려요.</p>;
   return (
     <>
+      <QuestPlanCard goal={goal} quests={quests} />
       {suggested.length > 0 && (
         <>
           <h3>제안하는 과제</h3>
@@ -102,7 +108,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           <h3>진행 중</h3>
           <div className="quests">
             {active.map((q) => (
-              <QuestCard key={q.id} q={q}>
+              <QuestCard key={q.id} q={q} when={when.get(q.id)}>
                 {q.resumeBlank ? (
                   <a className="btn btn--sm" href={RESUME_BLANK_HREF[q.resumeBlank].href}>
                     {RESUME_BLANK_HREF[q.resumeBlank].label}
@@ -167,15 +173,17 @@ function submissionLabel(q: Quest): string {
   }
 }
 
-export function QuestCard({ q, children }: { q: Quest; children: React.ReactNode }) {
+export function QuestCard({ q, when, children }: { q: Quest; when?: string; children: React.ReactNode }) {
   return (
     <div className={`quest ${q.tier === 'required' ? 'quest--req' : ''}`}>
       <div className="quest-head">
         <span className={`badge ${q.tier === 'required' ? 'badge--req' : 'badge--rec'}`}>{q.tier === 'required' ? '필수' : '권장'}</span>
         {!q.resumeBlank && <span className="chip static">{QUEST_CATEGORY_LABEL[q.category]}</span>}
         {q.round && <span className="chip static">{q.round} 대비</span>}
+        {when && <span className="chip static quest-when">{when}</span>}
         <strong>{q.title}</strong>
       </div>
+      {q.trimmedFrom && <p className="small muted">남은 날에 맞춰 줄였어요. 원래는 "{q.trimmedFrom}"</p>}
       <p className="small">{q.why}</p>
       {/* 면접 연습 과제는 결과물을 받지 않고 모의면접으로 끝나서, AI가 적은 완료 기준 대신 앱의 기준을 보여 준다 */}
       {q.category === 'practice' ? (

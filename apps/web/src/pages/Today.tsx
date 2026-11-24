@@ -127,7 +127,7 @@ export function TodayPage() {
   const delta = statDelta(j.stats, j.yesterday);
   const comp = profileCompleteness(j.profile);
   const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));
-  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs });
+  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs, dailyMinutes: j.profile.prepMinutesPerDay });
   // 면접 보고 온 날에는 받은 질문 적어 두기 하나만 조용히 (다른 할 일과 응원 말을 더하지 않는다)
   const quiet = tasks[0]?.quiet === true;
   if (!quiet && comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '하고 싶은 일을 고르면 맞는 공고를 보여 드려요. 이력서가 없어도 괜찮아요.', href: '#/start' });
