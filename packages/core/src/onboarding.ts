@@ -255,7 +255,8 @@ export function profileCompleteness(p: Profile): { percent: number; missing: str
     [p.skills.length > 0, '기술과 도구'],
     [!!p.motivation, '이루고 싶은 것'],
     [p.experiences.length > 0, '경험 카드'],
-    [!!(p.resumeText || p.portfolioText), '이력서 또는 포트폴리오'],
+    // 질문에 답하며 이력서 초안을 만들었어도 채운 것으로 본다
+    [!!(p.resumeText || p.portfolioText || p.resumeInfo?.drafted), '이력서 또는 포트폴리오'],
   ];
   const done = checks.filter(([ok]) => ok).length;
   return { percent: Math.round((done / checks.length) * 100), missing: checks.filter(([ok]) => !ok).map(([, l]) => l) };
@@ -273,7 +274,7 @@ export function stepFilled(p: Profile, step: OnboardingStep): boolean {
 export function profileStart(p: Profile): { tab: 'quick' | 'docs'; step: number } {
   const step = ONBOARDING_STEPS.findIndex((s) => !stepFilled(p, s));
   if (step >= 0) return { tab: 'quick', step };
-  if (!(p.resumeText.trim() || p.portfolioText.trim())) return { tab: 'docs', step: 0 };
+  if (!(p.resumeText.trim() || p.portfolioText.trim() || p.resumeInfo?.drafted)) return { tab: 'docs', step: 0 };
   return { tab: 'quick', step: 0 };
 }
 
