@@ -1,11 +1,12 @@
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, MessagesSquare } from 'lucide-react';
 import { useState } from 'react';
-import { applyOnboardingAnswer, broadRoleFamily, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
+import { applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
 import { saveFile } from '../lib/download.ts';
 import { toast } from '../lib/celebrate.ts';
+import '../resumeBuilder.css';
 
 type Tab = 'quick' | 'docs' | 'resume';
 
@@ -254,9 +255,18 @@ function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
       setBusy(null);
     }
   };
+  const started = resumeStarted(profile);
   return (
     <div className="stack">
-      <p className="muted">PDF나 텍스트 파일을 고르거나 내용을 붙여 넣어 주세요. 파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 자기소개서도 함께 넣으면 면접 답변과 다른 곳을 짚어 드려요.</p>
+      <a className={`card docs-talk ${started ? '' : 'docs-talk--key'}`} href="#/start/resume">
+        <MessagesSquare size={22} aria-hidden />
+        <span>
+          <strong>{started ? '대화로 이력서 더 채우기' : '이력서 파일이 없어도 돼요'}</strong>
+          <span className="small muted">{started ? '햄스터가 학력, 경험, 기술을 다시 물어보고 이력서 칸에 더해 드려요.' : '햄스터가 묻는 말에 고르거나 짧게 답하면 이력서 초안이 만들어져요.'}</span>
+        </span>
+        <span className="btn btn--primary btn--sm">{started ? '더 채우기' : '대화로 만들기'}</span>
+      </a>
+      <p className="muted">이미 있는 이력서는 PDF나 텍스트 파일을 고르거나 내용을 붙여 넣어 주세요. 파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 자기소개서도 함께 넣으면 면접 답변과 다른 곳을 짚어 드려요.</p>
       {err && <div className="alert">{err}</div>}
       {note && <p className="note">{note}</p>}
       {(
@@ -318,9 +328,12 @@ function ResumeDraft({ profile }: { profile: Profile }) {
     return (
       <div className="empty card">
         <p>아직 이력서에 넣은 게 없어요.</p>
-        <p className="muted small">대화로 경험을 찾거나 과제를 끝내면 "이력서에 넣을까요?"를 물어볼게요. 넣기로 한 것만 여기에 모여요.</p>
+        <p className="muted small">햄스터가 묻는 말에 답하면 학력, 경험, 기술로 초안을 만들어 드려요. 대화로 경험을 찾거나 과제를 끝내도 "이력서에 넣을까요?"를 물어볼게요.</p>
         <div className="row">
-          <a className="btn btn--primary" href="#/me/discover">
+          <a className="btn btn--primary" href="#/start/resume">
+            대화로 이력서 만들기
+          </a>
+          <a className="btn btn--ghost" href="#/me/discover">
             대화로 경험 찾기
           </a>
           <a className="btn btn--ghost" href="#/me/cards">
