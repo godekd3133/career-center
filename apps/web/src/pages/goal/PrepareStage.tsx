@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Check, ExternalLink } from 'lucide-react';
 import { useEffect } from 'react';
 import { inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
@@ -8,8 +9,12 @@ import { QuestPlanCard } from './QuestPlanCard.tsx';
 
 // ③ 준비하기
 
+/** 제안 과제는 처음에 이만큼만 보여 주고 나머지는 접어 둔다 */
+const SUGGEST_SHOWN = 2;
+
 export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) {
   const j = useJourney();
+  const [moreOpen, setMoreOpen] = useState(false);
   const setQuest = (id: string, patch: Partial<Quest>) => j.setQuests((list) => list.map((q) => (q.id === id ? { ...q, ...patch } : q)));
   const ROUND_ORDER = { 서류: 0, 인적성: 1, 면접: 2 } as const;
   const byRound = (a: Quest, b: Quest) => (a.tier === b.tier ? (ROUND_ORDER[a.round ?? '면접'] - ROUND_ORDER[b.round ?? '면접']) : a.tier === 'required' ? -1 : 1);
@@ -38,17 +43,46 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
 
   if (!quests.length && !weak.length && !blanks.length)
     return <p className="muted">나와 비교하기를 하면 채울 과제를 골라 드려요.</p>;
+  const shownSuggested = moreOpen ? suggested : suggested.slice(0, SUGGEST_SHOWN);
+  const cardTitle = (id?: string) => (id ? j.profile.experiences.find((e) => e.id === id)?.title : undefined);
   return (
     <>
+      {(done.length > 0 || active.length > 0) && (
+        <div className="prep-summary">
+          <span className="quest-dots" aria-hidden>
+            {done.map((q) => <i key={q.id} className="done" />)}
+            {active.map((q) => <i key={q.id} className="active" />)}
+          </span>
+          <strong>{[done.length > 0 && `${done.length}개 끝냈어요`, active.length > 0 && `${active.length}개 하는 중이에요`].filter(Boolean).join(', ')}</strong>
+        </div>
+      )}
       <QuestPlanCard goal={goal} quests={quests} />
+      {active.length > 0 && (
+        <>
+          <h3>하는 중</h3>
+          <div className="quests">
+            {active.map((q) => (
+              <QuestCard key={q.id} q={q} when={when.get(q.id)} open>
+                {q.resumeBlank ? (
+                  <a className="btn btn--sm" href={RESUME_BLANK_HREF[q.resumeBlank].href}>
+                    {RESUME_BLANK_HREF[q.resumeBlank].label}
+                  </a>
+                ) : (
+                  <CompleteQuest goal={goal} q={q} onDone={(patch) => setQuest(q.id, patch)} />
+                )}
+              </QuestCard>
+            ))}
+          </div>
+        </>
+      )}
       {suggested.length > 0 && (
         <>
           <h3>제안하는 과제</h3>
           <p className="muted small">해 볼 과제를 담아 주세요. 필수는 공고에 적힌 요건이에요.</p>
           <div className="quests">
-            {suggested.map((q) => (
+            {shownSuggested.map((q) => (
               <QuestCard key={q.id} q={q}>
-                <div className="row">
+                <div className="quest-actions">
                   <button className="btn btn--primary btn--sm" onClick={() => setQuest(q.id, { status: 'accepted' })}>
                     담기
                   </button>
@@ -59,6 +93,11 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
               </QuestCard>
             ))}
           </div>
+          {suggested.length > SUGGEST_SHOWN && (
+            <button className="btn btn--ghost btn--sm quest-more-btn" onClick={() => setMoreOpen(!moreOpen)}>
+              {moreOpen ? '접기' : `제안 ${suggested.length - SUGGEST_SHOWN}개 더 보기`}
+            </button>
+          )}
         </>
       )}
       {blanks.length > 0 && (
@@ -89,54 +128,42 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
               const p = practiceQuestFor(w);
               return (
                 <div key={w.key} className="quest">
-                  <div className="quest-head">
-                    <span className="chip static">{QUEST_CATEGORY_LABEL[p.category]}</span>
-                    <strong>{p.title}</strong>
-                  </div>
+                  <span className="quest-meta">{QUEST_CATEGORY_LABEL[p.category]}</span>
+                  <strong className="quest-title">{p.title}</strong>
                   <p className="small">{p.why}</p>
-                  <button className="btn btn--sm" onClick={() => addPractice(w.key)}>
-                    담기
-                  </button>
+                  <div className="quest-actions">
+                    <button className="btn btn--sm" onClick={() => addPractice(w.key)}>
+                      담기
+                    </button>
+                  </div>
                 </div>
               );
             })}
           </div>
         </>
       )}
-      {active.length > 0 && (
-        <>
-          <h3>진행 중</h3>
-          <div className="quests">
-            {active.map((q) => (
-              <QuestCard key={q.id} q={q} when={when.get(q.id)}>
-                {q.resumeBlank ? (
-                  <a className="btn btn--sm" href={RESUME_BLANK_HREF[q.resumeBlank].href}>
-                    {RESUME_BLANK_HREF[q.resumeBlank].label}
-                  </a>
-                ) : (
-                  <CompleteQuest goal={goal} q={q} onDone={(patch) => setQuest(q.id, patch)} />
-                )}
-              </QuestCard>
-            ))}
-          </div>
-        </>
-      )}
       {done.length > 0 && (
         <>
           <h3>끝낸 과제</h3>
-          <ul className="list">
+          <ul className="quest-done">
             {done.map((q) => (
               <li key={q.id}>
-                <Check size={16} className="inline-ok" /> {q.title}
-                {q.submission && <div className="small muted">{submissionLabel(q)}</div>}
-                {q.submission?.kind === 'cert' && <ResumeToggle kind="cert" sourceId={q.submission.name} />}
-                {q.cardId && <ResumeToggle kind="experience" sourceId={q.cardId} />}
-                {q.cardId && (
-                  <a href="#/me/cards" className="small">
-                    {' '}
-                    경험 카드 보기
-                  </a>
-                )}
+                <Check size={18} strokeWidth={3} className="inline-ok" />
+                <div className="grow">
+                  <strong>{q.title}</strong>
+                  {q.submission && <div className="small muted">{submissionLabel(q, cardTitle(q.cardId))}</div>}
+                  {(q.submission?.kind === 'cert' || q.cardId) && (
+                    <div className="quest-done-actions">
+                      {q.submission?.kind === 'cert' && <ResumeToggle kind="cert" sourceId={q.submission.name} />}
+                      {q.cardId && <ResumeToggle kind="experience" sourceId={q.cardId} />}
+                      {q.cardId && (
+                        <a href="#/me/cards" className="small">
+                          경험 카드 보기
+                        </a>
+                      )}
+                    </div>
+                  )}
+                </div>
               </li>
             ))}
           </ul>
@@ -157,15 +184,15 @@ function ResumeToggle({ kind, sourceId }: { kind: 'cert' | 'experience'; sourceI
   );
 }
 
-function submissionLabel(q: Quest): string {
+function submissionLabel(q: Quest, cardTitle?: string): string {
   const s = q.submission!;
   switch (s.kind) {
     case 'cert':
       return `내가 제출한 자격증: ${s.name}${s.date ? ` (${s.date})` : ''}`;
     case 'portfolio':
-      return `내가 제출한 결과물: ${s.url}`;
+      return cardTitle ? `결과물을 경험 카드 "${cardTitle}"로 남겼어요` : `내가 제출한 결과물: ${s.url}`;
     case 'experience':
-      return '내가 적은 경험으로 카드를 만들었어요';
+      return cardTitle ? `경험 카드 "${cardTitle}"로 남겼어요` : '내가 적은 경험으로 카드를 만들었어요';
     case 'study':
       return '배운 것을 정리했어요';
     case 'practice':
@@ -173,32 +200,45 @@ function submissionLabel(q: Quest): string {
   }
 }
 
-export function QuestCard({ q, when, children }: { q: Quest; when?: string; children: React.ReactNode }) {
+export function QuestCard({ q, open = false, when, children }: { q: Quest; open?: boolean; when?: string; children: React.ReactNode }) {
+  // 면접 연습 과제는 결과물을 받지 않고 모의면접으로 끝나서, AI가 적은 완료 기준 대신 앱의 기준을 보여 준다
+  const doneWhen = q.category === 'practice' ? '이 회사 모의면접에서 세 문항 이상 답하기' : q.doneWhen;
+  const detail = (
+    <>
+      {doneWhen && <p className="small done-when">끝내려면: {doneWhen}</p>}
+      {q.links.length > 0 && (
+        <div className="small">
+          {q.links.map((l) => (
+            <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="quest-link">
+              {l.title} <ExternalLink size={13} />
+            </a>
+          ))}
+        </div>
+      )}
+    </>
+  );
+  const hasDetail = !!doneWhen || q.links.length > 0;
   return (
     <div className={`quest ${q.tier === 'required' ? 'quest--req' : ''}`}>
-      <div className="quest-head">
-        <span className={`badge ${q.tier === 'required' ? 'badge--req' : 'badge--rec'}`}>{q.tier === 'required' ? '필수' : '권장'}</span>
-        {!q.resumeBlank && <span className="chip static">{QUEST_CATEGORY_LABEL[q.category]}</span>}
-        {q.round && <span className="chip static">{q.round} 대비</span>}
-        {when && <span className="chip static quest-when">{when}</span>}
-        <strong>{q.title}</strong>
+      <div className="quest-meta">
+        {q.tier === 'required' && <span className="badge badge--req">필수</span>}
+        {when && <span className="quest-when">{when}</span>}
+        {!q.resumeBlank && <span>{QUEST_CATEGORY_LABEL[q.category]}</span>}
+        {q.round && <span>{q.round} 대비</span>}
+        {q.effort && <span>예상 {q.effort}</span>}
       </div>
+      <strong className="quest-title">{q.title}</strong>
       {q.trimmedFrom && <p className="small muted">남은 날에 맞춰 줄였어요. 원래는 "{q.trimmedFrom}"</p>}
       <p className="small">{q.why}</p>
-      {/* 면접 연습 과제는 결과물을 받지 않고 모의면접으로 끝나서, AI가 적은 완료 기준 대신 앱의 기준을 보여 준다 */}
-      {q.category === 'practice' ? (
-        <p className="small done-when">끝내려면: 이 회사 모의면접에서 세 문항 이상 답하기</p>
-      ) : (
-        q.doneWhen && <p className="small done-when">끝내려면: {q.doneWhen}</p>
-      )}
-      <div className="small muted">
-        {q.effort && <span>예상 {q.effort}</span>}
-        {q.links.map((l) => (
-          <a key={l.url} href={l.url} target="_blank" rel="noreferrer" className="quest-link">
-            {l.title} <ExternalLink size={13} />
-          </a>
+      {hasDetail &&
+        (open ? (
+          detail
+        ) : (
+          <details className="quest-detail">
+            <summary>끝내는 방법 보기</summary>
+            {detail}
+          </details>
         ))}
-      </div>
       {children}
     </div>
   );

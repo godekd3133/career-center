@@ -12,7 +12,7 @@
 .plan-later .plan-when, .plan-later strong { color: var(--muted); font-weight: 700; }
 .plan-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface); margin: 6px 0 14px; }
 .plan-hint { margin: 4px 0 12px; }
-.quest-when { background: var(--primary-soft); color: var(--primary-ink); font-weight: 800; }
+.quest-meta .quest-when { padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink); font-weight: 800; }
 @media (max-width: 480px) {
   .plan-days li { grid-template-columns: 1fr auto auto; }
   .plan-when { grid-column: 1 / -1; }

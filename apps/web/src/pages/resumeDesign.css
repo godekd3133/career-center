@@ -13,7 +13,13 @@
 
 .rd-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; align-items: start; }
 /* 좁은 화면은 템플릿 바로 아래에 미리보기를 둔다 */
-@media (max-width: 899px) { .rd-preview { order: -1; } }
+@media (max-width: 899px) {
+  .rd-preview { order: -1; }
+  /* 고른 템플릿 이름은 바로 위 템플릿 줄에 이미 보인다 */
+  .rd-preview-head { display: none; }
+}
+.rd-float { position: fixed; z-index: 30; right: 16px; bottom: calc(86px + env(safe-area-inset-bottom)); box-shadow: 0 3px 0 var(--primary-dark), var(--shadow-lg); animation: fadeUp 0.25s ease-out both; }
+@media (min-width: 900px) { .rd-float { display: none; } }
 @media (min-width: 900px) {
   .rd-layout { grid-template-columns: minmax(0, 400px) minmax(0, 1fr); }
   .rd-preview { position: sticky; top: 12px; }

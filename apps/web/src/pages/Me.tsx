@@ -1,5 +1,5 @@
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
+import { ArrowLeft, ChevronDown, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
 import { aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
@@ -142,38 +142,6 @@ export function CardsPage() {
         </a>
       )}
       <AiPrivacyNote />
-      {editing && (
-        <div className="card form">
-          <label>
-            경험 이름
-            <input value={editing.title} placeholder="카페 아르바이트 재고 정리 방식 바꾸기" onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
-          </label>
-          <div className="grid2">
-            <label>
-              어디서
-              <input value={editing.org} onChange={(e) => setEditing({ ...editing, org: e.target.value })} />
-            </label>
-            <label>
-              언제
-              <input value={editing.period} placeholder="2025년 봄" onChange={(e) => setEditing({ ...editing, period: e.target.value })} />
-            </label>
-          </div>
-          {(['situation', 'action', 'result'] as const).map((k) => (
-            <label key={k}>
-              {STAR_PROMPTS[k]}
-              <textarea rows={2} value={editing[k]} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
-            </label>
-          ))}
-          <div className="row">
-            <button className="btn btn--primary" disabled={!editing.title.trim()} onClick={save}>
-              저장
-            </button>
-            <button className="btn btn--ghost" onClick={() => setEditing(null)}>
-              취소
-            </button>
-          </div>
-        </div>
-      )}
       {!making && (j.profile.certifications?.length ?? 0) > 0 && (
         <div className="card">
           <h3 style={{ marginTop: 0 }}>자격증</h3>
@@ -189,55 +157,110 @@ export function CardsPage() {
         </div>
       )}
       <div className="card-grid" style={making ? { display: 'none' } : undefined}>
-        {j.cards.map((c) => (
-          <div key={c.id} className="card xcard">
-            <div className="row spread">
-              <span className="chip static">{ORIGIN_LABEL[c.origin ?? 'manual']}</span>
-              <span className="row">
-                <button className="link-btn small" onClick={() => setEditing(c)}>
-                  고치기
-                </button>
-                <button className="link-btn small" onClick={() => remove(c.id)}>
-                  지우기
-                </button>
-              </span>
-            </div>
-            <h3>{c.title}</h3>
-            {(c.org || c.period) && <div className="muted small">{[c.org, c.period].filter(Boolean).join(', ')}</div>}
-            {c.evidenceUrl && (
-              <a className="small" href={c.evidenceUrl} target="_blank" rel="noreferrer">
-                내가 낸 결과물 보기 <ExternalLink size={14} />
-              </a>
-            )}
-            <dl className="star-list">
-              <dt>상황</dt>
-              <dd>{c.situation || <span className="muted">비어 있어요</span>}</dd>
-              <dt>한 일</dt>
-              <dd>{c.action || <span className="muted">비어 있어요</span>}</dd>
-              <dt>결과</dt>
-              <dd>{c.result || <span className="muted">결과를 채우면 더 설득력 있어요</span>}</dd>
-            </dl>
-            <button className={`resume-toggle ${inResume(j.profile, 'experience', c.id) ? 'on' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'experience', c.id))}>
-              {inResume(j.profile, 'experience', c.id) ? '이력서에 들어갔어요' : '이력서에 넣기'}
-            </button>
-            {cardHasFigure(c) && (
-              <a className="link-btn small numbers-card-link" href={`#/practice/numbers/card/${c.id}`}>
-                <TrendingUp size={14} /> 이 숫자 파고들기
-              </a>
-            )}
-            {dev && <ReadmeSkeletonButton card={c} />}
-            {c.traits && c.traits.length > 0 && (
-              <div className="chips">
-                {c.traits.map((t) => (
-                  <span key={t} className="chip static">
-                    {t}
-                  </span>
-                ))}
+        {j.cards.map((c) =>
+          editing?.id === c.id ? (
+            <div key={c.id} className="card form xcard">
+              <label>
+                경험 이름
+                <input value={editing.title} placeholder="카페 아르바이트 재고 정리 방식 바꾸기" onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+              </label>
+              <div className="grid2">
+                <label>
+                  어디서
+                  <input value={editing.org} onChange={(e) => setEditing({ ...editing, org: e.target.value })} />
+                </label>
+                <label>
+                  언제
+                  <input value={editing.period} placeholder="2025년 봄" onChange={(e) => setEditing({ ...editing, period: e.target.value })} />
+                </label>
               </div>
-            )}
-          </div>
-        ))}
+              {(['situation', 'action', 'result'] as const).map((k) => (
+                <label key={k}>
+                  {STAR_PROMPTS[k]}
+                  <textarea rows={3} value={editing[k]} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
+                </label>
+              ))}
+              <div className="row">
+                <button className="btn btn--primary" disabled={!editing.title.trim()} onClick={save}>
+                  저장
+                </button>
+                <button className="btn btn--ghost" onClick={() => setEditing(null)}>
+                  취소
+                </button>
+              </div>
+            </div>
+          ) : (
+            <ExperienceCard key={c.id} c={c} dev={dev} onEdit={() => setEditing(c)} onRemove={() => remove(c.id)} />
+          ),
+        )}
       </div>
+    </div>
+  );
+}
+
+/** 경험 카드 한 장. 평소엔 제목과 결과만, 펼치면 상황과 한 일, 고치기까지 */
+function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: boolean; onEdit: () => void; onRemove: () => void }) {
+  const j = useJourney();
+  const [open, setOpen] = useState(false);
+  const inRes = inResume(j.profile, 'experience', c.id);
+  return (
+    <div className={`card xcard ${open ? 'open' : ''}`}>
+      <button className="xcard-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="grow">
+          <strong className="xcard-title">{c.title}</strong>
+          <span className="muted small">{[c.org, c.period, ORIGIN_LABEL[c.origin ?? 'manual']].filter(Boolean).join(', ')}</span>
+        </span>
+        <ChevronDown size={20} className="xcard-chev" aria-hidden />
+      </button>
+      {open ? (
+        <dl className="star-list">
+          <dt>상황</dt>
+          <dd>{c.situation || <span className="muted">비어 있어요</span>}</dd>
+          <dt>한 일</dt>
+          <dd>{c.action || <span className="muted">비어 있어요</span>}</dd>
+          <dt>결과</dt>
+          <dd>{c.result || <span className="muted">결과를 채우면 더 설득력 있어요</span>}</dd>
+        </dl>
+      ) : (
+        <p className="xcard-result small">{c.result ? c.result : <span className="muted">결과를 채우면 더 설득력 있어요</span>}</p>
+      )}
+      {open && c.traits && c.traits.length > 0 && (
+        <div className="chips">
+          {c.traits.map((t) => (
+            <span key={t} className="chip static">
+              {t}
+            </span>
+          ))}
+        </div>
+      )}
+      <div className="xcard-actions">
+        <button className={`resume-toggle ${inRes ? 'on' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'experience', c.id))}>
+          {inRes ? '이력서에 들어갔어요' : '이력서에 넣기'}
+        </button>
+        {cardHasFigure(c) && (
+          <a className="link-btn small numbers-card-link" href={`#/practice/numbers/card/${c.id}`}>
+            <TrendingUp size={14} /> 이 숫자 파고들기
+          </a>
+        )}
+      </div>
+      {open && (
+        <div className="xcard-more">
+          {c.evidenceUrl && (
+            <a className="small" href={c.evidenceUrl} target="_blank" rel="noreferrer">
+              내가 낸 결과물 보기 <ExternalLink size={14} />
+            </a>
+          )}
+          {dev && <ReadmeSkeletonButton card={c} />}
+          <span className="row">
+            <button className="btn btn--sm" onClick={onEdit}>
+              고치기
+            </button>
+            <button className="link-btn small xcard-remove" onClick={onRemove}>
+              지우기
+            </button>
+          </span>
+        </div>
+      )}
     </div>
   );
 }

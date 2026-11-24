@@ -98,9 +98,13 @@ export function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDon
     return (
       <div className="card-draft">
         <p className="small muted">면접에서 꺼낼 수 있게 경험 카드로 정리했어요. 고칠 곳이 있으면 고쳐 주세요.</p>
-        <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        <Field label="카드 이름">
+          <input value={draft.title} onChange={(e) => setDraft({ ...draft, title: e.target.value })} />
+        </Field>
         {(['situation', 'action', 'result'] as const).map((k) => (
-          <textarea key={k} rows={2} value={draft[k]} placeholder={{ situation: '상황', action: '내가 한 일', result: '결과' }[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
+          <Field key={k} label={{ situation: '상황', action: '내가 한 일', result: '결과' }[k]}>
+            <textarea rows={2} value={draft[k]} onChange={(e) => setDraft({ ...draft, [k]: e.target.value })} />
+          </Field>
         ))}
         <button className="btn btn--primary btn--sm" onClick={saveCard}>
           경험 카드로 저장하기
@@ -127,30 +131,50 @@ export function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDon
       <p className="small">{PROOF_HINT[q.category]}</p>
       {q.category === 'cert' && (
         <>
-          <input value={f.name} placeholder="자격증 이름" onChange={set('name')} />
-          <input type="month" value={f.date} onChange={set('date')} aria-label="합격한 달" />
+          <Field label="자격증 이름">
+            <input value={f.name} onChange={set('name')} />
+          </Field>
+          <Field label="합격한 달">
+            <input type="month" value={f.date} onChange={set('date')} />
+          </Field>
         </>
       )}
       {q.category === 'portfolio' && (
         <>
-          <input value={f.url} placeholder="https://github.com/..." onChange={set('url')} />
-          <input value={f.summary} placeholder="한 줄 설명" onChange={set('summary')} />
+          <Field label="결과물 링크">
+            <input value={f.url} placeholder="https://" onChange={set('url')} />
+          </Field>
+          <Field label="무엇을 만들었나요?">
+            <input value={f.summary} placeholder="한 줄로 적어 주세요" onChange={set('summary')} />
+          </Field>
           <div className="grid2">
-            <input value={f.role} placeholder="내가 맡은 역할" onChange={set('role')} />
-            <input value={f.period} placeholder="기간 (예: 2주)" onChange={set('period')} />
+            <Field label="내가 맡은 역할">
+              <input value={f.role} onChange={set('role')} />
+            </Field>
+            <Field label="걸린 기간">
+              <input value={f.period} placeholder="예: 2주" onChange={set('period')} />
+            </Field>
           </div>
         </>
       )}
       {q.category === 'experience' && (
         <>
-          <textarea rows={4} value={f.text} placeholder="어떤 상황이었고, 내가 무엇을 했고, 어떻게 됐나요?" onChange={set('text')} />
-          <input value={f.url} placeholder="관련 링크 (있으면)" onChange={set('url')} />
+          <Field label="한 일">
+            <textarea rows={4} value={f.text} placeholder="어떤 상황이었고, 내가 무엇을 했고, 어떻게 됐나요?" onChange={set('text')} />
+          </Field>
+          <Field label="관련 링크 (있으면)">
+            <input value={f.url} placeholder="https://" onChange={set('url')} />
+          </Field>
         </>
       )}
       {q.category === 'study' && (
         <>
-          <textarea rows={3} value={f.learned} placeholder={'1. \n2. \n3. '} onChange={set('learned')} />
-          <input value={f.url} placeholder="수료증이나 정리한 글 링크 (있으면)" onChange={set('url')} />
+          <Field label="배운 것">
+            <textarea rows={3} value={f.learned} placeholder={'1. \n2. \n3. '} onChange={set('learned')} />
+          </Field>
+          <Field label="수료증이나 정리한 글 링크 (있으면)">
+            <input value={f.url} placeholder="https://" onChange={set('url')} />
+          </Field>
         </>
       )}
       {error && <div className="alert">{error}</div>}
@@ -177,5 +201,14 @@ export function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDon
       </div>
       <p className="muted small">내가 낸 결과물은 이 기기에만 저장돼요.</p>
     </div>
+  );
+}
+
+function Field({ label, children }: { label: string; children: React.ReactNode }) {
+  return (
+    <label className="quest-field">
+      <span>{label}</span>
+      {children}
+    </label>
   );
 }
