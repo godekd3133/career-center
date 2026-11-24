@@ -60,6 +60,8 @@ export interface ResumeInfo {
   sections: { key: ResumeSectionKey; on: boolean; wide: boolean }[];
   /** 경험마다 성과 숫자가 있는 줄을 앞으로 뺄지 */
   leadNumbers?: boolean;
+  /** 질문에 답하며 이력서 초안을 만든 때 (resumeBuilder.ts) */
+  drafted?: string;
 }
 
 export function defaultResumeInfo(p: Pick<Profile, 'desiredRoles' | 'motivation'>): ResumeInfo {

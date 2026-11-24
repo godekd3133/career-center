@@ -70,3 +70,4 @@ export * from './evalCheck.ts';
 export * from './structureAsk.ts';
 export * from './firstScreen.ts';
 export * from './readmeSkeleton.ts';
+export * from './resumeBuilder.ts';
