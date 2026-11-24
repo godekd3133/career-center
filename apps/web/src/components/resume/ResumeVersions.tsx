@@ -1,4 +1,4 @@
-import { Copy, FileText, FolderOpen } from 'lucide-react';
+import { Copy, FileText, FolderOpen, Mic } from 'lucide-react';
 import { useState } from 'react';
 import { copyVersionTo, goalDraft, RESUME_TEMPLATES, versionExperienceTitles, versionsOf, versionTitle, type Goal, type ResumeVersion } from '@cc/core';
 import { useJourney } from '../../lib/journey.ts';
@@ -71,37 +71,58 @@ export function VersionList({ versions }: { versions: ResumeVersion[] }) {
   );
 }
 
-/** 목표 화면: 이 회사에 낸 이력서 버전. 없으면 이 회사용으로 만들러 가기 */
+/** 목표 화면: 이 회사에 낼 서류. 이력서와 자소서를 한곳에서 보고, 서류가 생기면 그 서류로 면접 연습하러 간다 */
 export function GoalResumeCard({ goal }: { goal: Goal }) {
   const j = useJourney();
   const list = j.profile.resumeVersions;
   const versions = versionsOf(list, goal.id);
   const draft = goalDraft(list, goal.id);
   const last = versions[0];
-  if (!last && !draft && !j.cards.length) return null;
+  const written = (goal.formRewrite?.items ?? []).filter((it) => it.text.trim()).length;
+  if (!last && !draft && !written && !j.cards.length && !j.profile.resumeText) return null;
+  const hasDoc = !!(last || draft || written);
   return (
     <section className="card goal-resume">
       <div className="goal-resume-head">
         <FileText size={18} />
-        <strong>{last ? versionTitle(last) : draft ? versionTitle(draft) : `${goal.company}에 낼 이력서`}</strong>
+        <strong>{goal.company}에 낼 서류</strong>
       </div>
-      <p className="small muted">
-        {last
-          ? versionLine(last)
-          : '공고에 가까운 경험을 위로 올린 이 회사용 이력서를 만들 수 있어요. 받거나 지원했다고 표시하면 어떤 버전을 냈는지 남아요.'}
-      </p>
-      <div className="row">
-        {last && (
-          <a className="btn btn--sm" href={`#/me/resume/${goal.id}/${last.id}`}>
-            <FolderOpen size={14} /> 다시 열기
-          </a>
-        )}
-        <a className={`btn btn--sm ${last ? 'btn--ghost' : 'btn--primary'}`} href={`#/me/resume/${goal.id}`}>
-          {last || draft ? '이 회사용으로 고치기' : '이 회사용 이력서 만들기'}
+      <ul className="goal-docs">
+        <li>
+          <span className="goal-docs-text">
+            <strong>{last ? versionTitle(last) : draft ? versionTitle(draft) : '이력서'}</strong>
+            <span className="small muted">{last ? versionLine(last) : draft ? '이 회사용으로 고치고 있어요' : '내 경험 중 공고에 가까운 것을 위로 올려 만들어요'}</span>
+          </span>
+          <span className="row">
+            {last && (
+              <a className="btn btn--sm btn--ghost" href={`#/me/resume/${goal.id}/${last.id}`}>
+                <FolderOpen size={14} /> 다시 열기
+              </a>
+            )}
+            <a className="btn btn--sm" href={`#/me/resume/${goal.id}`}>
+              {last || draft ? '고치기' : '만들기'}
+            </a>
+          </span>
+        </li>
+        <li>
+          <span className="goal-docs-text">
+            <strong>자기소개서</strong>
+            <span className="small muted">{written ? `${written}문항 썼어요` : '받은 양식에 맞춰 문항마다 써 드려요'}</span>
+          </span>
+          <span className="row">
+            <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
+              {written ? '보기' : '쓰기'}
+            </a>
+          </span>
+        </li>
+      </ul>
+      {hasDoc && goal.research && (
+        <a className="btn btn--primary btn--sm" href={`#/goal/${goal.id}/practice${written ? '/doc' : ''}`}>
+          <Mic size={14} /> 이 서류로 면접 연습하기
         </a>
-        {last && <CopyToGoal version={last} />}
-      </div>
-      {versions.length > 1 && <p className="small muted">이 회사에 남긴 버전이 {versions.length}개 있어요.</p>}
+      )}
+      {last && <CopyToGoal version={last} />}
+      {versions.length > 1 && <p className="small muted">이 회사에 남긴 이력서가 {versions.length}개 있어요.</p>}
     </section>
   );
 }

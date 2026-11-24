@@ -8,6 +8,7 @@ import { ArrowLeft, Check, ChevronRight, Quote, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
   digestProfile,
+  withCoverLetter,
   fillerTally,
   latestRehearsal,
   pickRetryAnswer,
@@ -153,7 +154,7 @@ function Brief({ goal, session, onGo }: { goal: Goal; session: InterviewSession 
       const target = targetOf(goal, { interviewType: plan.type, questionCount: REHEARSAL_QUESTION_COUNT, format, interviewerStyle: plan.style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
       const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-      const { questions } = await api.questions(settings.provider, target, insight, digestProfile(j.profile), weak, signal, gaps);
+      const { questions } = await api.questions(settings.provider, target, insight, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps);
       if (signal.aborted) return;
       saveSession({
         id: uid(),

@@ -1,4 +1,4 @@
-import { ArrowLeft, Camera, ClipboardList, Copy, Download, FileText, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Camera, ClipboardList, Copy, Download, FileText, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { countBytes, countChars, coverLetterText, isByteLimit, digestProfile, formRewriteText, type CharUnit, type FormQuestionInput, type FormRewriteItem, type Goal, withJosa } from '@cc/core';
 import { api } from '../../lib/api.ts';
@@ -305,7 +305,7 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
             </div>
           ))}
           <div className="row fr-actions">
-            <button className="btn btn--primary btn--sm" onClick={() => copy(formRewriteText(items), '전체를 복사했어요')}>
+            <button className="btn btn--sm" onClick={() => copy(formRewriteText(items), '전체를 복사했어요')}>
               <Copy size={15} /> 전체 복사
             </button>
             <button className="btn btn--ghost btn--sm" onClick={() => void download()}>
@@ -328,9 +328,18 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
             <a href={`#/goal/${goal.id}/tailor`}>공고에 맞춰 고치기</a>에서 문항마다 {withJosa(goal.company, '이', '가')} 보는 것이 잘 드러나는지 보고 고칠 곳을 고를 수 있어요.
           </p>
           <p className="muted small">이 기기에만 저장돼요. 내 말로 한 번 더 고친 뒤에 내 주세요.</p>
-          <p className="muted small">
-            정해진 양식 없이 이력서를 내야 하면 <a href="#/me/resume">이력서 디자인</a>에서 템플릿을 골라 받을 수 있어요.
-          </p>
+          <div className="fr-next">
+            <strong>다 썼으면 이 자소서로 면접을 준비해요</strong>
+            <p className="small muted">면접관은 자소서에 쓴 문장부터 물어봐요. 문장마다 나올 질문을 받고 소리 내어 답해 봐요.</p>
+            <div className="row">
+              <a className="btn btn--primary btn--sm" href={goal.research ? `#/goal/${goal.id}/practice/doc` : `#/goal/${goal.id}`}>
+                <Mic size={15} /> 이 자소서로 면접 연습하기
+              </a>
+              <a className="btn btn--ghost btn--sm" href={`#/me/resume/${goal.id}`}>
+                <FileText size={15} /> {goal.company}용 이력서도 만들기
+              </a>
+            </div>
+          </div>
         </div>
       )}
     </div>

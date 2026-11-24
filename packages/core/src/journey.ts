@@ -13,6 +13,7 @@ import type { TailoredLetter } from './tailor.ts';
 import { stageReminders, type InterviewFormat, type StageCheckKind } from './stageCheck.ts';
 import { deadlineTimeOf, earlyDeadline, koreanTime } from './savedDeadline.ts';
 import { reviewState } from './review.ts';
+import { retryDue, retryHref, shortQuestion } from './retry.ts';
 import { currentTaskStep, isTaskEvent, taskReminders, type TaskCheck } from './taskCheck.ts';
 
 /**
@@ -262,7 +263,11 @@ export interface Quest {
   cardId?: string;
   /** 약점 지도에서 나온 연습 퀘스트 */
   weaknessKey?: string;
+  /** 공고 요건과 이어진 표준 이력서 빈칸을 채우는 과제 (docNudge.ts). 칸이 채워지면 끝난다 */
+  resumeBlank?: ResumeBlank;
 }
+
+export type ResumeBlank = 'skills' | 'education';
 
 export interface GapItem {
   target: string;
@@ -887,8 +892,10 @@ export function growthLevel(s: GrowthStats, peakStage = 0): GrowthLevel {
 
 // ───────── 오늘 할 일 ─────────
 
+const squashText = (t: string) => t.replace(/\s+/g, '');
+
 export interface TodayTask {
-  kind: 'profile' | 'discovery' | 'goal' | 'research' | 'roadmap' | 'quest' | 'interview' | 'practice' | 'debrief' | 'daily' | 'dday' | 'deadline';
+  kind: 'profile' | 'discovery' | 'goal' | 'research' | 'roadmap' | 'quest' | 'interview' | 'practice' | 'debrief' | 'daily' | 'dday' | 'deadline' | 'retry';
   title: string;
   detail: string;
   href: string;
@@ -1002,9 +1009,25 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     if (g.interviewDate === today) tasks.push(debrief);
     else tasks.unshift(debrief);
   }
+  // 최근 면접에서 아쉬웠던 질문에 다시 답하기. 급한 일정(D-day, 마감, 복기) 바로 다음, 다른 할 일보다 앞에
+  const retry = retryDue(sessions, now);
+  if (retry) {
+    const at = tasks.findIndex((t) => t.kind !== 'dday' && t.kind !== 'deadline' && t.kind !== 'debrief');
+    const where = isDrill(retry.session) ? retry.session.target.company : `${retry.session.target.company} 모의면접`;
+    tasks.splice(at < 0 ? tasks.length : at, 0, {
+      kind: 'retry',
+      title: `${retry.when} 아쉬웠던 질문 다시 답하기`,
+      // 일반 문구 대신 내 답에서 잰 것과 내가 한 말을 그대로 짚는다
+      detail: retry.quote ? `"${retry.quote}"라고 답했던 질문이에요. 다시 답하면 첫 시도와 나란히 비교해 드려요.` : `${where} ${retry.n}번 질문이에요. 다시 답하면 첫 시도와 나란히 비교해 드려요.`,
+      href: retryHref(retry.session.id),
+      say: retry.reason ? `${retry.when} "${shortQuestion(retry.first.question.text)}"에서 ${retry.reason}. 다시 답해 볼까요?` : `${retry.when} "${shortQuestion(retry.first.question.text)}", 지금 다시 답하면 얼마나 나아졌는지 바로 보여요.`,
+    });
+  }
   const practiced = sessions.some((s) => s.answers.length);
   const doneToday = dailyDoneToday(sessions, now);
-  if (practiced && !doneToday) tasks.push({ kind: 'daily', title: '오늘의 3분 면접', detail: '하루 한 문제로 감을 유지해요.', href: '#/practice' });
+  // 3분 면접이 같은 질문을 내면 다시 답하기 하나로 충분하다 (거기서 해야 첫 시도와 비교된다)
+  const sameAsDaily = !!retry && squashText(dailyQuestion(sessions, weakness, now, goals).question.text) === squashText(retry.first.question.text);
+  if (practiced && !doneToday && !sameAsDaily) tasks.push({ kind: 'daily', title: '오늘의 3분 면접', detail: '하루 한 문제로 감을 유지해요.', href: '#/practice' });
   const out = tasks.slice(0, 5);
   // 오늘 몫을 끝냈으면 자리가 남을 때만 끝난 모습으로 보여 준다
   if (doneToday && out.length < 5) {

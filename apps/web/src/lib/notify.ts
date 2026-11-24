@@ -1,5 +1,5 @@
-import { applyNotifyPrefs, DAILY_COPY, deferForQuiet, hasInterest, jobDigestCopy, localDay, mergeDeadlineReminders, notifyCopyFor, notifyPrefsFrom, planReminders, savedDeadlineDigest, weeklySlot, type Goal, type JobInterest, type NotifyPrefs, type ReminderPlan } from '@cc/core';
-import { readProfile, readSavedJobs, readSettings } from './store.ts';
+import { applyNotifyPrefs, DAILY_COPY, deferForQuiet, hasInterest, jobDigestCopy, localDay, mergeDeadlineReminders, notifyCopyFor, notifyPrefsFrom, planReminders, savedDeadlineDigest, weeklySlot, withDocNudges, type Goal, type JobInterest, type NotifyPrefs, type ReminderPlan } from '@cc/core';
+import { readProfile, readSavedJobs, readSessions, readSettings } from './store.ts';
 
 /**
  * 앱 밖 알림. 서비스 워커로 웹 푸시를 구독하고, 계산한 예약 알림을 서버에 맞춰 둔다.
@@ -142,6 +142,14 @@ export function withSavedDeadlines(base: ReminderPlan[], goals: Goal[], days = 6
   return saved.length ? mergeDeadlineReminders(base, saved) : base;
 }
 
+/**
+ * 목표 알림을 서류에 맞춰 챙긴다: 자소서를 다 쓰고 연습을 안 했으면 다음 날 연습 권하기,
+ * 마감 전날엔 빠진 서류, 면접 전날엔 자소서 예상 질문 (core의 withDocNudges)
+ */
+export function plannedReminders(goals: Goal[], opts: { dailyTime?: string | null; days?: number; dailyDays?: number }, now = new Date()): ReminderPlan[] {
+  return withSavedDeadlines(withDocNudges(planReminders(goals, opts, now), goals, readSessions(), readProfile(), now), goals, opts.days ?? 60, now);
+}
+
 /** 티 안 나게 알리기와 알림이 오지 않는 시간대 (설정). 서버가 사용자 시각으로 셈하게 시차도 넣는다 */
 export function notifyPrefs(): NotifyPrefs {
   return notifyPrefsFrom(readSettings(), new Date().getTimezoneOffset());
@@ -155,10 +163,10 @@ export async function syncReminders(goals: Goal[], dailyTime: string | null | un
   // 보내기 직전에 막힌 시간은 미루고, 티 안 나게 알리기면 문구를 바꾼다 (core의 applyNotifyPrefs 한 곳에서)
   const prefs = notifyPrefs();
   const reminders = isNative()
-    ? applyNotifyPrefs(withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 0 }), goals), prefs).slice(0, 50)
+    ? applyNotifyPrefs(plannedReminders(goals, { dailyTime, dailyDays: 0 }), prefs).slice(0, 50)
     : isElectron()
-      ? applyNotifyPrefs(withSavedDeadlines(planReminders(goals, { dailyTime, days: 20, dailyDays: 20 }), goals, 20), prefs)
-      : applyNotifyPrefs(withSavedDeadlines(planReminders(goals, { dailyTime, dailyDays: 30 }), goals), prefs).slice(0, 120);
+      ? applyNotifyPrefs(plannedReminders(goals, { dailyTime, days: 20, dailyDays: 20 }), prefs)
+      : applyNotifyPrefs(plannedReminders(goals, { dailyTime, dailyDays: 30 }), prefs).slice(0, 120);
   const key = JSON.stringify([reminders, dailyTime, prefs]);
   if (key === lastSent) return;
   lastSent = key;

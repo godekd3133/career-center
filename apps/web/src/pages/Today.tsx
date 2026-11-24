@@ -1,6 +1,6 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
-import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
+import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, RotateCcw, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
 import { rehearsalGoal, hasInterest, jobInterest, profileCompleteness, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
@@ -35,6 +35,7 @@ const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   daily: Timer,
   dday: CalendarClock,
   deadline: FileCheck,
+  retry: RotateCcw,
 };
 
 /** 햄스터가 오늘 할 일을 직접 권하는 말 */
@@ -116,6 +117,7 @@ const TASK_STICKER: Record<TodayTask['kind'], string> = {
   daily: 'headset',
   dday: 'gradcap',
   deadline: 'certframe',
+  retry: 'mic',
 };
 
 export function TodayPage() {
@@ -144,6 +146,9 @@ export function TodayPage() {
   // 내일 면접이면 맨 위 30분 연습 버튼이 그 일을 맡는다. 같은 할 일이 두 번 보이지 않게 목록에서는 뺀다
   const rehearsal = rehearsalGoal(j.goals);
   if (rehearsal) tasks.splice(0, tasks.length, ...tasks.filter((t) => t.href !== `#/goal/${rehearsal.id}/rehearsal`));
+  // 아쉬웠던 질문 다시 답하기는 급한 일정이 없으면 맨 앞에 (시작 흐름 할 일이나 이력서 채우기보다 먼저)
+  const retryAt = tasks.findIndex((t) => t.kind === 'retry');
+  if (retryAt > 0 && !['dday', 'deadline', 'debrief'].includes(tasks[0].kind)) tasks.unshift(...tasks.splice(retryAt, 1));
   const [main, ...rest] = tasks;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것

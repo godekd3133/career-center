@@ -6,7 +6,10 @@ import { toast } from '../../lib/celebrate.ts';
 import { go } from '../../lib/router.ts';
 import { useStartPractice } from '../Practice.tsx';
 
-export function NextStep({ session, nextOne }: { session: InterviewSession; nextOne: NextOne | null }) {
+/** 결과 맨 위 다시 답하기를 여는 주 버튼. 다시 답한 적 없는 약한 질문이 있을 때만 */
+type RetryAction = { n: number; voice: boolean; open: () => void };
+
+export function NextStep({ session, nextOne, retry = null }: { session: InterviewSession; nextOne: NextOne | null; retry?: RetryAction | null }) {
   const j = useJourney();
   const startPractice = useStartPractice();
   const [added, setAdded] = useState<string[]>([]);
@@ -21,7 +24,7 @@ export function NextStep({ session, nextOne }: { session: InterviewSession; next
     toast('준비 과제로 담았어요', `${session.target.company} 목표에서 이어서 할 수 있어요`);
   };
   const top = items[0];
-  const retry = () => {
+  const again = () => {
     if (!top) return;
     const kind = kindOfWeakness(top.key);
     if (kind) return go(aptitudeDrillHref([kind]).replace(/^#\//, ''));
@@ -57,16 +60,22 @@ export function NextStep({ session, nextOne }: { session: InterviewSession; next
         <p className="muted">이번엔 눈에 띄는 약점이 없었어요. 같은 질문을 다시 답해 보거나 다음 단계로 넘어가 보세요.</p>
       )}
       <div className="row">
+        {/* 같은 질문에 다시 답하는 게 먼저. 고친 만큼이 첫 시도와 나란히 보인다 */}
+        {retry && (
+          <button className="btn btn--primary" onClick={retry.open}>
+            {retry.voice ? `${retry.n}번 질문 소리 내어 다시 답하기` : `${retry.n}번 질문 다시 답하기`}
+          </button>
+        )}
         {goalId ? (
-          <button className="btn btn--primary" onClick={() => go(`goal/${goalId}`)}>
+          <button className={`btn ${retry ? 'btn--ghost' : 'btn--primary'}`} onClick={() => go(`goal/${goalId}`)}>
             {session.target.company} 준비 이어서 하기
           </button>
         ) : top ? (
-          <button className="btn btn--primary" onClick={retry}>
+          <button className={`btn ${retry ? 'btn--ghost' : 'btn--primary'}`} onClick={again}>
             이 약점 질문으로 한 번 더
           </button>
         ) : null}
-        <button className={`btn ${goalId || top ? 'btn--ghost' : 'btn--primary'}`} onClick={() => go('today')}>
+        <button className={`btn ${goalId || top || retry ? 'btn--ghost' : 'btn--primary'}`} onClick={() => go('today')}>
           오늘 할 일 보기
         </button>
         {!goalId && (

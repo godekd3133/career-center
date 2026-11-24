@@ -2,9 +2,10 @@ import type { AnswerRecord, InterviewSession, RehearsalStep } from './types.ts';
 import type { InterviewQuestion } from './schemas.ts';
 import { ANSWER_KIND, type Goal } from './journey.ts';
 import { daysUntil } from './date.ts';
-import { fillersCount } from './speech.ts';
+import { deliveryCounts, fillersCount } from './speech.ts';
 import { withJosa } from './jobs.ts';
 import { isCheckItem } from './evalCheck.ts';
+import { firstAttempts, pickRetryAnswer } from './retry.ts';
 
 /**
  * 면접 전날 30분 연습.
@@ -61,10 +62,6 @@ export function rehearsalQuestions(fromAi: InterviewQuestion[]): InterviewQuesti
   return [...fixed, ...rest];
 }
 
-function firstAttempts(s: InterviewSession): AnswerRecord[] {
-  return s.answers.filter((a, i, arr) => arr.findIndex((b) => b.questionId === a.questionId) === i);
-}
-
 /** 고칠 점 하나. 실제로 한 말(quote)과 무엇이 문제인지, 바꾼 문장 */
 export interface TopFix {
   questionId: string;
@@ -117,22 +114,6 @@ function quotedIn(tip: string, transcript: string): string {
   return '';
 }
 
-/**
- * 다시 답할 질문 고르기. 판단은 이미 받은 AI 평가로 한다:
- * 1) AI 정리가 고칠 점을 집은 답변 2) 답변 평가 점수(내용과 적합도)가 가장 낮은 답변 3) 평가가 없으면 첫 답변.
- * 나중에 Decision AI로 옮길 때 이 함수만 바꾸면 된다.
- */
-export function pickRetryAnswer(session: InterviewSession): AnswerRecord | null {
-  const firsts = firstAttempts(session).filter((a) => a.transcript.trim());
-  if (!firsts.length) return null;
-  const fixN = session.summary?.topFix?.answerNumber ?? 0;
-  const byFix = fixN >= 1 ? session.answers[fixN - 1] : undefined;
-  if (byFix) return firsts.find((a) => a.questionId === byFix.questionId) ?? byFix;
-  const scored = firsts.filter((a) => a.feedback);
-  if (scored.length) return [...scored].sort((a, b) => a.feedback!.contentScore + a.feedback!.fitScore - (b.feedback!.contentScore + b.feedback!.fitScore))[0];
-  return firsts[0];
-}
-
 /** 이번 연습에서 센 말버릇. 말한 그대로 받아 적은 답변만 센다. 셀 수 있는 답변이 없으면 null */
 export function fillerTally(session: InterviewSession): { total: number; words: { word: string; count: number }[] } | null {
   const counted = firstAttempts(session).filter(fillersCount);
@@ -176,6 +157,10 @@ export function retryChanges(before: AnswerRecord, after: AnswerRecord): RetryCh
   if (before.feedback && after.feedback && before.feedback.contentScore !== after.feedback.contentScore) {
     const up = after.feedback.contentScore > before.feedback.contentScore;
     out.push({ text: `내용 점수가 ${before.feedback.contentScore}점에서 ${after.feedback.contentScore}점으로 ${up ? '올랐어요' : '내려갔어요'}`, better: up });
+  }
+  if (deliveryCounts(before) && deliveryCounts(after) && before.metrics.deliveryScore !== after.metrics.deliveryScore) {
+    const up = after.metrics.deliveryScore > before.metrics.deliveryScore;
+    out.push({ text: `전달력이 ${before.metrics.deliveryScore}점에서 ${after.metrics.deliveryScore}점으로 ${up ? '올랐어요' : '내려갔어요'}`, better: up });
   }
   return out;
 }

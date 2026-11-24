@@ -1,4 +1,4 @@
-import { ArrowDown, ArrowLeft, ArrowUp, Camera, Check, Download, FileText, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Camera, Check, Download, FilePenLine, FileText, Mic, Plus, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   commonLayout,
@@ -178,8 +178,8 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
 
   return (
     <div className="page resume-design">
-      <a href="#/me" className="back small">
-        <ArrowLeft size={16} /> 나
+      <a href={goal ? `#/goal/${goal.id}` : '#/me'} className="back small">
+        <ArrowLeft size={16} /> {goal ? goal.company : '나'}
       </a>
       <h1>이력서 디자인</h1>
       <p className="muted">자유 양식으로 낼 때 쓰는 이력서와 경력기술서예요. 템플릿을 고르면 내 정보와 경험 카드로 채워져요. 내가 적지 않은 내용은 넣지 않아요.</p>
@@ -417,6 +417,7 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
             </button>
           </div>
           {layout.template !== 'standard' && layout.template !== 'simple' && layout.template !== 'career' && <p className="small muted">Word는 고치기 쉬운 단순한 모양으로 받아져요. 꾸민 모양 그대로는 PDF로 받아 주세요.</p>}
+          {goal && <GoalNext goal={goal} />}
           {versions.length > 0 && (
             <section className="card rd-card">
               <h2>{goal ? `${goal.company}에 남긴 버전` : '회사마다 남긴 버전'}</h2>
@@ -426,6 +427,30 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
         </div>
       </div>
     </div>
+  );
+}
+
+/** 회사용 이력서 다음 걸음: 자소서가 없으면 자소서 쓰기, 있으면 이 서류로 면접 연습 */
+function GoalNext({ goal }: { goal: Goal }) {
+  const written = (goal.formRewrite?.items ?? []).some((it) => it.text.trim());
+  return (
+    <section className="card rd-card rd-next">
+      <h2>{written ? '이 서류로 면접 준비하기' : '자기소개서도 함께 쓰기'}</h2>
+      <p className="small muted">
+        {written ? `이력서와 ${goal.company} 자소서에 쓴 문장으로 면접관이 물어볼 질문을 받아요.` : `${goal.company}에서 받은 양식을 넣으면 같은 경험으로 문항마다 써 드려요.`}
+      </p>
+      <div className="row">
+        {written ? (
+          <a className="btn btn--sm" href={goal.research ? `#/goal/${goal.id}/practice/doc` : `#/goal/${goal.id}`}>
+            <Mic size={15} /> 이 서류로 면접 연습하기
+          </a>
+        ) : (
+          <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
+            <FilePenLine size={15} /> 자소서 쓰기
+          </a>
+        )}
+      </div>
+    </section>
   );
 }
 

@@ -138,6 +138,10 @@ export function App() {
   // 저장한 공고의 마감 알림도 함께 맞추니, 저장한 공고나 그 알림 설정이 바뀌어도 다시 맞춘다
   const [savedJobs] = useSavedJobs();
   const savedKey = savedJobs.map((x) => `${x.id}@${x.deadline}`).join(',');
+  const [profile] = useProfile();
+  const [sessions] = useSessions();
+  // 서류를 보고 챙기는 알림(자소서 뒤 연습, 마감 전날 빠진 서류)도 있으니, 이 회사 연습이나 회사용 이력서가 생겨도 다시 맞춘다
+  const docKey = [...sessions.filter((x) => x.goalId && x.answers.length).map((x) => x.id), ...(profile.resumeVersions ?? []).map((v) => v.id)].join(',');
   useEffect(() => {
     const sync = () => void syncReminders(goals, settings.dailyTime);
     sync();
@@ -145,10 +149,8 @@ export function App() {
     const onVis = () => document.visibilityState === 'visible' && sync();
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
-  }, [goals, settings.dailyTime, savedKey, settings.savedDeadlineAlerts, settings.notifyDiscreet, JSON.stringify([settings.quietWork, settings.quietEvening, settings.quietWeekends])]);
+  }, [goals, settings.dailyTime, savedKey, docKey, settings.savedDeadlineAlerts, settings.notifyDiscreet, JSON.stringify([settings.quietWork, settings.quietEvening, settings.quietWeekends])]);
   const inRoom = page === 'interview' || page === 'debate' || page === 'roleplay' || page === 'start';
-  const [profile] = useProfile();
-  const [sessions] = useSessions();
   // 시작 흐름을 끝내기 전에는 언제 열어도 시작 흐름으로 (도중에 닫았으면 이어서 한다).
   // 예전부터 쓰던 사람(목표, 면접 기록, 경험 카드, 이력서가 있으면)은 그대로 둔다
   const fresh = !settings.onboarded && goals.length === 0 && sessions.length === 0 && profile.experiences.length === 0 && !profile.resumeText;
@@ -202,7 +204,7 @@ export function App() {
       body = <InboxPage />;
       break;
     case 'report':
-      body = <ReportPage sessionId={params[0]} />;
+      body = <ReportPage key={params.join('/')} sessionId={params[0]} retry={params[1] === 'retry'} />;
       break;
     case 'retro':
       body = <RetroPage goalId={params[0]} />;

@@ -22,7 +22,7 @@ export function OnboardingPage({ tab: start }: { tab?: string }) {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>내 정보와 서류</h1>
-      <p className="lead">면접 질문을 나에게 맞추는 데 써요. 모든 내용은 이 기기에만 저장돼요.</p>
+      <p className="lead">공고마다 이력서와 자소서를 맞추고, 면접 질문을 나에게 맞추는 데 써요. 모든 내용은 이 기기에만 저장돼요.</p>
       <div className="meter">
         <div className="meter-fill" style={{ width: `${comp.percent}%` }} />
       </div>
@@ -318,10 +318,15 @@ function ResumeDraft({ profile }: { profile: Profile }) {
     return (
       <div className="empty card">
         <p>아직 이력서에 넣은 게 없어요.</p>
-        <p className="muted small">과제를 끝내거나 경험 카드를 만들면 "이력서에 넣을까요?"를 물어볼게요. 넣기로 한 것만 여기에 모여요.</p>
-        <a className="btn" href="#/me/cards">
-          경험 카드 보러 가기
-        </a>
+        <p className="muted small">대화로 경험을 찾거나 과제를 끝내면 "이력서에 넣을까요?"를 물어볼게요. 넣기로 한 것만 여기에 모여요.</p>
+        <div className="row">
+          <a className="btn btn--primary" href="#/me/discover">
+            대화로 경험 찾기
+          </a>
+          <a className="btn btn--ghost" href="#/me/cards">
+            경험 카드 보러 가기
+          </a>
+        </div>
       </div>
     );
   return (

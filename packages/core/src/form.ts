@@ -84,3 +84,10 @@ export function formRewriteText(items: Pick<FormRewriteItem, 'question' | 'text'
     .map((i) => `${i.question}\n\n${i.text.trim()}`)
     .join('\n\n\n');
 }
+
+/** 면접 질문을 고를 때 넘길 내 자료: 표준 이력서 요약에 이 회사에 쓴 자소서를 붙인다. 자소서가 없으면 그대로 */
+export function withCoverLetter(digest: string, goal: { company: string; formRewrite?: { items: Pick<FormRewriteItem, 'question' | 'text'>[] } }): string {
+  const letter = formRewriteText(goal.formRewrite?.items ?? []);
+  if (!letter) return digest;
+  return [digest, `${goal.company}에 낼 자기소개서:\n${letter.slice(0, 8000)}`].filter(Boolean).join('\n');
+}

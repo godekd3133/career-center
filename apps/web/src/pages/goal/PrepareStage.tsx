@@ -1,5 +1,6 @@
 import { Check, ExternalLink } from 'lucide-react';
-import { inResume, practiceQuestFor, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, type Goal, type Quest } from '@cc/core';
+import { useEffect } from 'react';
+import { inResume, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
 import { uid } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { CompleteQuest } from './CompleteQuest.tsx';
@@ -15,6 +16,14 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const active = quests.filter((q) => q.status === 'accepted');
   const done = quests.filter((q) => q.status === 'done');
   const weak = topWeaknesses(j.weakness, 2).filter((w) => !quests.some((q) => q.weaknessKey === w.key && q.status !== 'dropped'));
+  // 공고 요건과 이어진 표준 이력서 빈칸. 담거나 넘기면 과제로 남겨서 다시 제안하지 않는다
+  const blanks = resumeBlankQuests(goal, j.profile, quests);
+  const takeBlank = (b: ResumeBlankQuest, status: 'accepted' | 'dropped') => j.setQuests((list) => [...list, { id: uid(), goalId: goal.id, ...b, status, createdAt: new Date().toISOString() }]);
+  // 담아 둔 빈칸을 채우면 과제를 끝낸다 (나 탭이나 이력서 화면에서 채우고 돌아와도)
+  const filled = active.filter((q) => q.resumeBlank && resumeBlankFilled(q.resumeBlank, goal, j.profile)).map((q) => q.id);
+  useEffect(() => {
+    if (filled.length) j.setQuests((list) => list.map((q) => (filled.includes(q.id) ? { ...q, status: 'done', doneAt: new Date().toISOString() } : q)));
+  }, [filled.join(',')]);
 
   const addPractice = (key: string) => {
     const w = j.weakness[key];
@@ -22,7 +31,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
     j.setQuests((list) => [...list, { id: uid(), goalId: goal.id, ...p, tier: 'recommended', sourceQuote: null, links: [], status: 'accepted', createdAt: new Date().toISOString(), weaknessKey: key }]);
   };
 
-  if (!quests.length && !weak.length)
+  if (!quests.length && !weak.length && !blanks.length)
     return <p className="muted">나와 비교하기를 하면 채울 과제를 골라 드려요.</p>;
   return (
     <>
@@ -38,6 +47,26 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
                     담기
                   </button>
                   <button className="btn btn--ghost btn--sm" onClick={() => setQuest(q.id, { status: 'dropped' })}>
+                    이번엔 넘기기
+                  </button>
+                </div>
+              </QuestCard>
+            ))}
+          </div>
+        </>
+      )}
+      {blanks.length > 0 && (
+        <>
+          <h3>이력서에서 채울 칸</h3>
+          <p className="small muted">공고에 적힌 것과 이어지는데 표준 이력서에서 비어 있어요.</p>
+          <div className="quests">
+            {blanks.map((b) => (
+              <QuestCard key={b.resumeBlank} q={{ ...b, id: b.resumeBlank, goalId: goal.id, status: 'suggested', createdAt: '' }}>
+                <div className="row">
+                  <button className="btn btn--primary btn--sm" onClick={() => takeBlank(b, 'accepted')}>
+                    담기
+                  </button>
+                  <button className="btn btn--ghost btn--sm" onClick={() => takeBlank(b, 'dropped')}>
                     이번엔 넘기기
                   </button>
                 </div>
@@ -74,7 +103,13 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           <div className="quests">
             {active.map((q) => (
               <QuestCard key={q.id} q={q}>
-                <CompleteQuest goal={goal} q={q} onDone={(patch) => setQuest(q.id, patch)} />
+                {q.resumeBlank ? (
+                  <a className="btn btn--sm" href={RESUME_BLANK_HREF[q.resumeBlank].href}>
+                    {RESUME_BLANK_HREF[q.resumeBlank].label}
+                  </a>
+                ) : (
+                  <CompleteQuest goal={goal} q={q} onDone={(patch) => setQuest(q.id, patch)} />
+                )}
               </QuestCard>
             ))}
           </div>
@@ -137,7 +172,7 @@ export function QuestCard({ q, children }: { q: Quest; children: React.ReactNode
     <div className={`quest ${q.tier === 'required' ? 'quest--req' : ''}`}>
       <div className="quest-head">
         <span className={`badge ${q.tier === 'required' ? 'badge--req' : 'badge--rec'}`}>{q.tier === 'required' ? '필수' : '권장'}</span>
-        <span className="chip static">{QUEST_CATEGORY_LABEL[q.category]}</span>
+        {!q.resumeBlank && <span className="chip static">{QUEST_CATEGORY_LABEL[q.category]}</span>}
         {q.round && <span className="chip static">{q.round} 대비</span>}
         <strong>{q.title}</strong>
       </div>

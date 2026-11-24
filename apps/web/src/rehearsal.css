@@ -53,6 +53,16 @@
 .rh-rewrite, .fix-rewrite { display: flex; flex-direction: column; gap: 3px; margin: 0; padding: 10px 14px; background: var(--mint-soft); border-radius: 14px; }
 .rh-rewrite strong, .fix-rewrite strong { font-size: 0.8rem; color: var(--mint-dark); }
 
+/* 결과 맨 위 다시 답하기: 고칠 점 바로 아래에서 그 질문으로 다시 답하고, 답하면 첫 시도와 견준다 */
+.top-retry { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 14px; padding: 14px; background: var(--surface); border-radius: 16px; box-shadow: var(--shadow); }
+.top-retry p { margin: 0; }
+.top-retry-head { font-size: 1.05rem; }
+.top-retry-q { font-weight: 700; padding: 8px 12px; background: var(--surface-2); border-radius: 12px; align-self: stretch; }
+.top-retry .btn { margin-top: 4px; }
+.top-retry .retry, .top-retry .compare { align-self: stretch; }
+.top-retry--done .top-retry-head { color: var(--mint-dark); }
+.compare-caption { margin: 8px 0 0; }
+
 /* 질문별 평가: 먼저 고칠 것 하나만 펼쳐 둔다 */
 .fb-top { background: var(--sun-soft); border-radius: 12px; padding: 8px 12px; }
 .fb-top strong { margin-right: 6px; }

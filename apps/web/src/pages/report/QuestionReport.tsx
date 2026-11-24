@@ -103,7 +103,7 @@ function LengthCut({ a }: { a: AnswerRecord }) {
   );
 }
 
-export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void }) {
+export function QuestionReport({ n, attempts, session, onUpdate, earlier = null }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void; earlier?: { answer: AnswerRecord; at: string } | null }) {
   const a = attempts[attempts.length - 1];
   const firstTry = attempts[0];
   const fb = a.feedback;
@@ -130,6 +130,10 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
       {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical'} /> : <MetricChips m={a.metrics} />}
       <LengthCut a={a} />
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
+      {/* 다른 날 같은 질문에 답했으면(오늘의 3분 면접이 다시 물은 질문) 그때 답과 견준다 */}
+      {attempts.length === 1 && earlier && (
+        <Compare before={earlier.answer} after={a} labels={['지난번', '이번']} caption={`${new Date(earlier.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 같은 질문에 답한 것과 비교했어요`} />
+      )}
       <blockquote className="transcript">
         {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}
       </blockquote>
@@ -297,7 +301,7 @@ export function QuestionReport({ n, attempts, session, onUpdate }: { n: number; 
   );
 }
 
-export function Compare({ before, after }: { before: AnswerRecord; after: AnswerRecord }) {
+export function Compare({ before, after, labels = ['첫 시도', '방금'], caption }: { before: AnswerRecord; after: AnswerRecord; labels?: [string, string]; caption?: string }) {
   // 둘 다 말로 답했을 때만 말하기 지표를 견주고, 둘 다 글로 답했으면 글에서도 보이는 습관을 견준다
   const spoken = !before.typed && !after.typed;
   const rows: [string, number | string, number | string, boolean | null][] = spoken
@@ -323,13 +327,14 @@ export function Compare({ before, after }: { before: AnswerRecord; after: Answer
   if (!rows.length && !showDiff) return null;
   return (
     <>
+      {caption && <p className="small muted compare-caption">{caption}</p>}
       {rows.length > 0 && (
         <table className="compare">
           <thead>
             <tr>
               <th />
-              <th>첫 시도</th>
-              <th>방금</th>
+              <th>{labels[0]}</th>
+              <th>{labels[1]}</th>
             </tr>
           </thead>
           <tbody>
@@ -340,7 +345,8 @@ export function Compare({ before, after }: { before: AnswerRecord; after: Answer
                 <tr key={label}>
                   <td>{label}</td>
                   <td>{b}</td>
-                  <td className={a === b ? '' : better ? 'up' : 'down'}>{a}</td>
+                  {/* 걸린 시간처럼 좋고 나쁨을 정하지 않은 줄은 칠하지 않는다 */}
+                  <td className={a === b || higherBetter === null ? '' : better ? 'up' : 'down'}>{a}</td>
                 </tr>
               );
             })}

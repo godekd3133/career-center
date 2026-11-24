@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
 import { PT_QNA_COUNT, ptDefaults } from '@cc/core';
-import { ANSWER_KIND, coverLetterText, digestProfile, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
+import { ANSWER_KIND, coverLetterText, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -121,7 +121,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
       // 공고 비교에서 비어 있거나 약했던 요건을 면접관처럼 파고들게 넘긴다
       const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-      const { questions } = await api.questions(settings.provider, target, goal.research!, digestProfile(j.profile), weak, signal, gaps);
+      const { questions } = await api.questions(settings.provider, target, goal.research!, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps);
       // 그만뒀거나 화면을 떠났으면 면접 화면으로 넘어가지 않는다
       if (signal.aborted) return;
       startSession(goal, target, questions, settings.provider);
