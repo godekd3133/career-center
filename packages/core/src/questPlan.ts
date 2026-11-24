@@ -30,8 +30,10 @@ export function minutesLabel(min: number): string {
 export function effortMinutes(effort: string | undefined): number {
   const t = (effort ?? '').replace(/\s+/g, '');
   const n = Number(t.match(/\d+(?:\.\d+)?/)?.[0] ?? 1) || 1;
-  if (/분/.test(t)) return n;
-  if (/시간/.test(t)) return n * 60;
+  // "2시간 20분"처럼 시간과 분이 같이 있으면 더한다
+  const h = t.match(/(\d+(?:\.\d+)?)시간/);
+  const m = t.match(/(\d+)분/);
+  if (h || m) return Math.round(Number(h?.[1] ?? 0) * 60 + Number(m?.[1] ?? 0));
   if (/반나절/.test(t)) return 120;
   if (/일주일|주/.test(t)) return n * 420;
   if (/달|개월/.test(t)) return n * 1800;
@@ -103,11 +105,11 @@ const addDays = (day: string, n: number) => {
   return localDay(new Date(y, m - 1, d + n));
 };
 
-/** 필수 먼저, 담은 것 먼저, 끝나는 전형에 맞는 것 먼저. 나머지는 원래 순서 */
+/** 필수 먼저, 담은 것 먼저, 끝나는 전형에 맞는 것 먼저. 그다음 저장한 계획의 날짜 순, 나머지는 원래 순서 */
 function priority(items: PlanItem[], endLabel: QuestPlan['end']['label']): PlanItem[] {
   const round = endLabel === '면접' ? '면접' : '서류';
   const score = (x: PlanItem) => (x.tier === 'required' ? 0 : 4) + (x.accepted ? 0 : 2) + (x.round === round ? 0 : 1);
-  return items.map((x, i) => ({ x, i })).sort((a, b) => score(a.x) - score(b.x) || (a.x.plannedFor ?? '').localeCompare(b.x.plannedFor ?? '') || a.i - b.i).map((v) => v.x);
+  return items.map((x, i) => ({ x, i })).sort((a, b) => score(a.x) - score(b.x) || (a.x.plannedFor ?? '').localeCompare(b.x.plannedFor ?? '') || (a.x.plannedUntil ?? '').localeCompare(b.x.plannedUntil ?? '') || a.i - b.i).map((v) => v.x);
 }
 
 /** 저장한 계획에서 오늘 전까지 지난 몫을 뺀 남은 시간. 하루짜리가 지났으면 통째로 오늘로 옮긴다 */
@@ -231,7 +233,12 @@ export function replanNote(plan: QuestPlan, quests: Quest[], today = new Date())
   return null;
 }
 
-const shortQuote = (q: string) => (q.length > 28 ? `${q.slice(0, 27).trim()}…` : q);
+/** 긴 공고 문장은 띄어쓰기 자리에서 잘라 끝에 말줄임표 */
+const shortQuote = (q: string) => {
+  if (q.length <= 36) return q;
+  const cut = q.slice(0, 35);
+  return `${cut.slice(0, cut.lastIndexOf(' ') > 20 ? cut.lastIndexOf(' ') : 35).trim()}…`;
+};
 /** 따옴표 안 말 뒤에 붙일 조사만 (말줄임표는 빼고 받침을 본다) */
 const josa = (word: string, batchim: string, none: string) => {
   const w = word.replace(/…$/, '').trim();
@@ -266,6 +273,7 @@ export function planStrategy(plan: QuestPlan, items: PlanItem[], gaps: GapItem[]
 
 /**
  * "모두 담기": 계획에 든 과제는 담고 날짜를 적는다. 줄인 과제는 줄인 제목으로 바꾸고 원래 제목을 남긴다.
+ * 줄인 과제는 예상 시간도 줄인 만큼으로 바꾼다.
  * "시간 나면"으로 내린 담은 과제는 날짜만 지운다(담은 건 그대로). 제안 과제는 제안으로 남긴다
  */
 export function applyPlan(quests: Quest[], plan: QuestPlan): Quest[] {
@@ -275,7 +283,9 @@ export function applyPlan(quests: Quest[], plan: QuestPlan): Quest[] {
     const s = slot.get(q.id);
     if (s) {
       const trimmedFrom = s.trimmed ? q.trimmedFrom ?? s.trimmed.original : q.trimmedFrom;
-      return { ...q, status: 'accepted', title: s.title, trimmedFrom, plannedFor: s.start, plannedUntil: s.end };
+      // 줄인 과제는 예상 시간도 줄인 만큼으로 (다음에 다시 놓을 때 또 줄이지 않게)
+      const effort = s.trimmed ? minutesLabel(s.minutes) : q.effort;
+      return { ...q, status: 'accepted', title: s.title, effort, trimmedFrom, plannedFor: s.start, plannedUntil: s.end };
     }
     if (later.has(q.id) && q.status === 'accepted' && q.plannedFor) return { ...q, plannedFor: undefined, plannedUntil: undefined };
     return q;
