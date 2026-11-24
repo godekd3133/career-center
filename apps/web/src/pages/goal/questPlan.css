@@ -10,10 +10,13 @@
 .plan-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .plan-what strong { font-weight: 800; overflow-wrap: anywhere; }
 .plan-later .plan-when, .plan-later strong { color: var(--muted); font-weight: 700; }
-.plan-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface); margin: 6px 0 14px; }
+.plan-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface-2); margin: 6px 0 14px; }
+.plan-bar .link-btn { white-space: nowrap; }
 .plan-hint { margin: 4px 0 12px; }
 .quest-meta .quest-when { padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink); font-weight: 800; }
 @media (max-width: 480px) {
   .plan-days li { grid-template-columns: 1fr auto auto; }
   .plan-when { grid-column: 1 / -1; }
 }
+.plan-time .chips { margin: 6px 0 2px; gap: 6px; }
+.plan-time .chip { padding: 5px 12px; font-size: 0.86rem; }
