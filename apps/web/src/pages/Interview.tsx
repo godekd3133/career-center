@@ -1,5 +1,5 @@
 import { toast } from '../lib/celebrate.ts';
-import { Car, Mic, Pause, Square, Volume2, X } from 'lucide-react';
+import { Car, ChevronDown, Mic, Pause, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { countSyllables, digestProfile, decideNextOne, isDrill, screenOfQuestion, storyAnswerOf, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
@@ -888,7 +888,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         <div className="room-center">
           {/* 면접관 코치: 묻는 동안은 고개를 갸웃, 답하는 동안은 받아 적는다 */}
           <span className="room-coach">
-            <Coach pose={phase === 'recording' ? 'note' : 'think'} size={84} />
+            <Coach pose={phase === 'recording' ? 'note' : 'think'} size={112} />
           </span>
           {/* 다대일: 면접관 자리와 지금 묻는 사람 */}
           <PanelSeats questions={session.questions} index={index} speaking={phase === 'asking'} />
@@ -983,10 +983,6 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </>
           )}
 
-          {phase === 'ready' && index === 0 && session.answers.length === 0 && !driveOn && !pt && (
-            <DriveStart questions={session.questions} commandsWork={supported} onStart={() => void startDriving()} />
-          )}
-
           {phase === 'ready' && !textMode && (
             <>
               <button className="mic" onClick={startAnswer} aria-label="답변 시작">
@@ -1005,6 +1001,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               <p className="muted small">버튼을 누르고 실제 면접처럼 소리 내어 답해 보세요. 녹음은 저장하지 않아요.</p>
               <DemoNote what={isDrill(session) ? '답변 내용 평가와 꼬리질문을 받아요' : '이 회사 질문과 꼬리질문을 받아요'} />
             </>
+          )}
+          {/* 운전 모드는 첫 질문 전에만, 주요 버튼(마이크) 아래에 접어 둔다 */}
+          {phase === 'ready' && index === 0 && session.answers.length === 0 && !driveOn && !pt && (
+            <DriveStart questions={session.questions} commandsWork={supported} onStart={() => void startDriving()} />
           )}
           {error && <div className="alert">{error}</div>}
         </div>
@@ -1045,19 +1045,20 @@ function DriveStart({ questions, commandsWork, onStart }: { questions: SessionQu
     void nativeDriveSupported().then(setLockOk);
   }, []);
   return (
-    <div className="drive-start">
-      <div className="drive-start-head">
+    <details className="drive-start">
+      <summary className="drive-start-head">
         <span className="drive-icon">
           <Car size={22} />
         </span>
-        <div>
+        <div className="grow">
           <strong>운전하면서 하기</strong>
           <span className="muted small">
             {' '}
             {driveMinutesLabel(fit)}, 질문 {fit.length}개
           </span>
         </div>
-      </div>
+        <ChevronDown size={18} className="drive-start-chev" />
+      </summary>
       <ul className="drive-start-list small">
         <li>질문을 읽어 드리고, 말이 멈추면 다음 질문으로 넘어가요.</li>
         {commandsWork ? <li>"다음 질문", "다시 질문해 줘", "잠깐 멈춰", "이어서 해"로 말해서 조작해요.</li> : <li>이 기기는 말 명령을 알아듣지 못해요. 말이 멈추면 저절로 넘어가요.</li>}
@@ -1069,9 +1070,9 @@ function DriveStart({ questions, commandsWork, onStart }: { questions: SessionQu
           ? '출발 전에 시작하세요. 화면이 잠기거나 다른 앱을 열어도 질문이 이어져요.'
           : `출발 전에 시작하고, 화면을 켜 둔 채 거치대에 두세요.${canKeepScreenOn() ? '' : ' 이 기기는 화면이 저절로 꺼질 수 있어요. 자동 잠금을 꺼 두면 끊기지 않아요.'}`}
       </p>
-      <button className="btn btn--primary" onClick={onStart}>
+      <button className="btn" onClick={onStart}>
         <Car size={18} /> 운전 모드로 시작
       </button>
-    </div>
+    </details>
   );
 }

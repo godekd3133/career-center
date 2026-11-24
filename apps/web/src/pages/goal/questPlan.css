@@ -1,0 +1,22 @@
+/* ③ 준비하기의 "이렇게 짜 봤어요" (QuestPlanCard.tsx) */
+.plan { border-radius: 20px; padding: 16px; background: var(--surface); margin: 8px 0 18px; animation: fadeUp 0.4s backwards; }
+.plan h3 { margin: 0 0 4px; }
+.plan-strategy { margin: 10px 0; padding: 10px 12px; border-radius: 14px; background: var(--primary-soft); color: var(--primary-ink); font-weight: 750; line-height: 1.5; }
+.plan-time { margin: 8px 0; }
+.plan-days { list-style: none; margin: 12px 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.plan-days li { display: grid; grid-template-columns: 86px 1fr auto auto; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line); animation: fadeUp 0.35s backwards; }
+.plan-days li:first-child { border-top: 0; }
+.plan-when { font-size: 0.84rem; font-weight: 800; color: var(--primary-ink); }
+.plan-what { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.plan-what strong { font-weight: 800; overflow-wrap: anywhere; }
+.plan-later .plan-when, .plan-later strong { color: var(--muted); font-weight: 700; }
+.plan-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-radius: 14px; background: var(--surface-2); margin: 6px 0 14px; }
+.plan-bar .link-btn { white-space: nowrap; }
+.plan-hint { margin: 4px 0 12px; }
+.quest-meta .quest-when { padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink); font-weight: 800; }
+@media (max-width: 480px) {
+  .plan-days li { grid-template-columns: 1fr auto auto; }
+  .plan-when { grid-column: 1 / -1; }
+}
+.plan-time .chips { margin: 6px 0 2px; gap: 6px; }
+.plan-time .chip { padding: 5px 12px; font-size: 0.86rem; }

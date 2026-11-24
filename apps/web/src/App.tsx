@@ -5,6 +5,7 @@ import { checkInbox } from './lib/jobs.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
 import { StartPage, WarmupPage } from './pages/Start.tsx';
+import { ResumeBuilderPage } from './pages/ResumeBuilder.tsx';
 import { rememberRoute } from './lib/startFlow.ts';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
@@ -107,6 +108,7 @@ const TITLES: Record<string, string> = {
   'me/results': '지원 기록',
   'me/avatar': '햄스터 꾸미기',
   'me/profile': '내 정보와 서류',
+  'me/resume': '이력서 디자인',
   'me/settings': '설정',
   'me/plan': 'AI와 구독',
   'legal/privacy': '개인정보처리방침',
@@ -195,7 +197,7 @@ export function App() {
       body = <RoleplayPage key={params[0] ?? 'basic'} goalId={params[0]} />;
       break;
     case 'start':
-      body = params[0] === 'warmup' ? <WarmupPage /> : <StartPage />;
+      body = params[0] === 'warmup' ? <WarmupPage /> : params[0] === 'resume' ? <ResumeBuilderPage /> : <StartPage />;
       break;
     case 'jobs':
       body = <JobsPage pick={params[0]} />;

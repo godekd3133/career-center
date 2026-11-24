@@ -21,7 +21,8 @@ const PROMISES = [
 
 /**
  * 처음 쓰는 사람의 시작 흐름 (전체 화면). 한 화면에 하나씩 묻고, 위에 진행 표시와 뒤로 가기가 있다.
- * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 4개 (이름, 경력 단계, 지금 상황, 관심 분야) → 준비 완료 → 맞춤 공고.
+ * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 4개 (이름, 경력 단계, 지금 상황, 관심 분야) → 이력서 초안 같이 만들기 → 준비 완료 → 맞춤 공고.
+ * 이력서 초안은 질문에 답하며 만드는 화면(#/start/resume)으로 이어지고, 나중에 하기로 하면 오늘 화면 첫 할 일로 뜬다.
  * AI는 묻지 않는다. 서버에 커리어센터 AI가 있으면 앱이 대신 골라 무료 몫으로 바로 쓰고 (lib/ai.ts),
  * 내 Claude나 ChatGPT 구독 연결은 나 › AI와 구독에서만 한다.
  * 면접이 잡혔다고 하면 준비 완료 대신 면접 볼 회사와 날짜를 바로 받아 목표를 만든다.
@@ -36,9 +37,10 @@ export function StartPage() {
   const [, setGoals] = useGoals();
   const total = START_STEPS.length;
   const interview = profile.situation === 'interview';
-  // -2: 소개, -1: 햄스터 고르기, 0..N-1: 질문, N: 면접 볼 회사와 날짜(면접이 잡힌 사람만), N+1: 준비 완료
+  // -2: 소개, -1: 햄스터 고르기, 0..N-1: 질문, N: 면접 볼 회사와 날짜(면접이 잡힌 사람만), N+1: 준비 완료, N+2: 이력서 초안 권하기
   const TARGET = total;
   const DONE = total + 1;
+  const RESUME = total + 2;
   const [i, setStep] = useState(() => {
     if (settings.onboarded) return -2;
     const answered = START_STEPS.map((s) => hasAnswer(profile, s));
@@ -72,7 +74,12 @@ export function StartPage() {
     setI(DONE);
     if (!skippedAll) confetti(50);
   };
-  const next = () => (i < total - 1 ? setI(i + 1) : interview ? setI(TARGET) : finish());
+  const next = () => (i < total - 1 ? setI(i + 1) : interview ? setI(TARGET) : setI(RESUME));
+  // 이력서 초안으로 이어 갈 때는 링크로 들어온 주소를 지우지 않는다 (초안을 끝낸 화면에서 보낸다)
+  const buildResume = () => {
+    setSettings((s) => ({ ...s, onboarded: true }));
+    go('start/resume');
+  };
 
   // 이름은 바로 쓸 수 있게 입력칸에 커서를 둔다
   const bodyRef = useRef<HTMLDivElement>(null);
@@ -183,6 +190,24 @@ export function StartPage() {
       {i === TARGET && (
         <div key={i} className={`start-body start-step ${dir}`}>
           <InterviewTarget look={look} name={name} defaultRole={profile.desiredRoles[0] ?? ''} onStart={startGoal} onLater={finish} />
+        </div>
+      )}
+
+      {i === RESUME && (
+        <div key={i} className={`start-body center start-step ${dir}`}>
+          <div className="start-say big">
+            <p>{name ? `${name}님, ` : ''}이력서 초안도 같이 만들어 볼까요?</p>
+            <p className="muted">질문에 고르거나 짧게 답하면 학력, 경험, 기술이 이력서 칸에 채워져요. 이력서가 없어도 괜찮아요.</p>
+          </div>
+          <Character avatar={{ look }} stage={0} size={220} />
+          <div className="start-actions">
+            <button className="btn btn--primary btn--lg btn--block" onClick={buildResume}>
+              같이 만들기
+            </button>
+            <button className="btn btn--ghost btn--block" onClick={finish}>
+              나중에 할게요
+            </button>
+          </div>
         </div>
       )}
 

@@ -129,6 +129,17 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
     if (window.innerWidth < 900) preview.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }, [layout.template]);
 
+  // 좁은 화면에서 미리보기 아래 저장 버튼이 화면 밖으로 나가면, 탭 위에 작은 저장 버튼을 띄운다
+  const actions = useRef<HTMLDivElement>(null);
+  const [actionsOut, setActionsOut] = useState(false);
+  useEffect(() => {
+    const el = actions.current;
+    if (!el || typeof IntersectionObserver === 'undefined') return;
+    const io = new IntersectionObserver(([e]) => setActionsOut(!e.isIntersecting && e.boundingClientRect.top < 0));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
+
   /** 회사를 골랐으면 받은 순간의 내용을 그 회사 버전으로 남긴다 */
   const remember = (how: 'pdf' | 'word'): string => {
     if (!goal) return '';
@@ -183,6 +194,15 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
       </a>
       <h1>이력서 디자인</h1>
       <p className="muted">자유 양식으로 낼 때 쓰는 이력서와 경력기술서예요. 템플릿을 고르면 내 정보와 경험 카드로 채워져요. 내가 적지 않은 내용은 넣지 않아요.</p>
+      {!goal && (
+        <a className="card rd-card rd-ask" href="#/start/resume">
+          <FilePenLine size={20} aria-hidden />
+          <span>
+            <strong>질문에 답하며 채우기</strong>
+            <span className="small muted">학력, 경험, 기술을 하나씩 물어보고 아래 칸에 넣어 드려요.</span>
+          </span>
+        </a>
+      )}
 
       {activeGoals.length > 0 && (
         <section className="card rd-card rd-for">
@@ -408,7 +428,7 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
           <div className="rd-paper">
             <ScaledSheet doc={doc} template={layout.template} accent={layout.accent} sheetId="rd-sheet" leadNumbers={layout.leadNumbers} />
           </div>
-          <div className="rd-actions">
+          <div className="rd-actions" ref={actions}>
             <button className="btn btn--primary" disabled={saving} onClick={() => void savePdf()}>
               <Download size={16} /> PDF로 저장
             </button>
@@ -416,6 +436,11 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
               <FileText size={16} /> Word로 받기
             </button>
           </div>
+          {actionsOut && (
+            <button className="btn btn--primary btn--sm rd-float" disabled={saving} onClick={() => void savePdf()}>
+              <Download size={15} /> PDF로 저장
+            </button>
+          )}
           {layout.template !== 'standard' && layout.template !== 'simple' && layout.template !== 'career' && <p className="small muted">Word는 고치기 쉬운 단순한 모양으로 받아져요. 꾸민 모양 그대로는 PDF로 받아 주세요.</p>}
           {goal && <GoalNext goal={goal} />}
           {versions.length > 0 && (

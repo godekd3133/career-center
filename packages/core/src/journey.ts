@@ -15,6 +15,7 @@ import { deadlineTimeOf, earlyDeadline, koreanTime } from './savedDeadline.ts';
 import { reviewState } from './review.ts';
 import { retryDue, retryHref, shortQuestion } from './retry.ts';
 import { currentTaskStep, isTaskEvent, taskReminders, type TaskCheck } from './taskCheck.ts';
+import { DEFAULT_DAILY_MINUTES, livePlan, minutesLabel, todaySlot } from './questPlan.ts';
 
 /**
  * 성장 여정의 핵심 고리: 목표 → 갭 → 퀘스트 → 경험 카드 → 면접 → 약점 지도.
@@ -265,6 +266,11 @@ export interface Quest {
   weaknessKey?: string;
   /** 공고 요건과 이어진 표준 이력서 빈칸을 채우는 과제 (docNudge.ts). 칸이 채워지면 끝난다 */
   resumeBlank?: ResumeBlank;
+  /** 남은 일정에 맞춘 계획에서 받은 시작일과 끝날 YYYY-MM-DD (questPlan.ts). 화면에서는 오늘부터 다시 놓는다 */
+  plannedFor?: string;
+  plannedUntil?: string;
+  /** 계획에 맞춰 개수를 줄였으면 원래 제목 */
+  trimmedFrom?: string;
 }
 
 export type ResumeBlank = 'skills' | 'education';
@@ -927,7 +933,7 @@ export function activeGoals(goals: Goal[]): Goal[] {
   return goals.filter((g) => !g.archivedAt);
 }
 
-export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean; provider?: ProviderId; today?: Date }): TodayTask[] {
+export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean; provider?: ProviderId; today?: Date; dailyMinutes?: number }): TodayTask[] {
   const { cards, quests, sessions, weakness } = args;
   const goals = activeGoals(args.goals);
   const now = args.today ?? new Date();
@@ -950,8 +956,15 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     const list: TodayTask[] = [];
     if (!g.research) list.push({ kind: 'research', title: `${g.company} 회사 알아보기`, detail: '면접 질문과 준비 과제가 이 회사에 맞춰져요.', href: `#/goal/${g.id}` });
     else if (!g.roadmap) list.push({ kind: 'roadmap', title: `${g.company} 나와 비교하기`, detail: '내 경험과 비교해 채울 과제를 제안해요.', href: `#/goal/${g.id}` });
-    const active = quests.filter((q) => q.goalId === g.id && q.status === 'accepted');
-    for (const q of active.slice(0, 2)) list.push({ kind: 'quest', title: q.title, detail: `${g.company} ${q.tier === 'required' ? '필수 과제' : '준비 과제'}`, href: `#/goal/${g.id}` });
+    // 남은 일정에 맞춰 짠 계획이 있으면 오늘 놓인 과제 하나만. 없으면 담은 과제 둘
+    const plan = livePlan(g, quests, args.dailyMinutes ?? DEFAULT_DAILY_MINUTES, now);
+    if (plan) {
+      const t = todaySlot(plan, now);
+      if (t) list.push({ kind: 'quest', title: t.slot.title, detail: `${g.company} 계획의 오늘 몫이에요. ${minutesLabel(t.minutes)}이면 돼요.`, href: `#/goal/${g.id}` });
+    } else {
+      const active = quests.filter((q) => q.goalId === g.id && q.status === 'accepted');
+      for (const q of active.slice(0, 2)) list.push({ kind: 'quest', title: q.title, detail: `${g.company} ${q.tier === 'required' ? '필수 과제' : '준비 과제'}`, href: `#/goal/${g.id}` });
+    }
     if (g.research && !goalSessions(sessions, g.id).some((s) => s.answers.length)) {
       list.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 실력을 재 두면 성장이 보여요.', href: `#/goal/${g.id}` });
     }

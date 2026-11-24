@@ -35,7 +35,7 @@ export function StandardResumeCard() {
             ? `다 채웠어요. 목표 ${goals}곳의 이력서와 자소서, 면접 질문이 모두 여기서 나와요.`
             : '다 채웠어요. 공고를 고르면 이걸로 이력서와 자소서를 맞춰 드려요.'}
       </p>
-      <div className="row">
+      <div className="std-resume-actions">
         {next ? (
           <a className="btn btn--primary btn--sm" href={next.href}>
             {next.href === '#/me/discover' && <MessageCircle size={15} />} {next.label}
@@ -45,12 +45,10 @@ export function StandardResumeCard() {
             {goals ? '목표에 맞춰 서류 만들기' : '맞는 공고 보기'}
           </a>
         )}
-        <a className="btn btn--ghost btn--sm" href="#/me/profile">
-          내 정보와 서류
-        </a>
-        <a className="btn btn--ghost btn--sm" href="#/me/resume">
-          PDF와 Word로 받기
-        </a>
+        <span className="std-resume-links">
+          <a href="#/me/profile">내 정보와 서류</a>
+          <a href="#/me/resume">PDF와 Word로 받기</a>
+        </span>
       </div>
     </section>
   );

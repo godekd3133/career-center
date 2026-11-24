@@ -95,7 +95,7 @@ export function widgetJobs(recommended: ScoredJob[] | null, inbox: InboxItem[], 
 
 /** 위젯 요약 계산 (오늘 화면과 같은 규칙) */
 export function widgetSummary(j: ReturnType<typeof useJourney>, inbox: InboxItem[], now = new Date(), recommended: ScoredJob[] | null = null): WidgetSummary {
-  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: hasInterest(jobInterest(j.profile, j.goals)) });
+  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: hasInterest(jobInterest(j.profile, j.goals)), dailyMinutes: j.profile.prepMinutesPerDay });
   if (profileCompleteness(j.profile).percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '', href: '#/start' });
   const today = localDay(now);
   const next = j.goals
