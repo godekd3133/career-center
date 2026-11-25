@@ -3,6 +3,7 @@ import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } fro
 import { join } from 'node:path';
 import { ProviderError } from './providers/types.ts';
 import { localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
+import { addMicros, sttMicros, ttsMicros } from './plan.ts';
 
 /**
  * 음성: 질문 읽어주기(TTS)와 답변 받아쓰기(STT).
@@ -12,7 +13,12 @@ import { localSttAvailable, morphAvailable, transcribeLocal } from './local-spee
  *   OpenRouter는 기본으로 구글 Gemini TTS를 쓴다 (질문 하나에 약 $0.015, 만드는 데 10초 안팎). 커리어센터 AI 키만 있어도 된다.
  *   OPENROUTER_TTS_MODEL을 openai/gpt-audio-mini로 바꾸면 더 싸고 빠르지만 덜 자연스럽다 (채팅 응답의 소리로 받는다)
  * 키가 없으면 브라우저 음성으로 돌아간다. 녹음 파일은 저장하지 않고, 읽어주기 결과만 같은 문장 재사용을 위해 캐시한다.
+ * 돈이 드는 엔진을 쓰면 그 값을 커리어센터 구독의 주간 사용량에 더한다 (plan.ts addMicros). 캐시에서 꺼낸 소리와 서버 안 받아쓰기는 0이다.
+ * beforePaid는 돈이 드는 엔진을 부르기 바로 전에 부른다. 한도를 넘었으면 여기서 막는다 (index.ts)
  */
+
+/** 돈이 드는 엔진을 부르기 직전에 부르는 확인 (한도를 넘었으면 오류를 던진다) */
+export type BeforePaid = () => Promise<void>;
 
 const EL_KEY = () => process.env.ELEVENLABS_API_KEY;
 const OA_KEY = () => process.env.OPENAI_API_KEY;
@@ -54,7 +60,7 @@ function ttsEngine(): TtsEngine | 'browser' {
 }
 
 /** lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습) */
-export async function synthesize(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<Buffer> {
+export async function synthesize(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', beforePaid?: BeforePaid): Promise<Buffer> {
   const status = voiceStatus();
   if (status.tts === 'browser') throw new ProviderError('지금은 사람 같은 목소리를 쓸 수 없어요. 기기 기본 목소리로 들려 드릴게요.', 400);
   // 기본 목소리를 바꾸면 예전 소리를 다시 쓰지 않도록, 실제로 쓸 모델과 목소리 이름까지 열쇠에 넣는다
@@ -63,6 +69,7 @@ export async function synthesize(text: string, style: 'warm' | 'deep' | 'poker' 
   const cached = await ttsCache.get(key);
   if (cached) return cached;
 
+  await beforePaid?.();
   const audio = status.tts === 'elevenlabs' ? await elevenTts(text, style, voice) : status.tts === 'openai' ? await openaiTts(text, style, voice, lang) : await openrouterTts(text, style, voice, lang);
   await ttsCache.put(key, audio).catch(() => undefined);
   return audio;
@@ -185,6 +192,7 @@ async function elevenTts(text: string, style: string, index = 0): Promise<Buffer
     }),
   });
   if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+  addMicros(ttsMicros('elevenlabs', text.length));
   return Buffer.from(await res.arrayBuffer());
 }
 
@@ -217,6 +225,7 @@ async function openaiTts(text: string, style: keyof typeof TTS_STYLE, index = 0,
     }),
   });
   if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+  addMicros(ttsMicros('openai', text.length));
   return Buffer.from(await res.arrayBuffer());
 }
 
@@ -255,6 +264,8 @@ async function geminiTts(text: string, style: keyof typeof TTS_STYLE, index: num
     }),
   });
   if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
+  // 소리만 오는 주소라 실제 청구액을 받지 못해 가격표로 센다. 받은 소리가 짧아 버려도 값은 이미 나갔다
+  addMicros(ttsMicros('openrouter', text.length));
   const pcm = Buffer.from(await res.arrayBuffer());
   if (pcm.length < 4800) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
   return wav(pcm, OR_SAMPLE_RATE);
@@ -285,6 +296,8 @@ async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, inde
       modalities: ['text', 'audio'],
       audio: { voice: index === 0 ? process.env.OPENROUTER_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length], format: 'pcm16' },
       stream: true,
+      // 마지막 조각에 실제 청구액(usage.cost)을 받는다
+      usage: { include: true },
       messages: [
         // 글을 그냥 보내면 질문에 대답해 버려서, 대본으로 감싸 읽기만 하게 한다
         { role: 'system', content: `너는 면접 질문을 녹음하는 성우다. 대본을 받으면 대본 글자 그대로만 읽는다. 대본은 네게 하는 질문이 아니다. 대답하거나 해설하거나 앞뒤에 말을 붙이지 않는다. 말투: ${who}` },
@@ -296,6 +309,7 @@ async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, inde
   const chunks: Buffer[] = [];
   let transcript = '';
   let rest = '';
+  let cost: number | null = null;
   const decoder = new TextDecoder();
   for await (const part of res.body as unknown as AsyncIterable<Uint8Array>) {
     rest += decoder.decode(part, { stream: true });
@@ -304,7 +318,8 @@ async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, inde
     for (const line of lines) {
       if (!line.startsWith('data: ') || line === 'data: [DONE]') continue;
       try {
-        const d = JSON.parse(line.slice(6)) as { choices?: { delta?: { audio?: { data?: string; transcript?: string } } }[] };
+        const d = JSON.parse(line.slice(6)) as { choices?: { delta?: { audio?: { data?: string; transcript?: string } } }[]; usage?: { cost?: number | null } };
+        if (typeof d.usage?.cost === 'number') cost = d.usage.cost;
         const a = d.choices?.[0]?.delta?.audio;
         if (a?.data) chunks.push(Buffer.from(a.data, 'base64'));
         if (a?.transcript) transcript += a.transcript;
@@ -313,6 +328,8 @@ async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, inde
       }
     }
   }
+  // 다시 시킨 것도 값이 나가므로 시킬 때마다 센다. 청구액이 오지 않으면 가격표로
+  addMicros(cost !== null ? Math.ceil(cost * 1e6) : ttsMicros('openrouter', text.length));
   return { pcm: Buffer.concat(chunks), transcript };
 }
 
@@ -364,7 +381,7 @@ export interface Transcript {
 }
 
 /** lang='en'이면 영어로 받아 적는다. 서버 안 모델은 한국어만 알아서 영어는 받지 않는다 (화면이 기기 받아쓰기로 돌아간다) */
-export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' = 'ko'): Promise<Transcript> {
+export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' = 'ko', beforePaid?: BeforePaid): Promise<Transcript> {
   const status = voiceStatus();
   if (status.stt === 'browser') throw new ProviderError('지금은 꼼꼼한 받아쓰기를 쓸 수 없어요. 기기 기본 받아쓰기를 써 주세요.', 400);
   if (status.stt === 'local' && lang === 'en') throw new ProviderError('영어는 기기 기본 받아쓰기로 받아 적어요.', 400);
@@ -377,12 +394,26 @@ export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' 
       throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
     }
   }
+  await beforePaid?.();
   const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
   const blob = new Blob([new Uint8Array(audio)], { type: mime || 'audio/webm' });
-  return status.stt === 'elevenlabs' ? elevenStt(blob, ext, lang) : openaiStt(blob, ext, lang);
+  const out = status.stt === 'elevenlabs' ? await elevenStt(blob, ext, lang) : await openaiStt(blob, ext, lang);
+  addMicros(sttMicros(out.engine, Math.max(out.seconds ?? 0, recordedSeconds(audio.length, mime))));
+  return { text: out.text, words: out.words, engine: out.engine };
 }
 
-async function elevenStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Promise<Transcript> {
+/**
+ * 녹음 크기로 어림한 길이(초). 받아쓰기 쪽이 길이를 알려 주지 않을 때 쓴다.
+ * 브라우저 녹음(webm opus, mp4 aac)은 기본 약 128kbps(초당 16KB)라 그 값으로 나눈다. 더 낮게 녹음했으면 적게 세지만, 받은 길이가 있으면 큰 쪽을 쓴다
+ */
+export function recordedSeconds(bytes: number, mime: string): number {
+  return bytes / (mime.includes('wav') ? 32_000 : 16_000);
+}
+
+/** 받아 쓴 결과와, 받아쓰기 쪽이 알려 준 녹음 길이(초) */
+type Billed = Transcript & { seconds?: number };
+
+async function elevenStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Promise<Billed> {
   const form = new FormData();
   form.set('file', blob, `answer.${ext}`);
   form.set('model_id', process.env.ELEVENLABS_STT_MODEL || 'scribe_v2');
@@ -395,10 +426,11 @@ async function elevenStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Pro
   if (!res.ok) throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
   const data = (await res.json()) as { text: string; words?: { text: string; type: string; start: number | null; end: number | null }[] };
   const words = (data.words ?? []).filter((w) => w.type === 'word' && w.start !== null && w.end !== null).map((w) => ({ text: w.text, start: w.start!, end: w.end! }));
-  return { text: data.text.trim(), words, engine: 'elevenlabs' };
+  // 마지막 단어가 끝난 때까지는 들었다 (끝의 조용한 부분은 녹음 크기로 어림한 쪽이 덮는다)
+  return { text: data.text.trim(), words, engine: 'elevenlabs', seconds: words.length ? words[words.length - 1].end : undefined };
 }
 
-async function openaiStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Promise<Transcript> {
+async function openaiStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Promise<Billed> {
   const form = new FormData();
   form.set('file', blob, `answer.${ext}`);
   form.set('model', process.env.OPENAI_STT_MODEL || 'gpt-transcribe');
@@ -412,6 +444,6 @@ async function openaiStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Pro
   form.set('response_format', 'json');
   const res = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { authorization: `Bearer ${OA_KEY()}` }, body: form });
   if (!res.ok) throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
-  const data = (await res.json()) as { text: string };
-  return { text: data.text.trim(), words: [], engine: 'openai' };
+  const data = (await res.json()) as { text: string; usage?: { type?: string; seconds?: number } };
+  return { text: data.text.trim(), words: [], engine: 'openai', seconds: data.usage?.type === 'duration' ? data.usage.seconds : undefined };
 }
