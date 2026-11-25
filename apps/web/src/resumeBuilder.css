@@ -12,3 +12,11 @@
 .rb-summary span { font-size: 0.8rem; font-weight: 800; color: var(--primary); }
 .rb-summary strong { font-size: 0.98rem; line-height: 1.45; word-break: keep-all; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 @media (prefers-reduced-motion: reduce) { .rb-summary li { animation: none; } }
+
+/* 내 정보와 서류: 파일 대신 대화로 이력서 만들기 */
+.docs-talk { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
+.docs-talk > svg { flex: none; color: var(--primary); }
+.docs-talk > span:nth-child(2) { flex: 1; display: flex; flex-direction: column; gap: 2px; word-break: keep-all; }
+.docs-talk > .btn { flex: none; }
+.docs-talk--key { border: 2px solid var(--primary); }
+@media (max-width: 420px) { .docs-talk { flex-wrap: wrap; } .docs-talk > .btn { width: 100%; text-align: center; } }
