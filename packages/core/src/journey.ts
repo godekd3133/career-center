@@ -122,10 +122,14 @@ export interface Goal {
   };
   /** 떨어진 서류 돌아보기 (docReview.ts) */
   docReview?: DocReviewState;
+  /** 면접관이 찌를 곳 지도: 자소서마다 AI가 짚은 곳과 처음 센 수 (probeMap.ts) */
+  probeMap?: import('./probeMap.ts').ProbeMapState;
   /** 면접 말고 다른 전형 일정 (인적성 검사, 과제 제출, 2차 면접 등) */
   schedule?: GoalEvent[];
   /** 전형이 끝나고 받은 돌아보기 리포트 */
   retro?: Retro;
+  /** 다음 연습에 넣어 둔 질문: 면접에서 받았는데 연습 안 한 질문, 다른 지원에서 가져온 질문 (practicedMatch.ts) */
+  queuedQuestions?: import('./practicedMatch.ts').QueuedQuestion[];
 }
 
 /** 이 목표에 쓴 자소서를 한 덩어리 글로. 자소서 예상 질문이 이력서보다 먼저 읽는다 */
@@ -197,7 +201,8 @@ export function buildEveCard(goal: Goal, cards: Experience[], sessions: Intervie
       .map((t) => t.split(/[,.]/)[0].trim().slice(0, 24))
       .filter(Boolean);
   const stories = ranked.slice(0, 3).map((c) => ({ title: c.title, keywords: keywordsOf(c) }));
-  const fromDebrief = (goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => q.text));
+  // 다른 지원에서 가져온 질문도 실제로 받은 질문이라 이 목표의 복기 질문 다음에 둔다
+  const fromDebrief = [...(goal.debriefs ?? []).flatMap((d) => d.questions.map((q) => q.text)), ...(goal.queuedQuestions ?? []).map((q) => q.text)];
   const fromPractice = goalSessions(sessions, goal.id).flatMap((s) => s.questions.filter((q) => q.category !== 'intro').map((q) => q.text));
   const fromResearch = (goal.research?.pastQuestions ?? []).map((q) => q.question);
   const expected = Array.from(new Set([...fromDebrief, ...fromResearch, ...fromPractice].map((t) => t.trim()).filter(Boolean))).slice(0, 5);
@@ -982,7 +987,7 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   for (const g of goals) {
     const plan = ddayPlan(g, sessions, now);
     if (plan?.todayStep && plan.daysLeft <= 7) {
-      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: plan.todayStep.action === 'rehearsal' ? `#/goal/${g.id}/rehearsal` : `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
+      tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: plan.todayStep.action === 'rehearsal' ? `#/goal/${g.id}/rehearsal` : plan.todayStep.action === 'warmup' ? `#/morning/${g.id}` : `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
   }
   // 다른 전형 일정이 사흘 안이면 알린다 (인적성은 모의검사로, 면접은 목표 화면으로)
@@ -1315,6 +1320,12 @@ function ownQuestion(goals: Goal[], answered: Map<string, unknown>, asked: Set<s
     active.flatMap((g) => (g.debriefs ?? []).flatMap((d) => d.questions.filter((q) => q.felt === felt && fresh(q.text)).map((q) => ({ g, text: q.text }))));
   const groups = [
     { list: debrief('meh'), basis: '실제 면접에서 받은 질문이에요', reason: (c: string) => `${c} 면접에서 아쉬웠던 질문을 다시 풀어 봐요` },
+    // 다른 지원에서 가져온 질문 (practicedMatch.ts questionsToCarry)
+    {
+      list: active.flatMap((g) => (g.queuedQuestions ?? []).filter((q) => q.from === 'carried' && fresh(q.text)).map((q) => ({ g, text: q.text }))),
+      basis: '다른 면접에서 실제로 받은 질문이에요',
+      reason: (c: string) => `${c} 면접 전에, 다른 면접에서 받은 질문을 미리 풀어 봐요`,
+    },
     { list: debrief('good'), basis: '실제 면접에서 받은 질문이에요', reason: (c: string) => `${c} 면접에서 받은 질문으로 감을 이어 가요` },
     {
       list: active.flatMap((g) => (g.docFollowUps ?? []).filter((x) => fresh(x.question)).map((x) => ({ g, text: x.question }))),
@@ -1326,7 +1337,7 @@ function ownQuestion(goals: Goal[], answered: Map<string, unknown>, asked: Set<s
   if (!group) return null;
   const pick = group.list[seed % group.list.length];
   return {
-    question: { id: 'daily', text: pick.text, category: 'experience', intent: '내가 실제로 받을 질문에 미리 답해 보기', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: group !== groups[2], basis: group.basis, askedBy: null },
+    question: { id: 'daily', text: pick.text, category: 'experience', intent: '내가 실제로 받을 질문에 미리 답해 보기', traitsProbed: [], timeLimitSec: 90, fromPastQuestion: group !== groups[groups.length - 1], basis: group.basis, askedBy: null },
     reason: group.reason(pick.g.company),
   };
 }
@@ -1488,7 +1499,8 @@ export function planReminders(goals: Goal[], opts: { dailyTime?: string | null; 
     const url = `/#/goal/${g.id}`;
     const eve = at(g.interviewDate, '21:00', -24 * 60);
     push(`eve-${g.id}`, eve, interviewCopy(g.company, 'eve', `eve-${g.id}`), url);
-    push(`warm-${g.id}`, at(g.interviewDate, time, -90), interviewCopy(g.company, 'warm', `warm-${g.id}`), url, at(g.interviewDate, time, -10));
+    // 면접 90분 전: 가는 길에 하는 아침 10분 연습으로 바로 연다 (morningTen.ts의 morningHref와 같은 주소)
+    push(`warm-${g.id}`, at(g.interviewDate, time, -90), interviewCopy(g.company, 'warm', `warm-${g.id}`), `/#/morning/${g.id}`, at(g.interviewDate, time, -10));
     if (!(g.debriefs ?? []).some((d) => d.date >= g.interviewDate)) {
       push(`debrief-${g.id}`, debriefReminderAt(g.interviewDate, g.interviewTime), interviewCopy(g.company, 'debrief', `debrief-${g.id}`), `/${debriefHref(g.id)}`);
     }
@@ -1537,7 +1549,7 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
     { offset: 2, title: '자소서에서 나올 질문 대비', detail: '서류 문장마다 나올 꼬리질문을 확인해요.', action: 'doc', done: !!goal.docFollowUps?.length },
     // 전날은 30분 연습 하나 (회사 질문 다섯 개에 답하고 가장 아쉬운 하나를 다시). 핵심 카드와 역질문은 연습 뒤에 훑는다
     { offset: 1, title: '면접 연습 30분', detail: '질문 다섯 개에 답하고 가장 아쉬운 하나를 다시 답해요. 자기 전엔 핵심 카드만 훑어요.', action: 'rehearsal', done: goalSessions(sessions, goal.id).some((s) => s.rehearsal?.step === 'done') },
-    { offset: 0, title: '30분 워밍업', detail: '자기소개, 지원 동기, 나올 것 같은 질문 하나를 소리 내어.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(localDay(s.createdAt)) === 0) },
+    { offset: 0, title: '아침 10분 연습', detail: '가는 길에 이어폰으로 질문 세 개에 답하고, 준비한 것을 다시 들어요.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(localDay(s.createdAt)) === 0) },
   ];
   const steps = all.filter((s) => s.offset <= Math.max(7, daysLeft));
   // 오늘 할 일: 남은 날보다 같거나 큰 단계 중 아직 안 한 가장 이른 것
