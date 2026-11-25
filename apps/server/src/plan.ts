@@ -5,7 +5,7 @@ import { join } from 'node:path';
 
 /**
  * 커리어센터 구독: 서버 키로 쓰는 커리어센터 AI의 주간 사용량.
- * - 사용량은 실제로 쓴 토큰을 모델 가격으로 바꿔 센다. 안에서 세는 단위는 "토큰"이고
+ * - 사용량은 실제로 쓴 토큰을 모델 가격으로 바꿔 센다. 질문 읽어주기와 답 받아쓰기(음성)도 같은 몫에서 센다. 안에서 세는 단위는 "토큰"이고
  *   1토큰은 Opus 입력 토큰 하나 값($4 / 100만)이다. 화면에는 모의면접 몇 번으로 보여 준다.
  * - 이미 시작한 모의면접과 대화는 몫이 떨어져도 끝까지 마치게 조금 넘겨 준다 (admit).
  * - 플랜은 라이트, 플러스, 프로 세 가지이고 주간 한도가 다르다 (프로는 $10 = 250만 토큰).
@@ -35,6 +35,23 @@ const PRICES: { match: RegExp; input: number; output: number; cacheRead: number;
 const WEB_SEARCH_USD = 0.01;
 /** 1토큰 값 (마이크로달러) */
 export const MICROS_PER_TOKEN = 4;
+
+/**
+ * 음성 값. 2026-11-07에 정했다. 출처는 각 회사 가격표(elevenlabs.io/pricing/api, platform.openai.com/docs/pricing, openrouter.ai 모델 화면)이고 넉넉하게 잡았다. 값이 바뀌면 여기를 고친다.
+ * OpenRouter가 응답에 실제 청구액(usage.cost)을 주면 그 값을 쓰고, 아니면 이 표로 센다.
+ * - 읽어주기는 100만 자당 달러. ElevenLabs 다국어는 1천 자 $0.30(Creator 초과분), OpenAI gpt-4o-mini-tts는 1분 약 $0.015를 한국어 1분 약 330자로 나눠 $50,
+ *   OpenRouter 구글 Gemini TTS는 질문 하나(약 90자)에 약 $0.015라 $170.
+ * - 받아쓰기는 1분당 달러. ElevenLabs Scribe는 1시간 $0.40, OpenAI는 1분 $0.006.
+ * 기기 음성, 서버 안 받아쓰기 모델, 캐시에서 꺼낸 읽어주기는 0이다.
+ */
+export const TTS_USD_PER_MCHAR = { elevenlabs: 300, openai: 50, openrouter: 170 } as const;
+export const STT_USD_PER_MIN = { elevenlabs: 0.4 / 60, openai: 0.006 } as const;
+export type PaidTts = keyof typeof TTS_USD_PER_MCHAR;
+export type PaidStt = keyof typeof STT_USD_PER_MIN;
+/** 이 글자 수를 읽어 주는 값 (마이크로달러). 유료 엔진이 아니면 0 */
+export const ttsMicros = (engine: string, chars: number) => (engine in TTS_USD_PER_MCHAR ? Math.ceil(TTS_USD_PER_MCHAR[engine as PaidTts] * Math.max(0, chars)) : 0);
+/** 이 길이(초)를 받아 적는 값 (마이크로달러). 유료 엔진이 아니면 0 */
+export const sttMicros = (engine: string, seconds: number) => (engine in STT_USD_PER_MIN ? Math.ceil((STT_USD_PER_MIN[engine as PaidStt] * Math.max(0, seconds) * 1e6) / 60 - 1e-6) : 0);
 
 /** 환경 변수가 없거나 비었으면 기본값 */
 const usdEnv = (key: string, fallback: number) => {
@@ -125,8 +142,23 @@ let costModel = '';
 export function setCostModel(model: string) {
   costModel = model;
 }
-/** 지금 모델로 모의면접 한 번 값 (마이크로달러) */
-export const interviewMicros = () => usageMicros(costModel || 'unknown', INTERVIEW_USAGE);
+/**
+ * 모의면접 한 번에 쓰는 평균 음성. 질문 6개와 꼬리질문 3개를 읽어 주면 9문장 약 800자,
+ * 답 9개(90초쯤)에 머뭇거림과 다시 답하기를 더해 받아쓰기 약 12분.
+ */
+export const INTERVIEW_VOICE = { ttsChars: 800, sttSeconds: 720 };
+/** 지금 서버가 쓰는 음성 엔진 (index.ts가 정한다). 정하지 않으면 음성 값은 0 */
+let voiceEngines: () => { tts: string; stt: string } = () => ({ tts: 'browser', stt: 'browser' });
+export function setVoiceEngines(fn: () => { tts: string; stt: string }) {
+  voiceEngines = fn;
+}
+/** 지금 엔진으로 모의면접 한 번의 음성 값 (마이크로달러) */
+export const interviewVoiceMicros = () => {
+  const e = voiceEngines();
+  return ttsMicros(e.tts, INTERVIEW_VOICE.ttsChars) + sttMicros(e.stt, INTERVIEW_VOICE.sttSeconds);
+};
+/** 지금 모델과 음성 엔진으로 모의면접 한 번 값 (마이크로달러) */
+export const interviewMicros = () => usageMicros(costModel || 'unknown', INTERVIEW_USAGE) + interviewVoiceMicros();
 /** 이 값(마이크로달러)으로 모의면접 몇 번을 하는지. 소수 첫째 자리까지 */
 const interviewsOf = (micros: number) => Math.floor((Math.max(0, micros) / interviewMicros()) * 10) / 10;
 

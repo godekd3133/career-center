@@ -23,7 +23,7 @@ import { sharpenTopFixNote } from './prompts.ts';
 import { ProviderError, type AIProvider } from './providers/types.ts';
 import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speech.ts';
-import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCanceled, setCostModel, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
+import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCanceled, setCostModel, setVoiceEngines, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
 import { lookupCompany } from './company/index.ts';
 import { trackUserRequests, warmFromJobs } from './warm/index.ts';
@@ -63,6 +63,8 @@ const providers: Record<Exclude<ProviderId, 'demo'>, AIProvider> = {
 const NEED_AI = 'AI 구독을 먼저 골라 주세요. 설정에서 고를 수 있어요.';
 // 남은 몫을 모의면접 횟수로 셀 때 커리어센터 AI가 실제로 쓰는 모델 값으로 센다
 setCostModel(process.env.OPENROUTER_API_KEY ? OPENROUTER_MODEL() : process.env.DEEPSEEK_API_KEY ? DEEPSEEK_MODEL() : CLAUDE_MODEL);
+// 모의면접 한 번 값에는 지금 서버가 쓰는 읽어주기와 받아쓰기 값도 들어간다
+setVoiceEngines(voiceStatus);
 const TIRED = '이번 주 AI 연습을 다 썼어요. 월요일 0시에 다시 차요. 그동안 말하기 연습과 인적성은 그대로 할 수 있어요.';
 /**
  * 이미 시작한 모의면접과 대화를 이어 가는 요청. 몫이 떨어져도 끝까지 마치게 한다 (plan.ts admit).
@@ -1033,10 +1035,35 @@ app.post(
 // ───────── 음성 ─────────
 app.get('/api/voice/status', (_req, res) => res.json(voiceStatus()));
 
+/**
+ * 서버 음성(읽어주기, 받아쓰기)도 커리어센터 구독의 주간 한도 안에서 쓴다. 돈이 드는 엔진을 부를 때만 확인하고 센다.
+ * 음성은 이미 시작한 모의면접과 연습 안에서만 쓰므로 이어 하는 요청으로 본다 (admit의 continuing).
+ * 그래서 하던 면접은 몫이 떨어져도 넘겨 주는 양(모의면접 1.5번 값, 음성 값 포함) 안에서 사람 목소리로 끝까지 마친다.
+ * 넘겨 주는 양까지 다 쓰면 402, 이용권이 없으면 403을 돌려주고, 화면은 기기 음성과 기기 받아쓰기로 이어 간다.
+ * 새 면접은 질문 만들기에서 이미 막히므로, 음성만으로 한도를 넘겨 쓸 수는 없다
+ */
+function voiceMeter(req: Request) {
+  const pass = verifyPass(req.get('x-cc-pass'));
+  const gate = async () => {
+    const id = await pass;
+    const verdict = id ? await admit(id, true) : 'need-plan';
+    if (!id || verdict === 'need-plan') throw new ProviderError('사람 같은 목소리는 구독하면 쓸 수 있어요. 기기 기본 목소리로 이어 갈게요.', 403, 'need-plan');
+    if (verdict === 'tired') throw new ProviderError(TIRED, 402, 'tired');
+  };
+  return {
+    gate,
+    run: <T,>(fn: () => Promise<T>) => metered(fn, async (micros) => {
+      const id = await pass;
+      if (id) await chargeUsage(id, micros);
+    }),
+  };
+}
+
 app.post('/api/voice/tts', async (req, res, next) => {
   try {
     const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm'), voice: z.number().int().min(0).max(3).default(0), lang: z.enum(['ko', 'en']).default('ko') }).parse(req.body);
-    const audio = await synthesize(body.text, body.style, body.voice, body.lang);
+    const m = voiceMeter(req);
+    const audio = await m.run(() => synthesize(body.text, body.style, body.voice, body.lang, m.gate));
     // OpenRouter 목소리는 WAV, 나머지는 mp3
     res.set('content-type', audio.subarray(0, 4).toString() === 'RIFF' ? 'audio/wav' : 'audio/mpeg').set('cache-control', 'private, max-age=86400').send(audio);
   } catch (err) {
@@ -1049,7 +1076,9 @@ app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-st
   try {
     if (!Buffer.isBuffer(req.body) || req.body.length < 1000) throw new ProviderError('녹음이 너무 짧아요. 다시 답해 주세요.', 400);
     // 영어로 답하기 연습은 ?lang=en
-    res.json(await transcribe(req.body, String(req.headers['content-type'] ?? 'audio/webm'), req.query.lang === 'en' ? 'en' : 'ko'));
+    const m = voiceMeter(req);
+    const audio = req.body;
+    res.json(await m.run(() => transcribe(audio, String(req.headers['content-type'] ?? 'audio/webm'), req.query.lang === 'en' ? 'en' : 'ko', m.gate)));
   } catch (err) {
     next(err);
   }

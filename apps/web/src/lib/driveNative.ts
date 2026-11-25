@@ -1,7 +1,7 @@
 import { DRIVE_LINES, DRIVE_NATIVE_TIMING, driveCommandTable, driveSpeechJobs, type DriveQueueItem, type NativeDriveAnswer } from '@cc/core';
 import { bridge } from './drive.ts';
 import type { RecorderResult } from './recorder.ts';
-import { voiceStatus } from './voice.ts';
+import { usedVoice, voiceHeaders, voiceStatus } from './voice.ts';
 
 /**
  * 아이폰 앱에서 화면이 잠겨도 이어 가는 운전 모드 (앱 쪽은 MainViewController.swift의 DriveRunner).
@@ -39,9 +39,11 @@ export async function speechAudio(text: string, style: 'warm' | 'deep' | 'poker'
   const status = await voiceStatus();
   if (status.tts === 'browser') return null;
   try {
-    const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
+    const res = await fetch('/api/voice/tts', { method: 'POST', headers: await voiceHeaders('application/json'), body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
     if (!res.ok) return null;
-    return await blobToBase64(await res.blob());
+    const audio = await blobToBase64(await res.blob());
+    usedVoice();
+    return audio;
   } catch {
     return null;
   }

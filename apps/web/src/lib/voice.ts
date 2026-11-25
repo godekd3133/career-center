@@ -1,4 +1,5 @@
 import type { Morph, PauseSpan, TimedSegment } from '@cc/core';
+import { ensurePass, PLAN_EVENT } from './plan.ts';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
@@ -12,6 +13,16 @@ export interface VoiceStatus {
   /** 서버에서 형태소 분석을 쓸 수 있는지 (예전 서버는 없다) */
   morph?: boolean;
 }
+
+/**
+ * 서버 음성도 커리어센터 구독의 주간 한도에서 세므로 이 기기의 이용권을 함께 보낸다.
+ * 한도를 넘겨 막히면(402, 403) 안내 창을 띄우지 않고 기기 음성과 기기 받아쓰기로 조용히 이어 간다
+ */
+export async function voiceHeaders(type: string): Promise<Record<string, string>> {
+  const pass = await ensurePass().catch(() => null);
+  return { 'content-type': type, ...(pass ? { 'x-cc-pass': pass } : {}) };
+}
+export const usedVoice = () => window.dispatchEvent(new Event(PLAN_EVENT));
 
 let statusPromise: Promise<VoiceStatus> | null = null;
 export function voiceStatus(): Promise<VoiceStatus> {
@@ -76,7 +87,10 @@ export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'pok
   prefetched.add(key);
   const status = await voiceStatus();
   if (status.tts === 'browser') return;
-  fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) }).catch(() => prefetched.delete(key));
+  const headers = await voiceHeaders('application/json');
+  fetch('/api/voice/tts', { method: 'POST', headers, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) })
+    .then((r) => (r.ok ? usedVoice() : prefetched.delete(key)))
+    .catch(() => prefetched.delete(key));
 }
 
 /** 다대일 면접에서 질문한 면접관마다 다른 목소리 번호. 처음 나온 면접관이 0번, 꼬리질문은 앞 질문의 면접관 목소리 */
@@ -103,9 +117,10 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'wa
   if (status.tts === 'browser') return speakBrowser(text, voice, lang, rate);
   let blob: Blob;
   try {
-    const res = await fetch('/api/voice/tts', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
+    const res = await fetch('/api/voice/tts', { method: 'POST', headers: await voiceHeaders('application/json'), body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
     if (!res.ok) throw new Error(String(res.status));
     blob = await res.blob();
+    usedVoice();
   } catch {
     // 서버 음성이 실패하면 브라우저 음성으로라도 읽는다
     if (!stale()) await speakBrowser(text, voice, lang, rate);
@@ -162,8 +177,9 @@ export async function transcribeAnswer(audio: Blob | null, lang: 'ko' | 'en' = '
   if (lang === 'en' && status.stt === 'local') return null;
   try {
     const body = status.stt === 'local' ? await toWav16k(audio) : audio;
-    const res = await fetch(lang === 'en' ? '/api/voice/stt?lang=en' : '/api/voice/stt', { method: 'POST', headers: { 'content-type': body.type || 'audio/webm' }, body });
+    const res = await fetch(lang === 'en' ? '/api/voice/stt?lang=en' : '/api/voice/stt', { method: 'POST', headers: await voiceHeaders(body.type || 'audio/webm'), body });
     if (!res.ok) return null;
+    usedVoice();
     const data = (await res.json()) as { text: string; words: { text: string; start: number; end: number }[]; engine: string };
     const words = data.words;
     const segments: TimedSegment[] = words.map((w) => ({ text: w.text, startMs: Math.round(w.start * 1000), endMs: Math.round(w.end * 1000) }));
