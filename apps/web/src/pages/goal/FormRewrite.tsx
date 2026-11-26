@@ -1,4 +1,4 @@
-import { ArrowLeft, Camera, ClipboardList, Copy, Download, FileText, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Camera, ClipboardList, Copy, Crosshair, Download, FileText, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { countBytes, countChars, coverLetterText, isByteLimit, digestProfile, formRewriteText, type CharUnit, type FormQuestionInput, type FormRewriteItem, type Goal, withJosa } from '@cc/core';
 import { api } from '../../lib/api.ts';
@@ -9,6 +9,7 @@ import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
 import { makeDocx, saveFile } from '../../lib/docx.ts';
 import './formRewrite.css';
+import '../../probeMap.css';
 
 type Ask = { question: string; limit: string; unit: CharUnit; min: string; limitText: string };
 const MAX_PHOTOS = 4;
@@ -327,6 +328,13 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
           <p className="small">
             <a href={`#/goal/${goal.id}/tailor`}>공고에 맞춰 고치기</a>에서 문항마다 {withJosa(goal.company, '이', '가')} 보는 것이 잘 드러나는지 보고 고칠 곳을 고를 수 있어요.
           </p>
+          <a className="card card--link probe-entry" href={`#/goal/${goal.id}/probe`}>
+            <Crosshair size={20} aria-hidden />
+            <span>
+              <strong>면접관이 찌를 곳 보기</strong>
+              <span className="small muted"> 숫자, 큰 말, "우리가 했다"처럼 면접관이 파고들 문장에 밑줄을 쳐 드려요. 내기 전에 메워 봐요.</span>
+            </span>
+          </a>
           <p className="muted small">이 기기에만 저장돼요. 내 말로 한 번 더 고친 뒤에 내 주세요.</p>
           <div className="fr-next">
             <strong>다 썼으면 이 자소서로 면접을 준비해요</strong>

@@ -1,0 +1,426 @@
+import { createHmac, randomBytes } from 'node:crypto';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import express, { type Request } from 'express';
+import { z } from 'zod';
+import { clampPrep, PEER_MIN_PEOPLE, PEER_MIN_PER_QUESTION, PEER_ROUNDS, PREP_MIN_PEOPLE, rankDocFit, rankPrep, type DocFitRank, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
+import { normalizeCompany } from './company/match.ts';
+import { verifyPass } from './plan.ts';
+import { ProviderError } from './providers/types.ts';
+import { clientIp, rateLimit } from './security.ts';
+
+/**
+ * 다른 지원자의 데이터로 나를 더 정확히 코칭하기. 동의한 기기가 보낸 것만 모은다.
+ * - 익명 기출: 회사와 전형마다 받은 질문 문장(개인정보를 걸러 낸 것)과 결과(선택)
+ * - 준비한 양: 회사와 직무마다 모의면접, 다시 답하기, 필수 과제, 서류 완성 횟수
+ * - 서류가 요건을 채운 정도: 기기가 채점표로 계산한 0~100 숫자 하나 (이력서 원문은 받지 않는다)
+ * 원문(자소서, 이력서, 답변 글)은 받지 않는다. 기기는 서버가 서명한 이용권(x-cc-pass)으로 알아보고,
+ * 이용권 id와 IP는 이 서버만 아는 값으로 해시해서 저장한다.
+ *
+ * 숫자 부풀리기 막기:
+ * - 같은 기기는 한 묶음(회사+전형, 회사+직무)에 한 줄만 남긴다 (다시 보내면 바꿔 쓴다)
+ * - 사람 수는 서로 다른 기기 수와 서로 다른 IP 수 중 작은 쪽으로 센다
+ * - 기기 하나가 하루에 쓸 수 있는 횟수, IP 하나가 하루에 새로 쓰는 기기 수에 상한을 둔다
+ * 디스크: 줄 수 상한, 오래된 줄(24달) 지우기, 본문 16KB 상한(index.ts)
+ */
+
+const dataHome = () => process.env.CC_DATA_HOME || join(process.cwd(), '.cache');
+const dir = () => join(dataHome(), 'peer');
+const num = (v: string | undefined, d: number) => (v && Number.isFinite(Number(v)) ? Number(v) : d);
+const limits = () => ({
+  maxRows: num(process.env.PEER_MAX_ROWS, 30_000),
+  keepMonths: num(process.env.PEER_KEEP_MONTHS, 24),
+  writesPerDevicePerDay: num(process.env.PEER_WRITES_PER_DAY, 30),
+  devicesPerIpPerDay: num(process.env.PEER_DEVICES_PER_IP_DAY, 3),
+  minPeople: num(process.env.PEER_MIN_PEOPLE, PEER_MIN_PEOPLE),
+  minPrepPeople: num(process.env.PREP_MIN_PEOPLE, PREP_MIN_PEOPLE),
+});
+
+/** 한 사람이 한 전형에 보낼 수 있는 질문 수 */
+export const MAX_QUESTIONS = 12;
+/** 걸러 낸 뒤 질문 문장 길이 */
+const MIN_Q = 6;
+const MAX_Q = 160;
+
+// ───────── 검증 ─────────
+
+const Company = z.string().trim().min(1).max(80);
+export const PeerContribution = z
+  .object({
+    company: Company,
+    round: z.enum(PEER_ROUNDS),
+    questions: z.array(z.string().max(400)).min(1).max(30),
+    outcome: z.enum(['waiting', 'pass', 'fail']).optional(),
+  })
+  .strict();
+export type PeerContribution = z.infer<typeof PeerContribution>;
+export const PeerLookup = z.object({ company: Company }).strict();
+const Count = z.number().int().min(0).max(10_000);
+export const PrepSubmit = z
+  .object({
+    company: Company,
+    role: z.string().trim().max(80),
+    counts: z.object({ interviews: Count, retries: Count, quests: Count, doc: z.boolean() }).strict(),
+    /** 서류가 요건을 채운 정도 0~100. 나와 비교하기 전이면 null */
+    docFit: z.number().int().min(0).max(100).nullable().optional(),
+  })
+  .strict();
+export type PrepSubmit = z.infer<typeof PrepSubmit>;
+
+// ───────── 개인정보 거르기 (규칙) ─────────
+
+// 이런 것이 들어 있으면 질문을 통째로 버린다
+const DROP: RegExp[] = [
+  /[\w.+-]+@[\w-]+\.[\w.-]+/, // 이메일
+  /(https?:\/\/|www\.)\S+/i, // 주소
+  /\d{2,4}[-.\s)]+\d{3,4}[-.\s]+\d{4}/, // 전화번호
+  /\d{6}\s*-\s*\d{7}/, // 주민등록번호 모양
+  /\d{5,}/, // 학번, 사번, 계좌처럼 긴 숫자
+  /대외비|기밀|내부\s*(자료|정보|문서|사정|사업|프로젝트)|사내\s*(코드|시스템|프로젝트)|코드\s*네임|코드명/,
+  /카카오톡\s*아이디|카톡\s*아이디|인스타\s*아이디|연락처|주소지/,
+];
+
+// 사람을 부르는 말 앞의 낱말이 이 목록에 없으면 이름으로 보고 질문을 버린다 ("김민지 님", "지수씨")
+const HONORIFIC = /([가-힣]{2,4})\s?(님|씨|선배님?|교수님|팀장님|과장님|대리님|부장님|매니저님|프로님)(?![가-힣]{2})/g;
+const NOT_A_NAME = ['지원자', '면접관', '고객', '손님', '팀장', '상사', '선배', '후배', '동료', '팀원', '부모', '선생', '교수', '사장', '대표', '회장', '매니저', '리더', '학생', '여러분', '본인', '당신', '주임', '부장', '과장', '대리', '사원', '환자', '보호자', '아버', '어머', '부모님', '할머', '할아버'];
+
+const SCHOOL = /[가-힣A-Za-z]{2,}(대학교|대학원|고등학교|중학교|초등학교)/g;
+// 시간 제한과 개수는 남기고 나머지 숫자(점수, 학점, 기간, 금액 같은 개인 이력)는 "몇"으로 바꾼다
+const NUMBER = /\d+(?:[.,]\d+)?(?!\s*(?:분|초|가지|개|번째|차))/g;
+
+/**
+ * 질문 문장에서 개인을 알아볼 수 있는 내용을 거른다. 쓸 수 없으면 null.
+ * 지금은 규칙으로만 거른다. 나중에 AI로 고쳐 쓰기(이름과 내부 정보 지우기)를 이 자리에 끼운다.
+ */
+export function scrubQuestion(raw: string): string | null {
+  let t = raw
+    .normalize('NFKC')
+    .replace(/^\s*(?:\d+\s*[.)]|[-*•·Q]\s*\d*[.):]?)\s*/i, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!t || DROP.some((r) => r.test(t))) return null;
+  for (const m of t.matchAll(HONORIFIC)) if (!NOT_A_NAME.some((w) => m[1].endsWith(w))) return null;
+  t = t.replace(SCHOOL, '학교').replace(NUMBER, '몇').replace(/["“”'‘’]/g, '').trim();
+  if (t.length < MIN_Q || t.length > MAX_Q) return null;
+  if (!/[가-힣A-Za-z]/.test(t)) return null;
+  return t;
+}
+
+/**
+ * 비슷한 질문을 한 묶음으로 보는 열쇠. 띄어쓰기, 문장부호, 흔한 말끝만 뗀다.
+ * 나중에 AI로 뜻이 같은 질문 묶기(임베딩이나 분류)로 바꿀 자리다.
+ */
+export function questionKey(text: string): string {
+  return text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{N}]/gu, '')
+    .replace(/(말씀해\s*주시겠어요|말씀해주세요|해주시겠어요|해주실래요|해주세요|해보세요|하세요|인가요|일까요|입니까|습니까|합니까|나요|가요|까요|어요|에요|예요|이에요|죠|요)$/u, '');
+}
+
+export const companyKey = (name: string) => normalizeCompany(name);
+const roleKey = (role: string) => role.normalize('NFKC').replace(/\[[^\]]*\]|\([^)]*\)/g, '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+
+// ───────── 저장 ─────────
+
+interface QuestionRow {
+  t: 'q';
+  who: string;
+  ip: string;
+  company: string;
+  round: (typeof PEER_ROUNDS)[number];
+  /** 기여한 달 (YYYY-MM). 날짜까지는 남기지 않는다 */
+  month: string;
+  outcome: 'waiting' | 'pass' | 'fail' | null;
+  qs: { text: string; key: string }[];
+}
+interface PrepRow {
+  t: 'p';
+  who: string;
+  ip: string;
+  company: string;
+  role: string;
+  month: string;
+  counts: PrepCounts;
+  docFit: number | null;
+}
+type Row = QuestionRow | PrepRow;
+interface Store {
+  rows: Row[];
+}
+
+let store: Store | null = null;
+let loading: Promise<Store> | null = null;
+let salt: Promise<Buffer> | null = null;
+
+function load(): Promise<Store> {
+  if (store) return Promise.resolve(store);
+  loading ??= readFile(join(dir(), 'rows.json'), 'utf8')
+    .then((t) => JSON.parse(t) as Store)
+    .catch((): Store => ({ rows: [] }))
+    .then((s) => (store = { rows: Array.isArray(s.rows) ? s.rows : [] }));
+  return loading;
+}
+
+let saving: Promise<void> = Promise.resolve();
+function save(): Promise<void> {
+  saving = saving
+    .catch(() => undefined)
+    .then(async () => {
+      await mkdir(dir(), { recursive: true });
+      const tmp = join(dir(), `rows.${process.pid}.tmp`);
+      await writeFile(tmp, JSON.stringify(store));
+      await rename(tmp, join(dir(), 'rows.json'));
+    });
+  return saving;
+}
+
+let queue: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: (s: Store) => T | Promise<T>): Promise<T> {
+  const run = queue.then(async () => fn(await load()));
+  queue = run.catch(() => undefined);
+  return run;
+}
+
+/** 이용권 id와 IP를 해시할 이 서버만의 값 */
+function peerSalt(): Promise<Buffer> {
+  salt ??= (async () => {
+    if (process.env.CC_PEER_SECRET) return Buffer.from(process.env.CC_PEER_SECRET, 'utf8');
+    const file = join(dir(), 'salt');
+    const existing = await readFile(file, 'utf8').catch(() => '');
+    if (/^[0-9a-f]{64}$/.test(existing.trim())) return Buffer.from(existing.trim(), 'hex');
+    await mkdir(dir(), { recursive: true });
+    await writeFile(file, randomBytes(32).toString('hex'), { flag: 'wx', mode: 0o600 }).catch(() => undefined);
+    return Buffer.from((await readFile(file, 'utf8')).trim(), 'hex');
+  })();
+  return salt;
+}
+const hash = async (kind: string, v: string, len: number) => createHmac('sha256', await peerSalt()).update(`${kind}:${v}`).digest('hex').slice(0, len);
+
+/** IPv6는 /64까지만 본다 (한 기기가 주소 끝만 바꿔 여러 사람인 척하지 않게) */
+function ipBase(ip: string): string {
+  const v = ip.replace(/^::ffff:/, '');
+  if (!v.includes(':')) return v;
+  return v.split(':').slice(0, 4).join(':');
+}
+
+const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7);
+function monthsAgo(month: string, now: number): number {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(now);
+  return (d.getUTCFullYear() - y) * 12 + (d.getUTCMonth() + 1 - m);
+}
+
+// ───────── 하루 상한 (메모리) ─────────
+
+const daily = new Map<string, { day: string; n: number }>();
+const ipDevices = new Map<string, { day: string; who: Set<string> }>();
+
+function allowWrite(who: string, ip: string, now: number): boolean {
+  const lim = limits();
+  const day = new Date(now).toISOString().slice(0, 10);
+  const d = daily.get(who);
+  const n = d?.day === day ? d.n : 0;
+  if (n >= lim.writesPerDevicePerDay) return false;
+  const seen = ipDevices.get(ip);
+  const set = seen?.day === day ? seen.who : new Set<string>();
+  if (!set.has(who) && set.size >= lim.devicesPerIpPerDay) return false;
+  set.add(who);
+  ipDevices.set(ip, { day, who: set });
+  daily.set(who, { day, n: n + 1 });
+  if (daily.size > 50_000) for (const [k, v] of daily) if (v.day !== day) daily.delete(k);
+  if (ipDevices.size > 50_000) for (const [k, v] of ipDevices) if (v.day !== day) ipDevices.delete(k);
+  return true;
+}
+
+function prune(s: Store, now: number) {
+  const keep = limits().keepMonths;
+  s.rows = s.rows.filter((r) => monthsAgo(r.month, now) < keep);
+}
+
+function upsert(s: Store, row: Row, same: (r: Row) => boolean) {
+  const at = s.rows.findIndex(same);
+  if (at >= 0) {
+    s.rows[at] = row;
+    return;
+  }
+  prune(s, Date.now());
+  if (s.rows.length >= limits().maxRows) throw new ProviderError('지금은 나누기를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
+  s.rows.push(row);
+}
+
+/** 서로 다른 기기 수와 서로 다른 IP 수 중 작은 쪽 */
+const peopleOf = (rows: Row[]) => Math.min(new Set(rows.map((r) => r.who)).size, new Set(rows.map((r) => r.ip)).size);
+
+// ───────── 기여, 조회, 지우기 ─────────
+
+export interface Who {
+  /** 서버가 서명한 이용권 id */
+  device: string;
+  ip: string;
+}
+
+/** 받은 질문 나누기. 같은 기기의 같은 회사, 같은 전형은 한 줄로 바꿔 쓴다. 걸러 내고 남은 질문 수를 돌려준다 */
+export async function contributeQuestions(id: Who, body: PeerContribution, now = Date.now()): Promise<{ kept: number }> {
+  const company = companyKey(body.company);
+  if (!company) throw new ProviderError('회사 이름을 다시 확인해 주세요.', 400);
+  const seen = new Set<string>();
+  const qs: QuestionRow['qs'] = [];
+  for (const raw of body.questions) {
+    const text = scrubQuestion(raw);
+    if (!text) continue;
+    const key = questionKey(text);
+    if (key.length < 4 || seen.has(key)) continue;
+    seen.add(key);
+    qs.push({ text, key });
+    if (qs.length >= MAX_QUESTIONS) break;
+  }
+  const who = await hash('who', id.device, 32);
+  const ip = await hash('ip', ipBase(id.ip), 16);
+  return exclusive(async (s) => {
+    if (!allowWrite(who, ip, now)) throw new ProviderError('오늘은 더 나눌 수 없어요. 내일 다시 해 주세요.', 429);
+    const same = (r: Row) => r.t === 'q' && r.who === who && r.company === company && r.round === body.round;
+    if (!qs.length) {
+      // 남은 질문이 없으면 예전 줄도 지운다
+      s.rows = s.rows.filter((r) => !same(r));
+    } else {
+      upsert(s, { t: 'q', who, ip, company, round: body.round, month: monthOf(now), outcome: body.outcome ?? null, qs }, same);
+    }
+    await save();
+    return { kept: qs.length };
+  });
+}
+
+/** 이 회사의 익명 기출. 서로 다른 사람이 minPeople 넘게 본 전형만, 두 사람 넘게 받은 질문만 */
+export async function lookupQuestions(companyName: string, now = Date.now()): Promise<{ rounds: PeerRoundStat[] }> {
+  const company = companyKey(companyName);
+  const { minPeople, keepMonths } = limits();
+  const s = await load();
+  const rows = s.rows.filter((r): r is QuestionRow => r.t === 'q' && r.company === company && monthsAgo(r.month, now) < keepMonths);
+  const rounds: PeerRoundStat[] = [];
+  for (const round of PEER_ROUNDS) {
+    const group = rows.filter((r) => r.round === round);
+    const people = peopleOf(group);
+    if (people < minPeople) continue;
+    type Bucket = { rows: QuestionRow[]; texts: Map<string, number> };
+    const byKey = new Map<string, Bucket>();
+    for (const r of group)
+      for (const q of r.qs) {
+        const g: Bucket = byKey.get(q.key) ?? { rows: [], texts: new Map() };
+        g.rows.push(r);
+        g.texts.set(q.text, (g.texts.get(q.text) ?? 0) + 1);
+        byKey.set(q.key, g);
+      }
+    const questions = [...byKey.values()]
+      .map((g) => ({ text: [...g.texts.entries()].sort((a, b) => b[1] - a[1] || a[0].length - b[0].length)[0][0], count: peopleOf(g.rows) }))
+      .filter((q) => q.count >= PEER_MIN_PER_QUESTION)
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 8);
+    if (questions.length) rounds.push({ round, people, questions });
+  }
+  return { rounds };
+}
+
+export interface PrepResult {
+  /** 준비한 양 순위. 같은 묶음 사람이 모자라면 null */
+  prep: PrepRank | null;
+  /** 서류가 요건을 채운 정도 순위. 같은 묶음 사람이 모자라거나 내 점수가 없으면 null */
+  docFit: DocFitRank | null;
+}
+
+/** 준비한 양과 서류 점수를 내고 순위를 받는다. 같은 기기는 공고(회사+직무)마다 최신 값 하나. 하루 상한을 넘으면 저장하지 않고 순위만 돌려준다 */
+export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): Promise<PrepResult> {
+  const company = companyKey(body.company);
+  if (!company) throw new ProviderError('회사 이름을 다시 확인해 주세요.', 400);
+  const role = roleKey(body.role);
+  const counts = clampPrep(body.counts);
+  const who = await hash('who', id.device, 32);
+  const ip = await hash('ip', ipBase(id.ip), 16);
+  return exclusive(async (s) => {
+    if (allowWrite(who, ip, now)) {
+      upsert(s, { t: 'p', who, ip, company, role, month: monthOf(now), counts, docFit: body.docFit ?? null }, (r) => r.t === 'p' && r.who === who && r.company === company && r.role === role);
+      await save();
+    }
+    const { minPrepPeople, keepMonths } = limits();
+    const group = s.rows.filter((r): r is PrepRow => r.t === 'p' && r.company === company && r.role === role && monthsAgo(r.month, now) < keepMonths);
+    const others = group.filter((r) => r.who !== who);
+    const own = group.find((r) => r.who === who);
+    const people = peopleOf(group);
+    const prep = people >= minPrepPeople ? { people, ...rankPrep(own?.counts ?? counts, others.map((r) => r.counts)) } : null;
+    // 서류 점수는 점수를 낸 사람끼리만 견준다
+    const scored = group.filter((r) => typeof r.docFit === 'number');
+    const docPeople = peopleOf(scored);
+    const mineFit = own?.docFit ?? body.docFit ?? null;
+    const docFit =
+      mineFit !== null && docPeople >= minPrepPeople ? { people: docPeople, ...rankDocFit(mineFit, scored.filter((r) => r.who !== who).map((r) => r.docFit as number)) } : null;
+    return { prep, docFit };
+  });
+}
+
+/** 이 기기가 나눈 것을 모두 지운다 */
+export async function forgetDevice(device: string): Promise<{ removed: number }> {
+  const who = await hash('who', device, 32);
+  return exclusive(async (s) => {
+    const before = s.rows.length;
+    s.rows = s.rows.filter((r) => r.who !== who);
+    const removed = before - s.rows.length;
+    if (removed) await save();
+    return { removed };
+  });
+}
+
+/** 테스트용: 메모리 상태를 비운다 */
+export function resetPeerForTest() {
+  store = null;
+  loading = null;
+  salt = null;
+  daily.clear();
+  ipDevices.clear();
+}
+
+// ───────── 경로 (/api/peer) ─────────
+
+const MIN = 60_000;
+const DAY = 24 * 60 * MIN;
+export const PEER_LIMITS = {
+  read: [{ max: 30, windowMs: MIN }, { max: 600, windowMs: DAY }],
+  write: [{ max: 10, windowMs: MIN }, { max: 100, windowMs: DAY }],
+};
+
+async function deviceOf(req: Request): Promise<Who> {
+  const device = await verifyPass(req.get('x-cc-pass'));
+  if (!device) throw new ProviderError('이용권을 다시 받아 주세요.', 401);
+  return { device, ip: clientIp(req) };
+}
+
+export const peerRouter = express.Router();
+peerRouter.post('/lookup', rateLimit('peerRead', PEER_LIMITS.read), async (req, res, next) => {
+  try {
+    res.json(await lookupQuestions(PeerLookup.parse(req.body).company));
+  } catch (err) {
+    next(err);
+  }
+});
+peerRouter.post('/contribute', rateLimit('peerWrite', PEER_LIMITS.write), async (req, res, next) => {
+  try {
+    const body = PeerContribution.parse(req.body);
+    res.json(await contributeQuestions(await deviceOf(req), body));
+  } catch (err) {
+    next(err);
+  }
+});
+peerRouter.post('/prep', rateLimit('peerWrite', PEER_LIMITS.write), async (req, res, next) => {
+  try {
+    const body = PrepSubmit.parse(req.body);
+    res.json(await submitPrep(await deviceOf(req), body));
+  } catch (err) {
+    next(err);
+  }
+});
+peerRouter.post('/forget', rateLimit('peerWrite', PEER_LIMITS.write), async (req, res, next) => {
+  try {
+    res.json(await forgetDevice((await deviceOf(req)).device));
+  } catch (err) {
+    next(err);
+  }
+});

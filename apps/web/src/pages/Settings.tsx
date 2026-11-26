@@ -7,6 +7,9 @@ import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_D
 import { speechRecognitionSupported } from '../lib/recorder.ts';
 import { useEffect, useRef, useState } from 'react';
 import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
+import { PeerShareSettings } from '../components/PeerShare.tsx';
+import { WorkingSetting } from '../components/GrowthCard.tsx';
+import { forgetPeer } from '../lib/peer.ts';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 
@@ -165,6 +168,10 @@ export function SettingsPage() {
         </div>
       </section>
       <section className="card stack">
+        <h2>나의 성장</h2>
+        <WorkingSetting />
+      </section>
+      <section className="card stack">
         <h2>면접 진행</h2>
         <div>
           <strong>코치 말투</strong>
@@ -248,6 +255,7 @@ export function SettingsPage() {
         )}
       </section>
       <SyncSection />
+      <PeerShareSettings />
       <section className="card stack">
         <h2>내 데이터</h2>
         <p className="muted small">내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에만 저장돼요. 녹음은 저장하지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.</p>
@@ -270,6 +278,8 @@ export function SettingsPage() {
                 ? '내 정보와 기록을 모두 지울까요? 동기화한 다른 기기와 금고에서도 지워져요. 되돌릴 수 없어요.'
                 : '이 기기에 저장된 내 정보와 기록을 모두 지울까요? 되돌릴 수 없어요.';
               if (!confirm(ask)) return;
+              // 다른 지원자와 나눈 것도 서버에서 지운다 (이용권이 지워지기 전에)
+              await forgetPeer().catch(() => undefined);
               const { vaultCleared } = await deleteEverything();
               if (synced && !vaultCleared) alert('이 기기의 기록은 지웠어요. 금고는 서버에 연결하지 못해 지우지 못했어요. 다른 기기에서 동기화를 끄고 모두 삭제해 주세요.');
               location.hash = '#/';

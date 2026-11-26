@@ -1,0 +1,57 @@
+/* 회사마다 앞세울 경험 (pages/StorySplit.tsx) */
+.story-split .ss-hero { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.story-split .ss-hero h1 { margin: 0 0 4px; }
+.story-split .ss-hero .lead { margin: 0; }
+.story-split .ss-hero .coach { flex: none; animation: ssBob 3.2s ease-in-out infinite; }
+
+.ss-section { margin: 22px 0 6px; }
+.ss-section > h2 { margin: 0 0 8px; font-size: 1.15rem; font-weight: 850; }
+.ss-section > .muted.small { margin: -2px 0 10px; }
+
+.ss-leads, .ss-blanks, .ss-usage, .ss-angles { list-style: none; margin: 0; padding: 0; }
+.ss-leads, .ss-blanks, .ss-usage { display: flex; flex-direction: column; gap: 12px; }
+
+.ss-lead { animation: ssIn 0.35s ease-out both; }
+.ss-lead-head { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; }
+.ss-lead-head .grow { min-width: 0; }
+.ss-company { font-weight: 850; font-size: 1.05rem; color: var(--ink); text-decoration: none; overflow-wrap: anywhere; }
+.ss-lead-line { margin: 0 0 6px; font-size: 1.1rem; font-weight: 850; line-height: 1.4; color: var(--primary-ink); overflow-wrap: anywhere; word-break: keep-all; }
+.ss-reason { margin: 0 0 4px; padding: 8px 12px; border-radius: 12px; background: var(--surface-2); color: var(--ink); overflow-wrap: anywhere; }
+.ss-meaning, .ss-others { margin: 4px 0 0; overflow-wrap: anywhere; }
+.ss-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
+.ss-actions .btn { display: inline-flex; align-items: center; gap: 6px; }
+.ss-none p { margin: 0 0 8px; }
+
+.ss-card-title { font-weight: 800; overflow-wrap: anywhere; }
+.ss-shared { margin-bottom: 12px; }
+.ss-angles { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.ss-angles li { display: flex; flex-direction: column; gap: 2px; padding-left: 12px; border-left: 3px solid var(--primary-soft); }
+.ss-angle-co { font-size: 0.85rem; font-weight: 800; color: var(--primary-ink); }
+.ss-angle-text { font-size: 0.95rem; overflow-wrap: anywhere; }
+
+.ss-blank { display: flex; flex-direction: column; gap: 4px; }
+.ss-blank-head { display: flex; align-items: center; gap: 6px; }
+.ss-blank .ss-actions { margin-top: 8px; }
+.ss-quest-title { overflow-wrap: anywhere; }
+.ss-uncompared { margin: 10px 0 0; }
+
+.ss-usage-row { display: flex; flex-direction: column; gap: 8px; }
+.ss-usage-head { display: flex; align-items: center; gap: 8px; color: var(--muted); }
+.ss-usage-head .ss-card-title { color: var(--ink); }
+.ss-tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.ss-tag { display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px; border-radius: 999px; background: var(--mint-soft); color: var(--mint-dark); font-size: 0.82rem; font-weight: 700; }
+.ss-used-none { color: var(--muted); }
+.ss-idle { color: var(--pink-ink); font-weight: 700; }
+
+.ss-main { display: flex; justify-content: center; width: 100%; margin: 24px 0 8px; }
+
+/* 목표 목록과 경험 카드 목록의 입구 */
+.ss-entry { display: flex; align-items: center; gap: 14px; margin: 12px 0 18px; background: var(--primary-soft); text-decoration: none; color: var(--ink); }
+.ss-entry .grow { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.ss-entry svg { flex: none; color: var(--primary-ink); }
+
+@keyframes ssIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ssBob { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) {
+  .ss-lead, .story-split .ss-hero .coach { animation: none; }
+}

@@ -6,6 +6,7 @@ import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
+import { RetryCompare } from '../../components/RetryCompare.tsx';
 import '../../answer-diff.css';
 import '../../answerCut.css';
 import '../../evalCheck.css';
@@ -132,7 +133,7 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null 
       {attempts.length > 1 && <Compare before={firstTry} after={a} />}
       {/* 다른 날 같은 질문에 답했으면(오늘의 3분 면접이 다시 물은 질문) 그때 답과 견준다 */}
       {attempts.length === 1 && earlier && (
-        <Compare before={earlier.answer} after={a} labels={['지난번', '이번']} caption={`${new Date(earlier.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 같은 질문에 답한 것과 비교했어요`} />
+        <RetryCompare before={earlier.answer} after={a} labels={['지난번', '이번']} caption={`${new Date(earlier.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 같은 질문에 답한 것과 비교했어요`} />
       )}
       <blockquote className="transcript">
         {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}

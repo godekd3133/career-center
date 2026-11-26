@@ -5,6 +5,7 @@ import { uid } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { CompleteQuest } from './CompleteQuest.tsx';
 import { QuestPlanCard } from './QuestPlanCard.tsx';
+import { PrepStanding } from '../../components/PeerShare.tsx';
 
 // ③ 준비하기
 
@@ -42,10 +43,13 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
 
   if (!quests.length && !weak.length && !blanks.length)
     return <p className="muted">나와 비교하기를 하면 채울 과제를 골라 드려요.</p>;
+  // 서류가 공고 요건을 채운 채점표와 준비한 양 (순위는 나누기를 켰고 같은 공고 20명 넘을 때만)
+  const standing = <PrepStanding goal={goal} quests={quests} />;
   const shownSuggested = moreOpen ? suggested : suggested.slice(0, SUGGEST_SHOWN);
   const cardTitle = (id?: string) => (id ? j.profile.experiences.find((e) => e.id === id)?.title : undefined);
   return (
     <>
+      {standing}
       {(done.length > 0 || active.length > 0) && (
         <div className="prep-summary">
           <span className="quest-dots" aria-hidden>

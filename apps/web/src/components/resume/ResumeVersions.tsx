@@ -110,6 +110,11 @@ export function GoalResumeCard({ goal }: { goal: Goal }) {
             <span className="small muted">{written ? `${written}문항 썼어요` : '받은 양식에 맞춰 문항마다 써 드려요'}</span>
           </span>
           <span className="row">
+            {written > 0 && (
+              <a className="btn btn--sm btn--ghost" href={`#/goal/${goal.id}/probe`}>
+                찌를 곳 보기
+              </a>
+            )}
             <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
               {written ? '보기' : '쓰기'}
             </a>

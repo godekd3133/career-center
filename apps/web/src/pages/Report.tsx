@@ -7,6 +7,7 @@ import { useJourney } from '../lib/journey.ts';
 import { InsightView } from '../components/InsightView.tsx';
 import { InlineWaiting } from '../components/Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
+import { cancelSummary, runSummary, useSummaryJob } from '../lib/summaryJob.ts';
 import { Missing } from '../components/Missing.tsx';
 import { ReportSection, ReportSheet, ReportStats } from '../components/report-sheet';
 import { LEVEL_LABEL, QuestionReport } from './report/QuestionReport.tsx';
@@ -27,7 +28,8 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
   // 오늘 할 일이나 연습 탭에서 "다시 답하기"로 들어오면 맨 위 다시 답하기를 연 채로 시작한다
   const [retryOpen, setRetryOpen] = useState(retry);
-  const summarizing = useBusy();
+  // 전체 정리는 화면과 따로 돈다. 면접이 끝나면 정리를 기다리지 않고 여기로 오고, 정리는 오는 대로 채운다
+  const summarizing = useSummaryJob(sessionId);
   const [settings] = useSettings();
   const j = useJourney();
   const judging = useBusy();
@@ -46,6 +48,12 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
     if (session?.summary && !session.summary.verdict && session.provider !== 'demo' && session.answers.length > 0) void addVerdict();
     // 결과를 열 때 한 번만
   }, [session?.id]);
+  // 정리가 끝나면 저장된 기록을 다시 읽어 채운다
+  useEffect(() => {
+    if (summarizing.busy) return;
+    const latest = getSession(sessionId);
+    if (latest && latest.summary !== session?.summary) setSession(latest);
+  }, [summarizing.busy]);
   if (!session) return <Missing title="결과를 찾을 수 없어요" detail="기록이 지워졌거나 다른 기기에서 한 연습이에요." href="#/practice" label="연습으로 가기" />;
 
   const update = (s: InterviewSession) => {
@@ -97,13 +105,9 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   };
   const topRetry = target && <TopRetry target={target} session={session} open={retryOpen} onOpen={() => setRetryOpen(true)} onDone={retryDone} />;
 
-  const resummarize = () =>
-    summarizing.run(async (signal) => {
-      const summary = await api.summary(session.provider, session.target, session.insight, session.answers, settings.coachTone, signal);
-      // 기다리는 사이 다른 답을 다시 했을 수 있으니 저장된 최신 기록에 붙인다
-      const latest = { ...(getSession(session.id) ?? session), summary };
-      update({ ...latest, nextOne: decideNextOne(latest, readWeakness()) ?? undefined });
-    });
+  const resummarize = () => void runSummary(session.id);
+  // 정리를 기다리는 동안 AI가 채울 자리
+  const pending = !s && summarizing.busy;
 
   return (
     <div className="page report">
@@ -151,6 +155,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
         </p>
       )}
       {session.provider === 'demo' && <div className="note">AI 없이 본 예전 결과예요. 말하기 기록은 실제로 잰 값이에요.</div>}
+      {pending && <InlineWaiting text="답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요." onCancel={() => cancelSummary(session.id)} />}
 
       {fix ? (
         <ReportSection tone="sun" eyebrow="이것 하나만 고쳐 봐요" title={fix.problem}>
@@ -201,7 +206,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
 
       <ReportStats
         items={[
-          { label: '종합', value: s?.overallScore ?? '-', big: true },
+          { label: '종합', value: s?.overallScore ?? (pending ? <span className="sk-line" aria-label="정리하는 중" /> : '-'), big: true },
           ...(first.length > 0
             ? [
                 { label: '전달력', value: avg((m) => m.deliveryScore) },
@@ -302,17 +307,22 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
             </ul>
           </details>
         </ReportSection>
+      ) : pending ? (
+        // 정리가 오면 점수, 판정, 회사가 찾는 모습, 다음에 연습할 것이 이 자리에 들어온다
+        <ReportSection>
+          <div className="rs-skel" aria-hidden>
+            <span className="sk-line" />
+            <span className="sk-line" />
+            <span className="sk-line short" />
+          </div>
+        </ReportSection>
       ) : (
         <ReportSection>
           <p>아직 전체 정리를 하지 않았어요. 정리하면 다음 연습에서 고칠 점을 모아 드려요.</p>
           {summarizing.error && <div className="alert">{summarizing.error}</div>}
-          {summarizing.busy ? (
-            <InlineWaiting text="답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요." onCancel={() => summarizing.cancel()} />
-          ) : (
-            <button className="btn" onClick={resummarize}>
-              <RotateCcw size={15} /> {summarizing.error ? '다시 정리하기' : '전체 정리하기'}
-            </button>
-          )}
+          <button className="btn" onClick={resummarize}>
+            <RotateCcw size={15} /> {summarizing.error ? '다시 정리하기' : '전체 정리하기'}
+          </button>
         </ReportSection>
       )}
 

@@ -379,7 +379,7 @@ function Done({ session, onAgain }: { session: InterviewSession; onAgain: () => 
           </ul>
         )}
         {before && after && before !== after && <Compare before={before} after={after} />}
-        <p className="muted small">내일은 방금 바꾼 대로만 말하면 돼요.</p>
+        <p className="muted small">내일은 방금 바꾼 대로만 말하면 돼요. 면접 가는 길에 10분만 더 해요. 오늘 답과 견줘 한 줄씩 알려 드릴게요.</p>
       </section>
       <div className="row">
         {session.goalId && (

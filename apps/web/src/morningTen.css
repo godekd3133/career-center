@@ -1,0 +1,48 @@
+/* 면접 당일 아침 10분: 화면을 거의 안 봐도 되게 크게, 햄스터 중심 */
+
+.morning .mt-center { justify-content: flex-start; gap: 12px; padding-top: 8px; max-width: 560px; }
+.mt-count { font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.mt-title { margin: 4px 0 0; font-size: 1.5rem; letter-spacing: -0.02em; }
+
+/* 햄스터 무대: 읽어 줄 때는 숨쉬듯, 들을 때는 둘레가 퍼진다 */
+.mt-stage { position: relative; display: grid; place-items: center; border-radius: 50%; padding: 10px; background: radial-gradient(circle, var(--primary-soft), transparent 70%); }
+.mt-stage::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 3px solid var(--primary); opacity: 0; pointer-events: none; }
+.mt-stage.listening::after { animation: mtRing 1.6s ease-out infinite; }
+.mt-stage.speaking { animation: mtBreathe 2.4s ease-in-out infinite; }
+@keyframes mtRing { 0% { opacity: 0.55; transform: scale(0.92); } 100% { opacity: 0; transform: scale(1.12); } }
+@keyframes mtBreathe { 50% { transform: scale(1.03); } }
+
+/* 카드 */
+.mt-card { width: 100%; background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); padding: 18px 18px 16px; text-align: left; display: flex; flex-direction: column; gap: 10px; animation: fadeUp 0.35s backwards; }
+.mt-card p { margin: 0; }
+.mt-eyebrow { font-size: 0.82rem; font-weight: 900; color: var(--primary); }
+.mt-q { margin: 0; font-size: 1.45rem; line-height: 1.35; letter-spacing: -0.02em; }
+.mt-wide { width: 100%; }
+.mt-prep { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mt-prep li { font-weight: 800; font-size: 1.05rem; padding: 10px 12px; background: var(--surface-2); border-radius: 14px; }
+.mt-qlist { margin: 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 10px; }
+.mt-qlist li > span:first-child { display: block; font-weight: 700; }
+.mt-status { display: flex; align-items: center; gap: 6px; font-weight: 800; color: var(--primary); }
+.mt-heard { min-height: 1.4em; overflow: hidden; }
+.mt-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.mt-actions .btn--primary { flex: 1; min-height: 52px; }
+.mt-typed { width: 100%; font: inherit; }
+.mt-line-text { font-size: 1.3rem; font-weight: 900; line-height: 1.4; color: var(--mint-dark); }
+.mt-strength { font-size: 1.15rem; font-weight: 800; line-height: 1.45; }
+.mt-reverse { display: flex; flex-direction: column; gap: 3px; padding: 10px 14px; background: var(--mint-soft); border-radius: 14px; }
+.mt-reverse strong { font-size: 0.8rem; color: var(--mint-dark); }
+.mt-lines { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.mt-lines li { display: flex; flex-direction: column; gap: 2px; }
+.mt-notice { color: var(--muted); text-align: center; }
+.mt-tip { text-align: center; margin: 0 0 24px; }
+
+@media (max-width: 420px) {
+  .mt-q { font-size: 1.25rem; }
+  .mt-line-text { font-size: 1.15rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mt-stage.listening::after, .mt-stage.speaking, .mt-card { animation: none !important; }
+  /* 움직이지 않는 대신 듣는 중임을 테두리로 알린다 */
+  .mt-stage.listening::after { opacity: 0.6; }
+}

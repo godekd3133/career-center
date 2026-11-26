@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, PencilLine } from 'lucide-react';
+import { ChevronLeft, ChevronRight, PencilLine, Shuffle } from 'lucide-react';
 import { daysUntil, roleSearch, type Goal } from '@cc/core';
 import { CompanyMark, JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { jobsAvailable, takeHandedJob, useRecommended } from '../lib/jobs.ts';
@@ -9,6 +9,7 @@ import { go } from '../lib/router.ts';
 import { Coach } from '../components/Character.tsx';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { usePrefetchOnView } from '../lib/companyPrefetch.ts';
+import '../storySplit.css';
 
 /** 목표 화면 아래: 나에게 맞는 공고 몇 개 */
 function JobPeek() {
@@ -77,6 +78,20 @@ function GoalRow({ g }: { g: Goal }) {
   );
 }
 
+/** 목표가 둘 이상이면: 회사마다 앞세울 경험 (#/goals/split) */
+export function StorySplitEntry({ goals, cards }: { goals: number; cards: number }) {
+  return (
+    <a href="#/goals/split" className="card card--link ss-entry">
+      <Shuffle size={22} aria-hidden />
+      <span className="grow">
+        <strong>회사마다 앞세울 경험 보기</strong>
+        <span className="muted small">{cards ? `경험 카드 ${cards}장을 목표 ${goals}곳에 나눠 봤어요` : `목표 ${goals}곳에 어떤 경험을 꺼낼지 정해 봐요`}</span>
+      </span>
+      <ChevronRight size={20} />
+    </a>
+  );
+}
+
 export function GoalsPage() {
   const j = useJourney();
   const live = j.goals.filter((g) => !g.archivedAt);
@@ -107,6 +122,7 @@ export function GoalsPage() {
           ))}
         </div>
       )}
+      {live.length >= 2 && <StorySplitEntry goals={live.length} cards={j.cards.length} />}
       {archived.length > 0 && (
         <details className="archived-goals">
           <summary>보관한 목표 {archived.length}개</summary>

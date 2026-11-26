@@ -1,10 +1,11 @@
 import { Mic, RotateCcw } from 'lucide-react';
 import { useEffect, useRef } from 'react';
-import { retryChanges, type AnswerRecord, type InterviewSession, type RetryTarget } from '@cc/core';
-import { Compare, RetryPanel } from './QuestionReport.tsx';
+import type { AnswerRecord, InterviewSession, RetryTarget } from '@cc/core';
+import { RetryPanel } from './QuestionReport.tsx';
+import { RetryCompare } from '../../components/RetryCompare.tsx';
 
 /**
- * 결과 맨 위 "이것 하나만 고쳐 봐요" 안의 다시 답하기. 그 질문으로 바로 다시 답하고, 답하면 첫 시도와 나란히 보여 준다.
+ * 결과 맨 위 "이것 하나만 고쳐 봐요" 안의 다시 답하기. 그 질문으로 바로 다시 답하고, 답하면 첫 시도와 나란히 크게 보여 준다(RetryCompare).
  * 오늘 할 일이나 연습 탭에서 들어오면(#/report/:id/retry) 열린 채로 시작한다
  */
 export function TopRetry({ target, session, open, onOpen, onDone }: { target: RetryTarget; session: InterviewSession; open: boolean; onOpen: () => void; onDone: (r: AnswerRecord | null) => void }) {
@@ -19,25 +20,16 @@ export function TopRetry({ target, session, open, onOpen, onDone }: { target: Re
   const { first, n, latest } = target;
   // 글로 답했던 질문이면 이번엔 소리 내어 답하자고 권한다 (첫 면접을 글로 시작하는 기본값은 그대로)
   const voiceNext = first.typed && (!latest || latest.typed);
-  const changes = latest ? retryChanges(first, latest) : [];
-  const head = changes.find((c) => c.better) ?? null;
-  const rest = changes.filter((c) => c !== head);
+  // 이 화면에서 방금 다시 답했을 때만 꽃가루를 뿌린다 (예전에 다시 답한 결과를 다시 열 때는 조용히)
+  const latestAtOpen = useRef(latest);
   return (
     // 다시 답하기 전 안내와 버튼은 PDF에서 빼고, 다시 답한 비교는 PDF에도 남긴다
     <div className={`top-retry ${latest ? 'top-retry--done' : 'rs-screen-only'}`} ref={ref}>
       {latest ? (
         <>
-          <strong className="top-retry-head">{head?.text ?? `${n}번 질문에 다시 답했어요`}</strong>
-          {rest.length > 0 && (
-            <ul className="rh-changes">
-              {rest.map((c) => (
-                <li key={c.text} className={c.better ? 'up' : c.better === false ? 'down' : ''}>
-                  {c.text}
-                </li>
-              ))}
-            </ul>
-          )}
-          <Compare before={first} after={latest} />
+          <strong className="top-retry-head">{n}번 질문에 다시 답했어요</strong>
+          <p className="top-retry-q">{first.question.text}</p>
+          <RetryCompare before={first} after={latest} celebrate={latest !== latestAtOpen.current} />
         </>
       ) : (
         <>

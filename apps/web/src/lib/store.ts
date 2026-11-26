@@ -46,6 +46,8 @@ export interface Settings {
   dailyTime?: string | null;
   /** 시작 흐름(햄스터 고르기와 첫 질문)을 마쳤는지 */
   onboarded?: boolean;
+  /** 앱을 처음 연 날 (ISO). 첫 일주일은 연습 탭과 오늘 화면에 핵심 고리만 보여 준다 (lib/firstWeek.ts) */
+  firstRunAt?: string;
   /** 사용자가 AI 연결을 직접 골랐는지. 안 골랐으면 앱이 쓸 수 있는 AI를 대신 고른다 */
   providerChosen?: boolean;
   /** 나와 맞는 새 공고 알림 (기본 켜짐) */
@@ -280,6 +282,12 @@ export interface PaceRecord {
 const PACE_KEY = 'cc.pace.v1';
 export const usePaceLog = () => useStored<PaceRecord[]>(PACE_KEY, () => []);
 
+/** 나의 성장: 키울 공고, 적합도 기록, 이번 주 하나, 이번 주에 한 일 (lib/growth.ts). 이 기기에만 둔다 */
+const GROWTH_KEY = 'cc.growth.v1';
+export const useGrowthStored = <T,>(fallback: () => T) => useStored<T>(GROWTH_KEY, fallback);
+export const readGrowthStored = <T,>(fallback: T) => read<T>(GROWTH_KEY, fallback);
+export const writeGrowthStored = (value: unknown) => write(GROWTH_KEY, value);
+
 /** 알림함 한 칸 */
 export interface InboxItem {
   id: string;
@@ -459,7 +467,7 @@ export function clearLocalData() {
 }
 
 /** 이 저장소가 쓰는 키. 처음 열 때 localStorage에서 IndexedDB로 옮긴다 */
-const RECORD_KEYS = new Set<string>([...Object.values(KEYS), PACE_KEY, MTIME_KEY, CLOCK_KEY]);
+const RECORD_KEYS = new Set<string>([...Object.values(KEYS), PACE_KEY, GROWTH_KEY, MTIME_KEY, CLOCK_KEY]);
 
 /** 앱을 그리기 전에 한 번 부른다 (main.tsx) */
 export const openRecords = () => openStore((key) => RECORD_KEYS.has(key));

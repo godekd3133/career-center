@@ -3,7 +3,7 @@ import type { ProviderId, ProviderStatus } from '@cc/core';
 
 export interface StructuredTask<S extends z.ZodType> {
   /** 데모 제공자가 어떤 고정 응답을 줄지 고르는 키 */
-  kind: 'research' | 'questions' | 'evaluate' | 'followUp' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate' | 'postingImage' | 'formSplit' | 'formRewrite' | 'tailor' | 'letterImport' | 'retroQuestions' | 'retroReport' | 'docReview' | 'companyReport' | 'ptTopic' | 'ptQna' | 'toughQuestions' | 'roleplaySetup' | 'roleplayTurn' | 'roleplayReview' | 'numberNext' | 'numberWrap' | 'codeQuestions' | 'debriefReview' | 'screenQuestions' | 'companyFit' | 'salaryTurn' | 'salaryReview' | 'storyNext' | 'storyDraft' | 'groupSetup' | 'groupReview' | 'gapAnswer' | 'structureQuestions';
+  kind: 'research' | 'questions' | 'evaluate' | 'followUp' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate' | 'postingImage' | 'formSplit' | 'formRewrite' | 'tailor' | 'probeMap' | 'letterImport' | 'retroQuestions' | 'retroReport' | 'docReview' | 'companyReport' | 'ptTopic' | 'ptQna' | 'toughQuestions' | 'roleplaySetup' | 'roleplayTurn' | 'roleplayReview' | 'numberNext' | 'numberWrap' | 'codeQuestions' | 'debriefReview' | 'screenQuestions' | 'companyFit' | 'salaryTurn' | 'salaryReview' | 'storyNext' | 'storyDraft' | 'groupSetup' | 'groupReview' | 'gapAnswer' | 'structureQuestions';
   system: string;
   prompt: string;
   schema: S;

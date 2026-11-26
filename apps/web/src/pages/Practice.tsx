@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, Mic, RotateCcw, Square, Timer } from 'lucide-react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { ArrowLeft, Check, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
 import { countSyllables, dailyDoneToday, dailyQuestion, dailyStreak, retryDue, retryHref, GENERIC_INSIGHT, PACE_RANGE, PACE_SENTENCES, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -17,7 +17,9 @@ import { ScreenAskEntry } from './ScreenAsk.tsx';
 import { ForeignAskEntry } from './ForeignAsk.tsx';
 import { StoryDigEntry } from './StoryDig.tsx';
 import { GroupInterviewEntry } from './GroupInterview.tsx';
-import { isDesignRole, isDevRole, isProductionRole, isPublicOrg, isSalesRole } from '@cc/core';
+import { isPublicOrg } from '@cc/core';
+import { LOOP_LABEL, useFirstWeek, type CoreLoop, type FirstWeek, type LoopStepKey } from '../lib/firstWeek.ts';
+import '../todayFocus.css';
 
 /**
  * 연습 탭에서 하는 면접을 만들어 바로 시작한다.
@@ -50,16 +52,13 @@ export function PracticeHub() {
   const doneToday = dailyDoneToday(j.sessions);
   const streak = dailyStreak(j.sessions);
   const start = useStartPractice();
-  // 영업 쪽을 준비하면 영업 롤플레이를 위로 올린다
-  const sales = j.goals.some((g) => !g.archivedAt && isSalesRole(g.role)) || j.profile.desiredRoles.some(isSalesRole);
-  // 개발 쪽을 준비하면 내 코드로 기술면접을 보여 준다
-  const dev = j.goals.some((g) => !g.archivedAt && isDevRole(g.role)) || j.profile.desiredRoles.some(isDevRole);
-  // 디자인 쪽을 준비하면 내 화면으로 포트폴리오 면접을 보여 준다
-  const design = j.goals.some((g) => !g.archivedAt && isDesignRole(g.role)) || j.profile.desiredRoles.some(isDesignRole);
+  // 첫 일주일에는 핵심 고리만 보여 주고, 나머지는 쓸 때가 되면 꺼낸다 (lib/firstWeek.ts)
+  const week = useFirstWeek();
+  const { focus, needs } = week;
+  // 직무 판단: 영업이면 영업 롤플레이, 개발이면 내 코드로 기술면접, 디자인이면 포트폴리오 면접, 생산직이면 1분 답과 조별 면접을 위로
+  const { sales, dev, design, production } = needs;
   // 공기업, 공공기관 목표가 있으면 인적성 목록에 NCS 안내를 한 줄 둔다
   const publicGoal = j.goals.find((g) => !g.archivedAt && isPublicOrg(g.company));
-  // 생산, 설비, 품질, 기능직을 준비하면 1분 답 만들기와 조별 인성면접을 맨 위로 올린다
-  const production = j.goals.some((g) => !g.archivedAt && isProductionRole(g.role)) || j.profile.desiredRoles.some(isProductionRole);
 
   // 최근 면접에서 아쉬웠던 질문. 처음 답한 결과 화면에서 다시 답해야 첫 시도와 비교된다
   const due = retryDue(j.sessions);
@@ -80,11 +79,8 @@ export function PracticeHub() {
     }));
   };
 
-  return (
-    <div className="page">
-      <h1>면접 연습</h1>
-      <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
-
+  const retryCard = (
+    <>
       {due && (
         <a className="daily card retry-due" href={retryHref(due.session.id)}>
           <span className="daily-tag">
@@ -99,7 +95,10 @@ export function PracticeHub() {
           </span>
         </a>
       )}
-
+    </>
+  );
+  const dailyCard = (
+    <>
       {dueSame ? null : doneToday ? (
         <div className="daily card daily--done">
           <span className="daily-tag">
@@ -120,12 +119,15 @@ export function PracticeHub() {
           <strong className="daily-q">{daily.question.text}</strong>
           <span className="muted small">{daily.reason}</span>
           {/* 다시 답할 질문이 위에 있으면 주 버튼은 그쪽 하나만 */}
-          <span className={`btn ${due ? 'btn--ghost' : 'btn--primary'} btn--sm daily-go`}>
+          <span className={`btn ${due || focus ? 'btn--ghost' : 'btn--primary'} btn--sm daily-go`}>
             <Mic size={15} /> 답해 보기
           </span>
         </button>
       )}
-
+    </>
+  );
+  const speakingDrills = (
+    <>
       <h2>말하기 습관 훈련</h2>
       <div className="grid2">
         <a className="card card--link drill" href="#/me/weakness">
@@ -169,6 +171,81 @@ export function PracticeHub() {
           <ChevronRight size={20} />
         </a>
       </div>
+    </>
+  );
+  const aptitude = (
+    <section className="aptitude-block">
+      <h2>인적성 검사 준비</h2>
+      <p className="muted small prep-note">대기업이나 공공기관에 지원한다면 면접 전에 미리 풀어 봐요.</p>
+      {publicGoal && (
+        <p className="small prep-note public-note">
+          NCS 문제는 여기 없어요. 공기업 필기는 따로 준비하고, 여기서는 인성검사와{' '}
+          <a href={`#/goal/${publicGoal.id}`}>{publicGoal.company} 2차 인성면접</a>을 연습해요.
+        </p>
+      )}
+      <div className="grid2">
+        <a className="card card--link drill" href="#/practice/personality">
+          <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>인성검사</strong>
+            <span className="muted small">40문항, 4분이면 돼요. 한결같이 솔직하게 답하는지 봐요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
+        <a className="card card--link drill" href="#/practice/aptitude">
+          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <span className="task-body">
+            <strong>적성검사</strong>
+            <span className="muted small">수열, 응용 수리, 자료 해석, 언어 추리를 12분 동안 풀어요.</span>
+          </span>
+          <ChevronRight size={20} />
+        </a>
+      </div>
+      <TestPrepSection goals={j.goals} weakness={j.weakness} />
+    </section>
+  );
+
+  if (focus)
+    return (
+      <div className="page">
+        <h1>면접 연습</h1>
+        <p className="lead">처음 일주일은 한 회사로 한 바퀴만 돌아 봐요. 그 회사에 낼 서류를 쓰고, 그 서류로 면접을 보고, 아쉬운 질문에 다시 답해요.</p>
+        {retryCard}
+        <LoopCard loop={week.loop} hidePrimary={!!due} />
+        <NeededNow week={week} aptitude={aptitude} />
+        {/* 지금 쓸 일이 없는 연습은 여기 하나에 접어 둔다. 찾으면 언제든 열 수 있다 */}
+        <details className="other-practice">
+          <summary>
+            <strong>다른 연습 더 보기</strong>
+            <span className="muted small">{needs.aptitude ? '3분 면접, 말하기 습관, 곤란한 질문, 숫자 말하기' : '3분 면접, 말하기 습관, 곤란한 질문, 인적성 검사'}</span>
+          </summary>
+          <div className="other-practice-list">{dailyCard}</div>
+          {speakingDrills}
+          <h2>직무와 상황별 연습</h2>
+          <div className="other-practice-list">
+            <ToughQuestionsCard />
+            <NumberDrillEntry />
+            {!production && <StoryDigEntry />}
+            {!production && <GroupInterviewEntry />}
+            {!sales && <RoleplayCard goals={j.goals} />}
+            {/* 국적 정보가 없어서 늘 보여 준다 */}
+            <ForeignAskEntry />
+          </div>
+          {!needs.aptitude && aptitude}
+        </details>
+      </div>
+    );
+
+  return (
+    <div className="page">
+      <h1>면접 연습</h1>
+      <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
+
+      {retryCard}
+
+      {dailyCard}
+
+      {speakingDrills}
 
       {/* 직무나 상황에 맞춘 연습은 접어 둔다. 준비하는 직무에 맞는 것이 먼저 보인다 */}
       <details className="other-practice">
@@ -193,36 +270,90 @@ export function PracticeHub() {
         </div>
       </details>
 
-      <section className="aptitude-block">
-        <h2>인적성 검사 준비</h2>
-        <p className="muted small prep-note">대기업이나 공공기관에 지원한다면 면접 전에 미리 풀어 봐요.</p>
-        {publicGoal && (
-          <p className="small prep-note public-note">
-            NCS 문제는 여기 없어요. 공기업 필기는 따로 준비하고, 여기서는 인성검사와{' '}
-            <a href={`#/goal/${publicGoal.id}`}>{publicGoal.company} 2차 인성면접</a>을 연습해요.
-          </p>
-        )}
-        <div className="grid2">
-          <a className="card card--link drill" href="#/practice/personality">
-            <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden loading="lazy" decoding="async" />
-            <span className="task-body">
-              <strong>인성검사</strong>
-              <span className="muted small">40문항, 4분이면 돼요. 한결같이 솔직하게 답하는지 봐요.</span>
-            </span>
-            <ChevronRight size={20} />
-          </a>
-          <a className="card card--link drill" href="#/practice/aptitude">
-            <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
-            <span className="task-body">
-              <strong>적성검사</strong>
-              <span className="muted small">수열, 응용 수리, 자료 해석, 언어 추리를 12분 동안 풀어요.</span>
-            </span>
-            <ChevronRight size={20} />
-          </a>
-        </div>
-        <TestPrepSection goals={j.goals} weakness={j.weakness} />
-      </section>
+      {aptitude}
     </div>
+  );
+}
+
+const LOOP_STEPS: LoopStepKey[] = ['goal', 'docs', 'mock', 'retry'];
+
+/** 첫 일주일의 핵심 고리: 어디까지 했는지와 다음 한 걸음 */
+function LoopCard({ loop, hidePrimary }: { loop: CoreLoop; hidePrimary: boolean }) {
+  return (
+    <section className="loop-card" aria-label="처음 일주일 할 일">
+      <strong>처음 일주일은 이것만 해요</strong>
+      <ol className="loop-steps">
+        {LOOP_STEPS.map((k, i) => (
+          <li key={k} className={`loop-step ${loop.done[k] ? 'is-done' : ''} ${loop.next === k ? 'is-next' : ''}`}>
+            <span className="loop-step-dot" aria-hidden>
+              {loop.done[k] ? <Check size={15} strokeWidth={3} /> : i + 1}
+            </span>
+            <span>
+              {LOOP_LABEL[k]}
+              {loop.done[k] && <span className="sr-only"> 했어요</span>}
+            </span>
+          </li>
+        ))}
+      </ol>
+      {loop.task && (
+        <>
+          <p className="muted small loop-why">{loop.task.detail}</p>
+          {/* 다시 답할 질문 카드가 위에 있으면 주 버튼은 그쪽 하나만 */}
+          {!(hidePrimary && loop.next === 'retry') && (
+            <a className={`btn ${hidePrimary ? '' : 'btn--primary'}`} href={loop.task.href}>
+              {loop.task.title} <ChevronRight size={18} />
+            </a>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
+/** 쓸 때가 된 연습만 꺼내 둔다: 전형에 토론이나 PT가 있을 때, 인적성 일정이 있을 때, 경력직일 때, 직무에 맞을 때 */
+function NeededNow({ week, aptitude }: { week: FirstWeek; aptitude: ReactNode }) {
+  const j = useJourney();
+  const n = week.needs;
+  const any = n.debate || n.pt || n.salary || n.dev || n.design || n.sales || n.production;
+  if (!any && !n.aptitude) return null;
+  return (
+    <>
+      {any && (
+        <section>
+          <h2>지금 필요한 연습</h2>
+          <div className="now-needed">
+            {n.debate && (
+              <a className="card card--link drill" href={`#/debate/${n.debate.id}`}>
+                <Users size={22} aria-hidden />
+                <span className="task-body">
+                  <strong>토론 면접 연습하기</strong>
+                  <span className="muted small">{n.debate.company} 전형에 토론 면접이 있어요. AI 지원자 세 명과 한 주제로 토론해요.</span>
+                </span>
+                <ChevronRight size={20} />
+              </a>
+            )}
+            {n.pt && (
+              <a className="card card--link drill" href={`#/goal/${n.pt.id}/practice`}>
+                <Presentation size={22} aria-hidden />
+                <span className="task-body">
+                  <strong>PT 면접 연습하기</strong>
+                  <span className="muted small">{n.pt.company} 전형에 PT 면접이 있어요. 주제를 받고 준비한 뒤 발표해요.</span>
+                </span>
+                <ChevronRight size={20} />
+              </a>
+            )}
+            {n.production && <StoryDigEntry highlight />}
+            {n.production && <GroupInterviewEntry />}
+            {n.sales && <RoleplayCard goals={j.goals} />}
+            {n.dev && <CodeAskEntry />}
+            {n.design && <ScreenAskEntry />}
+            {n.salary && <SalaryTalkEntry />}
+          </div>
+        </section>
+      )}
+      {/* 전형 일정에 인적성이 있으면 검사 준비를 접지 않고 꺼내 둔다 */}
+      {n.aptitude && aptitude}
+    </>
   );
 }
 
