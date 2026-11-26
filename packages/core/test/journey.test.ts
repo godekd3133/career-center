@@ -420,7 +420,7 @@ test('오늘의 3분 면접: 아쉬운 질문을 달력 날짜로 간격 반복�
   assert.ok(!isReview(dailyQuestion(learned, {}, local(2026, 11, 30, 9))), '두 번 잘 답하면 그만');
 });
 
-test('면접 당일: 맨 위는 워밍업, 복기는 뒤에. 다음 날부터 복기가 맨 앞', async () => {
+test('면접 당일: 맨 위는 아침 10분 연습, 복기는 뒤에. 다음 날부터 복기가 맨 앞', async () => {
   const { localDay } = await import('../src/index.ts');
   // 오전 9시로 고정한다 (면접 시각이 지나면 받은 질문 적어 두기 하나만 남는다)
   const morning = new Date();
@@ -430,7 +430,8 @@ test('면접 당일: 맨 위는 워밍업, 복기는 뒤에. 다음 날부터 �
   const goal = (date: string) => ({ id: 'g', company: 'A', role: 'B', postingText: '', extraNotes: '', interviewDate: date, createdAt: '' }) as never;
   const day0 = todayTasks({ goals: [goal(today)], cards: [], quests: [], sessions: [], weakness: {}, today: morning });
   assert.equal(day0[0].kind, 'dday');
-  assert.match(day0[0].title, /워밍업/);
+  assert.match(day0[0].title, /아침 10분/);
+  assert.equal(day0[0].href, '#/morning/g');
   assert.ok(day0.findIndex((t) => t.kind === 'debrief') > 0);
   const after = todayTasks({ goals: [goal(yesterday)], cards: [], quests: [], sessions: [], weakness: {}, today: morning });
   assert.equal(after[0].kind, 'debrief');
