@@ -1,0 +1,10 @@
+:root.persona { --persona-band: 28px; }
+#persona-band { position: fixed; top: 0; left: 0; right: 0; height: var(--persona-band); z-index: 100; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 16px; box-sizing: border-box; background: #2b2840; color: #f1effa; font-size: 12px; line-height: 1; white-space: nowrap; overflow: hidden; }
+#persona-band span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#persona-band button { flex: none; border: 0; background: transparent; color: #cfc5ff; font: inherit; text-decoration: underline; padding: 6px 2px; cursor: pointer; }
+:root.persona body { padding-top: var(--persona-band); }
+:root.persona body .topbar { top: var(--persona-band); }
+:root.persona body .side { top: var(--persona-band); }
+:root.persona body .toaster { top: calc(var(--persona-band) + 10px); }
+:root.persona body .room { min-height: calc(100vh - var(--persona-band)); }
+@media (max-width: 480px) { #persona-band span { display: none; } }

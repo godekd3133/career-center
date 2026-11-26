@@ -1,0 +1,58 @@
+/* 목표 화면 머리: 회사 이름, 면접이나 마감까지 며칠, 5단계 중 어디인지 (components/GoalHeader.tsx) */
+.gh { position: relative; z-index: 6; display: flex; flex-direction: column; gap: 14px; margin-bottom: 18px; animation: ghIn 0.35s ease-out both; }
+.gh-top { position: relative; z-index: 2; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.gh-back { margin: 0; }
+.gh-main { display: flex; align-items: stretch; justify-content: space-between; gap: 12px; }
+.gh-title { min-width: 0; display: flex; flex-direction: column; justify-content: center; }
+.gh-title h1 { margin: 0 0 2px; overflow-wrap: anywhere; }
+.gh-title .muted { overflow-wrap: anywhere; }
+
+/* 큰 D-day */
+.gh-when {
+  flex: none; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+  min-width: 112px; max-width: 46%; padding: 12px 14px; border: 0; border-radius: 20px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font: inherit; text-align: center; cursor: pointer;
+  transition: transform 0.15s ease;
+}
+.gh-when:disabled { cursor: default; opacity: 1; }
+.gh-when:not(:disabled):active { transform: scale(0.97); }
+.gh-when-label { font-size: 0.8rem; font-weight: 700; color: var(--muted); }
+.gh-when-big { font-size: 2.1rem; line-height: 1.05; font-weight: 900; letter-spacing: -0.02em; color: var(--primary-ink); }
+.gh-when-sub { font-size: 0.75rem; color: var(--muted); overflow-wrap: anywhere; }
+.gh-when--soon .gh-when-big { color: var(--pink-ink); }
+.gh-when--today { background: var(--primary-fill); color: var(--on-primary); }
+.gh-when--today .gh-when-label, .gh-when--today .gh-when-sub, .gh-when--today .gh-when-big { color: var(--on-primary); }
+.gh-when--today { animation: ghPulse 2.4s ease-in-out infinite; }
+.gh-when--wait .gh-when-big { color: var(--ink); }
+/* 숫자 없이 상태만 있을 때는 상태 이름을 크게 */
+.gh-when--done .gh-when-label, .gh-when--wait:not(:has(.gh-when-big)) .gh-when-label { font-size: 1rem; font-weight: 850; color: var(--ink); }
+
+/* 5칸 진행 표시 */
+.gh-steps { background: var(--surface); border-radius: 20px; box-shadow: var(--shadow); padding: 12px 14px 10px; }
+.gh-now { display: flex; align-items: center; gap: 8px; width: 100%; padding: 0 0 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
+.gh-now-num { font-size: 0.85rem; font-weight: 800; color: var(--primary-ink); }
+.gh-now strong { flex: 1; font-size: 1.05rem; font-weight: 850; }
+.gh-now svg { color: var(--muted); margin-left: auto; }
+.gh-bar { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.gh-seg button { width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
+.gh-seg-fill { height: 12px; border-radius: 999px; background: var(--surface-2); display: grid; place-items: center; color: var(--on-primary); transition: background 0.3s ease; }
+.gh-seg-name { font-size: 0.7rem; line-height: 1.25; color: var(--muted); text-align: center; word-break: keep-all; }
+.gh-seg--past .gh-seg-fill { background: var(--mint); }
+.gh-seg--now .gh-seg-fill { height: 12px; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.gh-seg--now .gh-seg-name { color: var(--primary-ink); font-weight: 800; }
+.gh-seg--next .gh-seg-fill { background: var(--line); }
+.gh-seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: 6px; }
+
+@media (max-width: 380px) {
+  .gh-when { min-width: 96px; padding: 10px; }
+  .gh-when-big { font-size: 1.8rem; }
+  /* 좁은 화면에서는 지금 칸 이름만 */
+  .gh-seg:not(.gh-seg--now) .gh-seg-name { visibility: hidden; }
+}
+
+@keyframes ghIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ghPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
+@media (prefers-reduced-motion: reduce) {
+  .gh, .gh-when--today { animation: none; }
+  .gh-when, .gh-seg-fill { transition: none; }
+}

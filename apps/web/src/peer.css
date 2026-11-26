@@ -1,0 +1,13 @@
+/* 다른 지원자와 나누기 (components/PeerShare.tsx) */
+.peer-ask { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; }
+.peer-lines { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
+.peer-qs { display: flex; flex-direction: column; gap: 12px; margin: 14px 0; }
+.peer-qs h3 { margin: 0; }
+.prep-standing { margin: 0 0 14px; }
+.prep-standing h3 { margin: 0; }
+.prep-standing .xp-row { display: flex; align-items: center; gap: 8px; }
+.prep-standing .xp-bar { flex: 1; }
+.prep-rank-line { font-weight: 800; margin: 0; }
+.fit-rows { margin: 0; }
+.fit-row { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+.fit-row--empty { color: var(--muted, inherit); }

@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { useRoute } from './lib/router.ts';
 import { useGoals, useInbox, useProfile, useSavedJobs, useSessions, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
+import { growthInbox } from './lib/growth.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
 import { StartPage, WarmupPage } from './pages/Start.tsx';
@@ -43,12 +44,15 @@ const JobsPage = page(() => import('./pages/Jobs.tsx'), 'JobsPage');
 const InboxPage = page(() => import('./pages/Jobs.tsx'), 'InboxPage');
 const GoalsPage = page(() => import('./pages/Goals.tsx'), 'GoalsPage');
 const GoalNewPage = page(() => import('./pages/Goals.tsx'), 'GoalNewPage');
+const StorySplitPage = page(() => import('./pages/StorySplit.tsx'), 'StorySplitPage');
 const GoalPage = page(() => import('./pages/Goal.tsx'), 'GoalPage');
+const ProbeMapPage = page(() => import('./components/ProbeMap.tsx'), 'ProbeMapPage');
 const SettingsPage = page(() => import('./pages/Settings.tsx'), 'SettingsPage');
 const PlanPage = page(() => import('./pages/Plan.tsx'), 'PlanPage');
 const OnboardingPage = page(() => import('./pages/Onboarding.tsx'), 'OnboardingPage');
 const DiscoverPage = page(() => import('./pages/Discover.tsx'), 'DiscoverPage');
 const MePage = page(() => import('./pages/Me.tsx'), 'MePage');
+const GrowthPage = page(() => import('./pages/Growth.tsx'), 'GrowthPage');
 const CardsPage = page(() => import('./pages/Me.tsx'), 'CardsPage');
 const ResumeDesignPage = page(() => import('./pages/ResumeDesign.tsx'), 'ResumeDesignPage');
 const WeaknessPage = page(() => import('./pages/Me.tsx'), 'WeaknessPage');
@@ -65,6 +69,7 @@ const GroupInterviewPage = page(() => import('./pages/GroupInterview.tsx'), 'Gro
 const ResultsPage = page(() => import('./pages/Results.tsx'), 'ResultsPage');
 const InterviewPage = page(() => import('./pages/Interview.tsx'), 'InterviewPage');
 const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
+const MorningTenPage = page(() => import('./pages/goal/MorningTen.tsx'), 'MorningTenPage');
 const RoleplayPage = page(() => import('./pages/Roleplay.tsx'), 'RoleplayPage');
 const ReportPage = page(() => import('./pages/Report.tsx'), 'ReportPage');
 const AptitudePage = page(() => import('./pages/Aptitude.tsx'), 'AptitudePage');
@@ -87,6 +92,7 @@ const TITLES: Record<string, string> = {
   goals: '목표',
   goal: '목표',
   'goal/new': '새 목표',
+  'goals/split': '회사마다 앞세울 경험',
   report: '모의면접 결과',
   retro: '이번 지원 돌아보기',
   practice: '연습',
@@ -152,7 +158,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [goals, settings.dailyTime, savedKey, docKey, settings.savedDeadlineAlerts, settings.notifyDiscreet, JSON.stringify([settings.quietWork, settings.quietEvening, settings.quietWeekends])]);
-  const inRoom = page === 'interview' || page === 'debate' || page === 'roleplay' || page === 'start';
+  const inRoom = page === 'interview' || page === 'debate' || page === 'roleplay' || page === 'start' || page === 'morning';
   // 시작 흐름을 끝내기 전에는 언제 열어도 시작 흐름으로 (도중에 닫았으면 이어서 한다).
   // 예전부터 쓰던 사람(목표, 면접 기록, 경험 카드, 이력서가 있으면)은 그대로 둔다
   const fresh = !settings.onboarded && goals.length === 0 && sessions.length === 0 && profile.experiences.length === 0 && !profile.resumeText;
@@ -167,7 +173,10 @@ export function App() {
   // 새 공고와 지난 알림을 알림함에 모은다: 열 때, 다시 볼 때, 켜 둔 동안 30분마다
   useEffect(() => {
     const jobsOn = settings.jobAlerts !== false;
-    const run = () => void checkInbox(profile, goals, settings.dailyTime, jobsOn);
+    const run = () => {
+      void checkInbox(profile, goals, settings.dailyTime, jobsOn);
+      growthInbox();
+    };
     void syncJobInterest(jobsOn ? jobInterest(profile, goals) : { roles: [], skills: [], careerStage: '', location: '' });
     run();
     const t = window.setInterval(run, 30 * 60_000);
@@ -182,10 +191,11 @@ export function App() {
   let body;
   switch (page) {
     case 'goals':
-      body = <GoalsPage />;
+      body = params[0] === 'split' ? <StorySplitPage /> : <GoalsPage />;
       break;
     case 'goal':
-      body = params[0] === 'new' ? <GoalNewPage /> : <GoalPage key={params.join('/')} goalId={params[0]} stage={params[1]} tab={params[2]} />;
+      // 면접관이 찌를 곳 지도는 목표 안의 따로 된 화면이다 (#/goal/<id>/probe/<자소서 key>)
+      body = params[0] === 'new' ? <GoalNewPage /> : params[1] === 'probe' ? <ProbeMapPage key={params.join('/')} goalId={params[0]} letterKey={params[2]} /> : <GoalPage key={params.join('/')} goalId={params[0]} stage={params[1]} tab={params[2]} />;
       break;
     case 'interview':
       body = <InterviewPage sessionId={params[0]} />;
@@ -208,6 +218,10 @@ export function App() {
     case 'report':
       body = <ReportPage key={params.join('/')} sessionId={params[0]} retry={params[1] === 'retry'} />;
       break;
+    case 'morning':
+      // 면접 당일 아침 10분 (#/morning/<목표 id>)
+      body = <MorningTenPage key={params[0]} goalId={params[0]} />;
+      break;
     case 'retro':
       body = <RetroPage goalId={params[0]} />;
       break;
@@ -217,6 +231,7 @@ export function App() {
     case 'me':
       body =
         params[0] === 'cards' ? <CardsPage /> :
+        params[0] === 'growth' ? <GrowthPage /> :
         params[0] === 'resume' ? <ResumeDesignPage key={params.slice(1).join('/')} goalId={params[1]} versionId={params[2]} /> :
         params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :
         params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} /> :

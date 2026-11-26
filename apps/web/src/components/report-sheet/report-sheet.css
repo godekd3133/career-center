@@ -113,3 +113,7 @@
   #rs-print-root .will-reveal { opacity: 1 !important; transform: none !important; }
   #rs-print-root .rs-cover--page .rs-hamster { transform: scale(1.4); margin: 50px 0 30px; }
 }
+/* 전체 정리를 기다리는 동안 AI가 채울 자리 */
+.rs-stat .sk-line { display: inline-block; width: 2.2em; height: 0.9em; vertical-align: middle; opacity: 0.6; }
+.rs-skel { display: flex; flex-direction: column; gap: 10px; }
+.rs-skel .sk-line.short { margin-top: 0; }

@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { Check, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { FINAL_ROUND, repeatedSlips, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, recentInterviewFor, warmupQuestions, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
+import { FINAL_ROUND, repeatedSlips, buildEveCard, daysUntil, ddayPlan, localDay, debriefPracticeQuestions, recentInterviewFor, morningHref, type Debrief, type Goal, type InterviewRound, withJosa } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -12,6 +12,11 @@ import { useBusy } from '../lib/useBusy.ts';
 import { RetroCta } from '../pages/retro/RetroCta.tsx';
 import { FormatPick, FormatStrategyCard } from './StageCheck.tsx';
 import { DebriefTalk, ToldView } from './DebriefTalk.tsx';
+import { morningDoneToday } from '../lib/morningDone.ts';
+import { peerConsent, shareDebrief } from '../lib/peer.ts';
+import { PeerConsentAsk } from './PeerShare.tsx';
+import { PracticedMatch, QueuedPractice } from './PracticedMatch.tsx';
+import { AfterReject } from './AfterReject.tsx';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
@@ -308,15 +313,27 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
   const [talk, setTalk] = useState<Debrief | null>(null);
   const j = useJourney();
   const repeats = repeatedSlips(j.goals);
+  // 받은 질문을 처음 저장할 때 한 번만 "다른 지원자와 나눌까요?"를 묻는다 (기본 꺼짐). 켜 두었으면 조용히 나눈다
+  const [askPeer, setAskPeer] = useState<Debrief | null>(null);
+  const afterSave = (d: Debrief) => {
+    const consent = peerConsent();
+    if (consent === null) setAskPeer(d);
+    else if (consent) void shareDebrief(goal, d);
+  };
 
   const save = () => {
     if (!draft) return;
     update({ debriefs: [draft, ...debriefs.filter((d) => d.id !== draft.id)] });
     toast('복기를 저장했어요', '다음 면접은 더 수월할 거예요');
+    afterSave(draft);
     setDraft(null);
     setLines('');
   };
-  const setOutcome = (id: string, outcome: Debrief['outcome']) => update({ debriefs: debriefs.map((d) => (d.id === id ? { ...d, outcome } : d)) });
+  const setOutcome = (id: string, outcome: Debrief['outcome']) => {
+    update({ debriefs: debriefs.map((d) => (d.id === id ? { ...d, outcome } : d)) });
+    const d = debriefs.find((x) => x.id === id);
+    if (d && peerConsent()) void shareDebrief(goal, { ...d, outcome });
+  };
 
   const practiceRetry = () => {
     if (!goal.research) return;
@@ -344,6 +361,7 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
         onSave={(d) => {
           update({ debriefs: [d, ...debriefs.filter((x) => x.id !== d.id)] });
           toast('복기를 저장했어요', '아쉬웠던 질문은 다시 연습할 수 있게 모아 뒀어요');
+          afterSave(d);
           setTalk(null);
           setDraft(null);
           setLines('');
@@ -435,6 +453,15 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
           </button>
         </div>
       </div>
+      {askPeer && (
+        <PeerConsentAsk
+          onDone={(on) => {
+            if (on) void shareDebrief(goal, askPeer);
+            setAskPeer(null);
+          }}
+        />
+      )}
+      <QueuedPractice goal={goal} />
       {repeats.length > 0 && (
         <p className="small told-repeat-line">
           지금까지 털어놓은 면접에서 되풀이된 것: {repeats.slice(0, 2).map((r) => `${r.label} (${r.times}번)`).join(', ')}
@@ -463,6 +490,7 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
           <div className="small muted">
             질문 {d.questions.length}개, 아쉬웠던 질문 {d.questions.filter((q) => q.felt === 'meh').length}개
           </div>
+          <PracticedMatch goal={goal} debrief={d} update={update} />
           {d.told ? (
             <details className="told-saved">
               <summary>털어놓은 복기 보기</summary>
@@ -490,9 +518,10 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
               </div>
             </div>
           )}
-          {d.outcome === 'fail' && <Recovery goal={goal} hasRetry={retry.length > 0} onRetry={practiceRetry} />}
+          {/* 가장 최근 탈락은 남은 것을 세어 다음으로 잇는 화면(AfterReject), 지난 탈락은 예전처럼 짧게 */}
+          {d.outcome === 'fail' && (i === 0 ? <AfterReject goal={goal} debrief={d} /> : <Recovery goal={goal} hasRetry={retry.length > 0} onRetry={practiceRetry} />)}
           {d.outcome === 'fail' && i === 0 && <AskArchive goal={goal} update={update} />}
-          <RetroCta goal={goal} debrief={d} update={update} />
+          <RetroCta goal={goal} debrief={d} update={update} quiet={d.outcome === 'fail' && i === 0} />
         </div>
       ))}
       {retry.length > 0 && (
@@ -561,26 +590,11 @@ const WHERE: Record<string, string> = {
 
 /** 면접일을 거꾸로 센 일주일 계획과 당일 워밍업 */
 function DdayView({ goal }: { goal: Goal }) {
-  const [settings] = useSettings();
   const j = useJourney();
   const plan = ddayPlan(goal, j.sessions);
   if (!plan) return <p className="muted small">면접 날짜를 넣으면 남은 날에 맞춰 할 일을 하나씩 알려 드려요.</p>;
-  const startWarmup = () => {
-    const questions = warmupQuestions(goal, j.sessions, j.cards, j.weakness);
-    const id = uid();
-    saveSession({
-      id,
-      createdAt: new Date().toISOString(),
-      provider: settings.provider,
-      target: { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes: goal.extraNotes, interviewType: 'mixed', questionCount: questions.length, interviewerStyle: 'warm' },
-      insight: goal.research!,
-      questions,
-      answers: [],
-      status: 'in-progress',
-      goalId: goal.id,
-    });
-    go(`interview/${id}`);
-  };
+  // 당일 아침 10분은 이 기기에 끝낸 날만 남긴다 (답을 기록으로 저장하지 않아서 ddayPlan이 모른다)
+  const morningDone = plan.daysLeft === 0 && morningDoneToday(goal.id);
   return (
     <>
       <h3>{plan.daysLeft === 0 ? '오늘이 면접이에요' : `면접까지 ${plan.daysLeft}일`}</h3>
@@ -592,8 +606,8 @@ function DdayView({ goal }: { goal: Goal }) {
               <span className="dday-badge">{s.offset === 0 ? 'D-Day' : `D-${s.offset}`}</span>
               <div>
                 <strong>
-                  {s.done && <Check size={15} strokeWidth={3} className="inline-ok" />}
-                  {s.done ? ' ' : ''}
+                  {(s.done || (s.action === 'warmup' && morningDone)) && <Check size={15} strokeWidth={3} className="inline-ok" />}
+                  {s.done || (s.action === 'warmup' && morningDone) ? ' ' : ''}
                   {s.title}
                 </strong>
                 <div className="small muted">
@@ -604,10 +618,10 @@ function DdayView({ goal }: { goal: Goal }) {
                     30분 연습 시작하기
                   </a>
                 )}
-                {s.action === 'warmup' && plan.daysLeft === 0 && goal.research && (
-                  <button className="btn btn--primary btn--sm" onClick={startWarmup}>
-                    워밍업 시작하기
-                  </button>
+                {s.action === 'warmup' && plan.daysLeft === 0 && (
+                  <a className={`btn btn--sm ${morningDone ? '' : 'btn--primary'}`} href={morningHref(goal.id)}>
+                    {morningDone ? '한 번 더 하기' : '가는 길 10분 시작하기'}
+                  </a>
                 )}
               </div>
             </li>

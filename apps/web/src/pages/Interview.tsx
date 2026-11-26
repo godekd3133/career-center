@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { countSyllables, digestProfile, decideNextOne, isDrill, screenOfQuestion, storyAnswerOf, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
+import { runSummary } from '../lib/summaryJob.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, handsFreeWaitMs, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
@@ -757,6 +758,14 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     writeWeakness(weakness);
     // 다음 면접에서 고칠 한 가지를 정해 둔다. 다음 면접을 시작할 때 다시 보여 준다. 정리를 받으면 AI가 정한 행동으로 바꾼다
     commit({ ...sessionRef.current!, nextOne: decideNextOne(s0, weakness) ?? undefined });
+    // 운전 중이나 전날 30분 연습이 아니면 전체 정리를 기다리지 않는다. 보고서를 바로 열고 정리는 뒤에서 받아 채운다 (summaryJob)
+    if (!driving && !s0.rehearsal && s0.provider !== 'demo' && !ctrl.signal.aborted) {
+      commit({ ...sessionRef.current!, status: 'completed' });
+      void runSummary(s0.id);
+      if (!alive.current) return;
+      toast('모의면접 끝! 수고했어요', '고칠 점은 정리되는 대로 보고서에 채워 드릴게요');
+      return go(`report/${s0.id}`);
+    }
     let summarized = false;
     if (!ctrl.signal.aborted) {
       setFinishStep('summary');

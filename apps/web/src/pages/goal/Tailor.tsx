@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Copy, FilePlus2, FileText, MessageCircle, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, Crosshair, FilePlus2, FileText, MessageCircle, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   applyTailorEdits,
@@ -22,6 +22,7 @@ import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
 import './formRewrite.css';
 import './tailor.css';
+import '../../probeMap.css';
 
 const KIND_ORDER: TailorTarget['kind'][] = ['required', 'preferred', 'trait', 'duty'];
 
@@ -326,6 +327,13 @@ function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; 
         )}
         <p className="muted small">이 목표에 저장돼요. 다른 회사 자소서를 쓸 때 다시 찾아 쓸 수 있어요.</p>
       </section>
+      <a className="card card--link probe-entry" href={`#/goal/${goal.id}/probe/tailor-${letter.id}`}>
+        <Crosshair size={20} aria-hidden />
+        <span>
+          <strong>고친 글에서 면접관이 찌를 곳 보기</strong>
+          <span className="small muted"> 면접관이 파고들 문장에 밑줄을 쳐 드려요. 고칠수록 찌를 곳이 줄어요.</span>
+        </span>
+      </a>
     </div>
   );
 }

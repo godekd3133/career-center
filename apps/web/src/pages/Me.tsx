@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, ChevronDown, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
+import { ArrowLeft, ChevronDown, Shuffle, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
-import { aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -12,7 +12,9 @@ import { CardWizard } from '../components/CardWizard.tsx';
 import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
 import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx';
+import { GrowthCard } from '../components/GrowthCard.tsx';
 import '../numbers.css';
+import '../storySplit.css';
 
 export function MePage() {
   const j = useJourney();
@@ -29,6 +31,7 @@ export function MePage() {
           <StatBars stats={j.stats} />
         </div>
       </section>
+      <GrowthCard place="me" />
       <div className="me-links">
         <StandardResumeCard />
         <a className="card card--link" href="#/me/cards">
@@ -138,6 +141,16 @@ export function CardsPage() {
           <span>
             <strong>대화로 경험 찾기</strong>
             <span className="muted small"> 이력서에 쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요.</span>
+          </span>
+        </a>
+      )}
+      {/* 목표가 둘 이상이면 회사마다 어떤 카드를 앞세울지 (#/goals/split) */}
+      {!making && j.cards.length > 0 && activeGoals(j.goals).length >= 2 && (
+        <a href="#/goals/split" className="card card--link ss-entry">
+          <Shuffle size={22} aria-hidden />
+          <span className="grow">
+            <strong>회사마다 앞세울 경험 보기</strong>
+            <span className="muted small">목표 {activeGoals(j.goals).length}곳에 어떤 카드를 꺼낼지, 카드마다 어디에 썼는지 보여 드려요</span>
           </span>
         </a>
       )}

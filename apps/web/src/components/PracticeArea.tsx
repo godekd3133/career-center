@@ -19,12 +19,15 @@ import { DriveResumeCard } from './DriveResume.tsx';
 import { isSalesRole } from '@cc/core';
 import { ENGLISH_INTRO, englishPracticeHint, englishQuestionCount, type EnglishIntroKind } from '@cc/core';
 import { EnglishIntro } from './EnglishIntro.tsx';
+import { useFirstWeek } from '../lib/firstWeek.ts';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
 /** 목표 ④ 면접 연습: 모의면접, 내 답변 만들기, 자소서에서 나올 질문 */
 export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget; start?: string }) {
   const [mode, setMode] = useState<Mode>(start === 'answers' || start === 'doc' ? start : 'mock');
+  // 첫 일주일에는 모의면접 하나를 앞에 두고, 곁가지 연습은 "다른 연습 더 보기"에 접어 둔다 (lib/firstWeek.ts)
+  const { focus, needs } = useFirstWeek();
   if (!goal.research) return <p className="muted">회사부터 알아보면 이 회사 질문으로 연습할 수 있어요.</p>;
   return (
     <>
@@ -41,7 +44,26 @@ export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; 
           </button>
         ))}
       </div>
-      {mode === 'mock' && (
+      {mode === 'mock' && focus && (
+        <>
+          {isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
+          <DriveResumeCard goalId={goal.id} />
+          <MockSetup goal={goal} makeTarget={makeTarget} />
+          {needs.salary && <SalaryTalkEntry goalId={goal.id} />}
+          <details className="other-practice">
+            <summary>
+              <strong>다른 연습 더 보기</strong>
+              <span className="muted small">곤란한 질문, 숫자 말하기{isSalesRole(goal.role) ? '' : ', 영업 롤플레이'}</span>
+            </summary>
+            <div className="other-practice-list">
+              <ToughQuestionsCard goal={goal} makeTarget={makeTarget} />
+              <NumberDrillEntry goalId={goal.id} />
+              {!isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
+            </div>
+          </details>
+        </>
+      )}
+      {mode === 'mock' && !focus && (
         <>
           {/* 영업 직무면 영업 롤플레이를 모의면접 위에 둔다 */}
           {isSalesRole(goal.role) && <RoleplayCard goal={goal} />}

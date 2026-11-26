@@ -1,7 +1,7 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
 import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, RotateCcw, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
-import { rehearsalGoal, hasInterest, jobInterest, profileCompleteness, resumeStarted, situationTask, STAT_LABEL, todayTasks, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
+import { hasInterest, jobInterest, STAT_LABEL, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
@@ -20,7 +20,11 @@ import { SceneFx } from '../components/SceneFx.tsx';
 import { SeedIcon } from '../components/Shop.tsx';
 import { WhileWaiting } from '../components/WhileWaiting.tsx';
 import { TodayDocCard } from '../components/DocWait.tsx';
+import { useFirstWeek } from '../lib/firstWeek.ts';
+import { pickToday, type FocusTask } from '../lib/todayFocus.ts';
+import { GrowthCard } from '../components/GrowthCard.tsx';
 import '../rehearsal.css';
+import '../todayFocus.css';
 
 const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   profile: UserRound,
@@ -38,33 +42,14 @@ const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
   retry: RotateCcw,
 };
 
-/** 햄스터가 오늘 할 일을 직접 권하는 말 */
-function bubbleLine(t: TodayTask | undefined, name: string): string {
+/** 햄스터 말풍선: 할 일은 맨 위 카드가 말하니, 여기서는 짧게 곁들이는 말만 */
+function hamsterLine(t: TodayTask | null, name: string, quiet: boolean): string {
   const you = name ? `${name}님, ` : '';
-  if (t?.say) return `${you}${t.say}`;
-  if (!t) return `${you}오늘은 짧게 연습만 해도 충분해요.`;
-  switch (t.kind) {
-    case 'profile':
-      return `${you}하고 싶은 일부터 알려 줄래요? 맞는 공고를 골라 드릴게요.`;
-    case 'discovery':
-      return `${you}면접에서 꺼낼 이야기, 같이 찾아볼까요?`;
-    case 'goal':
-      return `${you}어느 회사에 가고 싶어요? 같이 준비해요!`;
-    case 'interview':
-      return `${you}이제 소리 내서 연습해 볼 시간이에요!`;
-    case 'practice':
-      return `${you}자꾸 아쉬웠던 부분, 오늘 한 번 더 연습해 봐요.`;
-    case 'debrief':
-      return `${you}면접 잘 다녀왔어요? 기억날 때 같이 정리해요!`;
-    case 'dday':
-      return `${you}${t.title.split(' ')[0]}! 오늘은 "${t.title.split(' ').slice(1).join(' ')}" 하나만 해요.`;
-    case 'daily':
-      return `${you}오늘의 3분 면접, 딱 한 문제만 해 볼까요?`;
-    case 'deadline':
-      return t.title.includes('지났') ? `${you}서류 냈어요? 냈다면 표시해 줘요!` : `${you}${t.title}! 잊지 말고 챙겨요.`;
-    default:
-      return `${you}오늘은 "${t.title}" 해 볼까요?`;
-  }
+  if (quiet) return `${you}오늘은 받은 질문만 적어 두면 돼요.`;
+  if (!t) return `${you}오늘 할 일은 다 했어요. 짧게 연습만 해도 충분해요.`;
+  if (t.kind === 'dday' || t.kind === 'deadline') return `${you}날짜가 다가와요. 위에 있는 것 하나만 하면 돼요.`;
+  if (t.kind === 'retry') return `${you}같은 질문에 다시 답하면 얼마나 나아졌는지 바로 보여요.`;
+  return `${you}오늘은 위에 있는 것 하나면 충분해요.`;
 }
 
 /** 숫자가 0에서부터 차오르는 연출 */
@@ -125,37 +110,10 @@ export function TodayPage() {
   // 목표 카드의 회사 정보와 로고를 뒤에서 미리 받아, 목표를 열자마자 보이게 한다 (카드에는 로고가 없어서 로고도 받는다)
   usePrefetchList(j.goals.slice(0, 3).map((g) => ({ company: g.company, location: g.posting?.location ?? '', url: g.posting?.url || undefined, logo: true })));
   const delta = statDelta(j.stats, j.yesterday);
-  const comp = profileCompleteness(j.profile);
   const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));
-  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs, dailyMinutes: j.profile.prepMinutesPerDay });
-  // 면접 보고 온 날에는 받은 질문 적어 두기 하나만 조용히 (다른 할 일과 응원 말을 더하지 않는다)
-  const quiet = tasks[0]?.quiet === true;
-  if (!quiet && comp.percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '하고 싶은 일을 고르면 맞는 공고를 보여 드려요. 이력서가 없어도 괜찮아요.', href: '#/start' });
-  // 시작 흐름에서 고른 상황에 맞는 첫 할 일을 맨 앞에 (목표가 생기기 전까지만)
-  const lead = quiet ? null : situationTask(j.profile.situation, j.goals, wantsJobs);
-  if (lead) tasks.splice(0, tasks.length, lead, ...tasks.filter((t) => t.kind !== 'goal'));
-  // 조금이라도 채웠는데 덜 채운 게 있으면 이력서 채우기를 맨 앞 할 일 바로 다음에 둔다. 경험 카드는 '대화로 경험 찾기'가 따로 권한다
-  const left = comp.missing.filter((m) => m !== '경험 카드');
-  // 시작 흐름에서 이력서 초안을 나중으로 미뤘으면 첫 할 일로 (면접이 잡힌 사람은 면접 준비 다음에)
-  const needResume = !quiet && !resumeStarted(j.profile);
-  if (needResume) {
-    const at = j.profile.situation === 'interview' && tasks.length ? 1 : 0;
-    tasks.splice(at, 0, { kind: 'profile', title: '질문에 답하며 이력서 초안 만들기', detail: '고르거나 짧게 답하면 학력, 경험, 기술이 이력서 칸에 채워져요.', href: '#/start/resume', say: '이력서 초안, 질문 몇 개로 같이 만들어 볼까요?' });
-  }
-  if (!quiet && !needResume && comp.percent > 0 && left.length) {
-    const more = left.length > 2 ? ` 외 ${left.length - 2}개` : '';
-    const href = left.includes('이력서 또는 포트폴리오') ? '#/me/profile/docs' : '#/me/profile';
-    tasks.splice(1, 0, { kind: 'profile', title: '이력서 완성하러 가기', detail: `${left.slice(0, 2).join(', ')}${more}만 채우면 돼요.`, href });
-  }
-  // 아직 소리 내서 연습한 적이 없으면, 원할 때 해 볼 수 있게 1분 말하기를 뒤쪽에 둔다 (첫 실행에는 묻지 않는다)
-  if (!quiet && !j.sessions.length && !tasks.some((t) => t.href === '#/start/warmup')) tasks.push({ kind: 'daily', title: '1분 말하기 습관 재 보기', detail: 'AI 없이 바로 재 드려요. 녹음은 저장하지 않아요.', href: '#/start/warmup' });
-  // 내일 면접이면 맨 위 30분 연습 버튼이 그 일을 맡는다. 같은 할 일이 두 번 보이지 않게 목록에서는 뺀다
-  const rehearsal = rehearsalGoal(j.goals);
-  if (rehearsal) tasks.splice(0, tasks.length, ...tasks.filter((t) => t.href !== `#/goal/${rehearsal.id}/rehearsal`));
-  // 아쉬웠던 질문 다시 답하기는 급한 일정이 없으면 맨 앞에 (시작 흐름 할 일이나 이력서 채우기보다 먼저)
-  const retryAt = tasks.findIndex((t) => t.kind === 'retry');
-  if (retryAt > 0 && !['dday', 'deadline', 'debrief'].includes(tasks[0].kind)) tasks.unshift(...tasks.splice(retryAt, 1));
-  const [main, ...rest] = tasks;
+  // 첫 일주일에는 핵심 고리만 (lib/firstWeek.ts). 할 일 고르는 순서는 lib/todayFocus.ts 한곳에 있다
+  const week = useFirstWeek();
+  const { main, rest, quiet } = pickToday(j, week);
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것
   const firstDay = Object.values(j.yesterday).every((v) => !v);
@@ -171,21 +129,10 @@ export function TodayPage() {
     j.setAvatar({ ...avatar, seen: [...seen, gift.id], equip: wear ? { ...j.equip, [gift.slot]: gift.id } : j.equip });
   };
 
-  // 면접이 내일이면 맨 위에 그 회사 30분 연습 버튼 하나 (아래 할 일 목록에는 같은 일을 다시 넣지 않았다)
-  const soon = rehearsal;
-
   return (
     <div className="today">
-      {soon && (
-        <a className="today-rehearsal" href={`#/goal/${soon.id}/rehearsal`}>
-          <Mic size={22} />
-          <span>
-            <strong>{soon.company} 면접 연습</strong>
-            <span className="small">내일 면접이에요. 30분이면 끝나요.</span>
-          </span>
-          <ChevronRight size={20} />
-        </a>
-      )}
+      {/* 맨 위에는 지금 할 일 하나와 이유 한 줄, 주 버튼 하나만. 나머지는 모두 그 아래 */}
+      <TodayFocus task={main} quiet={quiet} />
       {gift && giftFree && <GiftModal item={gift} onWear={() => openGift(true)} onLater={() => openGift(false)} />}
       <section className="stage-scene has-bg" aria-label="내 햄스터" style={{ ['--stage-bg' as string]: `url(${bgSrc(j.equip.bg ?? 'room')})` }}>
         <SceneFx bg={j.equip.bg ?? 'room'} />
@@ -196,25 +143,19 @@ export function TodayPage() {
         <div className="scene-top">
           <span className="lv-badge">Lv.{j.level.level}</span>
           <span className="stage-name">{j.level.stageName}</span>
-          <a className="dress-btn seed-btn" href="#/me/avatar/shop" aria-label={`해바라기씨 ${j.seeds}개, 상점 열기`}>
-            <SeedIcon size={15} /> {j.seeds.toLocaleString('ko-KR')}
-          </a>
+          {/* 첫 일주일에는 상점을 꺼내지 않는다 (해바라기씨는 그동안에도 쌓인다) */}
+          {!week.focus && (
+            <a className="dress-btn seed-btn" href="#/me/avatar/shop" aria-label={`해바라기씨 ${j.seeds}개, 상점 열기`}>
+              <SeedIcon size={15} /> {j.seeds.toLocaleString('ko-KR')}
+            </a>
+          )}
           <a className="dress-btn" href="#/me/avatar">
             꾸미기
           </a>
         </div>
 
-        <div className="bubble-say" key={main?.title ?? 'none'}>
-          <p>{bubbleLine(main, j.profile.name)}</p>
-          {main ? (
-            <a className="btn btn--primary btn--sm" href={main.href}>
-              {main.title} <ChevronRight size={16} />
-            </a>
-          ) : (
-            <a className="btn btn--primary btn--sm" href="#/practice">
-              연습하러 가기 <ChevronRight size={16} />
-            </a>
-          )}
+        <div className="bubble-say bubble-say--short" key={main?.title ?? 'none'}>
+          <p>{hamsterLine(main, j.profile.name, quiet)}</p>
         </div>
 
         <div className="scene-hamster">
@@ -291,8 +232,38 @@ export function TodayPage() {
             </div>
           </section>
         )}
+        {/* 첫 일주일은 핵심 고리만. 성장 기록은 쌓인 뒤에 의미가 있다 */}
+        {!week.focus && <GrowthCard place="today" />}
       </div>
     </div>
+  );
+}
+
+/** 오늘 화면 맨 위: 지금 할 일 하나, 내 기록을 짚은 이유 한 줄, 주 버튼 하나 */
+function TodayFocus({ task, quiet }: { task: FocusTask | null; quiet: boolean }) {
+  if (!task)
+    return (
+      <section className="today-focus" aria-label="지금 할 일">
+        <span className="today-focus-tag">지금 할 일</span>
+        <strong className="today-focus-title">오늘 할 일은 다 했어요</strong>
+        <p className="today-focus-why">3분 면접 한 문제로 감을 이어 가요.</p>
+        <a className="btn btn--primary today-focus-go" href="#/practice">
+          연습하러 가기 <ChevronRight size={18} />
+        </a>
+      </section>
+    );
+  const Icon = TASK_ICON[task.kind] ?? Mic;
+  return (
+    <section className={`today-focus ${quiet ? 'today-focus--quiet' : ''}`} aria-label="지금 할 일" key={task.href}>
+      <span className="today-focus-tag">
+        <Icon size={15} aria-hidden /> 지금 할 일
+      </span>
+      <strong className="today-focus-title">{task.title}</strong>
+      <p className="today-focus-why">{task.why}</p>
+      <a className="btn btn--primary today-focus-go" href={task.href}>
+        {task.kind === 'retry' ? '다시 답하기' : task.kind === 'debrief' ? '적어 두기' : '시작하기'} <ChevronRight size={18} />
+      </a>
+    </section>
   );
 }
 

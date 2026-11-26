@@ -42,7 +42,8 @@ export function FirstInterviewCard({ goal }: { goal: Goal }) {
     <section className="first-iv" aria-label="첫 연습">
       <div className="first-iv-head">
         <CalendarClock size={22} aria-hidden />
-        <strong className="first-iv-dday">{first.daysLeft === null ? `${goal.company} 첫 연습` : first.daysLeft === 0 ? '오늘 면접이에요' : `면접까지 ${first.daysLeft}일`}</strong>
+        <strong className="first-iv-dday">{/* 면접까지 며칠은 목표 머리(GoalHeader)에 크게 있다 */}
+          {first.daysLeft === null ? `${goal.company} 첫 연습` : '면접 전에 첫 질문부터 받아 봐요'}</strong>
       </div>
       {first.past.length > 0 && (
         <div className="first-iv-past">

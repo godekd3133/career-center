@@ -47,6 +47,26 @@ export function CompanyCard({ company, location = '', role = '', posting = '' }:
   );
 }
 
+/**
+ * AI 없이 바로 보이는 회사 정보만 (AI 보고서 버튼과 다시 고르기는 없음).
+ * 회사 알아보기를 기다리는 동안 먼저 보여 준다. 하나로 정해진 회사가 없으면 아무것도 그리지 않는다
+ */
+export function CompanyFactsPeek({ company, location = '' }: { company: string; location?: string }) {
+  const [picks] = useCompanyPicks();
+  const pick = picks[company];
+  const [res, setRes] = useState<CompanyLookup | null>(() => (pick === 'none' ? null : peekCompany(company, pick, location)));
+  useEffect(() => {
+    if (pick === 'none') return setRes(null);
+    let alive = true;
+    void companyLookup(company, pick, location).then((r) => alive && setRes(r));
+    return () => {
+      alive = false;
+    };
+  }, [company, pick, location]);
+  if (res?.status !== 'found') return null;
+  return <CompanyFacts info={res.info} picked={false} onRepick={() => undefined} />;
+}
+
 /** 공개된 회사 정보를 못 찾은 회사: 공고에 적힌 이름과 지역만 */
 function CompanyUnknown({ company, location, onRepick, children }: { company: string; location: string; onRepick?: () => void; children?: ReactNode }) {
   return (

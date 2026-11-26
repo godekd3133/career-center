@@ -1,7 +1,9 @@
 import { ChevronDown } from 'lucide-react';
+import { PeerQuestions } from '../../components/PeerShare.tsx';
 import { useState } from 'react';
 import type { Goal } from '@cc/core';
 import { InsightView } from '../../components/InsightView.tsx';
+import { CompanyFactsPeek } from '../../components/CompanyCard.tsx';
 import { Waiting } from '../../components/Waiting.tsx';
 import { cancelPrep, runPrep, usePrep } from '../../lib/goalPrep.ts';
 
@@ -88,7 +90,13 @@ export function ResearchStage({ goal, onPosting, onNext }: { goal: Goal; onPosti
     void runPrep(goal.id, goal.research ? 'research' : undefined);
   };
   if (prep.step === 'research')
-    return <Waiting text={`${goal.company}의 채용 페이지와 공고를 살펴보고 있어요. 1~2분 걸려요. 끝나면 내 경험과 비교까지 이어서 해 둘게요. 다른 화면에 가 있어도 괜찮아요.`} onCancel={() => cancelPrep(goal.id)} />;
+    return (
+      <>
+        <Waiting text={`${goal.company}의 채용 페이지와 공고를 살펴보고 있어요. 1~2분 걸려요. 끝나면 내 경험과 비교까지 이어서 해 둘게요. 다른 화면에 가 있어도 괜찮아요.`} onCancel={() => cancelPrep(goal.id)} />
+        {/* AI를 기다리는 동안 공개된 회사 정보(직원 수, 재무)부터 보여 준다. AI를 쓰지 않는 조회라 주간 사용량에 들어가지 않는다 */}
+        <CompanyFactsPeek company={goal.company} location={goal.posting?.location} />
+      </>
+    );
   return (
     <>
       {error && <div className="alert">{error}</div>}
@@ -96,6 +104,8 @@ export function ResearchStage({ goal, onPosting, onNext }: { goal: Goal; onPosti
       {goal.research ? (
         <>
           <InsightView insight={goal.research} company={goal.company} />
+          {/* 이 회사 면접을 본 다른 지원자 5명 넘게 받은 질문 (나누기를 켠 사람의 것만) */}
+          <PeerQuestions goal={goal} />
           <div className="row">
             {!goal.roadmap && (
               <button className="btn btn--primary" onClick={onNext}>

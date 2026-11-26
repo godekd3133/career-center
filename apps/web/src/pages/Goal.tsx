@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Compass, Mic } from 'lucide-react';
+import { Check, Compass, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, vagueConditions, type Goal } from '@cc/core';
 import { DueTime } from '../components/Jobs.tsx';
@@ -10,7 +10,7 @@ import { autoPrep, targetOf } from '../lib/goalPrep.ts';
 import { GoalSchedule, NotifyNudge } from '../components/GoalSchedule.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 import { FirstInterviewCard } from '../components/FirstInterview.tsx';
-import { GoalMenu } from './goal/GoalMenu.tsx';
+import { GoalHeader } from '../components/GoalHeader.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
 import { TailorPage } from './goal/Tailor.tsx';
 import { CompanyFitPage } from './goal/CompanyFit.tsx';
@@ -73,6 +73,11 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   const now = currentStage(goal, counts);
   const progress = stageProgress(goal, counts);
   const shown = open ?? now;
+  // 머리의 단계 칸을 누르면 그 단계를 열고 그리로 내려간다
+  const pickStage = (key: StageKey) => {
+    setOpen(key);
+    requestAnimationFrame(() => document.querySelector(`.stage[data-stage="${key}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+  };
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
   // 양식에 맞춰 쓰기는 목표 안의 따로 된 화면이다 (#/goal/<id>/form)
   if (stage === 'form') return <FormRewritePage goal={goal} update={updateGoal} />;
@@ -96,20 +101,14 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
     compare: goal.roadmap ? `채운 곳 ${goal.roadmap.gaps.filter((g) => g.coverage === 'covered').length}개, 채울 곳 ${goal.roadmap.gaps.filter((g) => g.coverage !== 'covered').length}개` : '',
     prepare: !quests.length ? '' : counts.questsActive ? `과제 ${counts.questsActive}개가 남았어요` : counts.questsDone ? '과제를 다 끝냈어요' : '',
     practice: counts.sessionsDone ? `모의면접 ${counts.sessionsDone}번 했어요` : '',
-    interview: dday !== null ? (dday > 0 ? `면접까지 ${dday}일` : dday === 0 ? '오늘 면접이에요' : '면접을 봤어요') : '',
+    // 며칠 남았는지는 머리에 크게 있으니 여기서는 날짜만
+    interview: dday !== null ? (dday > 0 ? `${Number(goal.interviewDate.slice(5, 7))}월 ${Number(goal.interviewDate.slice(8, 10))}일 면접` : dday === 0 ? '오늘 면접이에요' : '면접을 봤어요') : '',
   };
 
   return (
     <div className="page narrow">
-      <a href="#/goals" className="back small">
-        <ArrowLeft size={16} /> 목표
-      </a>
-      <div className="goal-head">
-        <h1>{goal.company}</h1>
-        <span className="muted">{goal.role}</span>
-        {dday !== null && dday >= 0 && <span className={`dday ${dday <= 3 ? 'urgent' : ''}`}>{dday === 0 ? 'D-Day' : `D-${dday}`}</span>}
-        <GoalMenu goal={goal} />
-      </div>
+      {/* 화면 제목(회사 이름), 5단계 중 어디인지, 면접이나 마감까지 며칠 */}
+      <GoalHeader goal={goal} now={now} progress={progress} onPick={pickStage} />
       {/* 막 만든 목표나 서류 합격(면접 날짜가 생김) 직후에는 면접까지 며칠과 기출, 첫 질문 버튼을 맨 위에 */}
       <FirstInterviewCard goal={goal} />
       {!goal.archivedAt && (
@@ -141,9 +140,10 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
       {deadline && (
         <div className={`deadline-card ${deadline.daysLeft <= 2 ? 'urgent' : ''}`}>
           <div>
-            <strong>{deadline.daysLeft < 0 ? '서류 마감이 지났어요' : deadline.daysLeft === 0 ? '오늘 서류 마감이에요' : `서류 마감까지 ${deadline.daysLeft}일`}</strong>
+            {/* 며칠 남았는지는 머리에 크게 있어서 여기서는 할 일만 */}
+            <strong>{deadline.daysLeft < 0 ? '지원했나요?' : '서류를 냈다면 알려 주세요'}</strong>
             {deadline.daysLeft >= 0 && goal.posting && <DueTime job={{ deadline: goal.posting.deadline, postingText: goal.postingText }} />}
-            <p className="small muted">{deadline.daysLeft < 0 ? '지원했나요? 표시해 두면 면접 준비로 넘어가요.' : deadline.detail}</p>
+            <p className="small muted">{deadline.daysLeft < 0 ? '표시해 두면 면접 준비로 넘어가요.' : deadline.detail}</p>
           </div>
           <div className="row">
             {deadline.daysLeft >= 0 && (
@@ -193,7 +193,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
           const state = s.key === now ? 'now' : progress[s.key] === 'done' ? 'done' : progress[s.key] === 'doing' ? 'doing' : 'next';
           const isOpen = shown === s.key;
           return (
-            <li key={s.key} className={`stage stage--${state} ${isOpen ? 'open' : ''}`}>
+            <li key={s.key} data-stage={s.key} className={`stage stage--${state} ${isOpen ? 'open' : ''}`}>
               <button className="stage-head" onClick={() => setOpen(isOpen ? null : s.key)} aria-expanded={isOpen}>
                 <span className="stage-dot">{state === 'done' ? <Check size={26} strokeWidth={3.5} /> : i + 1}</span>
                 <span className="stage-title">
