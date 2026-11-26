@@ -78,3 +78,4 @@ export * from './morningTen.ts';
 export * from './probeMap.ts';
 export * from './practicedMatch.ts';
 export * from './growth.ts';
+export * from './recall.ts';
