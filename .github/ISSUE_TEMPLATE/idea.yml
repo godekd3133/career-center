@@ -1,0 +1,49 @@
+name: 아이디어 나누기
+description: 있으면 좋겠는 기능이나 바뀌면 좋겠는 점을 알려 주세요.
+title: "[아이디어] "
+labels: ["idea"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        만들 방법보다 누가 어떤 순간에 무엇이 불편한지를 먼저 적어 주세요. 그래야 가장 맞는 방법을 같이 찾을 수 있어요.
+  - type: input
+    id: who
+    attributes:
+      label: 어떤 사람이 겪나요?
+      placeholder: 첫 면접을 앞둔 신입 지원자
+    validations:
+      required: true
+  - type: textarea
+    id: when
+    attributes:
+      label: 어떤 순간에 겪나요?
+      placeholder: 면접 전날 밤, 무엇부터 봐야 할지 모를 때
+    validations:
+      required: true
+  - type: textarea
+    id: pain
+    attributes:
+      label: 무엇이 불편한가요?
+      description: 지금은 어떻게 하고 있는지도 적어 주면 좋아요.
+      placeholder: 연습한 답이 여기저기 흩어져 있어서 다시 보려면 한참 찾아야 해요.
+    validations:
+      required: true
+  - type: dropdown
+    id: value
+    attributes:
+      label: 세 가지 가치 중 어디에 닿나요?
+      description: 여러 개를 골라도 괜찮아요.
+      multiple: true
+      options:
+        - 내 정보를 쭉 갖고 가요
+        - 모든 과정을 한 흐름으로 품어요
+        - 준비가 실제 성장으로 남아요
+        - 잘 모르겠어요
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: 이렇게 되면 좋겠어요
+      description: 떠오른 방법이 있으면 적어 주세요. 없어도 괜찮아요.
