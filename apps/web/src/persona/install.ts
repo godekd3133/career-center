@@ -34,7 +34,8 @@ async function reseed() {
 }
 
 function band() {
-  if (document.getElementById('persona-band')) return;
+  // README용 화면을 찍을 때(?shot)는 띠를 달지 않는다
+  if (document.getElementById('persona-band') || new URLSearchParams(location.search).has('shot')) return;
   const el = document.createElement('div');
   el.id = 'persona-band';
   const text = document.createElement('span');
