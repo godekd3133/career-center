@@ -1,4 +1,5 @@
 import type { AnalyzeInput, FillerHit, SpeechMetrics } from './speech.ts';
+import { analyzeVoice } from './voiceData.ts';
 
 /**
  * 영어로 답하기 연습. 외국계 2차 면접에서 자주 나오는 영어 자기소개와 그 답을 파고드는 꼬리질문 한두 개만 짧게 한다.
@@ -196,6 +197,8 @@ export function analyzeEnglishSpeech(input: AnalyzeInput): SpeechMetrics {
   const overBySec = Math.max(0, Math.round(durationSec - limit));
   const timeStatus = durationSec > limit + 10 ? 'over' : durationSec < limit * 0.35 ? 'too-short' : 'ok';
   const fillerPerMin = Math.round((fillerTotal / minutes) * 10) / 10;
+  // 목소리 데이터는 말의 뜻과 상관없이 소리로만 재서 영어 답에도 그대로 쓴다
+  const voice = input.prosody ? analyzeVoice(input.prosody) : undefined;
 
   let score = 100;
   score -= Math.min(30, fillerPerMin * 4);
@@ -242,6 +245,7 @@ export function analyzeEnglishSpeech(input: AnalyzeInput): SpeechMetrics {
     shortPauses,
     longestPauseSec,
     startLatencySec: Math.round(startLatencyMs / 100) / 10,
+    ...(voice ? { voice } : {}),
     hedgeCount,
     ...(input.driving ? { driving: true } : {}),
     deliveryScore: measured ? Math.max(0, Math.round(score)) : 0,

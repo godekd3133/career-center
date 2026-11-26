@@ -1,0 +1,19 @@
+/* 결과 화면 문항 카드의 목소리 데이터 (components/VoiceCard.tsx) */
+.voice-data { margin: 8px 0 12px; }
+.voice-data summary { cursor: pointer; font-weight: 700; min-height: 44px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+
+.voice-flow { margin: 6px 0 10px; padding: 12px 14px 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 14px; }
+.voice-flow figure { margin: 0 0 10px; }
+.voice-flow figcaption { font-size: var(--fs-xs); color: var(--muted); margin-bottom: 4px; }
+.voice-flow svg { display: block; width: 100%; height: 56px; overflow: visible; }
+/* 그림을 가로로 늘려도 선 굵기는 그대로 둔다 */
+.voice-line { fill: none; stroke: var(--primary); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.voice-mid { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; vector-effect: non-scaling-stroke; }
+.voice-bar { fill: var(--primary); }
+.voice-hit { fill: transparent; }
+.voice-hit:hover { fill: var(--primary-soft); opacity: 0.6; }
+.voice-axis { display: flex; justify-content: space-between; }
+
+.voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 0 0 10px; }
+.voice-grid dt { font-size: var(--fs-xs); color: var(--muted); }
+.voice-grid dd { margin: 0; font-weight: 700; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }

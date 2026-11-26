@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { isDecorImage } from '@cc/core';
+import { safeHref, isDecorImage } from '@cc/core';
 
 /**
  * 공고 원문 그림 한 장.
@@ -24,7 +24,7 @@ export function PostingImage({ src, alt, link = false }: { src: string; alt: str
     />
   );
   return link ? (
-    <a className="posting-img" href={src} target="_blank" rel="noreferrer">
+    <a className="posting-img" href={safeHref(src)} target="_blank" rel="noreferrer">
       {img}
     </a>
   ) : (

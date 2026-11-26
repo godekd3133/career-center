@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronDown, Shuffle, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useState } from 'react';
-import { activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { safeHref, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -259,7 +259,7 @@ function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: bool
       {open && (
         <div className="xcard-more">
           {c.evidenceUrl && (
-            <a className="small" href={c.evidenceUrl} target="_blank" rel="noreferrer">
+            <a className="small" href={safeHref(c.evidenceUrl)} target="_blank" rel="noreferrer">
               내가 낸 결과물 보기 <ExternalLink size={14} />
             </a>
           )}

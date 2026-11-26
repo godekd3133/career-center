@@ -1,6 +1,6 @@
 import { ArrowLeft, ExternalLink, MapPin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { dday, vagueConditions, withJosa, type Goal } from '@cc/core';
+import { safeHref, dday, vagueConditions, withJosa, type Goal } from '@cc/core';
 import { CompanyMark, ddayTone } from '../../components/Jobs.tsx';
 import { PostingImage } from '../../components/PostingImage.tsx';
 import { InquiryCard } from '../../components/InquiryCard.tsx';
@@ -205,7 +205,7 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
       {!vague && inquiry}
 
       {posting && (
-        <a className="btn btn--ghost posting-out" href={posting.url} target="_blank" rel="noreferrer">
+        <a className="btn btn--ghost posting-out" href={safeHref(posting.url)} target="_blank" rel="noreferrer">
           {posting.source}에서 열기 <ExternalLink size={16} />
         </a>
       )}
