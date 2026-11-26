@@ -8,6 +8,7 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults } from '@cc/core';
 import { needsCut, roleplayStats, SALARY_MAX_TURNS, SalaryAsker, SalaryScene } from '@cc/core';
 import { factBasis } from '@cc/core';
+import { PROBE_KINDS, ProbeMapAi } from '@cc/core';
 import { CODE_FILE_MAX, CODE_PICK_MAX, CODE_TOTAL_MAX, CodeQuestions, parseStructure, STRUCTURE_MAX_CHARS, structureContext, StructureQuestions, DebriefReview, SCREEN_MAX, ScreenQuestions, NumberAngle, NumberDrillNext, NumberDrillWrap, GroupReview, GroupSetup, StoryDraft, StoryGoal, StoryNext, STORY_MAX_TURNS } from '@cc/core';
 import { localDay, JobInterest, PostingFromImage, QuestionCategory, AnswerFeedback, AnswerVersion, FollowUp, CardDraft, DebateFeedback, DebateSetup, DebateTurn, DocFollowUps, CompanyInsight, DiscoveryTurn, QuestionSet, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport, ReverseQuestions, RoadmapPlan, SessionSummary, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider, MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
@@ -25,6 +26,7 @@ import { synthesize, transcribe, voiceStatus } from './voice.ts';
 import { analyzeMorphemes, morphAvailable, warmLocalSpeech } from './local-speech.ts';
 import { admit, chargeUsage, grant, issuePass, metered, planState, PRODUCT_IDS, products, setCanceled, setCostModel, setVoiceEngines, testPurchaseOpen, useTicket, verifyPass } from './plan.ts';
 import { getVault, putVault, VaultBody, VaultId } from './sync.ts';
+import { peerRouter } from './peerQuestions.ts';
 import { lookupCompany } from './company/index.ts';
 import { trackUserRequests, warmFromJobs } from './warm/index.ts';
 import { researchFacts, withFactSources, withPerformance } from './researchFacts.ts';
@@ -35,6 +37,7 @@ import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recomme
 import { NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, startScheduler, subscribe, unsubscribe } from './push.ts';
 import { cleanTailor, tailorPrompt } from './tailor.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from './docReview.ts';
+import { cleanProbeMap, probeMapPrompt } from './probeMap.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from './letterImport.ts';
 import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from './tough.ts';
 import { cleanSalaryLine, cleanSalaryReview, salaryReviewPrompt, salaryTurnPrompt, SalaryInterviewerLine, SalaryReview, SYSTEM_SALARY_INTERVIEWER, SYSTEM_SALARY_REVIEW } from './salaryTalk.ts';
@@ -130,6 +133,8 @@ app.use(hostGuard);
 // 캐시 데우기는 사용자 요청이 없을 때만 돈다 (켜져 있을 때만 센다)
 app.use('/api', trackUserRequests);
 app.use('/api/sync', express.json({ limit: '9mb' }));
+// 익명 기출과 준비한 양 나누기: 질문 문장과 숫자만 받는다
+app.use('/api/peer', express.json({ limit: '16kb' }));
 // 양식 사진을 함께 받는다
 app.use('/api/form-split', express.json({ limit: '9mb' }));
 // 내 화면으로 포트폴리오 면접: 화면 그림 4장까지
@@ -240,7 +245,7 @@ app.post('/api/plan/reset', async (req, res, next) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/gap-answer', '/api/pt', '/api/roleplay'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/probe-map', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/gap-answer', '/api/pt', '/api/roleplay'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
@@ -645,6 +650,27 @@ app.post(
       cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
     }),
     async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
+  ),
+);
+
+// 면접관이 찌를 곳 지도: 자소서 문장마다 면접관이 파고들 곳과 꼬리질문. 고친 문장은 쓰지 않는다 (프롬프트와 다듬기는 probeMap.ts)
+app.post(
+  '/api/probe-map',
+  route(
+    z.object({
+      provider: ProviderIdSchema,
+      company: z.string().max(200).default(''),
+      role: z.string().max(200).default(''),
+      postingText: z.string().max(40000).default(''),
+      requirements: z.array(z.string().max(300)).max(20).default([]),
+      question: z.string().max(1000).default(''),
+      text: z.string().min(20, '자소서를 조금 더 넣어 주세요.').max(8000),
+      otherLetters: z.array(z.string().max(8000)).max(8).default([]),
+      cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+      resume: z.string().max(12000).default(''),
+      rules: z.array(z.object({ quote: z.string().max(1000), kind: z.enum(PROBE_KINDS) })).max(40).default([]),
+    }),
+    async (b, p) => cleanProbeMap(await p.run({ kind: 'probeMap', system: SYSTEM_COACH, prompt: probeMapPrompt(b), schema: ProbeMapAi, input: b }), b),
   ),
 );
 
@@ -1269,6 +1295,9 @@ app.post('/api/jobs/recommend', async (req, res, next) => {
     next(err);
   }
 });
+
+// ───────── 다른 지원자와 나누기 (동의한 기기의 익명 기출, 준비한 양. peerQuestions.ts) ─────────
+app.use('/api/peer', peerRouter);
 
 // ───────── 기기 간 동기화 (기기에서 암호화한 덩어리만 보관) ─────────
 app.get('/api/sync/:id', async (req, res, next) => {
