@@ -136,7 +136,7 @@ export function NotifyNudge({ goal }: { goal: Goal }) {
     <div className="notify-nudge">
       <Bell size={20} />
       <span className="grow small">서류 마감과 면접 전날을 놓치지 않게 알림을 켤까요?</span>
-      <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => void turnOn()}>
+      <button className="btn btn--sm" disabled={busy} onClick={() => void turnOn()}>
         알림 켜기
       </button>
       <button className="link-btn small" onClick={close}>

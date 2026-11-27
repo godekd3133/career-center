@@ -5,7 +5,7 @@ import { updateGoals, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { toast } from '../lib/celebrate.ts';
 import { Coach } from './Character.tsx';
-import { CountUp } from './CountUp.tsx';
+import { StatTiles } from './StatTiles.tsx';
 import { startGoalPractice } from './PracticedMatch.tsx';
 import '../afterInterview.css';
 
@@ -63,16 +63,7 @@ export function AfterReject({ goal, debrief }: { goal: Goal; debrief: Debrief })
         </p>
       </div>
       {left.received > 0 && (
-        <div className="ar-stats">
-          {stats.map((s) => (
-            <div key={s.label} className="ar-stat">
-              <strong>
-                <CountUp value={s.n} />
-              </strong>
-              <span>{s.label}</span>
-            </div>
-          ))}
-        </div>
+        <StatTiles items={stats.map((s) => ({ value: s.n, label: s.label }))} />
       )}
       {left.speaking && (
         <p className="ar-gain small">

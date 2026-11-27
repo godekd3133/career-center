@@ -72,7 +72,7 @@ export function VersionList({ versions }: { versions: ResumeVersion[] }) {
 }
 
 /** 목표 화면: 이 회사에 낼 서류. 이력서와 자소서를 한곳에서 보고, 서류가 생기면 그 서류로 면접 연습하러 간다 */
-export function GoalResumeCard({ goal }: { goal: Goal }) {
+export function GoalResumeCard({ goal, practice = true, main = false }: { goal: Goal; practice?: boolean; main?: boolean }) {
   const j = useJourney();
   const list = j.profile.resumeVersions;
   const versions = versionsOf(list, goal.id);
@@ -121,8 +121,9 @@ export function GoalResumeCard({ goal }: { goal: Goal }) {
           </span>
         </li>
       </ul>
-      {hasDoc && goal.research && (
-        <a className="btn btn--primary btn--sm" href={`#/goal/${goal.id}/practice${written ? '/doc' : ''}`}>
+      {/* 목표 화면이 주 버튼으로 고를 때만 주 버튼, 아니면 보조. 끝난 목표에는 두지 않는다 (pages/Goal.tsx 표) */}
+      {practice && hasDoc && goal.research && (
+        <a className={`btn btn--sm goal-resume-practice ${main ? 'btn--primary' : ''}`} href={`#/goal/${goal.id}/practice${written ? '/doc' : ''}`}>
           <Mic size={14} /> 이 서류로 면접 연습하기
         </a>
       )}

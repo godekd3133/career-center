@@ -135,7 +135,8 @@ function whyOf(t: TodayTask, j: Journey, now: Date): string {
       const due = retryDue(j.sessions, now);
       if (due && t.href.includes(due.session.id)) {
         if (due.reason) return `${due.when} ${due.n}번 질문에서 ${due.reason}.`;
-        if (due.quote) return `${due.when} ${due.n}번 질문에 "${due.quote}"라고 답했어요.`;
+        // 내가 한 말은 바로 아래 내 기록 인용 칩(RecallChip)이 날짜와 함께 그대로 보여 줘서, 여기서는 되풀이하지 않는다
+        if (due.quote) return `${due.when} ${due.n}번 질문, 다시 답하면 나아진 게 바로 보여요.`;
         return `${due.when} ${due.n}번 질문 "${shortQuestion(due.first.question.text)}", 다시 답하면 나아진 게 바로 보여요.`;
       }
       return t.detail;

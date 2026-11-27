@@ -437,6 +437,10 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
       </div>
     );
 
+  // 면접을 보고 왔는데 복기가 아직 없을 때만 "말로 털어놓기"가 주 버튼이다 (면접 전이나 복기 뒤에는 보조)
+  const recentIv = recentInterviewFor(goal);
+  const ivDays = [goal.interviewDate, ...(goal.schedule ?? []).filter((e) => e.kind.includes('면접')).map((e) => e.date)];
+  const owed = ivDays.some((d) => d && d <= localDay()) && !(goal.debriefs ?? []).some((d) => d.date >= recentIv.date);
   return (
     <>
       <div className="row spread">
@@ -445,7 +449,7 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
           <p className="muted small">받은 질문을 적어 두면 내 기출이 되고, 아쉬운 질문은 바로 다시 연습할 수 있어요.</p>
         </div>
         <div className="debrief-ways">
-          <button className="btn btn--primary btn--sm" onClick={() => setTalk({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>
+          <button className={`btn btn--sm ${owed ? 'btn--primary' : ''}`} onClick={() => setTalk({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>
             말로 털어놓기
           </button>
           <button className="btn btn--sm" onClick={() => setDraft({ ...emptyDebrief(), ...recentInterviewFor(goal) })}>

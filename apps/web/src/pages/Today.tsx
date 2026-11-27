@@ -23,6 +23,7 @@ import { TodayDocCard } from '../components/DocWait.tsx';
 import { useFirstWeek } from '../lib/firstWeek.ts';
 import { pickToday, type FocusTask } from '../lib/todayFocus.ts';
 import { GrowthCard } from '../components/GrowthCard.tsx';
+import { RecallChip } from '../components/RecallChip.tsx';
 import '../rehearsal.css';
 import '../todayFocus.css';
 
@@ -260,6 +261,7 @@ function TodayFocus({ task, quiet }: { task: FocusTask | null; quiet: boolean })
       </span>
       <strong className="today-focus-title">{task.title}</strong>
       <p className="today-focus-why">{task.why}</p>
+      {!quiet && <RecallChip screen="today" ctx={{ screen: 'today', href: task.href }} />}
       <a className="btn btn--primary today-focus-go" href={task.href}>
         {task.kind === 'retry' ? '다시 답하기' : task.kind === 'debrief' ? '적어 두기' : '시작하기'} <ChevronRight size={18} />
       </a>

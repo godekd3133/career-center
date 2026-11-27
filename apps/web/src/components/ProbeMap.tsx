@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, BookOpen, Mic, PenLine, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Mic, PenLine, RotateCcw, Sparkles } from 'lucide-react';
 import {
   GENERIC_INSIGHT,
   letterSentences,
@@ -9,6 +9,7 @@ import {
   probeMaterial,
   probeRequirements,
   probeSessionQuestions,
+  recallFromMaterial,
   probesFixed,
   ruleProbes,
   withBaseline,
@@ -20,13 +21,15 @@ import {
   type ProbeSource,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { saveSession, uid, useSettings } from '../lib/store.ts';
+import { saveSession, uid, useProfile, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { targetOf } from '../lib/goalPrep.ts';
 import { go } from '../lib/router.ts';
 import { useBusy } from '../lib/useBusy.ts';
 import { InlineWaiting } from './Waiting.tsx';
 import { Coach } from './Character.tsx';
+import { RecallChip } from './RecallChip.tsx';
+import { StatTiles } from './StatTiles.tsx';
 import '../probeMap.css';
 
 /** 경험 카드를 재료 찾기와 AI에 넘길 글로. 카드에 적힌 것만 넘긴다 */
@@ -176,7 +179,6 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
           ) : (
             <p>
               면접관이 파고들 곳이 {probes.length}곳 있어요.
-              {counts.length > 1 && <span className="small muted"> {counts.map(([k, n]) => `${k} ${n}`).join(', ')}</span>}
             </p>
           )}
           {fixed > 0 && state?.baseline && (
@@ -188,6 +190,8 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
             </p>
           )}
         </div>
+        {/* 어떤 곳을 찌르는지 갈래별 개수. 칸 수에 맞춰 줄을 나눈다 */}
+        {counts.length > 1 && <StatTiles className="probe-kinds" size="sm" items={counts.map(([k, n]) => ({ value: n, label: k }))} />}
       </div>
 
       <ol className="probe-text" aria-label="자소서 문장">
@@ -283,6 +287,7 @@ function Marked({ text, marks }: { text: string; marks: string[] }) {
 }
 
 function ProbeCard({ probe, material, onPractice }: { probe: Probe; material: ReturnType<typeof probeMaterial>; onPractice: () => void }) {
+  const [{ experiences: cards }] = useProfile();
   return (
     <div className={`probe-card probe-card--${probe.kind}`}>
       <p className="probe-reason small">{probe.reason}</p>
@@ -292,14 +297,8 @@ function ProbeCard({ probe, material, onPractice }: { probe: Probe; material: Re
           <li key={q}>{q}</li>
         ))}
       </ul>
-      {material && (
-        <p className="probe-material small">
-          <BookOpen size={14} aria-hidden />
-          <span>
-            {material.kind === 'card' ? `경험 카드 '${material.title}'` : '표준 이력서'}에 채울 재료가 있어요. <q>{material.line}</q>
-          </span>
-        </p>
-      )}
+      {material && <p className="probe-material small">채울 재료가 내 기록에 있어요.</p>}
+      {material && <RecallChip screen="probe" recall={recallFromMaterial(material, cards)} />}
       <button className="btn btn--sm" onClick={onPractice}>
         <Mic size={14} /> 이 질문으로 연습하기
       </button>

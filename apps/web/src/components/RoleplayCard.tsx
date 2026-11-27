@@ -32,12 +32,12 @@ export function RoleplayCard({ goal, goals = [] }: { goal?: Goal; goals?: Goal[]
       )}
       <div className="row">
         {picks.map((g, i) => (
-          <a key={g.id} className={`btn btn--sm ${i === 0 ? 'btn--primary' : ''}`} href={`#/roleplay/${g.id}`}>
+          <a key={g.id} className="btn btn--sm" href={`#/roleplay/${g.id}`}>
             <Mic size={15} /> {g.company} 제품으로 해 보기
           </a>
         ))}
         {!goal && (
-          <a className={`btn btn--sm ${picks.length ? 'btn--ghost' : 'btn--primary'}`} href="#/roleplay">
+          <a className={`btn btn--sm ${picks.length ? 'btn--ghost' : ''}`} href="#/roleplay">
             {picks.length ? '볼펜 팔기로 해 보기' : <><Mic size={15} /> 볼펜 팔기로 해 보기</>}
           </a>
         )}

@@ -30,6 +30,7 @@ import { CompleteQuest } from './goal/CompleteQuest.tsx';
 import { InlineWaiting } from '../components/Waiting.tsx';
 import { SpokenAnswerBox } from '../components/SpokenAnswerBox.tsx';
 import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
+import { RecallChip } from '../components/RecallChip.tsx';
 import '../growth.css';
 
 type Primary = 'log' | 'quest' | 'take' | 'watch' | null;
@@ -81,6 +82,8 @@ export function GrowthPage() {
           <p className="growth-say">{line}</p>
         </div>
       </section>
+      {/* 몇 주 전 점수와 그때 한 말 */}
+      <RecallChip screen="growth" className="recall--growth" ctx={{ screen: 'growth' }} />
 
       {working && <WorkLogCard due={logDue} primary={primary === 'log'} cards={j.cards} />}
       {hired && !s.careerAsked && s.watch.length > 0 && <CareerNudge company={hired.company} onLook={() => setAdding(true)} />}
