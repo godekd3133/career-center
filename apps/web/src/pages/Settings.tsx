@@ -9,6 +9,7 @@ import { useEffect, useRef, useState } from 'react';
 import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
 import { PeerShareSettings } from '../components/PeerShare.tsx';
 import { WorkingSetting } from '../components/GrowthCard.tsx';
+import { RecallSeenStats } from '../components/RecallChip.tsx';
 import { forgetPeer } from '../lib/peer.ts';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
@@ -233,7 +234,7 @@ export function SettingsPage() {
         ) : (
           <>
             <div className="row">
-              <button className={`btn ${notifyOn ? 'btn--ghost' : 'btn--primary'}`} onClick={toggleNotify}>
+              <button className={`btn ${notifyOn ? 'btn--ghost' : ''}`} onClick={toggleNotify}>
                 {notifyOn ? '알림 끄기' : '알림 켜기'}
               </button>
               {notifyOn && (
@@ -305,6 +306,8 @@ export function SettingsPage() {
         <a href="#/legal/privacy">개인정보처리방침</a>
         <a href="#/legal/terms">이용약관</a>
       </section>
+      {/* 개발 서버에서만: 내 기록 인용 칩이 보인 횟수 */}
+      {import.meta.env.DEV && <RecallSeenStats />}
     </div>
   );
 }
@@ -389,7 +392,7 @@ function SyncSection() {
         </>
       ) : (
         <>
-          <button className="btn btn--primary" disabled={busy} onClick={() => run(async () => { await startSync(); setReveal(true); toast('동기화를 켰어요', '코드를 다른 기기에 넣으면 이어져요'); })}>
+          <button className="btn" disabled={busy} onClick={() => run(async () => { await startSync(); setReveal(true); toast('동기화를 켰어요', '코드를 다른 기기에 넣으면 이어져요'); })}>
             이 기기에서 동기화 켜기
           </button>
           <div className="row">

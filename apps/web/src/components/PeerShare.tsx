@@ -86,7 +86,7 @@ export function PeerShareSettings() {
         ))}
       </ul>
       <div className="row">
-        <button className={`btn ${consent ? 'btn--ghost' : 'btn--primary'}`} disabled={busy} onClick={() => void toggle()}>
+        <button className={`btn ${consent ? 'btn--ghost' : ''}`} disabled={busy} onClick={() => void toggle()}>
           {consent ? '끄고 나눈 것 지우기' : '나누기 켜기'}
         </button>
         <span className="small muted">{consent ? '지금 나누고 있어요' : '지금은 나누지 않아요'}</span>
@@ -235,7 +235,7 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
             <li className="muted">{fit.doc ? '이 회사 서류를 마쳤어요' : '이 회사 서류는 아직이에요'}</li>
           </ul>
           {next && (
-            <button className="btn btn--primary btn--sm" onClick={fillNext}>
+            <button className="btn btn--sm" onClick={fillNext}>
               {nextQuest ? (nextQuest.status === 'accepted' ? `"${next.target}" 과제 하는 중이에요` : `"${next.target}" 과제로 채우기`) : `"${next.target}" 경험 찾기`}
             </button>
           )}

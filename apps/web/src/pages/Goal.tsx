@@ -1,6 +1,6 @@
 import { Check, Compass, Mic } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, koreanTime, vagueConditions, type Goal } from '@cc/core';
+import { FIT_TOTAL_MINUTES, fitMinutesLeft, applyQuestToGaps, joinWithJosa, practiceDoneBy, daysUntil, deadlineGuide, deadlineTimeOf, earlyDeadline, firstScreenFor, koreanTime, vagueConditions, type Goal } from '@cc/core';
 import { DueTime } from '../components/Jobs.tsx';
 import { clearReturnGoal, readReturnGoal, setGoalArchived } from '../lib/store.ts';
 import { useJourney, currentStage, stageProgress, STAGES, type StageKey } from '../lib/journey.ts';
@@ -11,6 +11,7 @@ import { GoalSchedule, NotifyNudge } from '../components/GoalSchedule.tsx';
 import { PracticeArea } from '../components/PracticeArea.tsx';
 import { FirstInterviewCard } from '../components/FirstInterview.tsx';
 import { GoalHeader } from '../components/GoalHeader.tsx';
+import { RecallChip } from '../components/RecallChip.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
 import { TailorPage } from './goal/Tailor.tsx';
 import { CompanyFitPage } from './goal/CompanyFit.tsx';
@@ -25,6 +26,7 @@ import { DocReviewPage } from './retro/DocReview.tsx';
 import { DocWaitCard } from '../components/DocWait.tsx';
 import { GoalResumeCard } from '../components/resume/ResumeVersions.tsx';
 import { rememberAppliedResume } from '../lib/resumeVersions.ts';
+import { goalPhase, phaseEnded } from '../lib/goalPhase.ts';
 
 export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: string; tab?: string }) {
   const j = useJourney();
@@ -92,6 +94,28 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   if (stage === 'doc-review') return <DocReviewPage goal={goal} update={updateGoal} />;
   if (stage === 'posting') return <PostingPage goal={goal} onPosting={(postingText) => updateGoal({ postingText })} />;
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
+  /*
+   * 상태별로 보이는 버튼 (주 버튼은 화면에 하나. 제품-원칙 화면 규칙 1)
+   * | 상태        | 이 회사 면접 연습 30분          | 이 서류로 면접 연습하기 | 지원했어요(마감 카드)           | 알림 켜기 |
+   * |-------------|--------------------------------|------------------------|--------------------------------|-----------|
+   * | 진행 중     | 보조, 면접 전날과 당일에는 주  | 면접 이틀 이상 전이면 주 | 주 (첫 질문 카드가 있으면 보조) | 보조      |
+   * | 결과 기다림 | 보조                           | 보조                   | 없음 (이미 냄)                  | 보조      |
+   * | 붙음(최종)  | 숨김                           | 숨김                   | 없음                            | 숨김      |
+   * | 떨어짐      | 숨김 (복기 안 "다시 답하기"가 주) | 숨김                 | 없음                            | 숨김      |
+   * | 보관        | 숨김 ("다시 꺼내기"만 보조)     | 숨김                   | 없음                            | 숨김      |
+   * 준비하기나 면접 연습 단계가 열려 있으면 그 안의 버튼이 주라서, 위쪽 두 연습 버튼은 보조로 둔다.
+ * 서류 카드 안: 만들기, 고치기, 보기, 쓰기는 보조. 다시 열기, 찌를 곳 보기는 글자 버튼.
+   */
+  const phase = goalPhase(goal);
+  const ended = phaseEnded(phase);
+  const eveOrDay = dday !== null && dday >= 0 && dday <= 1;
+  // 막 만든 목표의 "첫 질문 받기"가 보이면 그게 이 화면의 주 버튼이다
+  const firstShown = !!firstScreenFor(goal, j.sessions);
+  // 준비하기와 면접 연습 단계는 안에 저마다 주 버튼이 있다. 그 단계가 열려 있으면 위쪽 버튼은 보조로 둔다
+  const stageHasMain = shown === 'prepare' || shown === 'practice';
+  const rehearsalMain = phase === 'active' && eveOrDay && !stageHasMain;
+  // 면접이 이틀 이상 남았으면 "이 서류로 면접 연습하기"가 이 화면의 주 버튼이다
+  const docMain = phase === 'active' && dday !== null && dday >= 2 && !firstShown && !stageHasMain;
   const deadline = deadlineGuide(goal);
   // 공고 원문에 밤 12시가 아닌 마감 시각이 있으면 함께 보여 준다 ("10월 24일 오후 6시 마감")
   const dueTime = goal.posting?.deadline ? deadlineTimeOf({ deadline: goal.posting.deadline, postingText: goal.postingText }) : null;
@@ -109,10 +133,11 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
     <div className="page narrow">
       {/* 화면 제목(회사 이름), 5단계 중 어디인지, 면접이나 마감까지 며칠 */}
       <GoalHeader goal={goal} now={now} progress={progress} onPick={pickStage} />
+      <RecallChip screen="goal" className="recall--goal" ctx={{ screen: 'goal', goalId: goal.id }} />
       {/* 막 만든 목표나 서류 합격(면접 날짜가 생김) 직후에는 면접까지 며칠과 기출, 첫 질문 버튼을 맨 위에 */}
       <FirstInterviewCard goal={goal} />
-      {!goal.archivedAt && (
-        <a className={`btn ${dday !== null && dday >= 0 && dday <= 1 ? 'btn--primary btn--lg' : ''} rehearsal-btn`} href={`#/goal/${goal.id}/rehearsal`}>
+      {!ended && (
+        <a className={`btn ${rehearsalMain ? 'btn--primary btn--lg' : ''} rehearsal-btn`} href={`#/goal/${goal.id}/rehearsal`}>
           <Mic size={18} /> 이 회사 면접 연습
           <span className="small">30분</span>
         </a>
@@ -152,7 +177,7 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
               </a>
             )}
             <button
-              className="btn btn--primary btn--sm"
+              className={`btn btn--sm ${firstShown ? '' : 'btn--primary'}`}
               onClick={() => {
                 updateGoal({ application: { status: 'applied', at: new Date().toISOString() } });
                 rememberAppliedResume(goal);
@@ -183,10 +208,10 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
         </a>
       )}
       <DocWaitCard goal={goal} />
-      <GoalResumeCard goal={goal} />
+      <GoalResumeCard goal={goal} practice={!ended} main={docMain} />
       <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
 
-      <NotifyNudge goal={goal} />
+      {!ended && <NotifyNudge goal={goal} />}
       <ol className="journey">
         {STAGES.map((s, i) => {
           // 끝난 단계만 초록 체크, 결과는 있지만 할 일이 남은 단계는 하는 중으로 따로 보여 준다

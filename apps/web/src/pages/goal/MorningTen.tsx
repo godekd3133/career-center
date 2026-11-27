@@ -16,6 +16,8 @@ import { driveAudio, keepScreenOn, onAudioInterrupted } from '../../lib/drive.ts
 import { Character, DEFAULT_AVATAR } from '../../components/Character.tsx';
 import { Missing } from '../../components/Missing.tsx';
 import { markMorningDone } from '../../lib/morningDone.ts';
+import { RecallChip } from '../../components/RecallChip.tsx';
+import { StatTiles, type StatTile } from '../../components/StatTiles.tsx';
 import '../../morningTen.css';
 
 type Phase = 'intro' | 'opening' | 'asking' | 'answering' | 'line' | 'closing' | 'paused' | 'done';
@@ -362,7 +364,26 @@ function MorningTen({ goal }: { goal: Goal }) {
   );
 }
 
+/** "이만큼 준비했어요" 줄 가운데 숫자로 셀 수 있는 것은 숫자 칸으로, 나머지는 그대로 줄로 */
+const PREP_NUMS: [RegExp, string][] = [
+  [/과제 (\d+)개를 끝냈어요/, '끝낸 과제'],
+  [/질문에 (\d+)번 답해 봤어요/, '답해 본 질문'],
+  [/받은 질문 (\d+)개를 적어 뒀어요/, '적어 둔 질문'],
+];
+function prepTiles(prep: string[]): { tiles: StatTile[]; rest: string[] } {
+  const tiles: StatTile[] = [];
+  const rest: string[] = [];
+  for (const line of prep) {
+    const hit = PREP_NUMS.map(([re, label]) => ({ m: line.match(re), label })).find((x) => x.m);
+    if (hit?.m) tiles.push({ value: Number(hit.m[1]), label: hit.label });
+    else rest.push(line);
+  }
+  // 칸이 하나뿐이면 숫자 칸 없이 줄로 보여 준다
+  return tiles.length >= 2 ? { tiles, rest } : { tiles: [], rest: prep };
+}
+
 function Intro({ goal, prep, questions, onStart }: { goal: Goal; prep: string[]; questions: MorningQuestion[]; onStart: (silent: boolean) => void }) {
+  const { tiles, rest } = prepTiles(prep);
   return (
     <>
       <h1 className="mt-title">{goal.company} 면접 가는 길 10분</h1>
@@ -370,13 +391,17 @@ function Intro({ goal, prep, questions, onStart }: { goal: Goal; prep: string[];
       {prep.length > 0 && (
         <section className="mt-card">
           <span className="mt-eyebrow">이만큼 준비했어요</span>
-          <ul className="mt-prep">
-            {prep.map((p) => (
-              <li key={p}>{p}</li>
-            ))}
-          </ul>
+          <StatTiles items={tiles} />
+          {rest.length > 0 && (
+            <ul className="mt-prep">
+              {rest.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+          )}
         </section>
       )}
+      <RecallChip screen="morning" className="recall--morning" ctx={{ screen: 'morning', goalId: goal.id, lasts: questions.map((q) => q.last) }} />
       <section className="mt-card">
         <span className="mt-eyebrow">오늘 답할 질문</span>
         <ol className="mt-qlist">

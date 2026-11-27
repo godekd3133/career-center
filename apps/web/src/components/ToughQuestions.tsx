@@ -160,7 +160,7 @@ export function ToughQuestionsCard({ goal, makeTarget }: { goal?: Goal; makeTarg
           {busy ? (
             <InlineWaiting text="내 이력을 면접관 눈으로 읽고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
           ) : !current ? (
-            <button className="btn btn--primary btn--sm" onClick={make}>
+            <button className="btn btn--sm" onClick={make}>
               곤란한 질문 골라 보기
             </button>
           ) : list.length === 0 ? (

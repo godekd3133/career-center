@@ -14,7 +14,7 @@
 .docwait-date input { font: inherit; padding: 4px 8px; border-radius: 10px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); }
 .docwait-tell { align-self: flex-start; }
 
-.docwait-today { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 18px; border-radius: 20px; background: var(--surface); box-shadow: var(--shadow); animation: docwait-fade 0.4s ease both; }
+.docwait-today { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin: 0 0 18px; border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow); animation: docwait-fade 0.4s ease both; }
 .docwait-today .btn { flex: none; }
 .docwait-today--review { align-items: flex-start; background: var(--primary-soft); box-shadow: none; }
 
@@ -64,5 +64,7 @@
 }
 @media (max-width: 480px) {
   .docwait-today { flex-wrap: wrap; }
+  /* 글 칸이 줄어들지 않고 한 줄을 차지해야 버튼이 아래 줄로 내려간다 */
+  .docwait-today .docwait-main { flex-basis: calc(100% - 48px); }
   .docwait-today > .btn { margin-left: 48px; }
 }

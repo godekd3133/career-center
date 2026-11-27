@@ -76,6 +76,8 @@ void ready.then(async () => {
       <App />
     </React.StrictMode>,
   );
+  // 개발 모드에서만: 화면에 주 버튼이 둘 이상이면 콘솔에 알린다 (일반 빌드에서는 빠진다)
+  if (import.meta.env.DEV) void import('./lib/devPrimaryCheck.ts').then((m) => m.watchPrimaryButtons(root));
   bootStep('화면을 준비하고 있어요', 0.85);
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
   await capped(screenImages(root), 2500);

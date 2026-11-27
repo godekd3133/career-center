@@ -86,7 +86,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
             {shownSuggested.map((q) => (
               <QuestCard key={q.id} q={q}>
                 <div className="quest-actions">
-                  <button className="btn btn--primary btn--sm" onClick={() => setQuest(q.id, { status: 'accepted' })}>
+                  <button className="btn btn--sm" onClick={() => setQuest(q.id, { status: 'accepted' })}>
                     담기
                   </button>
                   <button className="btn btn--ghost btn--sm" onClick={() => setQuest(q.id, { status: 'dropped' })}>
@@ -111,7 +111,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
             {blanks.map((b) => (
               <QuestCard key={b.resumeBlank} q={{ ...b, id: b.resumeBlank, goalId: goal.id, status: 'suggested', createdAt: '' }}>
                 <div className="quest-actions">
-                  <button className="btn btn--primary btn--sm" onClick={() => takeBlank(b, 'accepted')}>
+                  <button className="btn btn--sm" onClick={() => takeBlank(b, 'accepted')}>
                     담기
                   </button>
                   <button className="btn btn--ghost btn--sm" onClick={() => takeBlank(b, 'dropped')}>
