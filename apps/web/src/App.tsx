@@ -56,6 +56,7 @@ const GrowthPage = page(() => import('./pages/Growth.tsx'), 'GrowthPage');
 const CardsPage = page(() => import('./pages/Me.tsx'), 'CardsPage');
 const ResumeDesignPage = page(() => import('./pages/ResumeDesign.tsx'), 'ResumeDesignPage');
 const WeaknessPage = page(() => import('./pages/Me.tsx'), 'WeaknessPage');
+const HabitsPage = page(() => import('./pages/Habits.tsx'), 'HabitsPage');
 const AvatarPage = page(() => import('./pages/Me.tsx'), 'AvatarPage');
 const PracticeHub = page(() => import('./pages/Practice.tsx'), 'PracticeHub');
 const PacePage = page(() => import('./pages/Practice.tsx'), 'PacePage');
@@ -236,6 +237,7 @@ export function App() {
         params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :
         params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
+        params[0] === 'habits' ? <HabitsPage /> :
         params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :
         params[0] === 'profile' ? <OnboardingPage key={params[1] ?? ''} tab={params[1]} /> :

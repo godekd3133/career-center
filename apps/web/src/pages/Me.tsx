@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronDown, Shuffle, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
-import { useState } from 'react';
-import { safeHref, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { useMemo, useState } from 'react';
+import { safeHref, habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -15,10 +15,13 @@ import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx'
 import { GrowthCard } from '../components/GrowthCard.tsx';
 import '../numbers.css';
 import '../storySplit.css';
+import '../habits.css';
 
 export function MePage() {
   const j = useJourney();
   const weak = topWeaknesses(j.weakness, 3);
+  // 내 말버릇 카드: 자소서 비교 없이 말한 기록만으로 가장 많이 쓴 말을 센다 (화면에서는 자소서까지 본다)
+  const habits = useMemo(() => habitBook({ sessions: j.sessions, letters: [] }), [j.sessions]);
   return (
     <div className="page">
       <section className="me-head card">
@@ -51,6 +54,12 @@ export function MePage() {
           <strong>약점 지도</strong>
           <span className="big-num">{weak.length}</span>
           <span className="muted small">{weak[0] ? `${weak[0].label}부터 고쳐 봐요` : '모의면접을 하면 채워져요'}</span>
+        </a>
+        <a className="card card--link" href="#/me/habits">
+          <img className="sticker" src={itemSrc('mic')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <strong>내 말버릇</strong>
+          {habits.words[0] && <span className="big-num">{habits.words[0].count}</span>}
+          <span className="muted small">{habitCardLine(habits)}</span>
         </a>
         <a className="card card--link" href="#/me/results">
           <img className="sticker" src={itemSrc('gradcap')} alt="" aria-hidden loading="lazy" decoding="async" />
@@ -278,6 +287,9 @@ function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: bool
   );
 }
 
+/** 약점 지도에서 내 말버릇 화면으로 이어 줄 항목 (말버릇, 흐린 말끝, 말이 막힘) */
+const HABIT_KEYS = new Set(['speech:filler', 'speech:hedge', 'speech:stutter']);
+
 export function WeaknessPage() {
   const j = useJourney();
   const start = useStartPractice();
@@ -319,6 +331,11 @@ export function WeaknessPage() {
                 <button className="btn btn--sm weak-go" onClick={() => start([weaknessQuestion(w, j.sessions)], '약점 질문 3분 면접', 'weakness')}>
                   <Mic size={15} /> 이 약점 질문으로 3분 면접 보기
                 </button>
+              )}
+              {HABIT_KEYS.has(w.key) && (
+                <a className="small habit-link" href="#/me/habits">
+                  내가 자주 쓰는 말 보기
+                </a>
               )}
             </div>
           ))}
