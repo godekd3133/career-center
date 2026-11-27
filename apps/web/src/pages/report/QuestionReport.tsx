@@ -7,6 +7,7 @@ import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
 import { RetryCompare } from '../../components/RetryCompare.tsx';
+import { RecallChip } from '../../components/RecallChip.tsx';
 import '../../answer-diff.css';
 import '../../answerCut.css';
 import '../../evalCheck.css';
@@ -135,6 +136,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null 
       {attempts.length === 1 && earlier && (
         <RetryCompare before={earlier.answer} after={a} labels={['지난번', '이번']} caption={`${new Date(earlier.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 같은 질문에 답한 것과 비교했어요`} />
       )}
+      {/* 같은 질문이나 같은 경험 카드에 대해 예전에 한 말. 바로 위에서 같은 질문의 지난 답과 견주고 있으면 되풀이하지 않는다 */}
+      {!earlier && <RecallChip screen="report" ctx={{ screen: 'report', sessionId: session.id, answer: firstTry }} />}
       <blockquote className="transcript">
         {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}
       </blockquote>
