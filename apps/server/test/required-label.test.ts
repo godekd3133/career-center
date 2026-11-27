@@ -223,3 +223,31 @@ test('cleanQuestions: 기출에서 온 질문은 그 기출의 출처를 붙이�
   assert.equal(matched.basis, '2025년 잡플래닛 면접 후기에서 나온 질문이에요');
   assert.equal(unmatched.basis, null);
 });
+
+test('cleanQuestions: AI가 말투를 바꾼 기출도 내가 적은 기출로 잇고, 어느 기출인지 모르면 기출 표시를 지운다 (AI 점검 2026-11-07)', () => {
+  const q = (o: Partial<InterviewQuestion>): InterviewQuestion => ({ id: 'q', text: '질문', category: 'past', intent: '', traitsProbed: ['창의'], timeLimitSec: 90, fromPastQuestion: true, basis: '이 질문은 창의 인재상에서 나왔어요.', askedBy: null, ...o });
+  const notes: CompanyInsight = {
+    ...insight,
+    talentTraits: [{ trait: '창의', description: '', evidence: '', verified: true }],
+    pastQuestions: [
+      { question: '최근 인상 깊었던 식품 광고와 이유를 말해 주세요.', source: '사용자 입력', year: null },
+      { question: '비비고를 해외에 더 알리려면 무엇을 하겠어요?', source: '사용자 입력', year: null },
+    ],
+  };
+  const [ad, unrelated, plain] = cleanQuestions(
+    [
+      // 실제 AI 결과: 겹침 0.39라 예전 하한(0.6)에서는 기출로 잇지 못하고 인재상 표시가 붙었다
+      q({ text: '최근에 인상 깊게 보신 식품 광고가 있다면, 왜 그런지도 말씀해 주세요.' }),
+      q({ text: '팀에서 데이터를 모아 문제를 찾아 해결한 경험이 있으세요?' }),
+      q({ text: '최근에 인상 깊게 보신 식품 광고가 있다면, 왜 그런지도 말씀해 주세요.', category: 'experience', fromPastQuestion: false }),
+    ],
+    notes,
+  );
+  assert.equal(ad.basis, '내가 적어 둔 질문이에요');
+  assert.equal(ad.fromPastQuestion, true);
+  assert.equal(unrelated.fromPastQuestion, false);
+  assert.equal(unrelated.category, 'experience');
+  // AI가 기출이라고 하지 않은 질문은 느슨하게 잇지 않는다
+  assert.equal(plain.fromPastQuestion, false);
+  assert.equal(plain.basis, '이 질문은 창의 인재상에서 나왔어요.');
+});
