@@ -283,3 +283,27 @@ test('머리 한 줄과 고치러 갈 습관: 첫마디, 자주 쓰는 말, 말�
   assert.equal(habitHeadline(quiet), null);
   assert.equal(quiet.focus, null);
 });
+
+test('김지원 시연 기록: 화면 칸이 나오고 화면 문장이 센 값과 맞는다', async () => {
+  // 시연 기록은 날짜를 오늘에서 세서 만든다 (apps/web/src/persona). 요일에 따라 가장 오래된 연습이 기간 밖으로 나갈 수 있어 개수는 센 값으로 비교한다
+  // 웹 앱 파일이라 core 타입 검사에는 넣지 않는다 (경로를 글자로 넘겨 tsc가 따라가지 않게)
+  const seedPath = '../../../apps/web/src/persona/seed.ts';
+  const { buildPersona } = (await import(seedPath)) as { buildPersona: (now: Date) => { kv: Record<string, unknown> } };
+  const { goalLetterText } = await import('../src/form.ts');
+  const now = new Date();
+  const { kv } = buildPersona(now);
+  const goals = kv['cc.goals.v1'] as (Parameters<typeof goalLetterText>[0] & { company: string })[];
+  const profile = kv['cc.profile.v1'] as { pastLetters?: { company: string; text: string }[] };
+  const letters = [...goals.map((g) => ({ text: goalLetterText(g), label: `${g.company} 자소서` })), ...(profile.pastLetters ?? []).map((l) => ({ text: l.text, label: `${l.company} 자소서` }))].filter((l) => l.text.trim());
+  const b = habitBook({ sessions: kv['cc.sessions.v1'] as InterviewSession[], letters, now });
+  assert.equal(b.ready, true);
+  assert.equal(b.range.weeks, 3);
+  assert.deepEqual(b.words.map((w) => w.word), ['음', '어']);
+  assert.equal(b.words[0].trend, 'down', '김지원은 갈수록 "음"이 줄어든다');
+  assert.ok(b.opener && b.endings && b.latency && b.stumbles);
+  assert.equal(habitHeadline(b), `답 ${b.opener.of}개 중 ${b.opener.answers}개를 '음'으로 시작해요.`);
+  assert.equal(latencyLine(b.latency), '자기소개 질문은 0.9초 만에 시작하는데, 지원 동기 질문에서는 평균 4.3초 멈춰요.');
+  assert.match(endingsLine(b.endings), /^글에서는 딱 잘라 쓰셨는데, 말할 때는 답마다 '것 같아요'가 (?:1번씩|평균 1\.\d번씩) 붙었어요\.$/);
+  assert.equal(b.endings.writtenPerSentence, 0, '자소서에는 흐린 말끝이 없다');
+  assert.equal(b.focus?.key, 'speech:filler');
+});
