@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { ArrowLeft, FileSearch, Mic, Sprout } from 'lucide-react';
 import { localDay, START_STEPS, type Goal } from '@cc/core';
 import { uid, useAvatar, useGoals, useProfile, useSettings } from '../lib/store.ts';
@@ -7,10 +7,12 @@ import { avatarSrc, Character, DEFAULT_AVATAR, LOOKS } from '../components/Chara
 import { hasAnswer, StepInput } from './Onboarding.tsx';
 import { confetti } from '../lib/celebrate.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
-import { SampleInterview } from '../components/SampleInterview.tsx';
 import { clearPendingRoute, pendingRoute } from '../lib/startFlow.ts';
 import { FreeTrialNote } from '../components/Energy.tsx';
 import '../start.css';
+
+// 1분 말하기 다시 보기는 열 때만 받는다 (녹음과 음높이 분석이 첫 화면 묶음에 들어가지 않게)
+const SampleInterview = lazy(() => import('../components/SampleInterview.tsx').then((m) => ({ default: m.SampleInterview })));
 
 /** 첫 화면에서 약속하는 것 세 가지. 앱이 실제로 해 주는 일만 적는다 */
 const PROMISES = [
@@ -304,7 +306,9 @@ export function WarmupPage() {
           <ArrowLeft size={24} />
         </button>
       </header>
-      <SampleInterview look={look} onDone={back} />
+      <Suspense fallback={null}>
+        <SampleInterview look={look} onDone={back} />
+      </Suspense>
     </div>
   );
 }

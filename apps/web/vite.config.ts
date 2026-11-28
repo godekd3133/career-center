@@ -5,6 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 
+/**
+ * 미리 받지 않는 묶음: 파일 읽기와 내보내기 때만 쓰고 합쳐 1MB 가까이 된다.
+ * 처음 쓸 때 받아서 sw.js가 저장해 두므로, 두 번째부터는 오프라인에서도 열린다
+ */
+const ON_USE_CHUNKS = new Set(['pdf', 'resume-docx', 'html2canvas-pro.esm']);
+
 /** 운영 빌드의 sw.js에 버전과 미리 받을 파일(앱 셸, JS, CSS, 아이콘)을 적어 넣는다. 글꼴과 그림은 쓰면서 모은다 */
 function serviceWorkerBuild(): Plugin {
   let outDir = 'dist';
@@ -13,9 +19,9 @@ function serviceWorkerBuild(): Plugin {
     apply: 'build',
     configResolved: (c) => void (outDir = c.build.outDir),
     writeBundle(_opts, bundle) {
-      const built = Object.keys(bundle)
-        .filter((f) => /\.(js|css|html)$/.test(f))
-        .map((f) => `/${f}`);
+      const built = Object.entries(bundle)
+        .filter(([f, out]) => /\.(js|css|html)$/.test(f) && !(out.type === 'chunk' && out.isDynamicEntry && ON_USE_CHUNKS.has(out.name)))
+        .map(([f]) => `/${f}`);
       const precache = [...new Set([...built, '/index.html', '/manifest.webmanifest', '/icon.svg', '/icons/any-192.png', '/icons/apple-touch-icon.png'])].sort();
       const file = join(outDir, 'sw.js');
       const src = readFileSync(file, 'utf8');
