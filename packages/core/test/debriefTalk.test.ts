@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanDebriefReview, enoughTold, mergeTold, repeatedSlips, toldText, type DebriefReview, type DebriefTold } from '../src/debriefTalk.ts';
+import { cleanDebriefReview, enoughTold, mergeTold, repeatedSlips, toldText, type DebriefTold } from '../src/debriefTalk.ts';
+import { type DebriefReview } from '../src/debriefTalk.schema.ts';
 import type { Debrief } from '../src/journey.ts';
 
 const TOLD = '대표님이 대기업 방식 아니냐고 물으셔서 대기업에서 배운 프로세스를 가볍게 적용하겠다고 했어요. 왜 나오셨냐에는 조직 개편이 있었고 새로운 도전을 하고 싶었다고 했습니다.';

@@ -1,28 +1,13 @@
-import { z } from 'zod';
 import type { InterviewQuestion } from './schemas.ts';
 import type { InterviewSession } from './types.ts';
 import { sizeHint } from './jobs.ts';
+import { type PtTopic } from './pt.schema.ts';
 
 /**
  * PT 면접을 실제 순서대로: 주제 보기 → 준비(타이머, 메모) → 발표 → 질의응답.
  * 단계는 면접 기록(session.pt)에 저장해서 나갔다 와도 이어 간다. 메모는 기기에만 둔다(화면 쪽).
  * 발표와 질의응답 답변은 기존 모의면접 화면과 말하기 분석을 그대로 쓴다.
  */
-
-/** AI가 만드는 발표 주제 한 묶음: 주제, 상황, 짧은 자료, 무엇을 내놓아야 하는지 */
-export const PtTopic = z.object({
-  title: z.string().describe('발표 주제 한 문장 (예: "신규 생산라인 불량률을 6개월 안에 절반으로 줄이는 방안")'),
-  situation: z.string().describe('지원자가 놓인 상황 두세 문장. 이 회사와 직무에서 실제로 있을 법한 일'),
-  materials: z.array(z.string()).describe('발표에 쓸 짧은 자료 3~5개. 숫자나 사실 한 줄씩 (예: "지난 분기 불량률 4.2%, 업계 평균 2.5%")'),
-  ask: z.string().describe('발표에서 내놓아야 할 것 한 문장 (예: "원인과 개선 방안, 실행 일정을 제안해 주세요")'),
-});
-export type PtTopic = z.infer<typeof PtTopic>;
-
-/** 발표를 듣고 면접관이 물을 질의응답 질문 */
-export const PtQna = z.object({
-  questions: z.array(z.string()).describe('발표 내용을 파고드는 질문 3~4개. 한 질문에 하나만'),
-});
-export type PtQna = z.infer<typeof PtQna>;
 
 export type PtStep = 'brief' | 'prep' | 'present' | 'qna';
 

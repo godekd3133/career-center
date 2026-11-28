@@ -5,6 +5,7 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
+  "sideEffects": false,
   "dependencies": {
     "diff": "9.0.0",
     "ics": "3.12.1",

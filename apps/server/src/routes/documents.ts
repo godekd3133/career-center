@@ -1,0 +1,199 @@
+import { join } from 'node:path';
+import { z } from 'zod';
+import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport } from '@cc/core';
+import { cleanFormQuestions, cleanFormRewrite } from '../postprocess.ts';
+import { cleanTailor, tailorPrompt } from '../tailor.ts';
+import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from '../docReview.ts';
+import { cleanProbeMap, probeMapPrompt } from '../probeMap.ts';
+import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from '../letterImport.ts';
+import { cleanTough, SYSTEM_TOUGH, toughPrompt, ToughQuestions } from '../tough.ts';
+import { cleanGapAnswer, GapAnswer, gapPrompt, SYSTEM_GAP } from '../gapAnswer.ts';
+import { cleanCompanyFit, companyFitPrompt, SYSTEM_FIT } from '../companyFit.ts';
+import { formRewritePrompt, formSplitPrompt, SYSTEM_COACH } from '../prompts.ts';
+import type { Express } from 'express';
+import { CONTINUES, ProviderIdSchema, route, sliceTall, RetroProvider, FormImage } from './shared.ts';
+
+/** 서류 (양식 다시 쓰기, 자소서 고치기, 찌를 곳 지도, 회사 맞추기, 곤란한 질문, 떨어진 서류 돌아보기) */
+export function documentsRoutes(app: Express) {
+  // ───────── 양식 맞춤 다시 쓰기 ─────────
+  const CharUnitSchema = z.enum(['withSpaces', 'withoutSpaces']);
+
+  // 붙여 넣은 양식 글이나 양식 사진에서 문항과 글자 수를 나눈다
+  app.post(
+    '/api/form-split',
+    route(
+      z
+        .object({ provider: ProviderIdSchema, text: z.string().max(30000).default(''), images: z.array(FormImage).max(4).default([]) })
+        .refine((b) => b.text.trim().length >= 5 || b.images.length > 0, '양식 글이나 사진을 넣어 주세요.'),
+      async (b, p) => {
+        const decoded = b.images.map((u) => {
+          const [, mediaType, data] = u.match(/^data:(image\/\w+);base64,(.*)$/)!;
+          return { data: Buffer.from(data, 'base64'), mediaType };
+        });
+        const images = (await Promise.all(decoded.map(sliceTall))).flat().slice(0, 10);
+        const r = await p.run({ kind: 'formSplit', system: SYSTEM_COACH, prompt: formSplitPrompt({ text: b.text, hasImages: images.length > 0 }), schema: FormQuestions, images: images.length ? images : undefined, input: { text: b.text } });
+        return cleanFormQuestions(r);
+      },
+    ),
+  );
+
+  // 내 이력서, 자소서, 경험 카드로 양식 문항마다 답을 쓴다. 자료에 없는 숫자나 성과는 후처리로 거른다
+  app.post(
+    '/api/form-rewrite',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        traits: z.string().max(4000).default(''),
+        profileDigest: z.string().max(60000).default(''),
+        pastWriting: z.string().max(40000).default(''),
+        extraFacts: z.string().max(6000).default(''),
+        questions: z
+          .array(z.object({ question: z.string().min(2).max(1000), limit: z.number().int().min(0).max(5000).default(0), unit: CharUnitSchema.default('withSpaces'), min: z.number().int().min(0).max(5000).default(0), limitText: z.string().max(80).default('') }))
+          .min(1)
+          .max(10),
+      }),
+      async (b, p) => {
+        const draft = await p.run({ kind: 'formRewrite', system: SYSTEM_COACH, prompt: formRewritePrompt(b), schema: FormRewriteDraft, input: b });
+        // 공고에 적힌 숫자(경력 3년 이상 등)는 지원자의 사실이 아니라서 넣지 않는다
+        const source = [b.profileDigest, b.pastWriting, b.extraFacts, ...b.questions.map((q) => q.question)].join('\n');
+        return cleanFormRewrite(draft, b.questions, source);
+      },
+    ),
+  );
+
+  // 내가 쓴 자소서를 공고와 인재상에 맞춰 고칠 곳을 고른다. 새로 써 주지 않는다 (프롬프트와 다듬기는 tailor.ts)
+  app.post(
+    '/api/tailor',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        traits: z.string().max(4000).default(''),
+        question: z.string().max(1000).default(''),
+        limit: z.number().int().min(0).max(5000).default(0),
+        unit: CharUnitSchema.default('withSpaces'),
+        text: z.string().min(20, '고칠 글을 조금 더 넣어 주세요.').max(8000),
+        cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+      }),
+      async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
+    ),
+  );
+
+  // 면접관이 찌를 곳 지도: 자소서 문장마다 면접관이 파고들 곳과 꼬리질문. 고친 문장은 쓰지 않는다 (프롬프트와 다듬기는 probeMap.ts)
+  app.post(
+    '/api/probe-map',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        requirements: z.array(z.string().max(300)).max(20).default([]),
+        question: z.string().max(1000).default(''),
+        text: z.string().min(20, '자소서를 조금 더 넣어 주세요.').max(8000),
+        otherLetters: z.array(z.string().max(8000)).max(8).default([]),
+        cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+        resume: z.string().max(12000).default(''),
+        rules: z.array(z.object({ quote: z.string().max(1000), kind: z.enum(PROBE_KINDS) })).max(40).default([]),
+      }),
+      async (b, p) => cleanProbeMap(await p.run({ kind: 'probeMap', system: SYSTEM_COACH, prompt: probeMapPrompt(b), schema: ProbeMapAi, input: b }), b),
+    ),
+  );
+
+  // 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄. 문단은 지원자가 직접 쓴다 (프롬프트와 다듬기는 companyFit.ts)
+  app.post(
+    '/api/company-fit',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        research: z.string().min(10, '회사 알아보기를 먼저 해 주세요.').max(8000),
+        cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+        portfolio: z.string().max(10000).default(''),
+      }),
+      async (b, p) => cleanCompanyFit(await p.run({ kind: 'companyFit', system: SYSTEM_FIT, prompt: companyFitPrompt(b), schema: CompanyFit, input: b }), b),
+    ),
+  );
+
+  // 예전에 낸 자소서를 한꺼번에 받아 회사, 문항별 답으로 나누고 경험 카드 초안을 뽑는다 (프롬프트와 다듬기는 letterImport.ts)
+  app.post(
+    '/api/letter-import',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        text: z.string().min(50, '자소서를 조금 더 넣어 주세요.').max(MAX_IMPORT_CHARS, '한 번에 6만 자까지 넣을 수 있어요. 나눠서 넣어 주세요.'),
+        cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(60).default([]),
+      }),
+      async (b, p) => cleanLetterImport(await p.run({ kind: 'letterImport', system: SYSTEM_COACH, prompt: letterImportPrompt(b), schema: LetterImport, input: b }), b),
+    ),
+  );
+
+  // 내 이력에서 나올 곤란한 질문(공백기, 계약 만료, 짧은 근무 등)을 고른다. 새로 시작하는 요청이라 CONTINUES에 넣지 않는다 (프롬프트와 다듬기는 tough.ts)
+  app.post(
+    '/api/tough-questions',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        digest: z.string().min(20, '경험 카드나 이력서를 조금 더 채워 주세요.').max(20000),
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        /** 기기 날짜. 마지막 일이 끝난 뒤 공백을 셀 때 쓴다 */
+        today: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      }),
+      async (b, p) => {
+        const args = { ...b, today: b.today ?? localDay() };
+        return cleanTough(await p.run({ kind: 'toughQuestions', system: SYSTEM_TOUGH, prompt: toughPrompt(args), schema: ToughQuestions, input: b }), b);
+      },
+    ),
+  );
+
+  // 공백기 첫 질문 30초 답과 이어지는 되물음. 지원자가 말한 상황으로만 초안을 쓴다 (프롬프트와 다듬기는 gapAnswer.ts, 공백 찾기와 길이 재기는 core gapAnswer.ts)
+  app.post(
+    '/api/gap-answer',
+    route(
+      z
+        .object({
+          provider: ProviderIdSchema,
+          digest: z.string().max(20000).default(''),
+          gapLine: z.string().max(400).default(''),
+          question: z.string().max(300).default(''),
+          did: z.string().max(1000).default(''),
+          prepared: z.string().max(1000).default(''),
+          ready: z.string().max(500).default(''),
+          company: z.string().max(200).default(''),
+          role: z.string().max(200).default(''),
+          postingText: z.string().max(40000).default(''),
+        })
+        .refine((b) => b.did.trim().length >= 2 || b.prepared.trim().length >= 2, '공백 동안 한 일이나 지금 준비한 것을 짧게라도 적어 주세요.'),
+      async (b, p) => cleanGapAnswer(await p.run({ kind: 'gapAnswer', system: SYSTEM_GAP, prompt: gapPrompt(b), schema: GapAnswer, input: b }), b),
+    ),
+  );
+
+  // 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 (프롬프트와 다듬기는 docReview.ts)
+  app.post(
+    '/api/doc-review',
+    route(
+      z.object({
+        provider: RetroProvider,
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        traits: z.string().max(4000).default(''),
+        letters: z
+          .array(z.object({ question: z.string().max(1000).default(''), text: z.string().min(20, '낸 자소서를 조금 더 넣어 주세요.').max(8000) }))
+          .min(1, '낸 자소서를 넣어 주세요.')
+          .max(8),
+        noNews: z.boolean().default(false),
+      }),
+      async (b, p) => cleanDocReview(await p.run({ kind: 'docReview', system: SYSTEM_DOC_REVIEW, prompt: docReviewPrompt(b), schema: DocReview, input: b }), b),
+    ),
+  );
+}

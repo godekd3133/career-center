@@ -1,8 +1,8 @@
-import { z } from 'zod';
 import type { InterviewQuestion } from './schemas.ts';
 import type { Profile } from './types.ts';
 import { countSyllables } from './speech.ts';
 import { isOffLimitsQuestion } from './tough.ts';
+import { type GapAnswer } from './gapAnswer.schema.ts';
 
 /**
  * 공백기 첫 질문 30초와 이어지는 질문.
@@ -13,23 +13,6 @@ import { isOffLimitsQuestion } from './tough.ts';
  * - 결혼, 나이, 가족 같은 질문은 되물음으로 만들지 않는다 (곤란한 질문과 같은 원칙)
  */
 
-export const GapAnswer = z.object({
-  question: z.string().describe('면접관이 공백기를 처음 물을 때 실제로 할 법한 말 한 문장. 존댓말, 50자 안팎'),
-  draft: z
-    .string()
-    .describe('지원자가 첫 질문에 30초 안팎(한글 120~170자)으로 할 답. 지원자가 말한 사실만 쓰고, 모르는 곳은 "(채울 것)" 괄호 빈칸. 말하듯 쉬운 합니다체 3~4문장'),
-  followUps: z
-    .array(
-      z.object({
-        id: z.string(),
-        text: z.string().describe('그 답을 들은 면접관이 이어서 되물을 말 한 문장. 존댓말'),
-        intent: z.string().describe('면접관이 이 되물음으로 정말 걱정하는 것 한 문장, 해요체'),
-        direction: z.array(z.string()).describe('답의 방향 2개. 순서대로 말하면 되게, 해요체. 지원자가 말한 사실만 쓰고 채울 곳은 비워 둔다'),
-      }),
-    )
-    .describe('되물음 2~3개. 실제로 나올 가능성이 높은 순서'),
-});
-export type GapAnswer = z.infer<typeof GapAnswer>;
 export type GapFollowUp = GapAnswer['followUps'][number];
 
 /** 지원자가 먼저 알려 주는 내 상황 (말한 것만 초안에 쓴다) */
