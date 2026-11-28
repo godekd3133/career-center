@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { InterviewQuestion } from '@cc/core';
+import { noDot } from './postprocess.ts';
 
 /**
  * 면접 질문 말투 확인. 실제 면접관이 소리 내어 묻는 길이와 말투(한두 문장, 40~60자 안팎, 하나만 묻는 구어 존댓말)에서
@@ -13,8 +14,10 @@ export const QUESTION_MAX_CHARS = 60;
 const STIFF = /습니까\s*\??\s*$|십시오\s*\.?\s*$|하시오\s*\.?\s*$/;
 // 한 질문에 두 가지를 묻는 이음 ("~했나요? 그리고 ~는요?", "~있나요, 또 ~")
 const TWO_ASKS = /(나요|까요|세요|어요|가요|니까|죠)\s*[,?]?\s*(그리고|또한?|아울러|그렇다면|그럼|덧붙여)\s/;
+// 화면에 내보내지 않는 딱딱한 말과 가운뎃점 (ui-copy-style). AI 점검(2026-11-07)에서 "~본 근거는 무엇이었어요?"가 그대로 나갔다
+const STIFF_WORD = /근거|증거|추정|·/;
 
-export type QuestionIssue = 'long' | 'twoAsks' | 'stiff';
+export type QuestionIssue = 'long' | 'twoAsks' | 'stiff' | 'word';
 
 export function questionIssues(text: string): QuestionIssue[] {
   const t = text.trim();
@@ -22,6 +25,7 @@ export function questionIssues(text: string): QuestionIssue[] {
   if (t.length > QUESTION_MAX_CHARS) issues.push('long');
   if ((t.match(/\?/g) ?? []).length >= 2 || TWO_ASKS.test(t)) issues.push('twoAsks');
   if (STIFF.test(t)) issues.push('stiff');
+  if (STIFF_WORD.test(t)) issues.push('word');
   return issues;
 }
 
@@ -39,6 +43,7 @@ const ISSUE_TEXT: Record<QuestionIssue, string> = {
   long: '너무 길어요',
   twoAsks: '두 가지를 한꺼번에 물어요',
   stiff: '글로 쓴 것처럼 딱딱해요',
+  word: '"근거", "증거", "추정" 같은 딱딱한 말이나 가운뎃점(·)이 있어요',
 };
 
 export function questionRewritePrompt(items: { q: InterviewQuestion; issues: QuestionIssue[] }[], company: string, role: string): string {
@@ -52,6 +57,7 @@ ${items.map(({ q, issues }) => `- id=${q.id}\n  질문: ${q.text}\n  확인하�
 - 한 번에 하나만 물으세요. 두 가지를 묻고 있으면 확인하려는 것에 더 가까운 하나만 남기세요. 나머지는 꼬리질문으로 나올 테니 버려도 괜찮아요.
 - "설문이나 리뷰, 판매 자료를 직접 모아서 정리하고, 그래서 무엇을 해야 한다는 결론까지 끌어낸 경험이 있습니까?"는 "자료를 직접 모아서 결론까지 내 본 경험이 있으세요?"처럼 줄이세요.
 - 지원자 경험 이름(프로젝트, 회사)처럼 질문을 구체적으로 만드는 말은 살리고, 설명하는 말을 덜어 내세요.
+- "근거", "증거", "추정" 같은 말은 "이유", "어떻게 아셨어요"처럼 쉬운 말로 바꾸고, 가운뎃점(·)은 쓰지 마세요.
 - 받은 id 그대로, 받은 질문 모두를 돌려주세요.`;
 }
 
@@ -69,8 +75,9 @@ export function applyQuestionRewrite(questions: InterviewQuestion[], rewrite: Qu
   return questions.map((q) => {
     if (!targets.has(q.id)) return q;
     const next = byId.get(q.id);
-    const better = next && next.length <= Math.max(QUESTION_MAX_CHARS, q.text.length) && !questionIssues(next).includes('twoAsks');
-    return { ...q, text: better ? next : firstAsk(q.text) };
+    const left = next ? questionIssues(next) : [];
+    const better = next && next.length <= Math.max(QUESTION_MAX_CHARS, q.text.length) && !left.includes('twoAsks') && !left.includes('word');
+    return { ...q, text: better ? next : noDot(firstAsk(q.text)) };
   });
 }
 

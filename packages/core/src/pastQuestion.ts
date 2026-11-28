@@ -41,8 +41,11 @@ export function pastQuestionNote(q: Pick<PastQuestion, 'source' | 'year'>): stri
 
 const norm = (s: string) => s.replace(/[\s?？.,!~'"“”‘’]/g, '').toLowerCase();
 
-/** 질문 문장과 가장 잘 맞는 기출을 찾는다. 모의면접 질문이 기출을 다듬은 것일 때 출처를 이어 주려고 쓴다 */
-export function matchPastQuestion<T extends Pick<PastQuestion, 'question'>>(text: string, past: T[]): T | null {
+/**
+ * 질문 문장과 가장 잘 맞는 기출을 찾는다. 모의면접 질문이 기출을 다듬은 것일 때 출처를 이어 주려고 쓴다.
+ * min은 글자 두 개씩 겹치는 비율의 하한. AI가 기출에서 왔다고 밝힌 질문은 말투를 많이 바꾸므로 더 낮춰 부른다
+ */
+export function matchPastQuestion<T extends Pick<PastQuestion, 'question'>>(text: string, past: T[], min = 0.6): T | null {
   const t = norm(text);
   if (t.length < 4) return null;
   const exact = past.find((p) => {
@@ -63,5 +66,5 @@ export function matchPastQuestion<T extends Pick<PastQuestion, 'question'>>(text
     const score = (2 * hit) / (pg.size + tg.size);
     if (score > bestScore) [best, bestScore] = [p, score];
   }
-  return bestScore >= 0.6 ? best : null;
+  return bestScore >= min ? best : null;
 }

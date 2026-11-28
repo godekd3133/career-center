@@ -62,8 +62,33 @@ export function cleanCuts(cut: AnswerFeedback['cut'], transcript: string, over: 
   return out;
 }
 
+/** 가운뎃점으로 묶은 말을 쉼표로 푼다 ("팔로워·쿠폰 수" → "팔로워, 쿠폰 수"). 화면 문구에 가운뎃점을 쓰지 않는다 (ui-copy-style) */
+export const noDot = <T>(s: T): T => (typeof s === 'string' ? (s.replace(/\s*·\s*/g, ', ') as T) : s);
+
+/**
+ * 평가에서 화면에 보이는 설명 글의 가운뎃점을 푼다. 답에서 그대로 옮긴 인용(original, answerSays, cut)은 건드리지 않는다.
+ * 예전 응답과 테스트에는 빠진 칸이 있어 있는 칸만 고친다
+ */
+function feedbackNoDot(f: AnswerFeedback): AnswerFeedback {
+  const each = <T>(xs: T[] | undefined, fn: (x: T) => T) => (Array.isArray(xs) ? xs.map(fn) : xs);
+  const note = f.interviewerNote;
+  return {
+    ...f,
+    summary: noDot(f.summary),
+    structure: f.structure && { ...f.structure, comment: noDot(f.structure.comment) },
+    traitFit: each(f.traitFit, (t) => ({ ...t, comment: noDot(t.comment) }))!,
+    awkwardExpressions: each(f.awkwardExpressions, (a) => ({ ...a, reason: noDot(a.reason) }))!,
+    consistencyIssues: each(f.consistencyIssues, (c) => ({ ...c, risk: noDot(c.risk) }))!,
+    spokenStyle: f.spokenStyle && { ...f.spokenStyle, comment: noDot(f.spokenStyle.comment) },
+    strengths: each(f.strengths, noDot)!,
+    improvements: each(f.improvements, noDot)!,
+    interviewerNote: note && { impression: noDot(note.impression), liked: noDot(note.liked), concern: noDot(note.concern) },
+    followUpQuestion: noDot(f.followUpQuestion),
+  };
+}
+
 export function cleanFeedback(fb: AnswerFeedback, transcript: string, opts: { over?: boolean } = {}): AnswerFeedback {
-  const f = unescapeDeep(fb);
+  const f = feedbackNoDot(unescapeDeep(fb));
   const cut = cleanCuts(f.cut, transcript, !!opts.over);
   f.improvements = dropVague(f.improvements ?? []);
   const flagged = f.consistencyIssues.map((c) => c.answerSays);
@@ -199,7 +224,7 @@ export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = 
     .filter((q) => !TEMPLATE_SITE.test(q.source) && !TEMPLATE_SITE.test(urlOf.get(q.source.trim()) ?? '') && !OFF_LIMITS.test(q.question))
     .filter((q) => isUserPastQuestion(q) || (opts.web !== false && hasRealSource(q)))
     .map((q) => ({ question: q.question, source: q.source.trim(), year: isUserPastQuestion(q) ? null : cleanYear(q.year) }));
-  return { ...i, companySummary: cleanCompanySummary(i.companySummary), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions, resultTiming: cleanResultTiming(i.resultTiming, opts), businessFacts: cleanBusinessFacts(i.businessFacts, { web: opts.web }), products: cleanProducts(i.products, { web: opts.web }) };
+  return { ...i, companySummary: noDot(cleanCompanySummary(i.companySummary)), caveats: noDot(i.caveats ?? ''), recentNews: cleanRecentNews(i.recentNews, { web: opts.web }), pastQuestions, resultTiming: cleanResultTiming(i.resultTiming, opts), businessFacts: cleanBusinessFacts(i.businessFacts, { web: opts.web }), products: cleanProducts(i.products, { web: opts.web }) };
 }
 
 /** 지난 서류 발표 시기 후기. 웹 검색으로 찾았고 출처 이름이 있을 때만 남긴다 (출처 없는 말은 지어낸 것일 수 있다) */
@@ -215,6 +240,9 @@ export function cleanResultTiming(t: CompanyInsight['resultTiming'], opts: { web
 // 기출이나 후기에서 나왔다고만 하고 어디서 나왔는지는 말하지 않는 표시
 const PAST_CLAIM = /기출|후기|실제로\s*(나온|받은)|면접에서\s*나온/;
 
+/** AI가 기출에서 왔다고 밝힌 질문을 기출과 이을 때 겹침 하한 (보통은 0.6) */
+const PAST_MATCH_LOOSE = 0.3;
+
 const nameKey = (s: string) => s.replace(/[\s()'"·.,]/g, '').toLowerCase();
 
 /**
@@ -229,12 +257,14 @@ export function cleanQuestions(questions: InterviewQuestion[], insight: CompanyI
   const isVerified = (name: string) => nameKey(name).length >= 2 && verified.some((v) => v.includes(nameKey(name)) || nameKey(name).includes(v));
   const hasPast = insight.pastQuestions.length > 0;
   return questions.map((q) => {
-    const fromPast = q.fromPastQuestion && hasPast;
-    const category = q.category === 'past' && !hasPast ? 'experience' : q.category;
+    // AI가 기출에서 왔다고 한 질문은 말투를 많이 바꿔도("최근 인상 깊었던 ~" → "최근에 인상 깊게 보신 ~") 그 기출로 잇는다.
+    // 어느 기출인지 찾지 못하면 기출에서 왔다고 하지 않는다
+    const past = q.fromPastQuestion && hasPast ? matchPastQuestion(q.text, insight.pastQuestions, PAST_MATCH_LOOSE) : null;
+    const fromPast = !!past;
+    const category = q.category === 'past' && !past ? 'experience' : q.category;
     const traitBacked = q.traitsProbed.some(isVerified) || (!!q.basis && verified.some((v) => nameKey(q.basis!).includes(v)));
     const generic = category === 'intro' || category === 'motivation';
     // 기출에서 온 질문은 그 기출의 출처를 한 줄로 붙이고, 출처를 모르면 기출이라는 표시를 하지 않는다
-    const past = fromPast ? matchPastQuestion(q.text, insight.pastQuestions) : null;
     const pastNote = past ? pastQuestionNote(past) : null;
     const claimed = !!q.basis && PAST_CLAIM.test(q.basis);
     const basis = pastNote ?? (q.basis && !claimed && traitBacked && !generic ? q.basis : null);
