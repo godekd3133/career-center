@@ -1,6 +1,6 @@
-import { z } from 'zod';
 import type { Goal } from './journey.ts';
 import type { Profile } from './types.ts';
+import { type JobInterest } from './jobs.schema.ts';
 
 /**
  * 채용공고: 추천, 목록, 새 공고 알림.
@@ -101,15 +101,6 @@ export interface ScoredJob extends JobPosting {
   /** 추천 중에서도 특히 잘 맞아서 눈에 띄게 보여 줄 공고 */
   strong?: boolean;
 }
-
-/** 추천에 쓰는 내 정보. 서버에는 이것만 보낸다 */
-export const JobInterest = z.object({
-  roles: z.array(z.string().max(40)).max(6),
-  skills: z.array(z.string().max(30)).max(16),
-  careerStage: z.enum(['student', 'new-grad', 'junior', 'mid', 'senior', '']),
-  location: z.string().max(20).default(''),
-});
-export type JobInterest = z.infer<typeof JobInterest>;
 
 /** 화면에 보일 회사 이름: (주), ㈜, 주식회사 같은 법인 표기를 뺀다 */
 export function companyName(company: string): string {

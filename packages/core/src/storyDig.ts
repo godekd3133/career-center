@@ -1,6 +1,6 @@
-import { z } from 'zod';
 import type { CompanyInsight, InterviewQuestion } from './schemas.ts';
 import type { Experience } from './types.ts';
+import { type StoryGoal, type StoryDraft } from './storyDig.schema.ts';
 
 /**
  * 경험을 질문으로 끌어내 1분짜리 말로: "시키는 일이라 자랑거리가 아니"라고 생각해 말하지 않던 일을
@@ -8,10 +8,6 @@ import type { Experience } from './types.ts';
  * 그 답을 소리 내어 몇 번 해 보는 모의면접으로 이어 가고, 고칠 점은 하나만 따라 할 예시와 함께 알려 준다.
  * - 다음에 무엇을 물을지, 1분 답을 어떻게 엮을지는 AI가 정한다. 여기서는 순서, 남은 개수, 모의면접 질문으로 바꾸기, 경험 카드 만들기만 한다
  */
-
-/** 무엇을 만들지: 1분 자기소개, 어려움을 이겨 낸 경험 */
-export const StoryGoal = z.enum(['intro', 'hardship']);
-export type StoryGoal = z.infer<typeof StoryGoal>;
 
 export const STORY_GOALS: Record<StoryGoal, { label: string; question: string; note: string }> = {
   intro: { label: '1분 자기소개', question: '1분 동안 자기소개 해 주세요.', note: '어디서 무슨 일을 했고, 그 일로 뭘 할 줄 알게 됐는지' },
@@ -34,24 +30,6 @@ export interface StoryTurn {
   question: string;
   answer: string;
 }
-
-/** 다음 질문 하나 (AI 응답) */
-export const StoryNext = z.object({
-  question: z.string().nullable().describe('이어서 물을 짧은 질문 한 문장, 25자 안팎. 1분 답을 만들 만큼 들었으면 null'),
-});
-export type StoryNext = z.infer<typeof StoryNext>;
-
-/** 1분 답과 경험 카드 (AI 응답) */
-export const StoryDraft = z.object({
-  answer: z.string().describe('지원자가 말한 사실만으로 만든 1분 면접 답. 말하듯 쓴 4~6문장, 300자 안팎'),
-  why: z.string().describe('이 일이 왜 면접에서 말해도 되는 일인지 한 줄. "그거 면접에서 말해도 되는 일이에요"처럼 시작'),
-  title: z.string().catch('').describe('경험 카드 제목, 20자 안팎 (예: "체결기 센서 커넥터 먼저 고치기")'),
-  org: z.string().catch('').describe('어디서 한 일인지 지원자가 말한 그대로 (예: "자동차 부품 협력업체"). 안 말했으면 빈 문자열'),
-  situation: z.string().catch('').describe('어떤 상황이었는지 한두 문장'),
-  action: z.string().catch('').describe('내가 한 일 한두 문장'),
-  result: z.string().catch('').describe('그 뒤로 달라진 것 한 문장. 안 말했으면 "(채울 것)"'),
-});
-export type StoryDraft = z.infer<typeof StoryDraft>;
 
 /** 더 물을지. 4번 묻고 답했으면 멈춘다 */
 export function storyDone(turns: StoryTurn[]): boolean {
