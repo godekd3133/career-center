@@ -361,7 +361,7 @@ function SyncSection() {
   return (
     <section ref={sectionRef} id="sync" className="card stack">
       <h2>기기 간 동기화</h2>
-      <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 켜면 기록을 이 기기에서 동기화 코드로 잠근 뒤 저희 서버(한국에 있는 Microsoft Azure)에 올려요. 코드는 서버로 보내지 않아서 저희도 열어 볼 수 없어요. 180일 동안 쓰지 않으면 지워져요.</p>
+      <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 켜면 기록을 이 기기에서 동기화 코드로 잠근 뒤 저희 서버(일본 오사카에 있는 Oracle Cloud)에 올려요. 코드는 서버로 보내지 않아서 저희도 열어 볼 수 없어요. 180일 동안 쓰지 않으면 지워져요.</p>
       {state ? (
         <>
           <div className="sync-code">
