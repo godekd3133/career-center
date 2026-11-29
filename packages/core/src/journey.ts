@@ -6,7 +6,8 @@ import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts'
 import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './speech.ts';
 import { daysUntil, localDay } from './date.ts';
 import { dailyCopy, deadlineCopy, eventCopy, interviewCopy, type NotifyCopy } from './notifyCopy.ts';
-import { formRewriteText, type FormRewriteDoc } from './form.ts';
+import { goalLetterText, type FormRewriteDoc } from './form.ts';
+import { letterQuote, nextLetterQuestion } from './letterQuestions.ts';
 import type { Retro } from './retro.ts';
 import type { DocReviewState } from './docReview.ts';
 import type { TailoredLetter } from './tailor.ts';
@@ -99,6 +100,8 @@ export interface Goal {
   englishAnswers?: Partial<Record<import('./english.ts').EnglishIntroKind, { text: string; keywords: string[]; updatedAt: string }>>;
   /** 회사가 준 양식 문항에 맞춰 다시 쓴 답 */
   formRewrite?: FormRewriteDoc;
+  /** 다른 곳에서 써서 이 회사에 낸 자소서를 붙여 넣은 글. 예상 질문과 면접 평가가 이 글을 먼저 읽는다 */
+  submittedLetter?: { text: string; at: string };
   /** 내가 쓴 자소서를 이 공고에 맞춰 고친 글 */
   tailored?: TailoredLetter[];
   /** 이 회사에 맞추기: 회사 세 줄, 고른 내 이야기, 직접 쓴 첫 문단 (companyFit.ts) */
@@ -132,9 +135,9 @@ export interface Goal {
   queuedQuestions?: import('./practicedMatch.ts').QueuedQuestion[];
 }
 
-/** 이 목표에 쓴 자소서를 한 덩어리 글로. 자소서 예상 질문이 이력서보다 먼저 읽는다 */
-export function coverLetterText(goal: Pick<Goal, 'formRewrite'>): string {
-  return formRewriteText(goal.formRewrite?.items ?? []);
+/** 이 목표의 자소서를 한 덩어리 글로 (낸 글을 붙여 넣었으면 그 글). 자소서 예상 질문이 이력서보다 먼저 읽는다 */
+export function coverLetterText(goal: Pick<Goal, 'formRewrite' | 'submittedLetter'>): string {
+  return goalLetterText(goal);
 }
 
 export type GoalEventKind = '인적성 검사' | 'AI 역량검사' | '과제 제출' | '1차 면접' | '2차 면접' | '최종 면접' | '기타';
@@ -969,6 +972,14 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
     } else {
       const active = quests.filter((q) => q.goalId === g.id && q.status === 'accepted');
       for (const q of active.slice(0, 2)) list.push({ kind: 'quest', title: q.title, detail: `${g.company} ${q.tier === 'required' ? '필수 과제' : '준비 과제'}`, href: `#/goal/${g.id}` });
+    }
+    // 내 자소서 문장에서 나온 질문 중 아직 말로 답하지 않은 것 하나. 문장을 그대로 짚어 권한다
+    const ask = nextLetterQuestion(g, sessions);
+    if (ask) {
+      const quote = letterQuote(ask.item.sentence);
+      list.push({ kind: 'interview', title: `${g.company} 자소서 질문 답하기`, detail: `"${quote}", 면접관이 먼저 물어봐요.`, href: `#/goal/${g.id}/ask/${ask.index}`, say: `"${quote}", ${g.company} 면접에서 꼭 물어봐요. 말로 답해 볼까요?` });
+    } else if (goalLetterText(g) && !g.docFollowUps?.length) {
+      list.push({ kind: 'interview', title: `${g.company} 자소서에서 나올 질문 찾기`, detail: '내가 쓴 숫자와 강한 표현부터 면접관이 물어요.', href: `#/goal/${g.id}/form` });
     }
     if (g.research && !goalSessions(sessions, g.id).some((s) => s.answers.length)) {
       list.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 실력을 재 두면 성장이 보여요.', href: `#/goal/${g.id}` });

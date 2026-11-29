@@ -85,9 +85,20 @@ export function formRewriteText(items: Pick<FormRewriteItem, 'question' | 'text'
     .join('\n\n\n');
 }
 
-/** 면접 질문을 고를 때 넘길 내 자료: 표준 이력서 요약에 이 회사에 쓴 자소서를 붙인다. 자소서가 없으면 그대로 */
-export function withCoverLetter(digest: string, goal: { company: string; formRewrite?: { items: Pick<FormRewriteItem, 'question' | 'text'>[] } }): string {
-  const letter = formRewriteText(goal.formRewrite?.items ?? []);
+/** 목표에 붙은 자소서: 이 회사에 실제로 낸 글을 붙여 넣었으면 그것, 아니면 양식에 맞춰 쓴 답 */
+export interface GoalLetterSource {
+  formRewrite?: { items: Pick<FormRewriteItem, 'question' | 'text'>[] };
+  submittedLetter?: { text: string };
+}
+
+/** 이 목표의 자소서를 한 덩어리 글로. 낸 글이 있으면 그 글이 면접관이 읽을 글이라 먼저 쓴다 */
+export function goalLetterText(goal: GoalLetterSource): string {
+  return goal.submittedLetter?.text.trim() || formRewriteText(goal.formRewrite?.items ?? []);
+}
+
+/** 면접 질문을 고르거나 답을 평가할 때 넘길 내 자료: 표준 이력서 요약에 이 회사에 쓴 자소서를 붙인다. 자소서가 없으면 그대로 */
+export function withCoverLetter(digest: string, goal: GoalLetterSource & { company: string }): string {
+  const letter = goalLetterText(goal);
   if (!letter) return digest;
   return [digest, `${goal.company}에 낼 자기소개서:\n${letter.slice(0, 8000)}`].filter(Boolean).join('\n');
 }

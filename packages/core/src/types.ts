@@ -154,6 +154,8 @@ export interface InterviewSession {
   kind?: 'goal' | 'drill';
   /** 연습 종류: 오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문, 내 이력에서 나올 곤란한 질문, 내 코드로 기술면접, 내 화면으로 포트폴리오 면접, 외국인 지원자 질문 연습, 경험으로 만든 1분 답, 공백기 30초 답, 구조를 글로 적고 묻기 */
   drill?: 'daily' | 'unknown' | 'weakness' | 'tough' | 'code' | 'screens' | 'foreign' | 'story' | 'gap' | 'structure';
+  /** 내 자소서 문장에서 나온 질문 하나만 답하는 짧은 연습. 꼬리질문과 전체 정리 없이 답 평가가 끝나면 바로 결과로 간다 */
+  single?: boolean;
   /** 이 면접을 글로 답하기로 시작할지. 서류 합격 직후 첫 연습처럼 말할 준비가 안 된 때 (없으면 지난번 고른 방법) */
   startTyped?: boolean;
   /** 이 면접을 시작할 때 지난번에 정해 둔 한 가지 */
