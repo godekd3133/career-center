@@ -9,6 +9,7 @@ import { confetti } from '../lib/celebrate.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { clearPendingRoute, pendingRoute } from '../lib/startFlow.ts';
 import { FreeTrialNote } from '../components/Energy.tsx';
+import { DemoStartSkip } from '../lib/demoSlots.ts';
 import '../start.css';
 
 // 1분 말하기 다시 보기는 열 때만 받는다 (녹음과 음높이 분석이 첫 화면 묶음에 들어가지 않게)
@@ -137,6 +138,7 @@ export function StartPage() {
             <button className="btn btn--primary btn--lg btn--block" onClick={() => setI(-1)}>
               시작하기
             </button>
+            {DemoStartSkip && <DemoStartSkip />}
           </div>
         </div>
       )}

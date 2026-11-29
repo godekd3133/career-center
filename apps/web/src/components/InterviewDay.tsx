@@ -12,6 +12,7 @@ import { useBusy } from '../lib/useBusy.ts';
 import { RetroCta } from '../pages/retro/RetroCta.tsx';
 import { FormatPick, FormatStrategyCard } from './StageCheck.tsx';
 import { DebriefTalk, ToldView } from './DebriefTalk.tsx';
+import { DemoDebriefFill } from '../lib/demoSlots.ts';
 import { morningDoneToday } from '../lib/morningDone.ts';
 import { peerConsent, shareDebrief } from '../lib/peer.ts';
 import { PeerConsentAsk } from './PeerShare.tsx';
@@ -377,6 +378,14 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
         <button className="link-btn small talk-switch" onClick={() => setTalk(draft)}>
           적기 어려우면 말로 털어놓기
         </button>
+        {DemoDebriefFill && (
+          <DemoDebriefFill
+            onFill={(text) => {
+              setLines(text);
+              setDraft({ ...draft, questions: text.split('\n').map((t) => ({ text: t, felt: 'good' as const })) });
+            }}
+          />
+        )}
         <label className="small">
           받은 질문을 한 줄에 하나씩 적어 주세요
           <textarea

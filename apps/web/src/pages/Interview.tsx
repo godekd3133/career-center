@@ -986,7 +986,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
           {phase === 'ready' && textMode && (
             <>
-              <TypedAnswer key={question.id} hint={false} onSubmit={submitTyped} />
+              <TypedAnswer key={question.id} hint={false} onSubmit={submitTyped} demoQuestion={question.text} />
               {notice && <p className="muted small typed-note">{notice}</p>}
               <DemoNote what={isDrill(session) ? '답변 내용 평가와 꼬리질문을 받아요' : '이 회사 질문과 꼬리질문을 받아요'} />
             </>

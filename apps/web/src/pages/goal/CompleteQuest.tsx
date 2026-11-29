@@ -6,6 +6,7 @@ import { uid, useSettings } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
+import { DemoQuestFill } from '../../lib/demoSlots.ts';
 
 const PROOF_HINT: Record<string, string> = {
   cert: '자격증 이름과 합격일을 적어 주세요.',
@@ -129,6 +130,7 @@ export function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDon
   return (
     <div className="card-draft">
       <p className="small">{PROOF_HINT[q.category]}</p>
+      {DemoQuestFill && <DemoQuestFill onFill={(text) => setF({ ...f, text, learned: text })} />}
       {q.category === 'cert' && (
         <>
           <Field label="자격증 이름">
