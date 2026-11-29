@@ -16,6 +16,7 @@ import { DailyNudge } from './report/DailyNudge.tsx';
 import { TopRetry } from './report/TopRetry.tsx';
 import { ScreenGapsCard } from './ScreenAsk.tsx';
 import { XpGauge } from '../components/XpGauge.tsx';
+import { DemoSpeechExample } from '../lib/demoSlots.ts';
 import '../rehearsal.css';
 
 const VERDICT = {
@@ -149,6 +150,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
           </>
         }
       >
+      {DemoSpeechExample && typedCount > 0 && <DemoSpeechExample />}
       {typedCount > 0 && (
         <p className="muted small">
           {first.length ? `글로 답한 ${typedCount}문항은 말버릇과 시간을 재지 않았어요.` : '글로 답해서 말버릇과 시간은 재지 않았어요. 다음엔 소리 내어 답해 보세요.'}
@@ -366,7 +368,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       )}
       </ReportSheet>
 
-      <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !!target.first.typed, open: () => setRetryOpen(true) } : null} />
+      <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !import.meta.env.VITE_CC_DEMO && !!target.first.typed, open: () => setRetryOpen(true) } : null} />
       {isDailySession(session) && <DailyNudge />}
     </div>
   );

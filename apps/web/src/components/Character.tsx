@@ -19,15 +19,15 @@ export const DEFAULT_AVATAR: Avatar = { look: 'a' };
 export const STAGE_NAMES = ['준비 시작', '경험 탐험가', '면접 도전자', '준비된 지원자', '합격 준비 완료'];
 
 export function itemSrc(id: string) {
-  return `/assets/item/${id}.webp`;
+  return `${import.meta.env.BASE_URL}assets/item/${id}.webp`;
 }
 
 export function bgSrc(id: string) {
-  return `/assets/bg/${id}.webp`;
+  return `${import.meta.env.BASE_URL}assets/bg/${id}.webp`;
 }
 
 export function avatarSrc(look: string, stage: number) {
-  return `/assets/avatar/${look}-${Math.max(0, Math.min(4, stage))}.webp`;
+  return `${import.meta.env.BASE_URL}assets/avatar/${look}-${Math.max(0, Math.min(4, stage))}.webp`;
 }
 
 /** 가만히 있을 때 가끔 하는 동작 */
@@ -189,7 +189,7 @@ export function Coach({ pose = 'wave', size = 72 }: { pose?: 'wave' | 'think' | 
   return (
     <img
       className="coach"
-      src={`/assets/coach/${pose}.webp`}
+      src={`${import.meta.env.BASE_URL}assets/coach/${pose}.webp`}
       alt=""
       width={size}
       height={size}

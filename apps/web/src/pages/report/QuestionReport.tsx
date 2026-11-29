@@ -388,7 +388,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
   const [profile] = useProfile();
   const [settings] = useSettings();
   const [live, setLive] = useState<RecorderUpdate | null>(null);
-  const [state, setState] = useState<'idle' | 'rec' | 'typing' | 'eval'>('idle');
+  const [state, setState] = useState<'idle' | 'rec' | 'typing' | 'eval'>(import.meta.env.VITE_CC_DEMO ? 'typing' : 'idle');
   const [err, setErr] = useState('');
   const rec = useRef<AnswerRecorder | null>(null);
   // 패널을 닫거나 화면을 떠나면 마이크와 음성 인식을 끈다
@@ -458,7 +458,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
         </>
       )}
       {state === 'typing' && (
-        <TypedAnswer compact onSubmit={(text, ms) => void finishRecord({ ...typedRecord(base.question, text, ms), questionId: base.questionId })} onVoice={start} />
+        <TypedAnswer compact demoQuestion={base.question.text} demoRetry onSubmit={(text, ms) => void finishRecord({ ...typedRecord(base.question, text, ms), questionId: base.questionId })} onVoice={start} />
       )}
       {state === 'eval' && <p className="muted small">답변을 살펴보고 있어요</p>}
       {err && <div className="alert">{err}</div>}

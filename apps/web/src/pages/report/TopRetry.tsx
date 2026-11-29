@@ -19,7 +19,7 @@ export function TopRetry({ target, session, open, onOpen, onDone }: { target: Re
   }, [open]);
   const { first, n, latest } = target;
   // 글로 답했던 질문이면 이번엔 소리 내어 답하자고 권한다 (첫 면접을 글로 시작하는 기본값은 그대로)
-  const voiceNext = first.typed && (!latest || latest.typed);
+  const voiceNext = !import.meta.env.VITE_CC_DEMO && first.typed && (!latest || latest.typed);
   // 이 화면에서 방금 다시 답했을 때만 꽃가루를 뿌린다 (예전에 다시 답한 결과를 다시 열 때는 조용히)
   const latestAtOpen = useRef(latest);
   return (

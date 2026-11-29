@@ -1,0 +1,30 @@
+:root { --demo-band: 28px; }
+#demo-band { position: fixed; top: 0; left: 0; right: 0; height: var(--demo-band); z-index: 100; display: flex; align-items: center; justify-content: center; gap: 10px; padding: 0 10px; box-sizing: border-box; background: #2b2840; color: #f1effa; font-size: 12px; line-height: 1; white-space: nowrap; overflow: hidden; }
+#demo-band span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#demo-band button { flex: none; border: 0; background: transparent; color: #cfc5ff; font: inherit; text-decoration: underline; padding: 6px 2px; cursor: pointer; }
+body { padding-top: var(--demo-band); }
+html body .topbar { top: var(--demo-band); }
+html body .side { top: var(--demo-band); }
+html body .toaster { top: calc(var(--demo-band) + 10px); }
+html body .room { min-height: calc(100vh - var(--demo-band)); }
+html body .start { min-height: calc(100dvh - var(--demo-band)); }
+
+/* 소리와 운전 모드는 체험판에서 쓰지 않는다 */
+html body .room-bottom .toggle, html body .drive-start { display: none; }
+
+/* AI가 쓴 자리마다 예시임을 표시한다 */
+.demo-tag,
+.insight::before, ul.gaps::before, .feedback::before, .quests::before, .q-meta::after, .report-sheet .rs-kicker::after, .retro-page .chat::before {
+  content: 'AI 응답 예시';
+  display: inline-block; align-self: flex-start; margin: 0 0 8px; padding: 2px 8px; border-radius: 999px; background: #fff3cd; color: #6b5200; font-size: 11px; font-weight: 700; line-height: 1.5; white-space: nowrap;
+}
+.demo-tag { content: none; }
+.q-meta::after, .report-sheet .rs-kicker::after { margin: 0 0 0 6px; }
+ul.gaps::before { list-style: none; }
+
+.demo-skip { margin-top: 2px; }
+.demo-fill { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.demo-fill-one { margin-bottom: 8px; }
+.demo-speech { margin: 12px 0; }
+.demo-speech h3 { margin: 4px 0; }
+@media (max-width: 480px) { #demo-band span { font-size: 11px; } }

@@ -205,4 +205,4 @@ export function change(from: number | null, to: number | null): string | null {
 /** 로고에 쓰는 회사 이름: (주), 주식회사 같은 말을 뺀다 */
 export const logoName = (company: string) => company.replace(/\(주\)|㈜|주식회사|\(유\)|유한회사|\(재\)|\(사\)/g, '').trim();
 /** 회사 로고 주소. 줄의 동그라미와 미리 받기가 같은 주소를 써야 브라우저가 한 번만 받는다 */
-export const logoUrl = (name: string, url?: string, again = false) => apiUrl(`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}${again ? '&again=1' : ''}`);
+export const logoUrl = (name: string, url?: string, again = false) => import.meta.env.VITE_CC_DEMO ? `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" fill="#2b2840"/><circle cx="24" cy="24" r="12" fill="#ffd86b"/><circle cx="29" cy="20" r="10" fill="#2b2840"/></svg>')}` : apiUrl(`/api/logo?company=${encodeURIComponent(name)}${url ? `&url=${encodeURIComponent(url)}` : ''}${again ? '&again=1' : ''}`);

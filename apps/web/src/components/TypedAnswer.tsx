@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Send } from 'lucide-react';
 import { analyzeSpeech, type AnswerRecord, type InterviewQuestion } from '@cc/core';
+import { DemoAnswerFill } from '../lib/demoSlots.ts';
 
 /** 글로 쓴 답을 답변 기록으로 바꾼다. 쓰는 데 걸린 시간은 말하기 시간이 아니라서 시간 판정은 하지 않는다 */
 export function typedRecord(question: InterviewQuestion, text: string, writingMs: number): AnswerRecord {
@@ -24,6 +25,8 @@ export function TypedAnswer({
   compact = false,
   hint = true,
   placeholder = '면접관에게 말하듯 써 주세요. 상황, 내가 한 일, 결과 순서면 좋아요.',
+  demoQuestion,
+  demoRetry,
 }: {
   onSubmit: (text: string, writingMs: number) => void;
   onVoice?: () => void;
@@ -32,6 +35,9 @@ export function TypedAnswer({
   /** 아래 안내 한 줄. 위에 답하는 방법 고르기(AnswerModePick)가 같은 안내를 하면 끈다 */
   hint?: boolean;
   placeholder?: string;
+  /** 체험판의 예시 답 넣기에만 쓴다 */
+  demoQuestion?: string;
+  demoRetry?: boolean;
 }) {
   const [text, setText] = useState('');
   const started = useRef(Date.now());
@@ -43,6 +49,7 @@ export function TypedAnswer({
   const ok = text.trim().length >= 10;
   return (
     <div className={`typed-answer ${compact ? 'compact' : ''}`}>
+      {DemoAnswerFill && <DemoAnswerFill question={demoQuestion} retry={demoRetry} onFill={setText} />}
       <textarea
         ref={ref}
         rows={compact ? 4 : 6}
