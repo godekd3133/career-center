@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
+import './textReveal.css';
 import { applyTheme, watchSystemTheme } from './lib/theme.ts';
 import { autoSync } from './lib/sync.ts';
 import { openRecords, readGoals, readInbox, readProfile, tidyGoals } from './lib/store.ts';

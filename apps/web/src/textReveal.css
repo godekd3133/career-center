@@ -1,0 +1,53 @@
+/*
+ * 글씨가 스르륵 나타나기: 화면에 들어올 때 제목, 제목 아래 설명, 소제목, 햄스터 말풍선 글이
+ * 흐릿하게 떠 있다가 왼쪽부터 번지듯 또렷해진다. 화면을 열 때(마운트)마다 한 번만 돈다.
+ * 마스크는 키프레임 안에만 둬서 끝나면 아무것도 남지 않는다. styles.css의 `.page > * { animation: none !important }`보다
+ * 뒤에, 더 구체적인 선택자로 둔다.
+ */
+@keyframes textSweep {
+  from {
+    opacity: 0;
+    filter: blur(6px);
+    transform: translateY(6px);
+    -webkit-mask-image: linear-gradient(90deg, #000 0 45%, transparent 55% 100%);
+    mask-image: linear-gradient(90deg, #000 0 45%, transparent 55% 100%);
+    -webkit-mask-size: 250% 100%;
+    mask-size: 250% 100%;
+    -webkit-mask-position: 100% 0;
+    mask-position: 100% 0;
+  }
+  35% { opacity: 1; }
+  to {
+    opacity: 1;
+    filter: none;
+    transform: none;
+    -webkit-mask-image: linear-gradient(90deg, #000 0 45%, transparent 55% 100%);
+    mask-image: linear-gradient(90deg, #000 0 45%, transparent 55% 100%);
+    -webkit-mask-size: 250% 100%;
+    mask-size: 250% 100%;
+    -webkit-mask-position: 0 0;
+    mask-position: 0 0;
+  }
+}
+
+.route .page > h1,
+.route .page > :is(.page-head, header) h1,
+.route .sheet h2,
+.route .page h1 + p,
+.route .page h2,
+.bubble-say p {
+  animation: textSweep 0.9s cubic-bezier(0.22, 1, 0.36, 1) backwards !important;
+}
+/* 제목 다음에 설명, 그다음 소제목 순서로 조금씩 늦게 */
+.route .page h1 + p { animation-delay: 0.12s !important; }
+.route .page h2 { animation-duration: 0.8s !important; animation-delay: 0.18s !important; }
+.bubble-say p { animation-delay: 0.45s !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .route .page > h1,
+  .route .page > :is(.page-head, header) h1,
+  .route .sheet h2,
+  .route .page h1 + p,
+  .route .page h2,
+  .bubble-say p { animation: none !important; }
+}

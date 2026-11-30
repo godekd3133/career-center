@@ -34,7 +34,7 @@
 .fr-sent { margin: 0; white-space: pre-wrap; line-height: 1.7; }
 /* 쓰는 방식: 경험으로 한 편 쓰기 (기본) / 받은 양식에 맞춰 쓰기 */
 .fr-mode { margin-bottom: 0; }
-.fr-mode button { display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; font-weight: 700; transition: background 0.2s, color 0.2s, transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1); }
+.fr-mode button { white-space: nowrap; display: inline-flex; flex: 1 1 0; align-items: center; justify-content: center; gap: 6px; padding: 10px 8px; font-weight: 700; transition: background 0.2s, color 0.2s, transform 0.12s cubic-bezier(0.3, 1.8, 0.5, 1); }
 .fr-mode button:active { transform: scale(0.96); }
 .fr-mode-body { display: flex; flex-direction: column; gap: 14px; animation: fadeUp 0.35s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 /* 녹일 경험 카드 고르기 */
@@ -49,3 +49,7 @@
 .fr-card-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .fr-card-text strong { font-size: 0.95rem; line-height: 1.35; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: reduce) { .fr-card, .fr-mode-body, .fr-card.on .fr-card-check { animation: none; } }
+/* 단계 상자 배경과 입력란 배경이 같아 묻히지 않게, 상자 안 입력란은 한 단계 밝게 띄운다 */
+.fr-step input, .fr-step textarea { background: var(--surface); border-color: var(--line); box-shadow: 0 1px 2px rgba(20, 16, 40, 0.04); transition: border-color 0.15s, box-shadow 0.15s, background 0.15s; }
+.fr-step input:hover, .fr-step textarea:hover { border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); }
+.fr-step input:focus, .fr-step textarea:focus { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft); }

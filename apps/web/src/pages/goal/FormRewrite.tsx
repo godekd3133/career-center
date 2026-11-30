@@ -187,7 +187,7 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
           <div className="seg seg--wide fr-mode" role="group" aria-label="쓰는 방식">
             {(['free', 'form'] as const).map((m) => (
               <button key={m} className={mode === m ? 'on' : ''} aria-pressed={mode === m} disabled={!!busy} onClick={() => setMode(m)}>
-                {m === 'free' ? <Sparkles size={15} /> : <ClipboardList size={15} />} {m === 'free' ? '경험으로 한 편 쓰기' : '받은 양식에 맞춰 쓰기'}
+                {m === 'free' ? <Sparkles size={15} /> : <ClipboardList size={15} />} {m === 'free' ? '경험으로 쓰기' : '양식에 맞춰 쓰기'}
               </button>
             ))}
           </div>
