@@ -3,8 +3,13 @@ import type { ProviderId, ProviderStatus } from '@cc/core';
 
 export interface StructuredTask<S extends z.ZodType> {
   /** 데모 제공자가 어떤 고정 응답을 줄지 고르는 키 */
-  kind: 'research' | 'questions' | 'evaluate' | 'followUp' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate' | 'postingImage' | 'formSplit' | 'formRewrite' | 'tailor' | 'probeMap' | 'letterImport' | 'retroQuestions' | 'retroReport' | 'docReview' | 'companyReport' | 'ptTopic' | 'ptQna' | 'toughQuestions' | 'roleplaySetup' | 'roleplayTurn' | 'roleplayReview' | 'numberNext' | 'numberWrap' | 'codeQuestions' | 'debriefReview' | 'screenQuestions' | 'companyFit' | 'salaryTurn' | 'salaryReview' | 'storyNext' | 'storyDraft' | 'groupSetup' | 'groupReview' | 'gapAnswer' | 'structureQuestions';
+  kind: 'research' | 'questions' | 'evaluate' | 'followUp' | 'summary' | 'discovery' | 'roadmap' | 'questCard' | 'reverse' | 'reverseAnswer' | 'answerVersion' | 'docFollowUps' | 'debateSetup' | 'debateTurn' | 'debateEvaluate' | 'postingImage' | 'formSplit' | 'formRewrite' | 'tailor' | 'probeMap' | 'letterImport' | 'retroQuestions' | 'retroReport' | 'docReview' | 'companyReport' | 'ptTopic' | 'ptQna' | 'toughQuestions' | 'roleplaySetup' | 'roleplayTurn' | 'roleplayReview' | 'numberNext' | 'numberWrap' | 'codeQuestions' | 'debriefReview' | 'screenQuestions' | 'companyFit' | 'salaryTurn' | 'salaryReview' | 'storyNext' | 'storyDraft' | 'groupSetup' | 'groupReview' | 'gapAnswer' | 'structureQuestions';
   system: string;
+  /**
+   * 프롬프트 앞에 놓는, 여러 요청에 걸쳐 같은 덩어리 (한 면접의 회사 정보와 서류 요약).
+   * Claude API는 따로 캐시하고(cache_control), 나머지 제공자는 프롬프트 맨 앞에 붙여 앞부분 자동 캐시가 걸리게 한다
+   */
+  prefix?: string;
   prompt: string;
   schema: S;
   /** 웹 검색 허용 (회사 조사) */
@@ -26,6 +31,9 @@ export interface AIProvider {
   status(): Promise<ProviderStatus>;
   run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>>;
 }
+
+/** 앞머리(prefix)와 프롬프트를 한 글로. 앞머리를 따로 캐시하지 않는 제공자가 쓴다 */
+export const fullPrompt = (t: { prefix?: string; prompt: string }) => (t.prefix ? `${t.prefix}\n\n${t.prompt}` : t.prompt);
 
 export class ProviderError extends Error {
   constructor(

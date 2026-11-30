@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { z } from 'zod';
 import { jsonSchemaOf, type ProviderStatus } from '@cc/core';
-import { errorSummary, extractJson, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+import { errorSummary, extractJson, fullPrompt, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
 import { isPublic } from '../security.ts';
 
 /**
@@ -157,7 +157,7 @@ export class ClaudeSubscriptionProvider implements AIProvider {
     else if (process.env.CLAUDE_SUBSCRIPTION_MODEL) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_MODEL);
     const res = await withTempDir(async (cwd) => {
       const files = await writeImages(cwd, task.images);
-      let prompt = files.length ? `${task.prompt}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : task.prompt;
+      let prompt = files.length ? `${fullPrompt(task)}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : fullPrompt(task);
       if (task.fast) prompt += `\n\n설명 없이 아래 JSON 스키마에 맞는 JSON 객체 하나만 출력하세요.\n${schema}`;
       // 짧은 일은 생각하기를 끈다. 켜 두면 50자 대사에도 생각을 수천 토큰 써서 20초 넘게 걸린다
       return runCli(this.bin!, args, { stdin: prompt, cwd, env: task.fast ? { ...process.env, MAX_THINKING_TOKENS: '0' } : undefined, signal: task.signal });
@@ -230,7 +230,7 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
       if (task.fast) args.push('-c', 'model_reasoning_effort="low"');
       for (const f of await writeImages(cwd, task.images)) args.push('-i', f);
       args.push('-');
-      const res = await runCli(this.bin!, args, { stdin: `${task.system}\n\n${task.prompt}`, cwd, env: this.env(), signal: task.signal });
+      const res = await runCli(this.bin!, args, { stdin: `${task.system}\n\n${fullPrompt(task)}`, cwd, env: this.env(), signal: task.signal });
       const out = await readFile(outPath, 'utf8').catch(() => '');
       if (!out) {
         // stderr에는 프롬프트나 답이 섞일 수 있어 끝난 코드와 짧은 이유만 남긴다

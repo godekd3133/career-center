@@ -2,7 +2,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { betaZodOutputFormat } from '@anthropic-ai/sdk/helpers/beta/zod';
 import type { z } from 'zod';
 import type { ProviderStatus } from '@cc/core';
-import { abortedError, deadline, errorSummary, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
+import { abortedError, deadline, errorSummary, fullPrompt, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
 import { addUsage } from '../plan.ts';
 
 export const MODEL = process.env.CLAUDE_MODEL || 'claude-opus-5-5';
@@ -57,9 +57,12 @@ export class AnthropicApiProvider implements AIProvider {
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
     let prompt = task.prompt;
     if (task.web) {
-      const notes = await this.research(task.system, task.prompt, task.signal);
+      const notes = await this.research(task.system, fullPrompt(task), task.signal);
       prompt = `${task.prompt}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
+    // 앞머리(한 면접 안에서 같은 회사 정보와 서류 요약)는 따로 캐시해 질문마다 다시 내지 않는다
+    const head = task.prefix ? [{ type: 'text' as const, text: task.prefix, cache_control: { type: 'ephemeral' as const } }] : [];
+    const pics = (task.images ?? []).map((img) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp', data: img.data.toString('base64') } }));
     // parse()는 답을 검사하다 실패하면 usage를 돌려주지 않는다. 그래서 create로 받아 먼저 쓴 양을 센 뒤 직접 검사한다
     const { parse, ...format } = betaZodOutputFormat(task.schema);
     try {
@@ -72,12 +75,7 @@ export class AnthropicApiProvider implements AIProvider {
           messages: [
             {
               role: 'user',
-              content: task.images?.length
-                ? [
-                    ...task.images.map((img) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: img.mediaType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp', data: img.data.toString('base64') } })),
-                    { type: 'text' as const, text: prompt },
-                  ]
-                : prompt,
+              content: head.length || pics.length ? [...head, ...pics, { type: 'text' as const, text: prompt }] : prompt,
             },
           ],
           // 짧은 일(꼬리질문, 롤플레이 고객 대사)은 생각을 줄여 빨리 받는다

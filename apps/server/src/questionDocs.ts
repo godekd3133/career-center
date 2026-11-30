@@ -15,30 +15,41 @@ export interface QuestionSlots {
   gap: number;
   weak: number;
   closing: number;
+  /** 인성 질문 (가치관과 그걸 보여 준 장면) */
+  culture: number;
   free: number;
 }
 
-/** 이 면접에서 서류를 짚는 질문이 최소 몇 개여야 하는지. PT와 임원면접은 형식이 따로 있어 세지 않는다 */
+/**
+ * 이 면접에서 서류를 짚는 질문이 최소 몇 개여야 하는지. PT와 임원면접은 형식이 따로 있어 세지 않는다.
+ * 질문 3개부터 자기소개와 마무리가 고정 칸이라, 4개까지는 한 개면 된다
+ */
 export function docMinimum(n: number, hasDocs: boolean, format?: InterviewTarget['format']): number {
   if (!hasDocs || n <= 0 || format === 'pt' || format === 'exec') return 0;
-  if (n <= 2) return 1;
+  if (n <= 4) return 1;
   if (n <= 6) return 2;
   return Math.round(n * 0.35);
 }
 
-/** 질문 N개를 칸으로 나눈다. N이 작으면 자기소개와 마무리부터 빼고, 약점과 빈 요건은 따로 칸 없이 서류 질문에 싣는다 */
+/**
+ * 질문 N개를 칸으로 나눈다.
+ * - 3개부터 자기소개(첫 질문)와 마무리(마지막 질문)는 고정 칸. 2개 이하면 둘 다 빼고 내용 질문만
+ * - 4개부터 인성 질문 1칸
+ * - 넘치면 약점, 빈 요건, 기출 칸부터 서류 질문 안으로 접는다
+ */
 export function questionSlots(n: number, ctx: { hasDocs: boolean; pastCount: number; hasGaps: boolean; hasWeak: boolean; format?: InterviewTarget['format'] }): QuestionSlots {
   const docs = docMinimum(n, ctx.hasDocs, ctx.format);
-  const intro = n >= 4 ? 1 : 0;
-  const closing = n >= 5 ? 1 : 0;
-  const past = ctx.pastCount && n >= 3 ? Math.min(ctx.pastCount, n >= 8 ? 2 : 1) : 0;
+  const intro = n >= 3 ? 1 : 0;
+  const closing = n >= 3 ? 1 : 0;
+  const culture = n >= 4 ? 1 : 0;
+  let past = ctx.pastCount && n >= 3 ? Math.min(ctx.pastCount, n >= 8 ? 2 : 1) : 0;
   let gap = ctx.hasGaps ? (n >= 6 ? 1 : 0) + (n >= 9 ? 1 : 0) : 0;
   let weak = ctx.hasWeak && n >= 7 ? 1 : 0;
-  let used = docs + intro + closing + past + gap + weak;
-  // 넘치면 약점, 빈 요건 칸부터 서류 질문 안으로 접는다
+  let used = docs + intro + closing + culture + past + gap + weak;
   while (used > n && weak) (weak--, used--);
   while (used > n && gap) (gap--, used--);
-  return { intro, docs, past, gap, weak, closing, free: Math.max(0, n - used) };
+  while (used > n && past) (past--, used--);
+  return { intro, docs, past, gap, weak, closing, culture, free: Math.max(0, n - used) };
 }
 
 /** 칸 나누기를 프롬프트 규칙으로 쓴다 (일반 면접과 다대일 면접) */
@@ -57,6 +68,7 @@ export function slotRules(n: number, s: QuestionSlots, opts: { hasGaps: boolean;
   else if (opts.hasGaps) lines.push('  - 빈 요건은 따로 칸이 없어요. 서류를 짚는 질문 하나가 그 요건을 겨누게 하세요.');
   if (s.weak) lines.push('  - 지난 약점 확인 1개.');
   else if (opts.hasWeak) lines.push('  - 지난 약점은 따로 칸이 없어요. 서류를 짚는 질문으로 그 약점이 다시 나오는지 보세요(예: 결과를 말하지 않았으면 결과를 묻기).');
+  if (s.culture) lines.push('  - 인성 1개 (category=culture): 일할 때 중요하게 여기는 것이나 갈등, 실수를 대하는 태도를 묻고, 그걸 보여 준 실제 장면 하나를 말하게 하는 질문.');
   if (s.free) lines.push(`  - 나머지 ${s.free}개: 인재상이나 직무를 확인하는 질문. 되도록 지원자 경험과 이어 물으세요.`);
   if (s.closing) lines.push('  - 마무리 1개: 마지막 질문은 지원 동기나 마지막 한마디.');
   return lines.join('\n') + '\n';
@@ -88,7 +100,9 @@ export function inventedNumbers(text: string, source: string): string[] {
  */
 export function replaceableSlots(qs: DocQuestion[]): number[] {
   const last = qs.length - 1;
-  const keep = (q: DocQuestion, i: number) => q.docQuote || (i === 0 && q.category === 'intro') || (i === last && qs.length >= 5 && (q.category === 'motivation' || /마지막|마무리|지원\s*동기/.test(q.text)));
+  // 인성 칸(첫 culture 질문)도 지킨다 (질문 4개부터 1칸)
+  const culture = qs.length >= 4 ? qs.findIndex((q) => q.category === 'culture') : -1;
+  const keep = (q: DocQuestion, i: number) => q.docQuote || i === culture || (i === 0 && q.category === 'intro') || (i === last && qs.length >= 3 && (q.category === 'motivation' || /마지막|마무리|지원\s*동기/.test(q.text)));
   const pastIdx = qs.map((q, i) => (q.fromPastQuestion ? i : -1)).filter((i) => i >= 0);
   const plain = qs.map((q, i) => i).filter((i) => !keep(qs[i], i) && !qs[i].fromPastQuestion);
   const extraPast = pastIdx.slice(1).filter((i) => !keep(qs[i], i));

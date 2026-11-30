@@ -65,9 +65,10 @@ test('채점표가 있으면 내용 점수는 채점표 합으로 매긴다 (한
   const a = rubricScore({ ...full, reasoning: 2 })!;
   const b = rubricScore({ ...full, answered: 2 })!;
   assert.ok(95 - a <= 6 && 95 - b <= 11, `${a} ${b}`);
-  // 서류와 다른 말은 하나에 20점, 둘까지 (2026-11-07 점검의 숫자 지어낸 답: 채점표만으로는 78점이 나왔다)
+  // 서류와 다른 말(확인된 것)은 하나에 10점, 둘까지 20점. 채점표 상한 규칙을 프롬프트에서 뺐으니 두 번 깎지 않는다
   const trap = { answered: 3, myPart: 2, result: 3, reasoning: 0, order: 3 };
-  assert.equal(rubricScore(trap, 3), rubricScore(trap)! - 40);
+  assert.equal(rubricScore(trap, 3), rubricScore(trap)! - 20);
+  assert.equal(rubricScore(trap, 1), rubricScore(trap)! - 10);
   assert.equal(rubricScore({ answered: 0, myPart: 0, result: 0, reasoning: 0, order: 1 }, 2), 10);
   // 범위를 벗어난 값은 0~3으로 자른다
   assert.equal(rubricScore({ answered: 9, myPart: -1, result: 3, reasoning: 3, order: 3 }), rubricScore({ answered: 3, myPart: 0, result: 3, reasoning: 3, order: 3 }));

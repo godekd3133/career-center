@@ -49,13 +49,22 @@ test('서류를 짚는 질문 세기: 서류의 숫자나 고유한 말을 인�
   assert.equal(countDocQuestions(markDocQuotes(audited, anchors)), 0);
 });
 
-test('칸 나누기: N=5면 서류 질문 2칸을 먼저 잡고, N이 작으면 자기소개와 마무리를 뺀다', () => {
+test('칸 나누기: 3개부터 자기소개와 마무리는 고정, 4개부터 인성 1칸, 2개 이하는 내용 질문만', () => {
   const ctx = { hasDocs: true, pastCount: 2, hasGaps: true, hasWeak: true };
-  assert.deepEqual(questionSlots(5, ctx), { intro: 1, docs: 2, past: 1, gap: 0, weak: 0, closing: 1, free: 0 });
+  // N=5: 자기소개, 서류 2, 인성, 마무리. 넘치는 기출은 접는다
+  assert.deepEqual(questionSlots(5, ctx), { intro: 1, docs: 2, past: 0, gap: 0, weak: 0, closing: 1, culture: 1, free: 0 });
+  assert.deepEqual(questionSlots(6, ctx), { intro: 1, docs: 2, past: 1, gap: 0, weak: 0, closing: 1, culture: 1, free: 0 });
   const three = questionSlots(3, ctx);
-  assert.equal(three.intro + three.closing, 0);
-  assert.equal(three.docs, 2);
+  assert.deepEqual([three.intro, three.closing, three.docs, three.culture], [1, 1, 1, 0]);
+  const four = questionSlots(4, ctx);
+  assert.deepEqual([four.intro, four.closing, four.docs, four.culture], [1, 1, 1, 1]);
+  const two = questionSlots(2, ctx);
+  assert.equal(two.intro + two.closing + two.culture, 0);
+  assert.equal(two.docs + two.free + two.past, 2);
   assert.equal(questionSlots(1, ctx).docs, 1);
+  for (let n = 1; n <= 12; n++) assert.equal(Object.values(questionSlots(n, ctx)).reduce((a, b) => a + b, 0), n, `N=${n}`);
+  // 서류가 없어도 4개면 인성 칸
+  assert.equal(questionSlots(4, { ...ctx, hasDocs: false }).culture, 1);
   const ten = questionSlots(10, ctx);
   assert.equal(Object.values(ten).reduce((a, b) => a + b, 0), 10);
   assert.ok(ten.docs >= 3);
@@ -67,9 +76,10 @@ test('칸 나누기: N=5면 서류 질문 2칸을 먼저 잡고, N이 작으면 
 
 test('질문 프롬프트: 서류 질문 칸이 들어가고 예전 고정 칸(기출 2개 이상, 빈 요건 두세 곳)은 빠진다', () => {
   const insight = { pastQuestions: [{ question: 'a', source: '사용자 입력' }, { question: 'b', source: '사용자 입력' }], talentTraits: [], businessFacts: [] } as never;
-  const p = questionsPrompt(target, insight, digest, 5, ['결과를 말하지 않음'], ['소비자 데이터 경험']);
+  const p = questionsPrompt(target, insight, digest, 6, ['결과를 말하지 않음'], ['소비자 데이터 경험']);
   assert.match(p, /내 서류를 짚는 질문 2개 이상/);
   assert.match(p, /기출 1개/);
+  assert.match(p, /인성 1개 \(category=culture\)/);
   assert.doesNotMatch(p, /최소 2개는 그것을 바탕으로/);
   assert.doesNotMatch(p, /두세 곳은 꼭/);
   // PT는 형식 규칙을 따른다

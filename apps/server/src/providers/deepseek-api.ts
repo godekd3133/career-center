@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProviderStatus } from '@cc/core';
-import { abortedError, deadline, extractJson, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
+import { abortedError, deadline, extractJson, fullPrompt, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
 import { addMicros, addUsage } from '../plan.ts';
 
 const BASE = () => (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
@@ -46,10 +46,10 @@ export class DeepSeekProvider implements AIProvider {
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    let prompt = task.prompt;
+    let prompt = fullPrompt(task);
     if (task.web) {
-      const notes = await this.research(task.prompt, task.signal);
-      if (notes) prompt = `${task.prompt}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
+      const notes = await this.research(fullPrompt(task), task.signal);
+      if (notes) prompt = `${fullPrompt(task)}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
     const model = task.images?.length ? VISION_MODEL() : task.fast ? FAST_MODEL() : MODEL();
     const system = `${task.system}\n\n답은 아래 JSON 스키마에 맞는 JSON 객체 하나로만 쓰세요. 설명이나 코드펜스를 붙이지 마세요.\n${schemaText(task.schema)}`;

@@ -1,3 +1,5 @@
+import { citedDoc, docAnchors, relatedDocLines } from './docAnchor.ts';
+import { containsLoose, foldForMatch, normalizeNumbers, numberValues } from './numberNorm.ts';
 import { CUT_MAX, probeKeywords, cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type ContentRubric, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
@@ -89,24 +91,157 @@ function feedbackNoDot(f: AnswerFeedback): AnswerFeedback {
 
 // ───────── 내용 채점표 ─────────
 
-/** 채점표 항목 무게 (합 100) */
-const RUBRIC_WEIGHT: Record<keyof ContentRubric, number> = { answered: 30, myPart: 25, result: 20, reasoning: 15, order: 10 };
+/**
+ * 질문 종류마다 채점표 항목이 뜻하는 것과 무게 (합 100). 칸 이름(answered, myPart ...)은 저장값 호환을 위해 그대로 두고 뜻만 바꾼다.
+ * 무게가 0인 칸은 그 질문에서 따지지 않는다. 자기소개나 마지막 한마디에 "내 몫", "결과"가 없다고 깎지 않게
+ */
+export type RubricKind = 'star' | 'intro' | 'motivation' | 'closing' | 'culture' | 'technical';
+
+export const RUBRIC: Record<RubricKind, { label: string; items: Partial<Record<keyof ContentRubric, { weight: number; means: string }>> }> = {
+  star: {
+    label: '경험 질문',
+    items: {
+      answered: { weight: 30, means: '질문이 물은 것에 첫머리에서 바로 답했는지 (질문을 피했으면 0)' },
+      myPart: { weight: 25, means: '내가 직접 한 일이 팀 일과 섞이지 않고 분명한지' },
+      result: { weight: 20, means: '결과와 무엇이 달라졌는지가 숫자나 장면으로 있는지 ("많이 늘었다"처럼 흐리면 1)' },
+      reasoning: { weight: 15, means: '무엇을 보고 왜 그렇게 판단했는지가 있는지' },
+      order: { weight: 10, means: '결론이 앞에 오고 흐름을 따라가기 쉬운지' },
+    },
+  },
+  intro: {
+    label: '1분 자기소개',
+    items: {
+      answered: { weight: 30, means: '첫 문장에서 나를 한 줄로 말하며 시작했는지 (이름과 학교만 늘어놓으면 1)' },
+      myPart: { weight: 35, means: '지원한 직무와 이어지는 강점이나 경험을 하나 골라 말했는지' },
+      order: { weight: 35, means: '권장 시간 안에 끝나고, 나를 소개하는 말 하나로 흐름이 모이는지' },
+    },
+  },
+  motivation: {
+    label: '지원 동기',
+    items: {
+      answered: { weight: 20, means: '왜 이 회사인지에 첫머리에서 바로 답했는지' },
+      reasoning: { weight: 35, means: '이 회사만의 사실(사업, 제품, 공고의 업무)을 짚었는지. 어느 회사에나 할 말이면 1' },
+      myPart: { weight: 30, means: '그 이유를 지원자 자신의 경험과 이었는지' },
+      order: { weight: 15, means: '결론이 앞에 오고 흐름을 따라가기 쉬운지' },
+    },
+  },
+  closing: {
+    label: '마지막 한마디',
+    items: {
+      answered: { weight: 40, means: '짧고 하고 싶은 말 하나로 모였는지 (길게 다시 자기소개를 하면 1)' },
+      myPart: { weight: 40, means: '외운 인사말이 아니라 지원자 자신의 말로 진심이 느껴지는지' },
+      order: { weight: 20, means: '끝맺음이 깔끔한지' },
+    },
+  },
+  culture: {
+    label: '인성 질문',
+    items: {
+      answered: { weight: 25, means: '질문이 물은 것에 첫머리에서 바로 답했는지' },
+      reasoning: { weight: 25, means: '무엇을 왜 중요하게 여기는지 자기 생각이 있는지' },
+      myPart: { weight: 35, means: '그 생각을 보여 준 실제 장면 하나가 있는지 (예가 없으면 1)' },
+      order: { weight: 15, means: '결론이 앞에 오고 흐름을 따라가기 쉬운지' },
+    },
+  },
+  technical: {
+    label: '직무 지식 질문',
+    items: {
+      answered: { weight: 25, means: '물은 것에 첫머리에서 바로 답했는지' },
+      reasoning: { weight: 40, means: '설명이 맞는지 (틀린 설명이 있으면 1 이하)' },
+      result: { weight: 25, means: '원리, 장단점, 직접 써 본 경험까지 깊이 들어갔는지' },
+      order: { weight: 10, means: '결론이 앞에 오고 흐름을 따라가기 쉬운지' },
+    },
+  },
+};
+
+const CLOSING = /마지막(으로)?\s*(한\s*마디|하고\s*싶은|하실\s*말|드리고\s*싶은|남기고\s*싶은)|끝으로\s*(한\s*마디|하고\s*싶은)/;
+
+/** 질문 종류(QuestionCategory)와 질문 글로 채점표를 고른다. 마지막 한마디는 종류 칸이 따로 없어 글로 찾는다. followUp: 꼬리질문에 한 답 */
+export function rubricKindFor(q: { category?: string; text?: string }, followUp = false): RubricKind {
+  // 꼬리질문 답은 앞 질문 종류와 상관없이 한 일과 결과를 묻는다 (직무 지식 꼬리질문은 그대로 직무 지식)
+  if (followUp) return q.category === 'technical' ? 'technical' : 'star';
+  if (CLOSING.test(q.text ?? '')) return 'closing';
+  switch (q.category) {
+    case 'intro':
+      return 'intro';
+    case 'motivation':
+      return 'motivation';
+    case 'culture':
+      return 'culture';
+    case 'technical':
+      return 'technical';
+    default:
+      return 'star';
+  }
+}
+
 /** 단계별 몫: 없음 0, 약함 0.3, 흐림 0.6, 분명 1 */
 const LEVEL_SHARE = [0, 0.3, 0.6, 1];
+/** 서류와 다른 말 하나에 빼는 점수와 상한 */
+export const MISMATCH_COST = 10;
+export const MISMATCH_MAX = 2;
 
 /**
  * 채점표로 내용 점수를 매긴다. 항목마다 0~3단계라 같은 답을 여러 번 돌려도 점수가 덜 흔들린다.
  * 10점에서 시작해 나머지 85점을 항목 무게대로 나눈다 (질문을 피한 답도 0점은 주지 않고, 다 분명해도 95점까지). 채점표가 없으면 null
- * 서류와 다른 말(consistencyIssues)은 하나에 20점씩, 둘까지 뺀다. 숫자를 지어낸 답이 잘 쓴 답처럼 높게 나오지 않게
+ * 질문 종류(kind)에 없는 칸은 세지 않는다. 서류와 다른 말(확인된 consistencyIssues)은 하나에 10점씩, 둘까지 뺀다
  */
-export function rubricScore(r: ContentRubric | undefined, mismatches = 0): number | null {
+export function rubricScore(r: ContentRubric | undefined, mismatches = 0, kind: RubricKind = 'star'): number | null {
   if (!r) return null;
   let sum = 0;
-  for (const [k, w] of Object.entries(RUBRIC_WEIGHT) as [keyof ContentRubric, number][]) {
+  for (const [k, item] of Object.entries(RUBRIC[kind].items) as [keyof ContentRubric, { weight: number }][]) {
     const level = Math.max(0, Math.min(3, Math.round(Number(r[k]) || 0)));
-    sum += w * LEVEL_SHARE[level];
+    sum += item.weight * LEVEL_SHARE[level];
   }
-  return Math.max(10, Math.round(10 + sum * 0.85) - 20 * Math.min(2, Math.max(0, mismatches)));
+  return Math.max(10, Math.round(10 + sum * 0.85) - MISMATCH_COST * Math.min(MISMATCH_MAX, Math.max(0, mismatches)));
+}
+
+// ───────── 서류와 다른 말 확인 ─────────
+
+// "서류에는", "자소서엔" 같은 머리말과 따옴표
+const DOC_LEAD = /^\s*(제출\s*)?(서류|이력서|자소서|자기소개서|포트폴리오|경험\s*카드)(에는|엔|에서는|에)\s*/;
+const cleanSays = (s: string) => stripQuote(stripQuote((s ?? '').replace(DOC_LEAD, '')).replace(/(라고|이라고)\s*(적혀|쓰여|되어)\s*있(습니다|어요)\.?$/, ''));
+
+/** 두 말이 숫자 표기만 다른지 ("삼천사백 명"과 "3,400명") */
+export function sameButFormat(a: string, b: string): boolean {
+  const fa = foldForMatch(a);
+  const fb = foldForMatch(b);
+  if (fa.length < 2 || fb.length < 2) return false;
+  if (fa === fb || fa.includes(fb) || fb.includes(fa)) return true;
+  const na = [...new Set(numberValues(a))].sort().join(',');
+  const nb = [...new Set(numberValues(b))].sort().join(',');
+  if (!na || na !== nb) return false;
+  // 숫자가 같으면 표기만 다르다. 다만 역할이나 고용 형태를 다르게 말했으면("팀장"과 "팀원") 다른 말이다
+  const roles = (s: string) => new Set(s.match(ROLE_WORD) ?? []);
+  const ra = roles(a);
+  const rb = roles(b);
+  return ra.size === rb.size && [...ra].every((r) => rb.has(r));
+}
+
+const ROLE_WORD = /팀장|팀원|리더|주도|총괄|혼자|단독|담당|인턴|정규직|계약직|아르바이트|대표|책임자|부팀장|회장|부회장/g;
+
+/**
+ * 서류와 다른 말을 확인한다. 답에서 옮긴 말(answerSays)이 실제 답에 있고, 서류에서 옮긴 말(documentSays)이 실제 서류에 있을 때만 남긴다.
+ * 숫자 표기만 다른 것("삼천사백"과 "3,400")은 다른 말이 아니다. 서류가 없으면 남기지 않는다
+ */
+export function verifyConsistency(issues: AnswerFeedback['consistencyIssues'] | undefined, transcript: string, documents: string): AnswerFeedback['consistencyIssues'] {
+  if (!Array.isArray(issues) || !documents.trim()) return [];
+  return issues.filter((c) => {
+    const said = cleanSays(c?.answerSays ?? '');
+    const doc = cleanSays(c?.documentSays ?? '');
+    if (!containsLoose(transcript, said) || !containsLoose(documents, doc)) return false;
+    return !sameButFormat(said, doc);
+  });
+}
+
+// ───────── 고칠 점의 인용 ─────────
+
+// 지원자가 한 말로 짚은 인용: '"~"라고 하셨는데', '"~"는 말'. 바꿔 말할 예시('"~"처럼 바꾸기')는 따지지 않는다
+const SAID_QUOTE = /["“'‘「]([^"”'’」]{2,120})["”'’」]\s*(?:이?라고|고\s*(?:하|말)|라는|이라는|는\s*말|하신|하셨|말씀)/g;
+
+/** 고칠 점에서 지원자가 했다고 짚은 말이 실제 답에 없는 항목을 뺀다 (어색한 표현과 같은 contains로 본다) */
+export function dropMisquoted(lines: string[], transcript: string, earlier = ''): string[] {
+  const said = `${transcript}\n${earlier}`;
+  return lines.filter((l) => [...(l ?? '').matchAll(SAID_QUOTE)].every((m) => contains(said, m[1]) || containsLoose(said, m[1])));
 }
 
 // ───────── 다듬은 답의 새 사실 ─────────
@@ -114,16 +249,29 @@ export function rubricScore(r: ContentRubric | undefined, mismatches = 0): numbe
 // 다듬은 답에서 이어 주는 말. 새 사실이 아니다
 const GLUE = new Set('결론 결론부터 말씀 말씀드리면 말씀드리겠습니다 먼저 정리하면 그래서 그때 그다음 다음 덕분에 그러면서 결과 결과적으로 직접 제가 했던 일은 일은 이었습니다 였습니다 했습니다 됐습니다 있습니다 습니다 마지막 마지막으로 이후 이후로'.split(' '));
 
-/** 낱말이 자료에 있는지. 두 글자 낱말은 그대로, 세 글자 넘으면 앞 두 글자(말끝이 바뀐 동사, "팀원들" 같은 붙임)까지 본다 */
-function knownWord(word: string, src: string): boolean {
+// 낱말 뒤에 붙는 말끝과 조사의 첫 글자. "관리였습니다"와 "관리를"은 같은 낱말 "관리"다
+const ENDING_HEAD = /^(하|했|한|해|할|함|합|됐|된|되|돼|였|이|입|을|를|은|는|에|으|로|과|와|도|만|들|님|께|의|랑|이랑|고|며|서|던)/;
+
+/**
+ * 낱말이 자료에 있는지. 자료를 낱말로 나눠 낱말 머리끼리 견준다 (글 중간의 두 글자에 걸려 통과하지 않게).
+ * 같은 낱말이거나, 앞이 두 글자 넘게 같고 나머지가 말끝이나 조사일 때만 있다고 본다. 고유 이름("온기제과")은 통째로 있어야 한다
+ */
+function knownWord(word: string, srcTokens: string[]): boolean {
   const w = squash(word);
-  if (src.includes(w)) return true;
-  return w.length >= 3 && src.includes(w.slice(0, 2));
+  return srcTokens.some((t) => {
+    if (t.startsWith(w)) return true;
+    let n = 0;
+    while (n < w.length && n < t.length && w[n] === t[n]) n++;
+    return n >= 2 && (n === w.length || ENDING_HEAD.test(w.slice(n)));
+  });
 }
+
+// 한글 낱말과 영문, 숫자 낱말을 따로 나눈다 ("3주치를"의 "주치를"도 낱말 머리가 되게)
+const tokensOf = (source: string) => source.toLowerCase().match(/[가-힣]{2,}|[a-z0-9]{2,}/g) ?? [];
 
 /** 다듬은 답 한 문장에서 내 답, 질문, 서류에 없는 낱말 */
 export function newFactWords(sentence: string, source: string): string[] {
-  const src = squash(source);
+  const src = tokensOf(source);
   // 괄호 빈칸은 지원자가 채울 자리라 새 사실이 아니다
   const body = sentence.replace(/\([^()]{1,40}\)/g, ' ');
   // "쪽을", "건데"처럼 두 글자에 조사가 붙은 말은 새 사실을 가리기엔 약해 세지 않는다
@@ -160,19 +308,39 @@ export interface FeedbackContext {
   question?: string;
   earlierAnswer?: string;
   profileDigest?: string;
+  /** 질문 종류에 맞는 채점표 (없으면 경험 질문 채점표) */
+  kind?: RubricKind;
+}
+
+/**
+ * 다듬은 답이 기댈 수 있는 서류 문장: 질문이 짚은 서류 문장과, 질문과 답에 이어지는 서류 문장만.
+ * 서류 요약 전체와 견주면 어디엔가 있는 두 글자에 걸려 지어낸 문장이 통과한다. 서류를 문장으로 나누지 못하면(모양이 다른 글) 전체를 쓴다
+ */
+export function improvedSources(profileDigest: string, said: string, question = ''): string {
+  if (!profileDigest.trim()) return '';
+  const anchors = docAnchors(profileDigest);
+  if (!anchors.lines.length) return profileDigest;
+  const lines = new Set<string>();
+  const cite = question ? citedDoc(question, anchors) : null;
+  if (cite) lines.add(cite.line.text);
+  for (const l of relatedDocLines(`${question}\n${said}`, anchors, 6)) lines.add(l.title ? `${l.title} ${l.text}` : l.text);
+  return [...lines].join('\n');
 }
 
 export function cleanFeedback(fb: AnswerFeedback, transcript: string, opts: FeedbackContext = {}): AnswerFeedback {
   const f = feedbackNoDot(unescapeDeep(fb));
-  const score = rubricScore(f.contentRubric, Array.isArray(f.consistencyIssues) ? f.consistencyIssues.length : 0);
+  // AI가 서류와 다르다고 짚은 말 (확인 전). 어색한 표현에서 같은 말을 또 짚지 않는 데 쓴다
+  const flagged = (Array.isArray(f.consistencyIssues) ? f.consistencyIssues : []).map((c) => c.answerSays);
+  f.consistencyIssues = verifyConsistency(f.consistencyIssues, transcript, opts.profileDigest ?? '');
+  const score = rubricScore(f.contentRubric, f.consistencyIssues.length, opts.kind);
   if (score != null) f.contentScore = score;
   if (typeof f.improvedAnswer === 'string' && f.improvedAnswer.trim()) {
-    const source = [transcript, opts.earlierAnswer ?? '', opts.question ?? '', opts.profileDigest ?? ''].join('\n');
+    const said = [transcript, opts.earlierAnswer ?? ''].join('\n');
+    const source = [said, opts.question ?? '', improvedSources(opts.profileDigest ?? '', said, opts.question)].join('\n');
     f.improvedAnswer = trimImprovedAnswer(f.improvedAnswer, source).text;
   }
   const cut = cleanCuts(f.cut, transcript, !!opts.over);
-  f.improvements = dropVague(f.improvements ?? []);
-  const flagged = f.consistencyIssues.map((c) => c.answerSays);
+  f.improvements = dropVague(dropMisquoted(f.improvements ?? [], transcript, opts.earlierAnswer));
   const seen = new Set<string>();
   const awkwardExpressions = f.awkwardExpressions.filter((a) => {
     const key = squash(a.original);
@@ -384,8 +552,12 @@ const numbersIn = (s: string) => new Set((s.match(/\d+(?:,\d{3})*/g) ?? []).map(
 
 /** 문장 하나에서 자료에 없는 숫자나 성과 낱말. 없으면 빈 배열 */
 export function unsupportedClaims(sentence: string, source: string): string[] {
-  const known = numbersIn(source);
-  const nums = [...numbersIn(sentence)].filter((n) => !known.has(n));
+  // "삼천사백 명"과 "3,400명"은 같은 숫자다
+  const known = new Set([...numbersIn(source), ...numbersIn(normalizeNumbers(source))]);
+  // 표기를 맞춘 숫자가 다 자료에 있으면 지어낸 숫자가 없다. 아니면 문장에 적힌 그대로의 숫자로 알려 준다 (부르는 쪽이 문장에서 그 글자를 바꾼다)
+  const folded = [...numbersIn(normalizeNumbers(sentence))].filter((n) => !known.has(n));
+  const raw = [...numbersIn(sentence)].filter((n) => !known.has(n));
+  const nums = folded.length ? (raw.length ? raw : folded) : [];
   const src = squash(source);
   const awards = (sentence.match(AWARD) ?? []).map((a) => a.replace(/\s*(을|수상)$/, '')).filter((a) => !src.includes(squash(a)));
   return [...nums, ...awards];

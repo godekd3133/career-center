@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProviderStatus } from '@cc/core';
-import { abortedError, deadline, extractJson, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
+import { abortedError, deadline, extractJson, fullPrompt, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
 import { addMicros, addUsage } from '../plan.ts';
 
 const BASE = () => (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
@@ -63,11 +63,11 @@ export class OpenRouterProvider implements AIProvider {
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    let prompt = task.prompt;
+    let prompt = fullPrompt(task);
     if (task.web) {
       const target = (task.input as { target?: { company?: string; role?: string } } | undefined)?.target;
       const notes = await this.research(target?.company?.trim() ?? '', target?.role?.trim() ?? '', task.signal);
-      if (notes) prompt = `${task.prompt}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
+      if (notes) prompt = `${fullPrompt(task)}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
     const model = task.fast ? FAST_MODEL() : MODEL();
     const schema = jsonSchema(task.schema);
