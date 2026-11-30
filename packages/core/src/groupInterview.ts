@@ -1,4 +1,4 @@
-import { countSyllables } from './speech.ts';
+import { KO_PACE, spokenSyllables } from './speech.ts';
 import { isOffLimitsQuestion } from './tough.ts';
 import { type GroupStyle, type GroupSetup } from './groupInterview.schema.ts';
 
@@ -56,10 +56,10 @@ export interface GroupLine {
 export const ME = '나';
 export const INTERVIEWER = '면접관';
 
-/** 보통 말속도(분당 310음절, 연습 탭 편한 속도의 가운데)로 읽었을 때 걸리는 초 */
+/** 보통 말속도(KO_PACE.typical, 분당 310음절)로 읽었을 때 걸리는 초 */
 export function spokenSec(text: string): number {
-  const n = countSyllables(text);
-  return n ? Math.max(1, Math.round((n / 310) * 60)) : 0;
+  const n = spokenSyllables(text);
+  return n ? Math.max(1, Math.round((n / KO_PACE.typical) * 60)) : 0;
 }
 
 /** 질문마다 내가 몇 번째로 답하는지. 앞사람 답을 먼저 듣게 처음은 넷째, 다음은 셋째, 다음은 마지막 */

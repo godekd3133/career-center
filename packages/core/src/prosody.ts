@@ -31,8 +31,15 @@ const MONOTONE_ST = 1.5;
 const MIN_PHRASE_MS = 1000;
 const GAP_MS = 300;
 /** 덩어리 끝 0.5초 음량이 가운데 음량의 이 비율보다 작으면 끝을 흐린 것으로 본다 */
-const TRAIL_RATIO = 0.45;
+export const TRAIL_RATIO = 0.45;
 const TAIL_MS = 500;
+/** 끝을 흐렸다고 보려면 말 끝 칸 중 이만큼이 이어서 작아야 한다 (한 칸만 튀어 작은 것은 흐림이 아니다) */
+export const TRAIL_MIN_FRAMES = 2;
+/**
+ * 말이 실제로 끝난 칸: 높이가 잡혔거나 음량이 바닥소리(말하지 않는 칸 음량의 가운데값)의 이 배를 넘는 마지막 칸.
+ * 음성 감지(VAD)는 말이 끝난 뒤에도 잠깐 "말하는 중"으로 남아서, 그 꼬리를 끝으로 보면 늘 흐린 것으로 잡힌다
+ */
+export const SPEECH_FLOOR_RATIO = 2;
 
 const median = (xs: number[]) => {
   const s = [...xs].sort((a, b) => a - b);
@@ -58,6 +65,12 @@ function phrases(voiced: boolean[], intervalMs: number): [number, number][] {
   return out;
 }
 
+/** 덩어리 [a, b] 안에서 말이 실제로 끝난 칸 (SPEECH_FLOOR_RATIO). 그런 칸이 없으면 b */
+export function phraseEnd(levels: number[], pitches: (number | null)[], a: number, b: number, floor: number): number {
+  for (let i = b; i >= a; i--) if (pitches[i] != null || levels[i] > floor) return i;
+  return b;
+}
+
 export function analyzeProsody(track: ProsodyTrack): ProsodyMetrics | undefined {
   const { intervalMs, levels, pitches, voiced } = track;
   const hz = pitches.filter((p, i): p is number => p !== null && voiced[i]);
@@ -69,14 +82,18 @@ export function analyzeProsody(track: ProsodyTrack): ProsodyMetrics | undefined 
   const mean = st.reduce((a, b) => a + b, 0) / st.length;
   const spread = Math.sqrt(st.reduce((a, s) => a + (s - mean) ** 2, 0) / st.length);
 
-  const tail = Math.max(1, Math.round(TAIL_MS / intervalMs));
+  const tail = Math.max(TRAIL_MIN_FRAMES, Math.round(TAIL_MS / intervalMs));
   const ps = phrases(voiced, intervalMs);
+  const floor = median(levels.filter((_, i) => !voiced[i])) * SPEECH_FLOOR_RATIO;
   let trailed = 0;
   for (const [a, b] of ps) {
-    const body = median(levels.slice(a, b + 1));
-    const end = levels.slice(Math.max(a, b + 1 - tail), b + 1);
-    const endMean = end.reduce((x, y) => x + y, 0) / end.length;
-    if (body > 0 && endMean < body * TRAIL_RATIO) trailed += 1;
+    const end = phraseEnd(levels, pitches, a, b, floor);
+    const body = median(levels.slice(a, end + 1));
+    const last = levels.slice(Math.max(a, end + 1 - tail), end + 1);
+    if (body <= 0 || last.length < TRAIL_MIN_FRAMES) continue;
+    const endMean = last.reduce((x, y) => x + y, 0) / last.length;
+    const quietRun = last.slice(-TRAIL_MIN_FRAMES).every((l) => l < body * TRAIL_RATIO);
+    if (endMean < body * TRAIL_RATIO && quietRun) trailed += 1;
   }
 
   return {

@@ -1,5 +1,5 @@
 import type { PauseSpan, TimedSegment } from './types.ts';
-import { countSyllables } from './speech.ts';
+import { countSyllables, spokenSyllables } from './speech.ts';
 
 /**
  * 외운 답 짚기. 여러 답에 글자 그대로 되풀이된 문장을 찾고,
@@ -96,8 +96,8 @@ function measure(segments: TimedSegment[], pauses: PauseSpan[], s: number, e: nu
   const realPauses = pauses.filter((p) => p.startMs > first.startMs && p.startMs < last.endMs);
   const inside = realPauses.filter(inSpan);
   const outside = realPauses.filter((p) => !inSpan(p));
-  const sylInside = segments.slice(s, e + 1).reduce((n, x) => n + countSyllables(x.text), 0);
-  const sylAll = segments.reduce((n, x) => n + countSyllables(x.text), 0);
+  const sylInside = segments.slice(s, e + 1).reduce((n, x) => n + spokenSyllables(x.text), 0);
+  const sylAll = segments.reduce((n, x) => n + spokenSyllables(x.text), 0);
   const paceInside = paceOf(sylInside, spanMs, inside.reduce((n, p) => n + p.durationMs, 0));
   const paceElsewhere = paceOf(sylAll - sylInside, restMs, outside.reduce((n, p) => n + p.durationMs, 0));
   if (!paceElsewhere) return null;

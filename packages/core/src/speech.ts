@@ -9,12 +9,20 @@ import { analyzeEnglishSpeech } from './english.ts';
  */
 
 /** 단독 어절로 나왔을 때 필러로 보는 표현 */
-const FILLER_TOKENS = ['음', '음..', '으음', '흠', '어', '어..', '어어', '아', '에', '으', '그', '저', '뭐', '막', '약간', '이제', '좀', '그냥'];
-/** 여러 어절이 붙는 필러 구 */
-// "~것 같습니다"는 흐린 말끝(hedge)으로 따로 센다
-const FILLER_PHRASES = ['뭐랄까', '그러니까', '그니까', '어떻게 보면', '말하자면', '그런 거', '그런 게'];
+const FILLER_TOKENS = ['음', '음..', '으음', '흠', '어', '어..', '어어', '아', '에', '으', '그', '저', '뭐', '막', '약간', '이제', '좀', '그냥', '뭔가', '되게', '있잖아요', '있잖아'];
+/**
+ * 여러 어절이 붙는 필러 구. "~것 같습니다"는 흐린 말끝(hedge)으로 따로 센다.
+ * "그런 거", "그런 게"는 "그런 게 중요했습니다"처럼 뜻 있는 말이 많아 넣지 않는다.
+ */
+const FILLER_PHRASES = ['뭐랄까', '어떻게 보면', '말하자면', '그래 가지고', '그래가지고'];
 /** 문장 맥락상 의미가 있을 수 있어 단독으로 반복될 때만 감점하는 표현 */
-const SOFT_FILLERS = new Set(['그', '저', '좀', '그냥', '이제', '약간', '막']);
+const SOFT_FILLERS = new Set(['그', '저', '좀', '그냥', '이제', '약간', '막', '뭔가', '되게']);
+/**
+ * 절 첫머리에서만 말버릇인 말. "사실,"로 말을 여는 건 버릇이지만 "그 사실을"은 아니다.
+ * "그러니까", "그니까"는 "그러니까 제 말은"처럼 이어 주는 말로도 써서, 말 첫머리(처음이나 끊김 뒤)에서 바로 뒤에 쉼표나 끊김이 붙거나,
+ * 다른 말버릇 바로 뒤에 올 때만 센다
+ */
+const CLAUSE_START_FILLERS = new Set(['사실', '그러니까', '그니까']);
 
 export interface FillerHit {
   word: string;
@@ -34,7 +42,7 @@ export interface SpeechMetrics {
   timeStatus: 'too-short' | 'ok' | 'over';
   overBySec: number;
   charCount: number;
-  /** 한국어 음절(공백 제외 한글) 기준 분당 음절 수 */
+  /** 분당 음절 수. 숫자와 영어는 읽은 소리로 센다 (spokenSyllables) */
   syllablesPerMin: number;
   paceStatus: 'slow' | 'ok' | 'fast';
   fillers: FillerHit[];
@@ -105,6 +113,13 @@ export function detectFillers(text: string): FillerHit[] {
     // "저 저 저는", "그 그러니까"처럼 뒤 낱말을 더듬은 것은 말버릇이 아니라 더듬음으로 센다
     if (SOFT_FILLERS.has(t) && next && (next === t || (next.startsWith(t) && /^[가-힣]+$/.test(next)))) continue;
     if (DEMONSTRATIVE.has(t) && !ws[i].pause && next && !FILLER_TOKENS.includes(next)) continue;
+    if (CLAUSE_START_FILLERS.has(t)) {
+      const prev = tokens[i - 1]?.replace(/\.+$/, '');
+      const afterFiller = !!prev && (FILLER_TOKENS.includes(prev) || /^(으*음+|어+|아{2,}|흠+)$/.test(prev));
+      const clauseStart = i === 0 || ws[i - 1].pause;
+      if ((clauseStart && ws[i].pause) || afterFiller) counts.set(t, (counts.get(t) ?? 0) + 1);
+      continue;
+    }
     if (FILLER_TOKENS.includes(t)) counts.set(t, (counts.get(t) ?? 0) + 1);
     else if (/^(으*음+|어{2,}|아{2,}|흠+|으{2,}|에{2,})$/.test(t)) counts.set('음/어', (counts.get('음/어') ?? 0) + 1);
   }
@@ -192,11 +207,41 @@ export function detectRepetitions(text: string): string[] {
 }
 
 const HEDGES = ['것 같', '아마', '잘 모르', '어쩌면', '나름', '일단은', '그런 것 같'];
+/** 긴 말부터 맞춰서 "그런 것 같"을 "것 같"과 두 번 세지 않는다 */
+const HEDGE_RE = new RegExp([...HEDGES].sort((a, b) => b.length - a.length).join('|'), 'g');
 
 export function countHedges(text: string): number {
+  // 흐린 말끝은 낱말 가운데에서도 센다 ("것 같습니다"). 겹치는 곳은 가장 긴 것 하나만 센다
+  return (normalizeKo(text).match(HEDGE_RE) ?? []).length;
+}
+
+/** 형태소로 셀 때 절 첫머리에서 말버릇으로 보는 부사 */
+const MORPH_FILLER_ADVERBS = new Set(['뭐', '막', '약간', '사실', '되게', '뭔가', '그냥', '이제', '좀']);
+
+/**
+ * 형태소 분석기(Kiwi)가 나눈 조각으로 센 말버릇. 서버에서 품사를 받았을 때 detectFillers 대신 쓴다.
+ * - IC(감탄사): "음", "어", "아" 같은 소리
+ * - MAG(일반 부사): "뭐", "막", "약간", "사실", "되게", "뭔가"가 절 첫머리(문장 처음, 문장부호나 감탄사 뒤)에 올 때
+ * 여러 어절로 된 말버릇 구("뭐랄까", "그래 가지고")는 받아 적은 글(text)에서 함께 센다
+ */
+export function detectFillersFromMorphs(morphs: Morph[], text = ''): FillerHit[] {
+  const counts = new Map<string, number>();
+  const add = (w: string) => counts.set(w, (counts.get(w) ?? 0) + 1);
+  morphs.forEach((m, i) => {
+    const prev = morphs[i - 1];
+    const clauseStart = !prev || prev.sent !== m.sent || prev.tag.startsWith('S') || prev.tag === 'IC';
+    if (m.tag === 'IC') add(/^(으*음+|어+|아+|흠+|에+)$/.test(m.form) ? m.form.replace(/(.)\1+$/, '$1') : m.form);
+    else if (m.tag === 'MAG' && clauseStart && MORPH_FILLER_ADVERBS.has(m.form)) add(m.form);
+  });
   const flat = normalizeKo(text);
-  // 흐린 말끝은 낱말 가운데에서도 센다 ("것 같습니다")
-  return HEDGES.reduce((sum, h) => sum + flat.split(h).length - 1, 0);
+  for (const p of FILLER_PHRASES) {
+    const c = countPhrase(flat, p);
+    if (c) counts.set(p, (counts.get(p) ?? 0) + c);
+  }
+  return [...counts]
+    .filter(([word, count]) => !(SOFT_FILLERS.has(word) && count < 2))
+    .map(([word, count]) => ({ word, count }))
+    .sort((a, b) => b.count - a.count);
 }
 
 // ───────── 글로 쓴 답변의 습관 ─────────
@@ -259,8 +304,114 @@ export function writingHabits(text: string): WritingHabits {
   return { fillers, fillerTotal: sumOf(fillers), hedgeCount, hasResult: RESULT_CUE.test(text) };
 }
 
+/** 받아쓰기 글자 수로 어림하는 음절 수 (한글 + 영어 글자/3). 글 길이를 가늠할 때 쓴다. 말속도에는 spokenSyllables를 쓴다 */
 export function countSyllables(text: string): number {
   return (text.match(/[가-힣]/g) ?? []).length + Math.round((text.match(/[A-Za-z]+/g) ?? []).join('').length / 3);
+}
+
+// ───────── 소리 내어 읽은 음절 수 ─────────
+
+const SINO_DIGIT = ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+const SMALL_UNITS = ['', '십', '백', '천'];
+const BIG_UNITS = ['', '만', '억', '조', '경'];
+
+/** 0 이상 정수를 한자어 수로 읽는다 (2023 → 이천이십삼, 10000 → 만, 15000 → 만오천) */
+export function sinoKorean(n: number | string): string {
+  const digits = String(n).replace(/^0+(?=\d)/, '');
+  if (!/^\d+$/.test(digits)) return '';
+  if (/^0+$/.test(digits)) return '영';
+  // 경 단위를 넘으면 숫자를 하나씩 읽는다 (전화번호 같은 긴 숫자)
+  if (digits.length > 20) return [...digits].map((d) => SINO_DIGIT[+d]).join('');
+  const groups: string[] = [];
+  for (let end = digits.length; end > 0; end -= 4) groups.unshift(digits.slice(Math.max(0, end - 4), end));
+  let out = '';
+  groups.forEach((g, gi) => {
+    const big = BIG_UNITS[groups.length - 1 - gi];
+    const ds = g.padStart(4, '0');
+    let part = '';
+    for (let k = 0; k < 4; k++) {
+      const d = +ds[k];
+      if (!d) continue;
+      const unit = SMALL_UNITS[3 - k];
+      // 십, 백, 천 앞의 "일"은 읽지 않는다 (일천이 아니라 천)
+      part += (d === 1 && unit ? '' : SINO_DIGIT[d]) + unit;
+    }
+    if (!part) return;
+    // 만 앞의 "일"도 읽지 않는다 (일만이 아니라 만). 억, 조는 "일억"으로 읽는다
+    if (part === '일' && big === '만') part = '';
+    out += part + big;
+  });
+  return out;
+}
+
+/** 숫자 하나를 읽은 소리: 1,200 → 천이백, 3.5 → 삼 점 오, 30% → 삼십 퍼센트 */
+export function readNumberKo(token: string): string {
+  const m = /^(\d[\d,]*)(?:\.(\d+))?(%)?$/.exec(token);
+  if (!m) return '';
+  let out = sinoKorean(m[1].replace(/,/g, ''));
+  if (m[2]) out += ` 점 ${[...m[2]].map((d) => SINO_DIGIT[+d]).join('')}`;
+  if (m[3]) out += ' 퍼센트';
+  return out;
+}
+
+/** 영어 알파벳 이름을 한국어로 읽었을 때 음절 수 (A 에이 2, W 더블유 3, Z 제트 2) */
+const LETTER_SYLLABLES: Record<string, number> = {
+  A: 2, B: 1, C: 1, D: 1, E: 1, F: 2, G: 1, H: 3, I: 2, J: 2, K: 2, L: 1, M: 1,
+  N: 1, O: 1, P: 1, Q: 1, R: 1, S: 2, T: 1, U: 1, V: 2, W: 3, X: 2, Y: 2, Z: 2,
+};
+
+/**
+ * 영어 낱말 하나를 말했을 때 음절 수.
+ * - 2~5글자 대문자(와 홀로 쓴 대문자 한 글자)는 줄임말로 보고 글자 이름으로 읽는다 (API 에이피아이 5, AWS 에이더블유에스 7). 뒤 소문자 "s"는 "즈" 한 음절
+ * - 그 밖의 낱말은 모음 덩어리 수로 어림한다 (끝의 묵음 e는 뺀다). 최소 1
+ */
+export function englishSyllables(word: string): number {
+  const acr = /^([A-Z]{1,5})(s?)$/.exec(word);
+  if (acr && (acr[1].length > 1 || word.length === 1)) return [...acr[1]].reduce((n, c) => n + LETTER_SYLLABLES[c], 0) + (acr[2] ? 1 : 0);
+  const w = word.toLowerCase();
+  const groups = w.match(/[aeiouy]+/g)?.length ?? 0;
+  const silentE = groups > 1 && /[^aeiouy]e$/.test(w) && !/[^aeiouy]le$/.test(w) ? 1 : 0;
+  return Math.max(1, groups - silentE);
+}
+
+/**
+ * 소리 내어 말한 음절 수. 말속도(분당 음절)를 잴 때 쓴다.
+ * - 한글은 한 글자가 한 음절
+ * - 숫자는 한자어 수로 읽는다 (2023 → 이천이십삼 5, 30% → 삼십 퍼센트 5, 3.5 → 삼 점 오 3). 뒤에 붙은 단위(년, 개, 명)는 한글이라 따로 센다
+ * - 영어는 englishSyllables
+ */
+export function spokenSyllables(text: string): number {
+  let n = 0;
+  for (const m of text.matchAll(/[가-힣]+|\d[\d,]*(?:\.\d+)?%?|[A-Za-z]+/g)) {
+    const t = m[0];
+    if (/^[가-힣]/.test(t)) n += t.length;
+    else if (/^\d/.test(t)) n += (readNumberKo(t.replace(/,+$/, '')).match(/[가-힣]/g) ?? []).length;
+    else n += englishSyllables(t);
+  }
+  return n;
+}
+
+// ───────── 말속도 기준 ─────────
+
+/**
+ * 한국어 말속도 기준 (분당 음절, 쉰 시간을 뺀 말한 시간으로 잰다). 모의면접, 말속도 훈련, 읽는 시간 어림이 모두 이 값을 쓴다.
+ * - targetLow~targetHigh 260~360: 듣기 편한 속도. 연습 화면에서 "딱 좋아요"로 보여 주는 칸
+ * - slowBelow 230 / fastAbove 400: 이 밖이면 느리다, 빠르다고 판정한다 (전달력 감점과 약점 지도).
+ *   편한 칸과 사이에 여유를 둬서, 긴장해 조금 빨라진 정도로는 약점으로 잡지 않는다
+ * - typical 310: 보통 속도. 글을 소리 내어 읽으면 몇 초 걸릴지 어림할 때
+ */
+export const KO_PACE = { slowBelow: 230, targetLow: 260, targetHigh: 360, fastAbove: 400, typical: 310 } as const;
+/** 듣기 편한 말속도 칸 (KO_PACE.targetLow~targetHigh) */
+export const TARGET_SPM = { low: KO_PACE.targetLow, high: KO_PACE.targetHigh } as const;
+
+/** 분당 음절로 느림, 알맞음, 빠름을 판정한다 (KO_PACE.slowBelow, fastAbove) */
+export function paceStatusOf(syllablesPerMin: number): 'slow' | 'ok' | 'fast' {
+  return syllablesPerMin < KO_PACE.slowBelow ? 'slow' : syllablesPerMin > KO_PACE.fastAbove ? 'fast' : 'ok';
+}
+
+/** 듣기 편한 칸(TARGET_SPM) 안인지 */
+export function inTargetPace(syllablesPerMin: number): boolean {
+  return syllablesPerMin >= TARGET_SPM.low && syllablesPerMin <= TARGET_SPM.high;
 }
 
 export interface AnalyzeInput {
@@ -286,6 +437,26 @@ export interface AnalyzeInput {
   driving?: boolean;
   /** 답변 언어. 'en'이면 영어 말버릇과 분당 단어로 잰다 (english.ts). 없으면 한국어 */
   lang?: 'ko' | 'en';
+  /**
+   * 녹음기 음성 감지(VAD)가 잡은 첫 소리 시각(ms, 녹음 시작부터). 말이 없었으면 -1.
+   * 브라우저 받아쓰기 첫 조각 시각은 인식이 늦게 붙어 실제보다 늦어서, 있으면 첫마디까지 걸린 시간에 이 값을 먼저 쓴다
+   */
+  speechStartMs?: number;
+  /**
+   * 말한 그대로 받아 적은 답변(verbatim)의 형태소(Kiwi). 있으면 말버릇을 품사로 센다 (감탄사 IC, 절 첫머리 부사 MAG).
+   * 없으면 글에서 센다 (detectFillers)
+   */
+  fillerMorphs?: Morph[];
+}
+
+/** 첫마디까지 걸린 시간(ms). VAD 첫 소리 → 받아쓰기 첫 조각 → 맨 앞 침묵 순서로 본다. 운전 중이면 0 */
+export function startLatencyOf(input: Pick<AnalyzeInput, 'speechStartMs' | 'segments' | 'pauses' | 'driving'>): number {
+  if (input.driving) return 0;
+  if (typeof input.speechStartMs === 'number' && input.speechStartMs >= 0) return input.speechStartMs;
+  const first = input.segments?.[0]?.startMs;
+  if (typeof first === 'number') return first;
+  const p0 = input.pauses?.[0];
+  return p0?.startMs === 0 ? p0.durationMs : 0;
 }
 
 export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
@@ -295,7 +466,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const minutes = Math.max(durationSec / 60, 1 / 60);
 
   const wordsMeasured = !!input.verbatim;
-  const finalFillers = wordsMeasured ? detectFillers(transcript) : [];
+  const finalFillers = !wordsMeasured ? [] : input.fillerMorphs?.length ? detectFillersFromMorphs(input.fillerMorphs, transcript) : detectFillers(transcript);
   const rawFillers = wordsMeasured && input.rawTranscript ? detectFillers(input.rawTranscript) : [];
   const fillers = sumOf(rawFillers) > sumOf(finalFillers) ? rawFillers : finalFillers;
   const fillerTotal = sumOf(fillers);
@@ -305,14 +476,14 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const hedgeCount = language ? language.hedgeCount : countHedges(transcript);
 
   const pauses = input.driving ? [] : input.pauses ?? [];
-  const startLatencyMs = input.driving ? 0 : input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0);
+  const startLatencyMs = startLatencyOf(input);
   // 답변 시작 전 대기는 길게 멈춤에서 제외
   const innerPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= LONG_PAUSE_MS);
   const shortPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= SHORT_PAUSE_MS && p.durationMs < LONG_PAUSE_MS).length;
   const shortPerMin = shortPauses / minutes;
   const longestPauseSec = innerPauses.reduce((m, p) => Math.max(m, p.durationMs), 0) / 1000;
 
-  const syllables = countSyllables(transcript);
+  const syllables = spokenSyllables(transcript);
   // 받아쓰기가 비었거나 거의 없으면 점수를 매기지 않는다 (빈 답변이 만점이 되지 않게)
   const measured = syllables >= 10;
   // 침묵 시간을 뺀 실제 발화 시간 기준 말속도
@@ -320,7 +491,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const silentMs = (input.pauses ?? []).reduce((s, p) => s + p.durationMs, 0);
   const speakingMin = Math.max((input.durationMs - silentMs) / 60000, minutes * 0.4);
   const syllablesPerMin = Math.round(syllables / speakingMin);
-  const paceStatus = syllables < 10 ? 'ok' : syllablesPerMin < 230 ? 'slow' : syllablesPerMin > 400 ? 'fast' : 'ok';
+  const paceStatus = syllables < 10 ? 'ok' : paceStatusOf(syllablesPerMin);
 
   const limit = input.timeLimitSec;
   const overBySec = Math.max(0, Math.round(durationSec - limit));
