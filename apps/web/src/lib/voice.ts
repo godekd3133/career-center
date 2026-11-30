@@ -1,5 +1,6 @@
 import type { Morph, PauseSpan, TimedSegment } from '@cc/core';
 import { ensurePass, PLAN_EVENT } from './plan.ts';
+import { encodeKeyterms, wordTimesMs } from './speechTiming.ts';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
@@ -40,6 +41,65 @@ export function voiceStatus(): Promise<VoiceStatus> {
 let current: { audio: HTMLAudioElement; finish: () => void } | null = null;
 /** stopSpeaking을 부를 때마다 올린다. 준비하는 사이 멈췄으면 읽지 않는다 */
 let generation = 0;
+
+/**
+ * 서버 음성을 틀 <audio> 하나를 계속 다시 쓴다.
+ * iOS Safari는 사용자가 누른 순간에 한 번 재생한 요소만 나중에 코드로 틀 수 있어서, 매번 new Audio()를 만들면 조용히 막힌다.
+ * 첫 탭에서 unlockAudio()를 불러 이 요소를 풀어 둔다.
+ */
+let player: HTMLAudioElement | null = null;
+let unlocked = false;
+/** 0.05초 무음 WAV (풀기용) */
+const SILENT_WAV = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAIA+AAACABAAZGF0YQAAAAA=';
+function getPlayer(): HTMLAudioElement | null {
+  if (typeof Audio === 'undefined') return null;
+  if (!player) {
+    player = new Audio();
+    player.preload = 'auto';
+    player.setAttribute('playsinline', '');
+  }
+  return player;
+}
+
+/**
+ * 버튼을 누른 처리 함수 안에서 (await 전에) 부른다. 읽기용 <audio>를 풀고 브라우저 음성도 깨워 둔다.
+ * 여러 번 불러도 된다. 이미 풀렸으면 아무것도 하지 않는다
+ */
+export function unlockAudio(): void {
+  if (unlocked) return;
+  const a = getPlayer();
+  if (a && !current) {
+    a.muted = true;
+    a.src = SILENT_WAV;
+    const p = a.play();
+    const reset = () => {
+      a.muted = false;
+    };
+    if (p && typeof p.then === 'function') {
+      p.then(() => {
+        unlocked = true;
+        if (!current) a.pause();
+        reset();
+      }, reset);
+    } else {
+      unlocked = true;
+      reset();
+    }
+  }
+  // iOS는 브라우저 음성도 첫 사용이 사용자 동작 안이어야 한다
+  if (typeof window !== 'undefined' && 'speechSynthesis' in window && !window.speechSynthesis.speaking) {
+    try {
+      const u = new SpeechSynthesisUtterance('');
+      u.volume = 0;
+      window.speechSynthesis.speak(u);
+    } catch {
+      /* noop */
+    }
+  }
+}
+
+/** 지금 질문을 읽는 중인지 (말을 끊고 들어오기에 쓴다) */
+export const isSpeaking = () => !!current || (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking);
 
 /** 브라우저 음성 중 가장 자연스러운 한국어 목소리 고르기 */
 function bestKoreanVoice(): SpeechSynthesisVoice | undefined {
@@ -128,25 +188,43 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'wa
   }
   if (stale()) return;
   const url = URL.createObjectURL(blob);
-  const audio = new Audio(url);
-  if (rate !== 1) audio.playbackRate = rate;
+  const audio = getPlayer() ?? new Audio();
+  let rejected = false;
   await new Promise<void>((resolve) => {
     let done = false;
     const finish = () => {
       if (done) return;
       done = true;
+      audio.onended = null;
+      audio.onerror = null;
       URL.revokeObjectURL(url);
       if (current?.audio === audio) current = null;
       resolve();
     };
     current = { audio, finish };
     audio.onended = finish;
-    audio.onerror = finish;
-    audio.play().catch(finish);
+    audio.onerror = () => {
+      rejected = true;
+      finish();
+    };
+    audio.src = url;
+    audio.playbackRate = rate;
+    audio.muted = false;
+    const p = audio.play();
+    if (p && typeof p.catch === 'function')
+      p.catch(() => {
+        // iOS에서 사용자 동작 밖이라 막혔거나 파일을 못 열었다. 조용히 넘어가지 않고 브라우저 음성으로 읽는다
+        rejected = true;
+        finish();
+      });
   });
+  if (rejected && !stale()) await speakBrowser(text, voice, lang, rate);
 }
 
-/** 읽기를 멈춘다. 기다리던 speak()는 바로 끝난다 */
+/**
+ * 읽기를 멈춘다. 기다리던 speak()는 바로 끝난다.
+ * 말을 끊고 들어오기: 녹음기에 bargeIn을 켜면 목소리가 들리는 순간 이것을 부른다 (recorder.ts)
+ */
 export function stopSpeaking() {
   generation += 1;
   const c = current;
@@ -155,6 +233,8 @@ export function stopSpeaking() {
     c.audio.pause();
     c.finish();
   }
+  // 이미 끝난 읽기의 onended가 늦게 와도 다음 읽기를 건드리지 않게 비운다
+  if (player && !player.paused) player.pause();
   if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
@@ -163,37 +243,80 @@ export interface ServerTranscript {
   segments: TimedSegment[];
   pauses: PauseSpan[];
   engine: string;
+  /**
+   * 말버릇("음", "어")과 더듬음까지 들린 그대로 받아 적었는지. 서버가 알려 준 값이고, 없으면 false.
+   * OpenAI처럼 매끈하게 다듬어 적는 모델은 false라 말버릇 수를 그 글로 세지 않는다
+   */
+  verbatim: boolean;
+}
+
+/** 받아쓰기 서버를 이만큼 기다린 뒤 포기하고 기기 받아쓰기 결과를 쓴다 */
+export const STT_TIMEOUT_MS = 40_000;
+
+export interface TranscribeOptions {
+  /** 잘 알아듣게 넘길 낱말 (회사 이름, 직무 용어, 내 경험에 나온 고유명사). 30개까지만 보낸다 */
+  keyterms?: readonly string[];
+  signal?: AbortSignal;
+}
+
+/** ms가 지나거나 outer가 끊기면 끊기는 신호. 다 쓰면 done()으로 타이머를 치운다 */
+function timeoutSignal(ms: number, outer?: AbortSignal): { signal: AbortSignal; done: () => void } {
+  const ctrl = new AbortController();
+  const abort = () => ctrl.abort();
+  const t = setTimeout(abort, ms);
+  if (outer?.aborted) ctrl.abort();
+  else outer?.addEventListener('abort', abort, { once: true });
+  return {
+    signal: ctrl.signal,
+    done: () => {
+      clearTimeout(t);
+      outer?.removeEventListener('abort', abort);
+    },
+  };
 }
 
 /**
  * 녹음 파일을 서버 받아쓰기 모델로 보낸다. 단어 시간 정보가 있으면 단어 사이 간격으로 끊김을 다시 잰다.
- * 받아쓰기 모델이 없거나 실패하면 null (브라우저 결과를 그대로 쓴다).
+ * 받아쓰기 모델이 없거나 실패하거나 40초 안에 답이 없으면 null (브라우저 결과를 그대로 쓴다).
  */
-export async function transcribeAnswer(audio: Blob | null, lang: 'ko' | 'en' = 'ko'): Promise<ServerTranscript | null> {
+export async function transcribeAnswer(audio: Blob | null, lang: 'ko' | 'en' = 'ko', opts: TranscribeOptions = {}): Promise<ServerTranscript | null> {
   if (!audio || audio.size < 1000) return null;
   const status = await voiceStatus();
   if (status.stt === 'browser') return null;
   // 서버 안 받아쓰기 모델은 한국어만 알아서, 영어 답은 기기 받아쓰기(en-US) 결과를 쓴다
   if (lang === 'en' && status.stt === 'local') return null;
+  const { signal, done } = timeoutSignal(STT_TIMEOUT_MS, opts.signal);
   try {
     const body = status.stt === 'local' ? await toWav16k(audio) : audio;
-    const res = await fetch(lang === 'en' ? '/api/voice/stt?lang=en' : '/api/voice/stt', { method: 'POST', headers: await voiceHeaders(body.type || 'audio/webm'), body });
+    const headers = await voiceHeaders(body.type || 'audio/webm');
+    const keyterms = encodeKeyterms(opts.keyterms);
+    if (keyterms) headers['x-cc-keyterms'] = keyterms;
+    const res = await fetch(lang === 'en' ? '/api/voice/stt?lang=en' : '/api/voice/stt', { method: 'POST', headers, body, signal });
     if (!res.ok) return null;
     usedVoice();
-    const data = (await res.json()) as { text: string; words: { text: string; start: number; end: number }[]; engine: string };
-    const words = data.words;
-    const segments: TimedSegment[] = words.map((w) => ({ text: w.text, startMs: Math.round(w.start * 1000), endMs: Math.round(w.end * 1000) }));
+    const data = (await res.json()) as {
+      text: string;
+      words?: { text: string; start?: number | null; end?: number | null; startMs?: number; endMs?: number }[];
+      engine?: string;
+      verbatim?: boolean;
+      unit?: string;
+    };
+    const words = (data.words ?? []).filter((w) => w && typeof w.text === 'string');
+    const times = wordTimesMs(words, data.unit);
+    const segments: TimedSegment[] = words.map((w, i) => ({ text: w.text, startMs: times[i].startMs, endMs: times[i].endMs }));
     const pauses: PauseSpan[] = [];
-    if (words.length) {
-      if (words[0].start > 0.3) pauses.push({ startMs: 0, durationMs: Math.round(words[0].start * 1000) });
-      for (let i = 1; i < words.length; i++) {
-        const gap = words[i].start - words[i - 1].end;
-        if (gap >= 1.2) pauses.push({ startMs: Math.round(words[i - 1].end * 1000), durationMs: Math.round(gap * 1000) });
+    if (segments.length) {
+      if (segments[0].startMs > 300) pauses.push({ startMs: 0, durationMs: segments[0].startMs });
+      for (let i = 1; i < segments.length; i++) {
+        const gap = segments[i].startMs - segments[i - 1].endMs;
+        if (gap >= 1200) pauses.push({ startMs: segments[i - 1].endMs, durationMs: gap });
       }
     }
-    return { text: data.text, segments, pauses, engine: data.engine };
+    return { text: data.text ?? '', segments, pauses, engine: data.engine ?? status.stt, verbatim: data.verbatim === true };
   } catch {
     return null;
+  } finally {
+    done();
   }
 }
 

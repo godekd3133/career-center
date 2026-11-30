@@ -1,6 +1,8 @@
 import { detectPauses, type PauseSpan, type ProsodyTrack, type TimedSegment } from '@cc/core';
 import { PitchDetector } from 'pitchy';
-import { startVoiceDetector, type VoiceDetector } from './vad.ts';
+import { speechOnsetMs, spectralFlux, toGrid, vadFrameTimes, voicedFromProbs } from './speechTiming.ts';
+import { startVoiceDetector, VAD_FRAME_MS, type VoiceDetector } from './vad.ts';
+import { stopSpeaking } from './voice.ts';
 
 /**
  * 음성 답변 녹음기.
@@ -9,7 +11,9 @@ import { startVoiceDetector, type VoiceDetector } from './vad.ts';
  * - 침묵 감지: 목소리 감지 모델(Silero VAD)로 100ms마다 말하는 중인지 기록한다. 소음이 커도 사람 목소리만 말로 친다.
  *   모델이 준비되기 전이나 불러오지 못하면 음량(RMS)을 초반 배경소음과 비교해 판단한다.
  * - 목소리 높이: 같은 100ms마다 pitchy로 높이(Hz)를 잡아 말투(높낮이, 말끝 흐림) 분석에 넘긴다.
- * - 오디오 자체는 저장하지 않는다.
+ * - 시각: 표본마다 AudioContext 시계로 시각을 찍고, 목소리 감지는 프레임 번호로 시각을 잡는다. 화면이 뒤로 가 타이머가 늦게 돌아도
+ *   끊김과 첫마디 시간이 밀리지 않는다 (100ms 칸에 다시 담는 계산은 speechTiming.ts).
+ * - 녹음기는 오디오를 저장하지 않는다. 다시 듣기로 남기려면 부르는 쪽이 result.audio를 answerAudio.ts에 넘긴다.
  */
 
 interface SRAlternative { transcript: string }
@@ -42,6 +46,24 @@ export interface RecorderUpdate {
   silentMs: number;
   /** 목소리 감지 모델로 재는 중인지 (아니면 음량 기준) */
   vad: boolean;
+  /**
+   * 목소리가 처음 들린 때(녹음 시작부터 ms). 아직 안 들렸으면 -1.
+   * 핸즈프리 자동 멈춤은 받아쓰기 글 대신 이것과 silentMs로 정한다 (shouldAutoStop). 브라우저 받아쓰기가 없어도 된다
+   */
+  speechStartMs: number;
+}
+
+export interface RecorderOptions {
+  /** 이 길이(ms)가 되면 스스로 멈추고 onLimit에 결과를 넘긴다 */
+  maxMs?: number;
+  onLimit?: (result: Promise<RecorderResult>) => void;
+  /** 이 길이(ms)가 되면 한 번 부른다 (예: 끝나기 30초 전 안내) */
+  warnAtMs?: number;
+  onWarn?: (elapsedMs: number) => void;
+  /** 목소리가 처음 들렸을 때 한 번 부른다 (목소리 감지 모델이 준비된 뒤에만. 음량으로는 부르지 않는다) */
+  onSpeechStart?: (atMs: number) => void;
+  /** 켜면 목소리가 들리는 순간 질문 읽기를 멈춘다(stopSpeaking). 말을 끊고 들어와 답하기 */
+  bargeIn?: boolean;
 }
 
 export interface RecorderResult {
@@ -55,10 +77,19 @@ export interface RecorderResult {
   speechStartMs: number;
   speechEndMs: number;
   prosody: ProsodyTrack;
+  /** prosody와 같은 칸. 스펙트럼 변화량(머뭇거림 소리 찾기에 쓴다). 잴 수 없던 칸은 null */
+  flux?: (number | null)[];
   audio: Blob | null;
 }
 
 const SAMPLE_MS = 100;
+/** 목소리 감지 프레임이 이만큼(약 0.2초) 이어져야 말하기 시작으로 친다 */
+const ONSET_FRAMES = Math.ceil(200 / VAD_FRAME_MS);
+/** 스펙트럼 변화량은 표본 사이가 이보다 벌어지면 (타이머가 늦게 돌았으면) 재지 않는다 */
+const FLUX_MAX_GAP_MS = 160;
+/** 스펙트럼 변화량을 볼 주파수 범위 (말소리 대역) */
+const FLUX_LOW_HZ = 100;
+const FLUX_HIGH_HZ = 4000;
 
 /** 핸즈프리에서 말이 멈춘 뒤 답변을 끝내기까지 기다리는 시간. 음량으로만 재면 숨소리, 소음에 흔들려 넉넉히 둔다 */
 export const handsFreeWaitMs = (vad: boolean) => (vad ? 3000 : 5000);
@@ -117,17 +148,32 @@ export class AnswerRecorder {
   private noiseFloor = 0.01;
   private vad: VoiceDetector | null = null;
   private vadReady = false;
-  /** 이번 100ms 동안 나온 말소리 확률 중 가장 큰 값 */
-  private tickProb = 0;
-  private speaking = false;
-  /** levels와 같은 간격. 목소리 감지 결과(모델이 준비되기 전은 null) */
-  private voiced: (boolean | null)[] = [];
+  /** 표본마다: 녹음 시작부터의 시각(오디오 시계, ms)과 음량(levels), 높이, 스펙트럼 변화량 */
+  private sampleTimes: number[] = [];
   private pitches: (number | null)[] = [];
+  private fluxes: (number | null)[] = [];
+  /** 목소리 감지 프레임마다: 알림이 온 시각(오디오 시계, ms)과 말소리 확률 */
+  private vadArrivals: number[] = [];
+  private vadProbs: number[] = [];
+  /** 지금 말하는 중인지 (화면 표시와 자동 멈춤용. 결과는 stop에서 프레임 시각으로 다시 계산한다) */
+  private liveSpeaking = false;
+  private liveRun = 0;
+  private liveRunStart = 0;
+  private loudRun = 0;
+  private speechStartMs = -1;
+  private clockStart = 0;
+  private warned = false;
+  private stopping: Promise<RecorderResult> | null = null;
   /** 받아쓰기 언어. 영어로 답하기 연습이면 'en' (start 전에 정한다) */
   language: 'ko' | 'en' = 'ko';
 
   /** onInterrupt: 전화나 다른 앱이 마이크를 가져가 녹음이 끊기면 부른다 */
-  constructor(private onUpdate: (u: RecorderUpdate) => void, private onError: (msg: string) => void, private onInterrupt?: () => void) {}
+  constructor(
+    private onUpdate: (u: RecorderUpdate) => void,
+    private onError: (msg: string) => void,
+    private onInterrupt?: () => void,
+    private opts: RecorderOptions = {},
+  ) {}
 
   /** 실패하면 켠 것을 모두 끄고 다시 던진다. 오류 문구는 micErrorMessage로 만든다 */
   async start(): Promise<void> {
@@ -141,7 +187,11 @@ export class AnswerRecorder {
 
   private async open(): Promise<void> {
     if (!navigator.mediaDevices?.getUserMedia) throw named('NoMediaDevices');
-    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
+    // - echoCancellation: 질문을 스피커로 읽는 동안에도 녹음하므로(말 끊고 들어오기) 켠다
+    // - autoGainControl: 끈다. 켜 두면 조용할 때 소리를 키우고 말할 때 줄여서, 음량으로 재는 말끝 흐림과 침묵 판정이 흔들린다
+    // - noiseSuppression: 시끄러운 곳(카페, 차 안)에서 목소리 감지가 버티게 켜 둔다. 다만 작게 끄는 "음~"이나 말끝을 깎을 수 있어
+    //   머뭇거림 소리 찾기는 문턱을 빡빡하게 잡았다 (speechTiming.ts)
+    this.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: false } });
     // 권한을 묻는 동안 화면을 떠났으면 여기서 멈춘다
     if (this.stopped) throw named('AbortError', '녹음을 멈췄어요.');
     this.stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => !this.stopped && this.onInterrupt?.()));
@@ -168,27 +218,42 @@ export class AnswerRecorder {
     const buf = new Float32Array(analyser.fftSize);
     const pitch = PitchDetector.forFloat32Array(analyser.fftSize);
     const sampleRate = this.audioCtx.sampleRate;
+    const spec = new Float32Array(analyser.frequencyBinCount);
+    const binHz = sampleRate / analyser.fftSize;
+    const lo = Math.max(1, Math.floor(FLUX_LOW_HZ / binHz));
+    const hi = Math.min(spec.length, Math.ceil(FLUX_HIGH_HZ / binHz));
+    let prevMag: Float32Array | null = null;
+    let prevAt = -Infinity;
     this.startedAt = performance.now();
+    this.clockStart = this.audioCtx.currentTime;
     this.lastSoundAt = this.startedAt;
 
+    // 화면용 100ms 간격. 표본마다 오디오 시계로 시각을 찍어서, 타이머가 늦게 돌아도 계산은 제자리에 놓인다
     this.timer = window.setInterval(() => {
+      const at = this.clock();
       analyser.getFloatTimeDomainData(buf);
       let sum = 0;
       for (const v of buf) sum += v * v;
       const rms = Math.sqrt(sum / buf.length);
       this.levels.push(rms);
+      this.sampleTimes.push(at);
       // 처음 0.6초로 배경소음 추정
       if (this.levels.length === 6) this.noiseFloor = Math.max(0.006, (this.levels.reduce((a, b) => a + b, 0) / 6) * 1.8);
-      let voiced: boolean | null = null;
-      if (this.vadReady) {
-        this.speaking = this.speaking ? this.tickProb > VAD_OFF : this.tickProb >= VAD_ON;
-        this.tickProb = 0;
-        voiced = this.speaking;
-      }
-      this.voiced.push(voiced);
       const [hz, clarity] = pitch.findPitch(buf, sampleRate);
       this.pitches.push(clarity >= PITCH_CLARITY && hz >= PITCH_MIN_HZ && hz <= PITCH_MAX_HZ ? Math.round(hz) : null);
-      if (voiced ?? rms > this.threshold()) this.lastSoundAt = performance.now();
+      analyser.getFloatFrequencyData(spec);
+      const mag = new Float32Array(Math.max(0, hi - lo));
+      for (let i = lo; i < hi; i++) mag[i - lo] = Number.isFinite(spec[i]) ? 10 ** (spec[i] / 20) : 0;
+      this.fluxes.push(at - prevAt <= FLUX_MAX_GAP_MS ? spectralFlux(prevMag, mag) : null);
+      prevMag = mag;
+      prevAt = at;
+      // 목소리 감지 모델이 준비되기 전에는 음량으로 판단한다 (준비된 뒤에는 모델 알림에서 바로 갱신한다)
+      if (!this.vadReady) {
+        if (rms > this.threshold()) this.lastSoundAt = performance.now();
+        this.loudRun = rms > this.threshold() * 1.5 ? this.loudRun + 1 : 0;
+        if (this.loudRun >= 2 && this.speechStartMs < 0) this.speechStartMs = Math.max(0, Math.round(this.elapsed() - SAMPLE_MS * 2));
+      }
+      this.checkLimits();
       this.emit(rms);
     }, SAMPLE_MS);
 
@@ -196,7 +261,7 @@ export class AnswerRecorder {
     void startVoiceDetector(this.stream, this.audioCtx, (p) => {
       if (this.stopped) return;
       this.vadReady = true;
-      this.tickProb = Math.max(this.tickProb, p);
+      this.onVadFrame(p);
     }).then((d) => {
       if (this.stopped) void d?.destroy();
       else this.vad = d;
@@ -240,6 +305,41 @@ export class AnswerRecorder {
     return performance.now() - this.startedAt;
   }
 
+  /** 녹음 시작부터 오디오 시계로 잰 시간(ms). 오디오가 멈춰 있으면(iOS 전화 등) 벽시계로 잰다 */
+  private clock() {
+    const ctx = this.audioCtx;
+    if (ctx && ctx.state === 'running') return (ctx.currentTime - this.clockStart) * 1000;
+    return this.elapsed();
+  }
+
+  /** 목소리 감지 프레임 하나(약 32ms)를 받는다. 화면 타이머가 아니라 오디오 처리 쪽에서 와서, 늦게 몰려 와도 빠지는 프레임이 없다 */
+  private onVadFrame(p: number) {
+    this.vadArrivals.push(this.clock());
+    this.vadProbs.push(p);
+    this.liveSpeaking = this.liveSpeaking ? p > VAD_OFF : p >= VAD_ON;
+    if (!this.liveSpeaking) {
+      this.liveRun = 0;
+      return;
+    }
+    this.lastSoundAt = performance.now();
+    if (this.liveRun === 0) this.liveRunStart = this.elapsed();
+    this.liveRun += 1;
+    if (this.liveRun === ONSET_FRAMES && this.speechStartMs < 0) {
+      this.speechStartMs = Math.max(0, Math.round(this.liveRunStart - VAD_FRAME_MS));
+      if (this.opts.bargeIn) stopSpeaking();
+      this.opts.onSpeechStart?.(this.speechStartMs);
+    }
+  }
+
+  private checkLimits() {
+    const ms = this.elapsed();
+    if (this.opts.warnAtMs && !this.warned && ms >= this.opts.warnAtMs) {
+      this.warned = true;
+      this.opts.onWarn?.(ms);
+    }
+    if (this.opts.maxMs && ms >= this.opts.maxMs && !this.stopping) this.opts.onLimit?.(this.stop());
+  }
+
   private handleResult(e: SREvent) {
     let interim = '';
     for (let i = e.resultIndex; i < e.results.length; i++) {
@@ -273,12 +373,19 @@ export class AnswerRecorder {
       level,
       silentMs: performance.now() - this.lastSoundAt,
       vad: this.vadReady,
+      speechStartMs: this.speechStartMs,
     });
   }
 
-  async stop(): Promise<RecorderResult> {
+  /** 여러 번 불러도 된다 (maxMs로 스스로 멈췄어도 같은 결과를 돌려준다) */
+  stop(): Promise<RecorderResult> {
+    return (this.stopping ??= this.finish());
+  }
+
+  private async finish(): Promise<RecorderResult> {
     this.stopped = true;
     const durationMs = this.elapsed();
+    const clockMs = this.clock();
     if (this.timer) window.clearInterval(this.timer);
     if (this.recognition) {
       // 마지막 결과가 확정될 시간을 잠깐 준다
@@ -308,6 +415,14 @@ export class AnswerRecorder {
     if (this.currentInterim) {
       this.finals.push({ text: this.currentInterim, raw: this.longestInterim || this.currentInterim, startMs: Math.max(0, this.interimStartMs), endMs: durationMs });
     }
+    // 표본마다 찍은 시각으로 100ms 칸에 다시 담는다 (타이머가 늦게 돈 칸은 음량만 앞 값을 이어 쓰고, 높이와 변화량은 비워 둔다)
+    const bins = Math.max(1, Math.ceil(Math.max(durationMs, clockMs) / SAMPLE_MS));
+    const levels = toGrid(this.sampleTimes, this.levels, SAMPLE_MS, bins, { empty: 0, carry: true, merge: Math.max });
+    const pitches = toGrid<number | null>(this.sampleTimes, this.pitches, SAMPLE_MS, bins, { empty: null });
+    const flux = toGrid<number | null>(this.sampleTimes, this.fluxes, SAMPLE_MS, bins, { empty: null });
+    const probs = toGrid(vadFrameTimes(this.vadArrivals, VAD_FRAME_MS), this.vadProbs, SAMPLE_MS, bins, { empty: -1, merge: Math.max });
+    const voiced = voicedFromProbs(probs, VAD_ON, VAD_OFF);
+
     // 처음 0.6초에 바로 말하기 시작했으면 배경소음을 너무 높게 잡는다. 녹음 전체에서 조용한 쪽(하위 10%)으로 다시 잡는다
     if (this.levels.length >= 20) {
       const sorted = [...this.levels].sort((a, b) => a - b);
@@ -315,10 +430,12 @@ export class AnswerRecorder {
       this.noiseFloor = Math.max(0.006, Math.min(this.noiseFloor, quiet));
     }
     // 목소리 감지 결과가 있는 구간은 그것을, 없는 구간(모델 준비 전)은 음량을 쓴다
-    const speech = this.levels.map((l, i) => this.voiced[i] ?? l > this.threshold());
-    const sure = this.levels.map((l, i) => this.voiced[i] ?? l > this.threshold() * 1.5);
+    const speech = levels.map((l, i) => voiced[i] ?? l > this.threshold());
+    const sure = levels.map((l, i) => voiced[i] ?? l > this.threshold() * 1.5);
     const pauses = detectPauses(speech.map(Number), SAMPLE_MS, 0.5);
-    const firstLoud = sure.indexOf(true);
+    // 첫마디는 0.2초 넘게 이어진 소리부터 (딸깍 소리 하나는 치지 않는다). 그런 구간이 없으면 한 칸짜리라도 쓴다
+    const onset = speechOnsetMs(sure, SAMPLE_MS);
+    const firstLoud = onset >= 0 ? onset / SAMPLE_MS : sure.indexOf(true);
     const lastLoud = sure.lastIndexOf(true);
     // 녹음 시작 직후부터 말하기 전까지의 침묵은 startMs=0 구간으로 표시
     const firstSound = speech.indexOf(true);
@@ -330,10 +447,11 @@ export class AnswerRecorder {
       segments: this.finals.map((f) => ({ text: f.text, startMs: Math.round(f.startMs), endMs: Math.round(f.endMs) })),
       pauses,
       durationMs: Math.round(durationMs),
-      levels: this.levels,
+      levels,
       speechStartMs: firstLoud >= 0 ? firstLoud * SAMPLE_MS : -1,
       speechEndMs: firstLoud >= 0 ? (lastLoud + 1) * SAMPLE_MS : -1,
-      prosody: { intervalMs: SAMPLE_MS, levels: this.levels, pitches: this.pitches, voiced: speech },
+      prosody: { intervalMs: SAMPLE_MS, levels, pitches, voiced: speech },
+      flux,
       audio,
     };
   }
@@ -357,4 +475,5 @@ export class AnswerRecorder {
   }
 }
 
-export { speak, stopSpeaking } from './voice.ts';
+export { speak, stopSpeaking, unlockAudio } from './voice.ts';
+export { shouldAutoStop } from './speechTiming.ts';
