@@ -13,6 +13,7 @@ import { FirstInterviewCard } from '../components/FirstInterview.tsx';
 import { GoalHeader } from '../components/GoalHeader.tsx';
 import { RecallChip } from '../components/RecallChip.tsx';
 import { FormRewritePage } from './goal/FormRewrite.tsx';
+import { LetterAskStart, SubmittedLetterPage } from './goal/SubmittedLetter.tsx';
 import { TailorPage } from './goal/Tailor.tsx';
 import { CompanyFitPage } from './goal/CompanyFit.tsx';
 import './goal/companyFit.css';
@@ -83,6 +84,10 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   const updateGoal = (patch: Partial<Goal>) => j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, ...patch } : g)));
   // 양식에 맞춰 쓰기는 목표 안의 따로 된 화면이다 (#/goal/<id>/form)
   if (stage === 'form') return <FormRewritePage goal={goal} update={updateGoal} />;
+  // 자소서 질문 하나 바로 답하기 (#/goal/<id>/ask/<번호>, 오늘 할 일에서 온다)
+  if (stage === 'ask') return <LetterAskStart goal={goal} index={Number(tab)} />;
+  // 내가 낸 자소서 붙여 넣기 (#/goal/<id>/letter)
+  if (stage === 'letter') return <SubmittedLetterPage goal={goal} update={updateGoal} />;
   // 공고에 맞춰 고치기도 따로 된 화면이다 (#/goal/<id>/tailor)
   if (stage === 'tailor') return <TailorPage goal={goal} update={updateGoal} />;
   // 이 회사에 맞추기도 따로 된 화면이다 (#/goal/<id>/fit)

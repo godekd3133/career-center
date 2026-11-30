@@ -1,6 +1,6 @@
-import { ArrowLeft, Camera, ClipboardList, Copy, Crosshair, Download, FileText, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, ClipboardList, Copy, Crosshair, Download, FileText, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { countBytes, countChars, coverLetterText, isByteLimit, digestProfile, formRewriteText, type CharUnit, type FormQuestionInput, type FormRewriteItem, type Goal, withJosa } from '@cc/core';
+import { answeredIn, countBytes, countChars, coverLetterText, followUpsIn, letterQuote, nextLetterQuestion, isByteLimit, digestProfile, formRewriteText, type CharUnit, type FormQuestionInput, type FormRewriteItem, type Goal, withJosa } from '@cc/core';
 import { api } from '../../lib/api.ts';
 import { uid, useSettings } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
@@ -8,6 +8,7 @@ import { toast } from '../../lib/celebrate.ts';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
 import { makeDocx, saveFile } from '../../lib/docx.ts';
+import { startLetterPractice, useLetterQuestions } from '../../lib/letterPractice.ts';
 import './formRewrite.css';
 import '../../probeMap.css';
 
@@ -152,9 +153,16 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
       <a href={`#/goal/${goal.id}`} className="back small">
         <ArrowLeft size={16} /> {goal.company}
       </a>
+      {goal.submittedLetter ? (
+        <SentLetter goal={goal} update={update} />
+      ) : (
+        <>
       <h1>양식에 맞춰 쓰기</h1>
       <p className="muted">
         {goal.company}에서 받은 자소서 양식을 넣으면 내 이력서와 경험으로 문항마다 다시 써 드려요. 내가 적지 않은 경험이나 숫자는 쓰지 않아요.
+      </p>
+      <p className="small">
+        이미 쓴 글을 냈다면 <a href={`#/goal/${goal.id}/letter`}>낸 자소서 붙여 넣기</a>
       </p>
 
       {items.length === 0 ? (
@@ -303,6 +311,7 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
                   )}
                 </p>
               )}
+              <LetterAsks goal={goal} text={it.text} />
             </div>
           ))}
           <div className="row fr-actions">
@@ -336,21 +345,35 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
             </span>
           </a>
           <p className="muted small">이 기기에만 저장돼요. 내 말로 한 번 더 고친 뒤에 내 주세요.</p>
-          <div className="fr-next">
-            <strong>다 썼으면 이 자소서로 면접을 준비해요</strong>
-            <p className="small muted">면접관은 자소서에 쓴 문장부터 물어봐요. 문장마다 나올 질문을 받고 소리 내어 답해 봐요.</p>
-            <div className="row">
-              <a className="btn btn--primary btn--sm" href={goal.research ? `#/goal/${goal.id}/practice/doc` : `#/goal/${goal.id}`}>
-                <Mic size={15} /> 이 자소서로 면접 연습하기
-              </a>
-              <a className="btn btn--ghost btn--sm" href={`#/me/resume/${goal.id}`}>
-                <FileText size={15} /> {goal.company}용 이력서도 만들기
-              </a>
-            </div>
-          </div>
+          <LetterNextCard goal={goal} update={update} />
         </div>
       )}
+        </>
+      )}
     </div>
+  );
+}
+
+/** 다른 곳에서 써서 낸 자소서. 고치지 않고 낸 그대로 보여 주고, 문장마다 나올 질문을 붙인다 */
+function SentLetter({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const text = goal.submittedLetter?.text ?? '';
+  return (
+    <>
+      <h1>{goal.company}에 낸 자소서</h1>
+      <p className="muted">면접관은 이 글을 읽고 물어봐요. 내가 쓴 문장마다 나올 질문에 말로 답해 봐요.</p>
+      <div className="cover-letter">
+        <div className="version">
+          <p className="fr-sent">{text}</p>
+          <div className="row small">
+            <a className="link-btn small" href={`#/goal/${goal.id}/letter`}>
+              <FileText size={13} /> 고치거나 빼기
+            </a>
+          </div>
+          <LetterAsks goal={goal} text={text} />
+        </div>
+        <LetterNextCard goal={goal} update={update} />
+      </div>
+    </>
   );
 }
 
@@ -385,5 +408,72 @@ function ItemText({ item, onSave }: { item: FormRewriteItem; onSave: (text: stri
         {isByteLimit(item.limitText) && <span className="muted">{countBytes(text).toLocaleString()}바이트 (양식: {item.limitText})</span>}
       </span>
     </>
+  );
+}
+
+/** 문항 답 안의 내 문장에서 나온 면접 질문. 누르면 그 질문 하나만 바로 말로 답한다 */
+function LetterAsks({ goal, text }: { goal: Goal; text: string }) {
+  const [settings] = useSettings();
+  const j = useJourney();
+  const asks = followUpsIn(goal, text);
+  if (!asks.length) return null;
+  return (
+    <ul className="fr-asks">
+      {asks.map(({ item, index }) => {
+        const done = answeredIn(j.sessions, goal.id, item.question);
+        return (
+          <li key={item.sentence}>
+            <span className="fr-asks-quote small">“{letterQuote(item.sentence, 40)}”, 면접에서 이렇게 물어요</span>
+            <strong>{item.question}</strong>
+            <button className={`btn btn--sm ${done ? 'btn--ghost' : ''}`} onClick={() => startLetterPractice(goal, [{ item, index }], settings.provider)}>
+              {done ? <Check size={14} /> : <Mic size={14} />} {done ? '답했어요, 다시 답하기' : '말로 답해 보기'}
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 자소서 끝: 면접관이 파고들 내 문장을 찾고, 아직 답하지 않은 질문 하나부터 말로 답한다 */
+function LetterNextCard({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const [settings] = useSettings();
+  const j = useJourney();
+  const { list, make, busy, error, cancel } = useLetterQuestions(goal, update);
+  const next = nextLetterQuestion(goal, j.sessions);
+  return (
+    <div className="fr-next">
+      <strong>{list.length ? `내 자소서에서 나올 질문 ${list.length}개` : '면접관은 자소서에 쓴 문장부터 물어요'}</strong>
+      <p className="small muted">
+        {!list.length
+          ? '내가 쓴 숫자와 "주도했다" 같은 말을 먼저 찾아 드릴게요. 문항마다 나올 질문이 붙어요.'
+          : next
+            ? `${next.total}개 중 ${next.answered}개에 말로 답했어요. 다음은 "${letterQuote(next.item.sentence)}" 문장이에요.`
+            : '모두 말로 답했어요. 글을 고쳤다면 질문을 다시 뽑아 봐요.'}
+      </p>
+      {error && <div className="alert">{error}</div>}
+      {busy ? (
+        <InlineWaiting text="자소서를 문장마다 읽고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
+      ) : (
+        <div className="row">
+          {!list.length ? (
+            <button className="btn btn--primary btn--sm" onClick={make}>
+              <Sparkles size={15} /> 나올 질문 찾기
+            </button>
+          ) : next ? (
+            <button className="btn btn--primary btn--sm" onClick={() => startLetterPractice(goal, [next], settings.provider)}>
+              <Mic size={15} /> 이 질문 말로 답해 보기
+            </button>
+          ) : (
+            <button className="btn btn--sm" onClick={make}>
+              <RotateCcw size={15} /> 질문 다시 뽑기
+            </button>
+          )}
+          <a className="btn btn--ghost btn--sm" href={`#/me/resume/${goal.id}`}>
+            <FileText size={15} /> {goal.company}용 이력서도 만들기
+          </a>
+        </div>
+      )}
+    </div>
   );
 }

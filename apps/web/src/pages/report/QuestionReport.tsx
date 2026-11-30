@@ -1,8 +1,8 @@
 import { BookOpen, Mic, RotateCcw, Scissors, Square, Timer, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, needsCut, deliveryCounts, digestProfile, fillersCount, markWritingHabits, retractFeedback, splitChecks, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
+import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, needsCut, deliveryCounts, fillersCount, markWritingHabits, retractFeedback, splitChecks, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
 import { api } from '../../lib/api.ts';
-import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
+import { readWeakness, sessionDigest, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
 import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
@@ -105,10 +105,13 @@ function LengthCut({ a }: { a: AnswerRecord }) {
   );
 }
 
-export function QuestionReport({ n, attempts, session, onUpdate, earlier = null }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void; earlier?: { answer: AnswerRecord; at: string } | null }) {
+/** hideDocChecks: 서류와 다른 부분과 외운 말투를 결과 화면 위(DocMismatch)에서 따로 보여 줄 때 카드에서는 뺀다 */
+export function QuestionReport({ n, attempts, session, onUpdate, earlier = null, hideDocChecks = false }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void; earlier?: { answer: AnswerRecord; at: string } | null; hideDocChecks?: boolean }) {
   const a = attempts[attempts.length - 1];
   const firstTry = attempts[0];
   const fb = a.feedback;
+  // 위로 모은 것은 첫 시도의 평가라, 다시 답한 답의 평가는 카드에 그대로 둔다
+  const hideChecks = hideDocChecks && attempts.length === 1;
   const [retrying, setRetrying] = useState(false);
   // 확신 없는 기술 판단은 "확인해 볼 것"으로 따로 모은다. 고칠 것과 섞지 않는다
   const split = fb ? splitChecks(fb.improvements) : { fixes: [], checks: [] };
@@ -206,7 +209,7 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null 
               ))}
             </ul>
           )}
-          {fb.consistencyIssues.length > 0 && (
+          {!hideChecks && fb.consistencyIssues.length > 0 && (
             <div className="block warn-block">
               <h4>서류와 다른 부분</h4>
               {fb.consistencyIssues.map((c, i) => (
@@ -222,7 +225,7 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null 
               ))}
             </div>
           )}
-          {fb.spokenStyle.soundsMemorized && (
+          {!hideChecks && fb.spokenStyle.soundsMemorized && (
             <div className="block warn-block">
               <h4>외운 글처럼 들려요</h4>
               <p>{fb.spokenStyle.comment}</p>
@@ -410,7 +413,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
   const finishRecord = async (record: AnswerRecord) => {
     setState('eval');
     try {
-      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript: record.transcript, metrics: record.metrics, profileDigest: digestProfile(profile), tone: settings.coachTone, typed: record.typed });
+      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript: record.transcript, metrics: record.metrics, profileDigest: sessionDigest(profile, session), tone: settings.coachTone, typed: record.typed });
     } catch (e) {
       record.feedbackError = (e as Error).message;
     }
@@ -424,7 +427,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
     // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
     const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined };
     try {
-      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript, metrics, profileDigest: digestProfile(profile), tone: settings.coachTone });
+      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript, metrics, profileDigest: sessionDigest(profile, session), tone: settings.coachTone });
       // 다시 답하기에서는 꼬리질문을 추가하지 않는다
     } catch (e) {
       record.feedbackError = (e as Error).message;

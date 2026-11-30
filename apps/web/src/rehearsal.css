@@ -91,3 +91,15 @@
 .fix-why { margin: 0 0 10px; color: var(--muted); line-height: 1.5; word-break: keep-all; }
 .fix-repeats { list-style: none; margin: -4px 0 10px; padding: 0 0 0 18px; display: flex; flex-direction: column; gap: 4px; border-left: 4px dashed var(--line); word-break: keep-all; }
 .fix-repeats b { color: var(--primary); margin-right: 4px; }
+
+/* 결과 화면 위: 내 서류와 다르게 말한 곳 (report/DocMismatch.tsx) */
+.doc-mismatch { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
+.doc-mismatch > li { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 14px; border-radius: 14px; background: var(--surface-2); }
+.doc-mismatch .dm-pair { display: flex; flex-direction: column; gap: 4px; width: 100%; }
+.doc-mismatch .dm-pair b { display: block; color: var(--primary); font-size: 13px; }
+.doc-mismatch .dm-pair p { margin: 0; }
+.doc-mismatch .dm-fixed { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--mint-dark); }
+.doc-mismatch .retry { width: 100%; }
+.doc-mismatch .dm-left { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
+.doc-mismatch .dm-left p { margin: 0; }
+.doc-mismatch .dm-left b { color: var(--primary); margin-right: 4px; }

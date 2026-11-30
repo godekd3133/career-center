@@ -14,7 +14,7 @@
 .goal-docs li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-2); }
 .goal-docs-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .goal-docs .row { gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
-.goal-resume > .btn--primary, .goal-resume-practice { align-self: flex-start; }
+.goal-resume > .btn, .goal-resume-practice { align-self: flex-start; }
 /* 칸 바탕이 보조 버튼 바탕과 같은 색이라 칸 안의 보조 버튼은 흰 바탕으로 띄운다 */
 .goal-docs li .btn:not(.btn--ghost):not(.btn--primary), .rd-versions li .btn:not(.btn--ghost):not(.btn--primary) { background: var(--surface); box-shadow: var(--shadow); }
 /* 나 탭의 표준 이력서 카드 */
