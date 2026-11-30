@@ -1,7 +1,7 @@
 import sharp from 'sharp';
 import { type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
-import { structureContext, QuestionCategory, type InterviewTarget, type ProviderId } from '@cc/core';
+import { structureContext, QuestionCategory, type ProviderId } from '@cc/core';
 import { AnthropicApiProvider } from '../providers/anthropic-api.ts';
 import { DeepSeekProvider } from '../providers/deepseek-api.ts';
 import { OpenRouterProvider } from '../providers/openrouter-api.ts';
@@ -55,7 +55,7 @@ export const CONTINUES: Record<string, (body: Record<string, unknown>) => boolea
 
 /** 서버가 받는 면접관 스타일. 화면과 맞춘 계약: warm, deep, poker, pressure */
 export const INTERVIEWER_STYLES = ['warm', 'deep', 'poker', 'pressure'] as const;
-const InterviewerStyleInput = z.enum(INTERVIEWER_STYLES).optional() as unknown as z.ZodOptional<z.ZodType<NonNullable<InterviewTarget['interviewerStyle']>>>;
+const InterviewerStyleInput = z.enum(INTERVIEWER_STYLES).optional();
 
 export const ProviderIdSchema = z.enum(['claude-subscription', 'chatgpt-subscription', 'anthropic-api', 'demo']);
 export const Target = z.object({
@@ -65,7 +65,6 @@ export const Target = z.object({
   extraNotes: z.string().max(20000).default(''),
   interviewType: z.enum(['personality', 'technical', 'mixed']).default('mixed'),
   questionCount: z.number().int().min(1).max(12).default(6),
-  // 'pressure'(압박 면접관)도 받는다. core InterviewTarget 타입에 아직 없어 타입만 core에 맞춰 둔다 (prompts styleOf로 읽는다)
   interviewerStyle: InterviewerStyleInput,
   format: z.enum(['one', 'pt', 'panel', 'exec']).optional(),
   // 영어로 답하기 연습이면 'en'. 없으면 한국어

@@ -4,6 +4,7 @@ import { disableNotifications, notifyEnabled } from './notify.ts';
 import { toast } from './celebrate.ts';
 import { learnServerTime, serverIso } from './serverClock.ts';
 import { reloadAfterSave } from './chunkReload.ts';
+import { clearAllAnswerAudio } from './answerAudio.ts';
 
 /**
  * 기기 간 동기화. 계정 없이 "동기화 코드" 하나로 기기를 잇는다.
@@ -246,6 +247,8 @@ export async function deleteEverything(): Promise<{ vaultCleared: boolean }> {
     }
   }
   if (notifyEnabled()) await disableNotifications().catch(() => undefined);
+  // 다시 듣기용 녹음은 기록과 다른 저장소에 있어서 따로 지운다
+  await clearAllAnswerAudio().catch(() => undefined);
   clearLocalData();
   return { vaultCleared };
 }

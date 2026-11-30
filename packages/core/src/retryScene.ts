@@ -1,6 +1,7 @@
 import { answerDiff } from './answer-diff.ts';
 import { deliveryCounts, fillersCount, markWritingHabits, writingHabits } from './speech.ts';
 import type { AnswerRecord } from './types.ts';
+import { meaningfulScoreChange } from './journey.ts';
 
 /**
  * 같은 질문에 다시 답한 장면 (결과 화면 맨 위, 지난번 답과 견주는 문항 카드).
@@ -56,7 +57,9 @@ const josa = (word: string, withBatchim: string, without: string) => {
 };
 
 function scoreStat(key: RetryStatKey, label: string, before: number, after: number): RetryStat {
-  const better = after === before ? null : after > before;
+  // AI가 매긴 내용 점수는 같은 답도 매번 조금씩 달라져서 8점 아래 차이는 좋아졌다, 나빠졌다로 칠하지 않는다
+  const d = key === 'content' ? meaningfulScoreChange(before, after) : after - before || null;
+  const better = d === null ? null : d > 0;
   const subj = `${label}${josa(label, '이', '가')}`;
   return {
     key,
@@ -68,7 +71,7 @@ function scoreStat(key: RetryStatKey, label: string, before: number, after: numb
     better,
     // 25점 오르면 가득 찬 것으로 본다 (말버릇 7번에서 2번이 내용 16점 오름보다 크게 보이게)
     gain: Math.max(-1, Math.min(1, (after - before) / 25)),
-    text: better === null ? `${subj} 그대로 ${after}점이에요` : `${subj} ${before}점에서 ${after}점으로 ${better ? '올랐어요' : '내려갔어요'}`,
+    text: better === null ? (after === before ? `${subj} 그대로 ${after}점이에요` : `${subj} ${before}점에서 ${after}점으로 비슷해요`) : `${subj} ${before}점에서 ${after}점으로 ${better ? '올랐어요' : '내려갔어요'}`,
   };
 }
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
-import { countSyllables, dailyDoneToday, dailyQuestion, dailyStreak, retryDue, retryHref, GENERIC_INSIGHT, PACE_RANGE, PACE_SENTENCES, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { dailyDoneToday, dailyQuestion, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -353,8 +353,9 @@ function NeededNow({ week, aptitude }: { week: FirstWeek; aptitude: ReactNode })
   );
 }
 
-const PACE_MIN = PACE_RANGE.min;
-const PACE_MAX = PACE_RANGE.max;
+// 듣기 편한 속도 칸. 느림, 빠름 판정은 모의면접과 같은 paceStatusOf로 한다
+const PACE_MIN = TARGET_SPM.low;
+const PACE_MAX = TARGET_SPM.high;
 
 export function PacePage() {
   const [i, setI] = useState(0);
@@ -401,7 +402,8 @@ export function PacePage() {
     const startMs = server?.segments[0]?.startMs ?? r.speechStartMs;
     const endMs = server?.segments.at(-1)?.endMs ?? r.speechEndMs;
     const speakingMs = Math.max(800, endMs - startMs);
-    const spm = Math.round(countSyllables(sentence) / (speakingMs / 60000));
+    // 숫자는 읽는 소리로 센다 ("30%"는 "삼십 퍼센트" 다섯 음절)
+    const spm = Math.round(spokenSyllables(sentence) / (speakingMs / 60000));
     setResults([...results, spm]);
     // 잰 속도는 약점 지도에 쌓는다. 편한 속도로 읽으면 "말이 너무 빠르거나 느림"이 줄어든다
     writeWeakness(updateWeaknessFromPace(readWeakness(), spm));
@@ -411,7 +413,19 @@ export function PacePage() {
   const last = results.at(-1);
   // 이 화면에 오기 전 마지막으로 잰 속도
   const before = log[results.length];
-  const verdict = last === undefined ? '' : last > PACE_MAX ? '조금 빨라요. 쉼표에서 한 박자 쉬어 보세요.' : last < PACE_MIN ? '조금 느려요. 한 문장을 한 호흡에 말해 보세요.' : '딱 듣기 좋은 속도예요!';
+  const status = last === undefined ? 'ok' : paceStatusOf(last);
+  const verdict =
+    last === undefined
+      ? ''
+      : status === 'fast'
+        ? '조금 빨라요. 쉼표에서 한 박자 쉬어 보세요.'
+        : status === 'slow'
+          ? '조금 느려요. 한 문장을 한 호흡에 말해 보세요.'
+          : inTargetPace(last)
+            ? '딱 듣기 좋은 속도예요!'
+            : last > PACE_MAX
+              ? '괜찮아요. 조금만 늦추면 더 듣기 편해요.'
+              : '괜찮아요. 조금만 빠르게 말하면 더 힘 있게 들려요.';
 
   return (
     <div className="page narrow center">
@@ -426,7 +440,7 @@ export function PacePage() {
         </div>
         <p className="pace-sentence">{sentence}</p>
         {last !== undefined && state === 'done' && (
-          <div className={`pace-result ${last > PACE_MAX ? 'fast' : last < PACE_MIN ? 'slow' : 'ok'}`}>
+          <div className={`pace-result ${status}`}>
             <strong>1분에 {last}음절</strong>
             <span>{verdict}</span>
             {before && results.length === 1 && <span className="muted small">지난번에는 1분에 {before.spm}음절이었어요. 결과는 약점 지도에 남겨 둘게요.</span>}

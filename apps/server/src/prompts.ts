@@ -115,7 +115,7 @@ const STYLE_DESC = {
   pressure: '압박 면접관: 지원자 답의 전제를 되묻고("그건 팀 성과 아닌가요?"), 흐린 말에는 숫자를 요구하며, 크게 말한 곳을 끝까지 누른다. 말은 늘 정중한 존댓말이고, 지원자를 깎아내리거나 비꼬지 않는다.',
 } as const;
 
-/** 면접관 스타일. core InterviewTarget에 'pressure'가 들어가기 전까지 서버는 이 넓은 타입으로 읽는다 */
+/** 면접관 스타일 (core InterviewTarget의 interviewerStyle과 같다) */
 export type InterviewerStyle = keyof typeof STYLE_DESC;
 export const styleOf = (t: { interviewerStyle?: string }): InterviewerStyle | undefined => (t.interviewerStyle && t.interviewerStyle in STYLE_DESC ? (t.interviewerStyle as InterviewerStyle) : undefined);
 

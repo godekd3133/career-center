@@ -22,13 +22,12 @@ export interface FollowUpRules {
   driving?: boolean;
   /**
    * 면접관 스타일. 꼬리를 무는 면접관('deep')과 압박 면접관('pressure')은 원 질문 하나에 꼬리질문을 둘까지 붙인다.
-   * 'pressure'는 아직 InterviewTarget에 없어서 여기서만 받는다
    */
   style?: FollowUpStyle;
 }
 
 /** 꼬리질문 규칙에 쓰는 면접관 스타일 (InterviewTarget의 스타일과 압박 면접) */
-export type FollowUpStyle = NonNullable<InterviewTarget['interviewerStyle']> | 'pressure';
+export type FollowUpStyle = NonNullable<InterviewTarget['interviewerStyle']>;
 
 /** 꼬리질문을 둘까지 붙이는 면접관 스타일 */
 const PROBING_STYLES = new Set<FollowUpStyle>(['deep', 'pressure']);

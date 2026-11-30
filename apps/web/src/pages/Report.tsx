@@ -1,8 +1,10 @@
-import { ArrowLeft, Check, Quote, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, FileText, Quote, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { decideNextOne, docMismatches, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, readWeakness, removeSession, restoreSession, saveSession, useSettings, writeWeakness } from '../lib/store.ts';
+import { getSession, readWeakness, removeSession, restoreSession, saveSession, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
+import { exportSessionTranscript } from '../lib/transcriptExport.ts';
+import { forWeakness } from '../lib/answerEval.ts';
 import { toast } from '../lib/celebrate.ts';
 import { go } from '../lib/router.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -39,6 +41,12 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   const summarizing = useSummaryJob(sessionId);
   const [settings] = useSettings();
   const j = useJourney();
+  // 면접을 마친 뒤 늦게 온 평가는 저장소에 바로 들어간다. 바뀌면 다시 읽어 채운다
+  const [stored] = useSessions();
+  useEffect(() => {
+    const latest = stored.find((x) => x.id === sessionId);
+    if (latest && session && latest !== session && JSON.stringify(latest.answers) !== JSON.stringify(session.answers)) setSession(latest);
+  }, [stored]);
   const judging = useBusy();
   // 판정이 생기기 전에 정리한 결과는 열 때 판정만 받아서 붙인다. 이미 쓴 정리는 그대로 둔다
   const addVerdict = () =>
@@ -119,7 +127,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
     setRetryOpen(false);
     if (!rec) return;
     // 다시 답한 결과도 약점 지도에 반영해 고친 만큼 줄어들게 한다
-    writeWeakness(updateWeaknessMap(readWeakness(), [rec]));
+    writeWeakness(updateWeaknessMap(readWeakness(), [forWeakness(rec)]));
     const latest = getSession(session.id) ?? session;
     update({ ...latest, answers: [...latest.answers, rec] });
   };
@@ -388,6 +396,17 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
         ))}
       </ReportSection>
 
+      {session.reverseTurn?.answer && (
+        <ReportSection tone="bare" title="마지막에 물어본 것">
+          <div className="card reverse-recap">
+            <p className="small muted">내 질문</p>
+            <p>{session.reverseTurn.question}</p>
+            <p className="small muted">면접관 답</p>
+            <p>{session.reverseTurn.answer}</p>
+          </div>
+        </ReportSection>
+      )}
+
       {!drill && (
         // 회사 정보는 길어서 화면에서만 보여 준다
         <ReportSection className="rs-screen-only">
@@ -402,6 +421,10 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !import.meta.env.VITE_CC_DEMO && !!target.first.typed, open: () => setRetryOpen(true) } : null} />
       {isDailySession(session) && <DailyNudge />}
       <div className="row" style={{ justifyContent: 'center', marginTop: 24 }}>
+        {/* 질문, 내 답, 평가 요약을 글 파일로. 다른 곳에 붙여 두고 고쳐 쓸 때 */}
+        <button className="btn btn--ghost btn--sm" onClick={() => void exportSessionTranscript(session).then((r) => r === 'failed' && toast('파일을 만들지 못했어요', '잠시 후 다시 눌러 주세요'))}>
+          <FileText size={14} /> 글로 내보내기
+        </button>
         <button className="btn btn--ghost btn--sm" onClick={removeThis}>
           <Trash2 size={14} /> 이 기록 지우기
         </button>

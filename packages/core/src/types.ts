@@ -83,8 +83,8 @@ export interface InterviewTarget {
   extraNotes: string;
   interviewType: 'personality' | 'technical' | 'mixed';
   questionCount: number;
-  /** 면접관 스타일: 다정함, 꼬리를 무는, 무표정 */
-  interviewerStyle?: 'warm' | 'deep' | 'poker';
+  /** 면접관 스타일: 다정함, 꼬리를 무는, 무표정, 압박(전제를 되묻고 숫자를 끝까지 묻는다) */
+  interviewerStyle?: 'warm' | 'deep' | 'poker' | 'pressure';
   /** 면접 형식: 1:1, PT 발표, 다대일, 임원면접(회사 사업을 묻는 다대일) */
   format?: 'one' | 'pt' | 'panel' | 'exec';
   /** 답하는 언어. 'en'이면 질문과 꼬리질문, 읽어 주기, 받아쓰기가 영어다 (설명과 보고서는 한국어). 없으면 한국어 */
@@ -135,6 +135,10 @@ export interface AnswerRecord {
   typed?: boolean;
   feedback?: AnswerFeedback;
   feedbackError?: string;
+  /** 소리로 찾은 "음~" 같은 머뭇거림 구간 (녹음 시작부터 ms). 받아 적은 글에 머뭇거림이 없을 때만 잰다 */
+  filledPauses?: { startMs: number; durationMs: number }[];
+  /** 답한 시각. 같은 날 곧바로 다시 답했는지 볼 때 쓴다 (예전 기록에는 없다) */
+  answeredAt?: string;
   /** 사용자가 "이 평가 틀렸어요"를 누른 시각. 이 평가에서 나온 약점은 약점 지도와 다음 연습에 넣지 않는다 (evalCheck.ts) */
   feedbackDisputed?: string;
 }
@@ -173,6 +177,10 @@ export interface InterviewSession {
   pt?: PtState;
   /** 차 안에서 핸즈프리로 하는 모의면접이면 지금 진행 중인지 멈췄는지. 멈췄으면 다시 열 때 남은 질문부터 이어 간다 */
   driving?: DriveState;
+  /** 면접 끝 역질문 차례: 지원자가 물은 것과 면접관 답. 건너뛰었으면 skipped */
+  reverseTurn?: { question?: string; answer?: string; skipped?: boolean };
+  /** 약점 지도에 넣은 첫 답 (질문 id와 평가까지 넣었는지). 면접을 마친 뒤 늦게 온 평가를 한 번만 더하려고 둔다 */
+  weaknessApplied?: { q: string; feedback: boolean }[];
 }
 
 /** 면접 전날 30분 연습의 단계: 회사와 질문 훑기, 질문 답하기, 결과 보기, 한 번 더 답하기, 끝 */

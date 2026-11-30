@@ -137,6 +137,17 @@ export async function deleteAnswerAudio(sessionId: string, questionId?: string):
   await (questionId ? q.filter((r) => r.questionId === questionId) : q).delete();
 }
 
+/** 남은 면접 기록에 없는 녹음을 지운다 (기록을 지우고 되돌리기 시간이 지난 뒤, 목표를 지워 기록이 함께 사라졌을 때) */
+export async function pruneAnswerAudio(keepSessionIds: ReadonlySet<string>): Promise<void> {
+  const d = await open();
+  if (!d) return;
+  try {
+    await d.answers.filter((r) => !keepSessionIds.has(r.sessionId)).delete();
+  } catch {
+    /* 다음에 다시 치운다 */
+  }
+}
+
 /** 설정의 "모두 삭제": 이 기기의 답변 녹음을 모두 지운다 */
 export async function clearAllAnswerAudio(): Promise<void> {
   const d = await open();

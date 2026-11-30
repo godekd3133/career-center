@@ -35,7 +35,7 @@ function blobToBase64(blob: Blob): Promise<string> {
 }
 
 /** 서버 목소리 하나를 받아 base64로. 서버 목소리를 쓸 수 없으면 null (앱이 기기 목소리로 읽는다) */
-export async function speechAudio(text: string, style: 'warm' | 'deep' | 'poker', voice: number, lang: 'ko' | 'en'): Promise<string | null> {
+export async function speechAudio(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure', voice: number, lang: 'ko' | 'en'): Promise<string | null> {
   const status = await voiceStatus();
   if (status.tts === 'browser') return null;
   try {
@@ -53,7 +53,7 @@ export async function speechAudio(text: string, style: 'warm' | 'deep' | 'poker'
  * 출발 전에 질문과 사이 말 목소리를 미리 받는다. waitMs까지 온 것만 바로 넘기고, 늦게 온 건 받는 대로 앱에 더 넘긴다
  * (그 사이 화면이 꺼지면 늦은 질문은 기기 목소리로 읽는다)
  */
-async function prepareSpeech(items: DriveQueueItem[], style: 'warm' | 'deep' | 'poker', lang: 'ko' | 'en', waitMs: number): Promise<Record<string, string>> {
+async function prepareSpeech(items: DriveQueueItem[], style: 'warm' | 'deep' | 'poker' | 'pressure', lang: 'ko' | 'en', waitMs: number): Promise<Record<string, string>> {
   const got: Record<string, string> = {};
   let started = false;
   const jobs = driveSpeechJobs(items).map(async (j) => {
@@ -69,7 +69,7 @@ async function prepareSpeech(items: DriveQueueItem[], style: 'warm' | 'deep' | '
 
 export interface NativeDriveStart {
   items: DriveQueueItem[];
-  style: 'warm' | 'deep' | 'poker';
+  style: 'warm' | 'deep' | 'poker' | 'pressure';
   lang: 'ko' | 'en';
   /** 이어 할 때는 "이어서 할게요"를 먼저 읽는다 */
   intro?: 'resume';

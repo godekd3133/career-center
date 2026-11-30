@@ -3,10 +3,10 @@ import { Keyboard, Mic, MicOff } from 'lucide-react';
 import type { InterviewSession } from '@cc/core';
 import { Coach } from './Character.tsx';
 import { AnswerModePick } from './AnswerModePick.tsx';
-import { micErrorMessage } from '../lib/recorder.ts';
+import { micErrorMessage, unlockAudio } from '../lib/recorder.ts';
 import '../interviewEntrance.css';
 
-const STYLE_LABEL = { warm: '다정한 면접관', deep: '꼬리를 무는 면접관', poker: '무표정한 면접관' } as const;
+const STYLE_LABEL = { warm: '다정한 면접관', deep: '꼬리를 무는 면접관', poker: '무표정한 면접관', pressure: '압박 면접관' } as const;
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 type MicState = 'unknown' | 'granted' | 'denied' | 'prompt';
@@ -121,6 +121,8 @@ export function InterviewEntrance({
 
   const enter = async () => {
     if (picked === null) return;
+    // 질문 읽기는 눌러서 시작한 동작 안에서 소리를 한 번 풀어 둬야 막히지 않는다 (iOS, 사파리). await보다 먼저
+    unlockAudio();
     if (!picked) {
       // 말로 답하기면 들어가기 전에 마이크 권한을 받아 둔다. 못 쓰면 글로 바꾸고 알려 준다
       setBusy(true);

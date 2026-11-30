@@ -20,10 +20,11 @@ import { disableNotifications, enableNotifications, notifyEnabled, notifySupport
 const SAMPLE_LINE = '안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.';
 
 /** 면접관마다 목소리가 달라요. 하나씩 눌러 들어 본다 */
-const INTERVIEWERS: { label: string; style: 'warm' | 'deep' | 'poker'; voice: number; line: string }[] = [
+const INTERVIEWERS: { label: string; style: 'warm' | 'deep' | 'poker' | 'pressure'; voice: number; line: string }[] = [
   { label: '다정한 면접관', style: 'warm', voice: 0, line: SAMPLE_LINE },
   { label: '꼬리를 무는 면접관', style: 'deep', voice: 0, line: '방금 말씀하신 부분에서 직접 하신 일은 정확히 어디까지인가요?' },
   { label: '무표정한 면접관', style: 'poker', voice: 0, line: '네. 다음 질문입니다. 본인의 약점을 하나만 말씀해 주세요.' },
+  { label: '압박 면접관', style: 'pressure', voice: 0, line: '그건 팀 성과 아닌가요? 본인이 직접 줄인 시간은 몇 분이었죠?' },
   { label: '다대일 면접 두 번째 면접관', style: 'warm', voice: 1, line: '저도 하나 여쭤볼게요. 팀에서 의견이 갈렸을 때 어떻게 정리하셨나요?' },
   { label: '다대일 면접 세 번째 면접관', style: 'warm', voice: 2, line: '마지막으로, 입사하면 처음 석 달 동안 무엇을 해 보고 싶으세요?' },
 ];

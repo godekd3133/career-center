@@ -141,7 +141,7 @@ function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko', rate = 
  * 구글 목소리는 만드는 데 10초 안팎 걸려서, 지금 질문에 답하는 동안 다음 질문을 준비한다.
  */
 const prefetched = new Set<string>();
-export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
+export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
   const key = `${style}|${voice}|${lang}|${text}`;
   if (!text || prefetched.has(key)) return;
   prefetched.add(key);
@@ -168,7 +168,7 @@ export function askerVoice(questions: { askedBy: string | null }[], index: numbe
  * lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습).
  * rate는 읽는 빠르기(1이 보통, 0.8이 천천히). 외국인 지원자 질문 연습에서만 1이 아닌 값을 넘긴다
  */
-export async function speak(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
+export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
   stopSpeaking();
   const mine = generation;
   const stale = () => mine !== generation;

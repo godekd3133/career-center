@@ -3,6 +3,7 @@ import { BACKUP_FIELDS, digestProfile, emptyProfile, withCoverLetter, filled, ma
 import { toast } from './celebrate.ts';
 import { kv, onExternalChange, onPersistFail, openStore } from './kv.ts';
 import { serverIso } from './serverClock.ts';
+import { pruneAnswerAudio } from './answerAudio.ts';
 
 /**
  * 기본 저장소는 이 기기의 브라우저 IndexedDB(kv.ts)이고, 못 쓰면 localStorage. 음성 녹음은 저장하지 않는다.
@@ -666,6 +667,8 @@ export async function importAll(text: string): Promise<{ labels: string[] }> {
 export function sweepOrphans() {
   const sessions = new Set(readSessions().map((s) => s.id));
   const goals = new Set(readGoals().map((g) => g.id));
+  // 지운 면접 기록의 다시 듣기 녹음 (다른 저장소라 따로)
+  void pruneAnswerAudio(sessions);
   const gone: [string, null][] = [];
   for (const key of kv.keys()) {
     const parts = key.split('.');

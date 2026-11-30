@@ -27,6 +27,7 @@ import {
   type RehearsalStep,
 } from '@cc/core';
 import { api } from '../../lib/api.ts';
+import { recentAskedQuestions } from '../../lib/recentQuestions.ts';
 import { readWeakness, saveSession, uid, useSettings, writeWeakness } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { go } from '../../lib/router.ts';
@@ -154,7 +155,7 @@ function Brief({ goal, session, onGo }: { goal: Goal; session: InterviewSession 
       const target = targetOf(goal, { interviewType: plan.type, questionCount: REHEARSAL_QUESTION_COUNT, format, interviewerStyle: plan.style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
       const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-      const { questions } = await api.questions(settings.provider, target, insight, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps);
+      const { questions } = await api.questions(settings.provider, target, insight, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps, recentAskedQuestions(goal.id));
       if (signal.aborted) return;
       saveSession({
         id: uid(),

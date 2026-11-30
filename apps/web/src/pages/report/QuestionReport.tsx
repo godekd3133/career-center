@@ -1,9 +1,13 @@
 import { BookOpen, Mic, RotateCcw, Scissors, Square, Timer, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, needsCut, deliveryCounts, fillersCount, markWritingHabits, retractFeedback, splitChecks, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
-import { api } from '../../lib/api.ts';
-import { readWeakness, sessionDigest, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
-import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../../lib/recorder.ts';
+import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, localDay, meaningfulScoreChange, needsCut, deliveryCounts, fillersCount, markWritingHabits, retractFeedback, RETRY_WINDOW_MS, splitChecks, starSignals, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
+import { SKIPPED_MESSAGE, skippedOf, type EvaluatedFeedback } from '../../lib/api.ts';
+import { attemptOf, evaluateArgs, evaluateWithRetry, forWeakness, sameAnswer, settleLateWeakness } from '../../lib/answerEval.ts';
+import { saveAnswerAudio } from '../../lib/answerAudio.ts';
+import { answerKeyterms } from '../../lib/keyterms.ts';
+import { AnswerPlayback, AnswerTimeline, hasTimeline, useAnswerAudio } from './AnswerTimeline.tsx';
+import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
+import { AnswerRecorder, micErrorMessage, unlockAudio, type RecorderUpdate } from '../../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
 import { RetryCompare } from '../../components/RetryCompare.tsx';
@@ -105,6 +109,35 @@ function LengthCut({ a }: { a: AnswerRecord }) {
   );
 }
 
+/**
+ * 같은 날 곧바로(30분 안에) 다시 답한 것인지. 이때 점수가 조금 오르내린 건 말하는 힘이 바뀐 게 아니라서 따로 표시한다.
+ * 답한 시각이 없는 예전 기록은 면접 시작 시각으로 본다
+ */
+export function quickRetry(before: AnswerRecord, after: AnswerRecord, startedAt: string): boolean {
+  const b = before.answeredAt ?? startedAt;
+  const a = after.answeredAt;
+  if (!a) return false;
+  const gap = Date.parse(a) - Date.parse(b);
+  return gap >= 0 && gap <= RETRY_WINDOW_MS && localDay(a) === localDay(b);
+}
+
+/** 경험을 묻는 질문인지 (상황, 맡은 일, 한 일, 결과로 답하면 좋은 질문) */
+const isExperienceQuestion = (a: AnswerRecord) => {
+  const kind = (a.feedback as EvaluatedFeedback | undefined)?.rubricKind;
+  if (kind) return kind === 'star';
+  return !['intro', 'motivation', 'culture', 'technical'].includes(a.question.category);
+};
+
+const STAR_LABEL = { situation: '상황', task: '맡은 일', action: '내가 한 일', result: '결과' } as const;
+
+/** 경험 질문에 빠진 칸을 부드럽게 알려 준다. 낱말로만 가늠해서 점수에는 넣지 않는다 */
+function StarHint({ a }: { a: AnswerRecord }) {
+  if (!a.transcript.trim() || !isExperienceQuestion(a) || skippedOf(a.feedback)) return null;
+  const { missing } = starSignals(a.transcript);
+  if (!missing.length || missing.length === 4) return null;
+  return <p className="star-hint small">다음엔 {missing.map((k) => STAR_LABEL[k]).join(', ')}도 한 문장씩 넣어 보세요. 듣는 사람이 장면을 더 쉽게 그려요.</p>;
+}
+
 /** hideDocChecks: 서류와 다른 부분과 외운 말투를 결과 화면 위(DocMismatch)에서 따로 보여 줄 때 카드에서는 뺀다 */
 export function QuestionReport({ n, attempts, session, onUpdate, earlier = null, hideDocChecks = false }: { n: number; attempts: AnswerRecord[]; session: InterviewSession; onUpdate: (s: InterviewSession) => void; earlier?: { answer: AnswerRecord; at: string } | null; hideDocChecks?: boolean }) {
   const a = attempts[attempts.length - 1];
@@ -113,6 +146,36 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
   // 위로 모은 것은 첫 시도의 평가라, 다시 답한 답의 평가는 카드에 그대로 둔다
   const hideChecks = hideDocChecks && attempts.length === 1;
   const [retrying, setRetrying] = useState(false);
+  const [profile] = useProfile();
+  const [settings] = useSettings();
+  // 평가하지 못한 답을 다시 평가하기
+  const [reEvaluating, setReEvaluating] = useState(false);
+  const [reEvalError, setReEvalError] = useState('');
+  const reEvaluate = async () => {
+    setReEvaluating(true);
+    setReEvalError('');
+    try {
+      const fb = await evaluateWithRetry(evaluateArgs(session, a, { profile, tone: settings.coachTone }));
+      const answers = session.answers.map((x) => (sameAnswer(x, a) ? { ...x, feedback: fb, feedbackError: undefined } : x));
+      const done = answers.find((x) => sameAnswer(x, a));
+      onUpdate(done ? settleLateWeakness({ ...session, answers }, done) : { ...session, answers });
+    } catch (e) {
+      setReEvalError((e as Error).message);
+    } finally {
+      setReEvaluating(false);
+    }
+  };
+  // 이 기기에 남은 녹음으로 다시 듣기. 끊김 표시를 누르면 그 자리부터
+  const audioUrl = useAnswerAudio(session.id, a.questionId, attempts.length - 1);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const seek = (ms: number) => {
+    const el = audioRef.current;
+    if (!el) return;
+    el.currentTime = Math.max(0, ms / 1000 - 0.5);
+    void el.play().catch(() => undefined);
+  };
+  const quick = attempts.length > 1 && quickRetry(attempts[attempts.length - 2], a, session.createdAt);
+  const skippedKind = skippedOf(fb);
   // 확신 없는 기술 판단은 "확인해 볼 것"으로 따로 모은다. 고칠 것과 섞지 않는다
   const split = fb ? splitChecks(fb.improvements) : { fixes: [], checks: [] };
   const disputed = !!a.feedbackDisputed;
@@ -127,23 +190,29 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
       <div className="q-meta">
         Q{n}
         {a.question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
-        {attempts.length > 1 && <span className="badge badge--ok">{attempts.length}번째 시도</span>}
+        {attempts.length > 1 && <span className="badge badge--ok">{quick ? '바로 다시 답함' : `${attempts.length}번째 시도`}</span>}
       </div>
       <h3 className="q-text-sm">{a.question.text}</h3>
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
       {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical'} /> : <MetricChips m={a.metrics} />}
       <LengthCut a={a} />
-      {attempts.length > 1 && <Compare before={firstTry} after={a} />}
+      {attempts.length > 1 && <Compare before={firstTry} after={a} caption={quick ? '바로 다시 답한 답이라 점수가 조금 오르내린 건 칠하지 않았어요' : undefined} />}
       {/* 다른 날 같은 질문에 답했으면(오늘의 3분 면접이 다시 물은 질문) 그때 답과 견준다 */}
       {attempts.length === 1 && earlier && (
         <RetryCompare before={earlier.answer} after={a} labels={['지난번', '이번']} caption={`${new Date(earlier.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 같은 질문에 답한 것과 비교했어요`} />
       )}
       {/* 같은 질문이나 같은 경험 카드에 대해 예전에 한 말. 바로 위에서 같은 질문의 지난 답과 견주고 있으면 되풀이하지 않는다 */}
       {!earlier && <RecallChip screen="report" ctx={{ screen: 'report', sessionId: session.id, answer: firstTry }} />}
-      <blockquote className="transcript">
-        {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}
-      </blockquote>
+      {audioUrl && !a.typed && <AnswerPlayback url={audioUrl} audioRef={audioRef} />}
+      {a.transcript && hasTimeline(a) ? (
+        <AnswerTimeline a={a} onSeek={audioUrl ? seek : undefined} />
+      ) : (
+        <blockquote className="transcript">
+          {!a.transcript ? <span className="muted">(인식된 답변 없음)</span> : a.typed ? highlightWritten(a.transcript) : highlight(a.rawTranscript.length > a.transcript.length ? a.rawTranscript : a.transcript, a.metrics)}
+        </blockquote>
+      )}
+      <StarHint a={a} />
       {!a.typed && a.metrics.notes.length > 0 && (
         <ul className="notes">
           {a.metrics.notes.map((x) => (
@@ -151,7 +220,17 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
           ))}
         </ul>
       )}
-      {a.feedbackError && <div className="alert">이 답변은 평가하지 못했어요. {a.feedbackError}</div>}
+      {a.feedbackError && !fb && (
+        <div className="alert">
+          이 답변은 평가하지 못했어요. {reEvalError || a.feedbackError}
+          <div>
+            <button className="btn btn--sm re-eval" disabled={reEvaluating} onClick={() => void reEvaluate()}>
+              <RotateCcw size={14} /> {reEvaluating ? '평가하고 있어요' : '다시 평가하기'}
+            </button>
+          </div>
+        </div>
+      )}
+      {skippedKind && <div className="note">{SKIPPED_MESSAGE[skippedKind]}</div>}
       {fb && disputed && (
         <div className="dispute-note">
           <p className="small">
@@ -162,7 +241,7 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
           </button>
         </div>
       )}
-      {fb && !disputed && (
+      {fb && !disputed && !skippedKind && (
         <div className="feedback">
           <div className="mini-scores">
             <span>내용 {fb.contentScore}</span>
@@ -294,14 +373,14 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
             setRetrying(false);
             if (rec) {
               // 다시 답한 결과도 약점 지도에 반영해 고친 만큼 줄어들게 한다
-              writeWeakness(updateWeaknessMap(readWeakness(), [rec]));
+              writeWeakness(updateWeaknessMap(readWeakness(), [forWeakness(rec)]));
               onUpdate({ ...session, answers: [...session.answers, rec] });
             }
           }}
         />
       ) : (
         <button className="btn btn--sm" onClick={() => setRetrying(true)}>
-          <RotateCcw size={15} /> 이 질문 다시 답하기
+          <RotateCcw size={15} /> {skippedKind ? '다시 답하기' : '이 질문 다시 답하기'}
         </button>
       )}
     </section>
@@ -328,7 +407,9 @@ export function Compare({ before, after, labels = ['첫 시도', '방금'], capt
     const result = (h: typeof a) => (h.hasResult ? '있어요' : '없어요');
     rows.push(['결과 문장', result(b), result(a), b.hasResult === a.hasResult ? null : a.hasResult]);
   }
-  if (before.feedback && after.feedback) rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, true]);
+  // 내용 점수는 같은 답도 조금씩 달라져서, 8점 아래 차이는 좋아졌다, 나빠졌다로 칠하지 않는다
+  if (before.feedback && after.feedback && !skippedOf(before.feedback) && !skippedOf(after.feedback))
+    rows.push(['내용', before.feedback.contentScore, after.feedback.contentScore, meaningfulScoreChange(before.feedback.contentScore, after.feedback.contentScore) === null ? null : true]);
   const diff = before.transcript && after.transcript ? answerDiff(before.transcript, after.transcript) : null;
   const showDiff = !!diff && diffWorthShowing(diff);
   if (!rows.length && !showDiff) return null;
@@ -398,7 +479,9 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
   useEffect(() => () => rec.current?.cancel(), []);
 
   const start = async () => {
-    const r = new AnswerRecorder(setLive, setErr);
+    unlockAudio();
+    const r = new AnswerRecorder(setLive, setErr, undefined, { maxMs: Math.round(base.question.timeLimitSec * 1000 * 1.5), onLimit: () => void stop() });
+    r.language = session.target.language ?? 'ko';
     rec.current = r;
     try {
       await r.start();
@@ -410,28 +493,32 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
       setState('typing');
     }
   };
-  const finishRecord = async (record: AnswerRecord) => {
-    setState('eval');
+  // 면접 중 평가와 같은 맥락으로 평가한다 (꼬리질문이면 앞 질문과 답, 남은 질문, 앞 답들, 받아쓰기 조각). 같은 질문의 앞 답은 "되풀이한 말"로 세지 않게 뺀다
+  const evaluateRetry = async (record: AnswerRecord) => {
+    const others = { ...session, answers: session.answers.filter((x) => x.questionId !== base.questionId) };
     try {
-      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript: record.transcript, metrics: record.metrics, profileDigest: sessionDigest(profile, session), tone: settings.coachTone, typed: record.typed });
+      record.feedback = await evaluateWithRetry(evaluateArgs(others, { ...record, question: base.question }, { profile, tone: settings.coachTone }));
     } catch (e) {
       record.feedbackError = (e as Error).message;
     }
+  };
+  const finishRecord = async (record: AnswerRecord) => {
+    setState('eval');
+    await evaluateRetry(record);
     onDone(record);
   };
   const stop = async () => {
     if (!rec.current) return;
     setState('eval');
-    const r = await rec.current.stop();
-    const { transcript, rawTranscript, segments, pauses, metrics } = await measureAnswer(r, base.question.timeLimitSec);
+    const cur = rec.current;
+    rec.current = null;
+    const r = await cur.stop();
+    const { transcript, rawTranscript, segments, pauses, metrics, filledPauses } = await measureAnswer(r, base.question.timeLimitSec, '', { lang: session.target.language, keyterms: answerKeyterms(session.target, profile) });
     // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
-    const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined };
-    try {
-      record.feedback = await api.evaluate({ provider: session.provider, target: session.target, insight: session.insight, question: base.question, transcript, metrics, profileDigest: sessionDigest(profile, session), tone: settings.coachTone });
-      // 다시 답하기에서는 꼬리질문을 추가하지 않는다
-    } catch (e) {
-      record.feedbackError = (e as Error).message;
-    }
+    const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined, feedbackDisputed: undefined, filledPauses: filledPauses?.length ? filledPauses : undefined, answeredAt: new Date().toISOString() };
+    void saveAnswerAudio(session.id, base.questionId, attemptOf(session, base.questionId), r.audio, { durationMs: r.durationMs });
+    // 다시 답하기에서는 꼬리질문을 추가하지 않는다
+    await evaluateRetry(record);
     onDone(record);
   };
 
@@ -439,7 +526,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
     <div className="retry">
       {state === 'idle' && (
         <div className="row">
-          <button className="btn btn--primary btn--sm" onClick={start}>
+          <button className="btn btn--primary btn--sm" onClick={() => void start()}>
             <Mic size={15} /> 다시 답하기
           </button>
           <button className="btn btn--ghost btn--sm" onClick={() => setState('typing')}>
@@ -461,7 +548,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
         </>
       )}
       {state === 'typing' && (
-        <TypedAnswer compact demoQuestion={base.question.text} demoRetry onSubmit={(text, ms) => void finishRecord({ ...typedRecord(base.question, text, ms), questionId: base.questionId })} onVoice={start} />
+        <TypedAnswer compact demoQuestion={base.question.text} demoRetry onSubmit={(text, ms) => void finishRecord({ ...typedRecord(base.question, text, ms), questionId: base.questionId, answeredAt: new Date().toISOString() })} onVoice={start} />
       )}
       {state === 'eval' && <p className="muted small">답변을 살펴보고 있어요</p>}
       {err && <div className="alert">{err}</div>}

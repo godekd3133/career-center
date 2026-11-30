@@ -663,6 +663,17 @@ export function retractFeedback(map: WeaknessMap, a: AnswerRecord): WeaknessMap 
   return next;
 }
 
+/**
+ * 평가 없이 약점 지도에 넣었던 답에 평가가 늦게 왔을 때: 평가가 있어야 생기는 관측만 더한다 (말하기 관측은 이미 들어가 있다)
+ */
+export function addFeedbackToWeakness(map: WeaknessMap, a: AnswerRecord, at = new Date().toISOString()): WeaknessMap {
+  if (!a.feedback || a.feedbackDisputed) return map;
+  const q = questionKeyOf(a);
+  const without = observeAnswer({ ...a, feedback: undefined });
+  const only = observeAnswer(a).filter((o) => !without.some((w) => w.key === o.key));
+  return only.length ? applyObservations(map, only.map((o) => (q ? { ...o, q } : o)), at) : map;
+}
+
 /** 듣기 편한 말속도 칸 (speech.ts TARGET_SPM과 같다: 1분에 260~360음절). 예전 이름이라 남겨 둔다 */
 export const PACE_RANGE = { min: TARGET_SPM.low, max: TARGET_SPM.high } as const;
 

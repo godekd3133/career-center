@@ -149,6 +149,22 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
   }
 }
 
+/**
+ * 답변 평가에 서버가 함께 주는 값.
+ * - skipped: 너무 짧거나(short) 한국어 면접에서 영어로 한 답(english)이라 AI가 보지 않고 정해 둔 평가를 줬다
+ * - rubricKind: 어느 채점표로 매겼는지
+ */
+export type EvaluatedFeedback = AnswerFeedback & { skipped?: 'short' | 'english'; rubricKind?: string };
+
+/** 살펴보지 않은 답에 보여 줄 말 (서버 answerGate.ts와 같다) */
+export const SKIPPED_MESSAGE = {
+  short: '답이 너무 짧아서 살펴볼 수 없었어요. 한 번 더 말해 볼까요?',
+  english: '한국어 면접이에요. 한국어로 다시 답해 볼까요?',
+} as const;
+
+/** 저장된 평가가 살펴보지 않은 답이면 그 까닭 */
+export const skippedOf = (fb: AnswerFeedback | undefined): 'short' | 'english' | undefined => (fb as EvaluatedFeedback | undefined)?.skipped;
+
 export const api = {
   providers: async (): Promise<ProviderStatus[]> => {
     const res = await send('/api/providers');
@@ -164,8 +180,12 @@ export const api = {
   /** company: 공고 화면에서 고른 회사와 근무 지역. 서버가 회사 정보(업종, 규모)를 찾아 조사에 넣는다 */
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal, company: { pick?: string; location?: string } = {}) =>
     post<CompanyInsight>('/api/research', { provider, target, profileDigest, company }, signal, LONG_TIMEOUT_MS),
-  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = []) =>
-    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps }, signal),
+  /** avoidQuestions: 최근 연습에서 이미 물은 질문 (거의 같은 질문은 서버가 바꿔 묻는다). 60개, 한 줄 300자까지 */
+  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = [], avoidQuestions: string[] = []) =>
+    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps, ...(avoidQuestions.length ? { avoidQuestions: avoidQuestions.slice(0, 60).map((q) => q.slice(0, 300)) } : {}) }, signal),
+  /** 면접 끝 역질문 차례: 지원자가 한 질문에 면접관이 답한다 */
+  reverseAnswer: (args: { provider: ProviderId; target: InterviewTarget; insight?: CompanyInsight; question: string; style?: InterviewTarget['interviewerStyle'] }, signal?: AbortSignal) =>
+    post<{ answer: string }>('/api/reverse-answer', args, signal),
   discovery: (
     args: {
       provider: ProviderId;
@@ -260,7 +280,7 @@ export const api = {
     pauses?: PauseSpan[];
     /** 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다 */
     earlier?: { transcript: string; typed?: boolean }[];
-  }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
+  }, signal?: AbortSignal) => post<EvaluatedFeedback>('/api/evaluate', args, signal),
   /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말, profileDigest는 내 서류(답에 없는 숫자를 서류로 잇는다), prevProbe는 영어 연습의 두 번째 꼬리질문일 때 앞 꼬리질문 종류 */
   followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[]; prevProbe?: FollowUpProbe | null; profileDigest?: string }, signal?: AbortSignal) =>
     post<FollowUp>('/api/follow-up', args, signal),
