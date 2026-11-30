@@ -1,10 +1,14 @@
 import express, { type Express, type Request } from 'express';
 import { z } from 'zod';
 import { ProviderError } from '../providers/types.ts';
-import { synthesize, transcribe, voiceStatus } from '../voice.ts';
+import { parseKeyterms, synthesize, transcribe, voiceStatus } from '../voice.ts';
 import { analyzeMorphemes, morphAvailable } from '../local-speech.ts';
 import { admit, chargeUsage, metered, verifyPass } from '../plan.ts';
 import { TIRED } from './shared.ts';
+
+/** 받아쓰기로 받는 녹음 크기 상한 */
+const STT_LIMIT = '25mb';
+const TOO_BIG = '녹음이 너무 길어서 받지 못했어요. 25MB까지 받아요. 답을 조금 짧게 나눠 다시 해 주세요.';
 
 /** 음성 (읽어주기, 받아쓰기, 형태소) */
 export function voiceRoutes(app: Express) {
@@ -37,7 +41,7 @@ export function voiceRoutes(app: Express) {
 
   app.post('/api/voice/tts', async (req, res, next) => {
     try {
-      const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker']).default('warm'), voice: z.number().int().min(0).max(3).default(0), lang: z.enum(['ko', 'en']).default('ko') }).parse(req.body);
+      const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker', 'pressure']).default('warm'), voice: z.number().int().min(0).max(3).default(0), lang: z.enum(['ko', 'en']).default('ko') }).parse(req.body);
       const m = voiceMeter(req);
       const audio = await m.run(() => synthesize(body.text, body.style, body.voice, body.lang, m.gate));
       // OpenRouter 목소리는 WAV, 나머지는 mp3
@@ -47,18 +51,38 @@ export function voiceRoutes(app: Express) {
     }
   });
 
-  // 답변 녹음은 받아쓴 뒤 바로 버린다 (저장하지 않음). 4분 답변도 5MB 안쪽이다
-  app.post('/api/voice/stt', express.raw({ type: ['audio/*', 'application/octet-stream'], limit: '5mb' }), async (req, res, next) => {
-    try {
-      if (!Buffer.isBuffer(req.body) || req.body.length < 1000) throw new ProviderError('녹음이 너무 짧아요. 다시 답해 주세요.', 400);
-      // 영어로 답하기 연습은 ?lang=en
-      const m = voiceMeter(req);
-      const audio = req.body;
-      res.json(await m.run(() => transcribe(audio, String(req.headers['content-type'] ?? 'audio/webm'), req.query.lang === 'en' ? 'en' : 'ko', m.gate)));
-    } catch (err) {
-      next(err);
-    }
-  });
+  /**
+   * 답변 녹음은 받아쓴 뒤 바로 버린다 (저장하지 않음).
+   * 25MB까지 받는다: 16kHz WAV로 약 13분, 브라우저 압축 녹음(webm opus, mp4 aac, ogg, flac)이면 그보다 훨씬 길다.
+   * 바깥 받아쓰기는 압축 녹음을 그대로 받고, 서버 안 모델은 WAV가 아니면 ffmpeg로 풀어서 쓴다 (/api/voice/status의 localCompressed)
+   * 받아쓰기 힌트: x-cc-keyterms 머리(URL 인코딩한 쉼표 목록)나 ?keyterms= (회사, 직무, 이력서 낱말 30개, 낱말마다 40자까지)
+   */
+  const sttBody = express.raw({ type: ['audio/*', 'video/webm', 'video/mp4', 'application/octet-stream'], limit: STT_LIMIT });
+  app.post(
+    '/api/voice/stt',
+    (req, res, next) =>
+      sttBody(req, res, (err?: unknown) => {
+        if ((err as { type?: string } | undefined)?.type === 'entity.too.large') return next(new ProviderError(TOO_BIG, 413));
+        next(err);
+      }),
+    async (req, res, next) => {
+      try {
+        if (!Buffer.isBuffer(req.body) || req.body.length < 1000) throw new ProviderError('녹음이 너무 짧아요. 다시 답해 주세요.', 400);
+        // 화면이 녹음 보내기를 그만두면 바깥 받아쓰기도 멈춘다
+        const stop = new AbortController();
+        res.on('close', () => {
+          if (!res.writableFinished) stop.abort();
+        });
+        // 영어로 답하기 연습은 ?lang=en
+        const m = voiceMeter(req);
+        const audio = req.body;
+        const keyterms = parseKeyterms(req.get('x-cc-keyterms'), req.query.keyterms);
+        res.json(await m.run(() => transcribe(audio, String(req.headers['content-type'] ?? 'audio/webm'), req.query.lang === 'en' ? 'en' : 'ko', m.gate, { keyterms, signal: stop.signal })));
+      } catch (err) {
+        next(err);
+      }
+    },
+  );
 
   // 받아 적은 답변의 형태소 (흐린 말끝, 이어 붙인 문장 세기). 글은 저장하지 않는다
   app.post('/api/speech/morphs', async (req, res, next) => {

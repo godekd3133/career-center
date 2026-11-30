@@ -183,8 +183,8 @@ test('로그에 남길 오류 요약에는 본문과 JSON 조각이 들지 않�
   assert.equal(errorSummary(null).name, undefined);
 });
 
-test('받아쓰기는 5MB를 넘으면 받지 않는다', async () => {
-  const r = await call('POST', '/api/voice/stt', { raw: Buffer.alloc(5 * 1024 * 1024 + 10), type: 'audio/webm' });
+test('받아쓰기는 25MB를 넘으면 받지 않는다', async () => {
+  const r = await call('POST', '/api/voice/stt', { raw: Buffer.alloc(25 * 1024 * 1024 + 10), type: 'audio/webm' });
   assert.equal(r.status, 413);
 });
 

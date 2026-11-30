@@ -1,3 +1,4 @@
+import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -106,8 +107,21 @@ export interface LocalWord {
   end: number;
 }
 
-/** 낱말 조각(앞에 빈칸이 있으면 새 낱말)과 조각마다의 시작 시각을 낱말과 낱말 시간으로 묶는다 */
-export function groupWords(tokens: string[], timestamps: number[], durationSec: number): LocalWord[] {
+/** 말소리 구간 (초) */
+export interface SpeechSegment {
+  start: number;
+  end: number;
+}
+
+/** 같은 구간 안 낱말 사이는 이보다 넓게 비우지 않는다. VAD가 0.5초(minSilenceDuration) 넘게 조용하면 구간을 끊으므로 구간 안 쉼은 이보다 짧다 */
+const IN_SEGMENT_GAP = 0.4;
+
+/**
+ * 낱말 조각(앞에 빈칸이 있으면 새 낱말)과 조각마다의 시작 시각을 낱말과 낱말 시간으로 묶는다.
+ * segments(Silero VAD 말소리 구간)를 주면 낱말 끝을 구간에 맞춘다:
+ * 구간의 마지막 낱말은 구간 끝까지, 구간 안 낱말은 다음 낱말과 0.4초 넘게 벌어지지 않게. 그래서 낱말 사이 간격이 실제 쉼과 맞는다
+ */
+export function groupWords(tokens: string[], timestamps: number[], durationSec: number, segments: SpeechSegment[] = []): LocalWord[] {
   const words: LocalWord[] = [];
   tokens.forEach((tok, i) => {
     const t = timestamps[i] ?? 0;
@@ -120,10 +134,76 @@ export function groupWords(tokens: string[], timestamps: number[], durationSec: 
     }
     words.push({ text: tok.trim(), start: t, end: t });
   });
-  // 조각 시각은 소리가 시작한 때라서, 끝은 마지막 조각 뒤로 조금(0.25초) 잡되 다음 낱말을 넘지 않게 한다
-  return words
-    .filter((w) => w.text)
-    .map((w, i, all) => ({ ...w, end: round2(Math.min(w.end + 0.25, all[i + 1]?.start ?? durationSec, durationSec)), start: round2(w.start) }));
+  const kept = words.filter((w) => w.text);
+  const segOf = (t: number) => segments.findIndex((s) => t >= s.start - 0.05 && t <= s.end + 0.05);
+  return kept.map((w, i, all) => {
+    const next = all[i + 1];
+    const limit = Math.min(next?.start ?? durationSec, durationSec);
+    // 조각 시각은 소리가 시작한 때라서, 끝은 마지막 조각 뒤로 조금(0.25초) 잡되 다음 낱말을 넘지 않게 한다
+    let end = w.end + 0.25;
+    const seg = segOf(w.start);
+    if (seg >= 0) {
+      const sameSeg = next && segOf(next.start) === seg;
+      // 구간 안: 다음 낱말과의 간격을 0.4초 아래로. 구간 끝 낱말: 구간이 끝날 때까지 말했다
+      end = sameSeg ? Math.max(end, next.start - IN_SEGMENT_GAP) : segments[seg].end;
+      end = Math.max(end, w.end + 0.05);
+    }
+    return { ...w, start: round2(w.start), end: round2(Math.max(w.start, Math.min(end, limit))) };
+  });
+}
+
+// ───────── 압축 녹음 풀기 ─────────
+
+const ffmpegPath = () => process.env.CC_FFMPEG || 'ffmpeg';
+let ffmpegOk: boolean | null = null;
+
+/** 서버에 ffmpeg가 있어 webm, mp4, ogg, flac 녹음을 WAV로 풀 수 있는지 (처음 한 번만 확인) */
+export function canDecodeAudio(): boolean {
+  if (ffmpegOk === null) {
+    try {
+      ffmpegOk = spawnSync(ffmpegPath(), ['-version'], { stdio: 'ignore', timeout: 5000 }).status === 0;
+    } catch {
+      ffmpegOk = false;
+    }
+  }
+  return ffmpegOk;
+}
+
+/** 압축 녹음을 16kHz 16비트 모노 WAV로 푼다. 녹음은 디스크에 쓰지 않고 파이프로만 넘긴다 */
+export function decodeToWav(audio: Buffer, timeoutMs = 30_000): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const proc = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    const out: Buffer[] = [];
+    const timer = setTimeout(() => proc.kill('SIGKILL'), timeoutMs);
+    proc.stdout.on('data', (d: Buffer) => out.push(d));
+    proc.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    proc.on('close', (code) => {
+      clearTimeout(timer);
+      if (code !== 0) return reject(new Error(`녹음을 풀지 못했어요 (ffmpeg ${code})`));
+      const wav = Buffer.concat(out);
+      // 파이프로 낸 WAV는 길이 칸이 비어 있어(0xFFFFFFFF) 실제 길이로 채운다
+      if (wav.length >= 44 && wav.toString('ascii', 0, 4) === 'RIFF') fixWavSizes(wav);
+      resolve(wav);
+    });
+    proc.stdin.on('error', () => undefined);
+    proc.stdin.end(audio);
+  });
+}
+
+function fixWavSizes(wav: Buffer) {
+  wav.writeUInt32LE(wav.length - 8, 4);
+  let at = 12;
+  while (at + 8 <= wav.length) {
+    const id = wav.toString('ascii', at, at + 4);
+    if (id === 'data') {
+      wav.writeUInt32LE(wav.length - at - 8, at + 4);
+      return;
+    }
+    at += 8 + wav.readUInt32LE(at + 4);
+  }
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -196,11 +276,12 @@ async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleR
  * 조각 사이 쉼은 낱말 시각에 그대로 남는다 (말 사이 간격을 세는 곳이 그대로 쓴다).
  * VAD 모델이 없거나 말소리를 못 찾으면 예전처럼 통째로 받아쓴다.
  */
-export async function transcribeLocal(wav: Buffer): Promise<{ text: string; words: LocalWord[] }> {
+export async function transcribeLocal(wav: Buffer): Promise<{ text: string; words: LocalWord[]; segments: SpeechSegment[] }> {
   const { samples, sampleRate } = readWav(wav);
   const rec = loadRecognizer();
   const vad = createVad(sampleRate);
   const pieces = vad ? splitSpeech(vad, samples) : [];
+  const segments = pieces.map((p) => ({ start: round2(p.start / sampleRate), end: round2((p.start + p.samples.length) / sampleRate) }));
   const tokens: string[] = [];
   const timestamps: number[] = [];
   if (pieces.length) {
@@ -215,8 +296,21 @@ export async function transcribeLocal(wav: Buffer): Promise<{ text: string; word
     tokens.push(...r.tokens);
     timestamps.push(...r.timestamps);
   }
-  const words = groupWords(tokens, timestamps, samples.length / sampleRate);
-  return { text: words.map((w) => w.text).join(' '), words };
+  const duration = samples.length / sampleRate;
+  const words = groupWords(tokens, timestamps, duration, segments);
+  // VAD가 없으면 낱말 시간으로 구간을 대신한다 (0.5초 넘게 비면 끊는다)
+  const spans = segments.length ? segments : spansFromWords(words);
+  return { text: words.map((w) => w.text).join(' '), words, segments: spans };
+}
+
+function spansFromWords(words: LocalWord[]): SpeechSegment[] {
+  const out: SpeechSegment[] = [];
+  for (const w of words) {
+    const last = out[out.length - 1];
+    if (last && w.start - last.end <= 0.5) last.end = Math.max(last.end, w.end);
+    else out.push({ start: w.start, end: w.end });
+  }
+  return out;
 }
 
 // ───────── 형태소 분석 ─────────
