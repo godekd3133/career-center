@@ -109,7 +109,7 @@ const BIG = /(주도(?:적|했|하여|해|하며|한)?|혁신(?:적)?|리더십|
 const WE = /(우리\s*팀|저희\s*팀|우리가|저희가|우리는|저희는|팀원들과|동료들과|팀이|팀원\s*모두|다\s*같이|다같이)/;
 const ME = /(제가|저는|내가|나는|저의|제\s*역할|맡은|담당)/;
 const THIN = /(경험이 있|할 수 있|능숙|익숙|다룰 수|활용할 수|역량을 갖추|자신 있|자신이 있|관심이 많|관심을 가지|잘 압니다|이해하고 있|배운 적|공부했|수강했|접해)/;
-const UNIT_NUM = /(\d+(?:[.,]\d+)?)\s*(%|퍼센트|명|개월|배|건|만\s*원|억\s*원|원|시간)/g;
+const UNIT_NUM = /(\d+(?:[.,]\d+)?)\s*(%|퍼센트|명|개월|배|건|만\s*원|억\s*원|원|시간|번|회|팩|개)/g;
 
 /** 숫자로 끝나면 읽는 소리로 받침을 본다 (영, 일, 삼, 육, 칠, 팔은 받침이 있다) */
 function josa(word: string, batchim: string, none: string): string {
@@ -205,50 +205,87 @@ function thinProbe(s: string, reqs: { line: string; words: string[] }[]): Probe 
 const unitKey = (u: string) => u.replace(/\s+/g, '').replace('퍼센트', '%');
 const numKey = (n: string) => n.replace(/,/g, '');
 
-/** 내 자료에 같은 이야기가 다른 숫자로 적혀 있는 곳 */
+// 숫자 앞에 붙지만 무엇을 셌는지는 아닌 말 ("정확히 3배", "평균 9팩", "게시물보다 2배")
+const NOT_COUNTED = /^(정확히|약|총|무려|거의|대략|딱|평균|모두|겨우|단|최대|최소|한|매주|매일|매달|하루|일주일에|주에|예전|이전|지난)$|보다$/;
+
 /**
- * 숫자 바로 앞 낱말(무엇을 센 숫자인지). "방문객을 500명"이면 "방문객".
- * 앞 낱말에 숫자가 있거나("1,200명에서 3,400명") 너무 짧으면 무엇을 셌는지 모르니 빈 값
+ * 숫자가 무엇을 센 것인지(숫자 바로 앞 낱말). "방문객을 500명"이면 "방문객".
+ * - "1,200명에서 3,400명"처럼 앞 낱말이 숫자면 그 앞으로 간다 (둘 다 "팔로워"를 센 숫자)
+ * - "정확히", "평균", "~보다"처럼 센 것이 아닌 말은 건너뛴다
+ * - "저장 수"처럼 한 글자 낱말이면 앞 낱말을 붙인다 ("저장수")
+ * - 그래도 모르면 빈 값 (무엇을 셌는지 모르면 견주지 않는다)
  */
 function countedWord(text: string, at: number): string {
-  const w = text.slice(0, at).trim().split(/\s+/).pop() ?? '';
-  if (/\d/.test(w)) return '';
-  const c = w.replace(/[^\p{L}]/gu, '').replace(/(에서|으로|까지|은|는|이|가|을|를|의|에|로|와|과|도|만)$/, '');
-  return c.length < 2 ? '' : c;
+  const words = text.slice(0, at).trim().split(/\s+/);
+  const strip = (w: string) => w.replace(/[^\p{L}]/gu, '').replace(/(에서|으로|까지|은|는|이|가|을|를|의|에|로|와|과|도|만)$/, '');
+  for (let i = words.length - 1, steps = 0; i >= 0 && steps < 4; i--, steps++) {
+    const w = words[i];
+    if (/\d/.test(w) || NOT_COUNTED.test(w)) continue;
+    const c = strip(w);
+    if (c.length >= 2) return c;
+    if (c.length === 1 && i > 0 && !/\d/.test(words[i - 1])) {
+      const prev = strip(words[i - 1]);
+      return prev.length >= 1 ? prev + c : '';
+    }
+    return '';
+  }
+  return '';
 }
 
 const unitNums = (text: string) => [...text.matchAll(UNIT_NUM)].map((m) => ({ raw: m[0], n: numKey(m[1]), u: unitKey(m[2]), what: countedWord(text, m.index ?? 0) }));
 
-function mismatchProbe(s: string, sources: ProbeSource[]): Probe | null {
+/** 문장 숫자와 다르게 적힌 내 자료의 숫자 */
+export interface NumberConflict {
+  /** 문장에 쓴 숫자 ("5,400명") */
+  mine: string;
+  /** 자료에 적힌 숫자 ("3,400명") */
+  theirs: string;
+  source: ProbeSource;
+}
+
+/**
+ * 같은 것을 센 숫자가 내 자료에 다르게 적혀 있는지. 어긋남(mismatch)은 이것이 있을 때만 짚는다.
+ * - 단위와 센 것이 같은 숫자끼리만 견준다 ("부원 9명"과 "인터뷰 12명"은 다른 숫자)
+ * - 자료 어딘가에 같은 숫자가 있으면 어긋난 게 아니다
+ * - minShared: 같은 이야기인지 볼 때 자료와 겹쳐야 하는 낱말 수 (규칙은 2, AI가 이미 어긋남이라고 짚은 문장은 1)
+ */
+export function numberConflict(s: string, sources: ProbeSource[], minShared = 2): NumberConflict | null {
   const mine = unitNums(s);
   if (!mine.length) return null;
   const words = probeKeywords(s.replace(UNIT_NUM, ' '));
   for (const src of sources) {
-    // 같은 이야기인지는 자료 전체에서 낱말 둘 넘게 겹치는지로, 숫자는 그중 낱말이 겹치는 문장에서 찾는다
-    if (words.filter((w) => squash(src.text).includes(squash(w))).length < 2) continue;
+    // 같은 이야기인지는 자료 전체에서 낱말이 겹치는지로, 숫자는 그중 낱말이 겹치는 문장에서 찾는다
+    if (words.filter((w) => squash(src.text).includes(squash(w))).length < minShared) continue;
     const all = unitNums(src.text);
     for (const line of letterSentences(src.text)) {
       if (!words.some((w) => squash(line.text).includes(squash(w)))) continue;
       const theirs = unitNums(line.text);
       for (const a of mine) {
-        // 자료 어딘가에 같은 숫자가 있으면 어긋난 게 아니다
         if (!a.what || all.some((b) => b.u === a.u && b.n === a.n)) continue;
-        // 같은 것을 센 숫자끼리만 견준다 ("부원 9명"과 "인터뷰 12명"은 다른 숫자)
         const same = theirs.filter((b) => b.u === a.u && b.what && (b.what.includes(a.what) || a.what.includes(b.what)));
         if (!same.length || same.some((b) => b.n === a.n)) continue;
-        const where = src.kind === 'card' ? `경험 카드 '${src.title}'` : '표준 이력서';
-        return {
-          kind: 'mismatch',
-          quote: s,
-          mark: a.raw,
-          reason: `${where}에는 ${josa(same[0].raw, '으로', '로')} 적혀 있어요. 면접관이 둘을 함께 보면 어느 쪽이 맞는지 물어요.`,
-          questions: [`${josa(a.raw, '이라고', '라고')} 쓰셨는데, 다른 서류에는 ${josa(same[0].raw, '으로', '로')} 되어 있네요. 어느 쪽이 맞나요?`],
-          from: 'rule',
-        };
+        // "1,200명에서 5,400명"과 "1,200명에서 3,400명"이면 둘째끼리 견준다
+        const order = mine.filter((b) => b.u === a.u && b.what === a.what).indexOf(a);
+        return { mine: a.raw, theirs: same[Math.min(Math.max(order, 0), same.length - 1)].raw, source: src };
       }
     }
   }
   return null;
+}
+
+/** 내 자료에 같은 이야기가 다른 숫자로 적혀 있는 곳 */
+function mismatchProbe(s: string, sources: ProbeSource[]): Probe | null {
+  const c = numberConflict(s, sources);
+  if (!c) return null;
+  const where = c.source.kind === 'card' ? `경험 카드 '${c.source.title}'` : '표준 이력서';
+  return {
+    kind: 'mismatch',
+    quote: s,
+    mark: c.mine,
+    reason: `${where}에는 ${josa(c.theirs, '으로', '로')} 적혀 있어요. 면접관이 둘을 함께 보면 어느 쪽이 맞는지 물어요.`,
+    questions: [`${josa(c.mine, '이라고', '라고')} 쓰셨는데, 다른 서류에는 ${josa(c.theirs, '으로', '로')} 되어 있네요. 어느 쪽이 맞나요?`],
+    from: 'rule',
+  };
 }
 
 /** 규칙으로 잡는 찌를 곳. 한 문장에 종류마다 하나씩 */

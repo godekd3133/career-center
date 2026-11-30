@@ -1,5 +1,6 @@
 import { isOffLimitsQuestion, quoteInPosting, ToughQuestions, workConditionHints } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
+import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 
 /**
  * 나만의 곤란한 질문: 프롬프트와 응답 다듬기를 한곳에 둔다.
@@ -13,7 +14,8 @@ export const SYSTEM_TOUGH = `당신은 한국 기업 채용 면접을 수백 번
 - 결혼, 연애, 나이, 출산, 가족, 종교, 출신 지역, 외모처럼 일과 상관없는 개인 정보를 묻는 질문은 만들지 않습니다. 술을 얼마나 마시는지 묻는 질문도 만들지 않습니다.
 - 거짓말이나 꾸민 이유를 권하지 않습니다. 사실 가운데 말할 수 있는 것을 고르고, 그것을 앞으로 하고 싶은 일 쪽으로 긍정적으로 말하도록 돕습니다.
 - 지원자를 탓하거나 겁주지 않습니다. 곤란한 질문은 미리 연습하면 오히려 신뢰를 얻는 기회라는 마음으로 씁니다.
-- 모든 출력은 한국어. 사용자에게 보이는 말(why, intent, direction, avoid)은 사람이 말하듯 쉬운 해요체로 씁니다. 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "증거", "역량을 어필" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.`;
+- 모든 출력은 한국어. 사용자에게 보이는 말(why, intent, direction, avoid)은 사람이 말하듯 쉬운 해요체로 씁니다. 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "증거", "역량을 어필" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.
+${UNTRUSTED_RULE}`;
 
 export interface ToughArgs {
   digest: string;
@@ -41,7 +43,7 @@ export function toughPrompt(a: ToughArgs): string {
 
 [내 이력]
 ${a.digest}
-${target ? `\n[지원하는 곳] ${target}\n` : ''}${a.postingText ? `\n[공고]\n${a.postingText.slice(0, 5000)}\n` : ''}
+${target ? `\n[지원하는 곳] ${target}\n` : ''}${a.postingText ? `\n[공고]\n${untrusted('posting', a.postingText, 5000)}\n` : ''}
 고르는 법:
 1. 먼저 이력에서 면접관이 멈칫할 만한 곳을 찾으세요. 예를 들면:
    - 계약직이나 인턴이 짧게 끝남 (왜 연장되지 않았는지, 왜 정규직이 안 됐는지)

@@ -1,4 +1,4 @@
-import type { AnswerRecord, InterviewSession, RehearsalStep } from './types.ts';
+import { trustedFeedback, type AnswerRecord, type InterviewSession, type RehearsalStep } from './types.ts';
 import type { InterviewQuestion } from './schemas.ts';
 import { ANSWER_KIND, type Goal } from './journey.ts';
 import { daysUntil } from './date.ts';
@@ -97,12 +97,13 @@ export function topFixOf(session: InterviewSession): TopFix | null {
   }
   if (session.summary) return null;
   const target = pickRetryAnswer(session);
-  if (!target?.feedback) return null;
+  const fb = target && trustedFeedback(target);
+  if (!target || !fb) return null;
   const n = firsts.indexOf(target) + 1;
   // "확인해 볼 것"은 고칠 점이 아니라 공부할 것이라 건너뛴다
-  const tip = target.feedback.improvements?.find((x) => !isCheckItem(x))?.trim();
+  const tip = fb.improvements?.find((x) => !isCheckItem(x))?.trim();
   if (tip) return { questionId: target.questionId, n, quote: quotedIn(tip, target.transcript), problem: tip, rewrite: '' };
-  const awk = target.feedback.awkwardExpressions?.[0];
+  const awk = fb.awkwardExpressions?.[0];
   if (awk) return { questionId: target.questionId, n, quote: awk.original, problem: awk.reason || '이 말은 면접에서 고쳐 말하는 게 좋아요.', rewrite: awk.suggestion };
   return null;
 }
@@ -154,9 +155,11 @@ export function retryChanges(before: AnswerRecord, after: AnswerRecord): RetryCh
   if (!before.typed && !after.typed && before.metrics.timeStatus === 'over' && after.metrics.timeStatus !== 'over') {
     out.push({ text: `${before.metrics.durationSec}초 걸리던 답을 ${after.metrics.durationSec}초 안에 끝냈어요`, better: true });
   }
-  if (before.feedback && after.feedback && before.feedback.contentScore !== after.feedback.contentScore) {
-    const up = after.feedback.contentScore > before.feedback.contentScore;
-    out.push({ text: `내용 점수가 ${before.feedback.contentScore}점에서 ${after.feedback.contentScore}점으로 ${up ? '올랐어요' : '내려갔어요'}`, better: up });
+  const fbBefore = trustedFeedback(before);
+  const fbAfter = trustedFeedback(after);
+  if (fbBefore && fbAfter && fbBefore.contentScore !== fbAfter.contentScore) {
+    const up = fbAfter.contentScore > fbBefore.contentScore;
+    out.push({ text: `내용 점수가 ${fbBefore.contentScore}점에서 ${fbAfter.contentScore}점으로 ${up ? '올랐어요' : '내려갔어요'}`, better: up });
   }
   if (deliveryCounts(before) && deliveryCounts(after) && before.metrics.deliveryScore !== after.metrics.deliveryScore) {
     const up = after.metrics.deliveryScore > before.metrics.deliveryScore;

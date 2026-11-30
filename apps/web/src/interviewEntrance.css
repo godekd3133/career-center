@@ -1,0 +1,74 @@
+/* 면접장 앞: 답하는 방법 고르기와 들어가기 */
+.iv-lobby { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 6px; padding: 8px 18px 28px; max-width: 560px; margin: 0 auto; width: 100%; animation: iv-rise 0.45s ease both; }
+.iv-lobby-stage { position: relative; width: 100%; height: 220px; display: flex; align-items: flex-end; justify-content: center; margin-bottom: 6px; }
+.iv-door { position: absolute; bottom: 0; left: 50%; width: 210px; height: 210px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle at 50% 55%, var(--primary-soft) 0 58%, transparent 72%); }
+.iv-lobby-coach { position: relative; }
+.iv-lobby-coach .coach { display: block; animation: breathe 3s ease-in-out infinite; transform-origin: 50% 100%; }
+.iv-lobby-tag { font-size: 0.82rem; font-weight: 800; color: var(--primary); background: var(--primary-soft); padding: 4px 12px; border-radius: 999px; }
+.iv-lobby-title { margin: 6px 0 0; font-size: clamp(1.4rem, 5vw, 1.9rem); font-weight: 900; line-height: 1.3; word-break: keep-all; }
+.iv-lobby-sub { margin: 0 0 10px; color: var(--muted); font-weight: 700; word-break: keep-all; }
+
+.iv-pick { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 6px; }
+.iv-pick h2 { margin: 0; font-size: 1.15rem; }
+.iv-pick-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.iv-pick-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 18px 12px; border-radius: 22px; border: 2px solid var(--line); background: var(--surface); box-shadow: 0 4px 0 var(--line); font: inherit; color: var(--ink); cursor: pointer; text-align: center; transition: transform 0.15s ease, border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease; }
+.iv-pick-card strong { font-size: 1.05rem; }
+.iv-pick-card .small { color: var(--muted); line-height: 1.45; word-break: keep-all; }
+.iv-pick-card:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--line); }
+.iv-pick-card.on { border-color: var(--primary); background: var(--primary-soft); box-shadow: 0 4px 0 var(--primary); }
+.iv-pick-card.on .iv-pick-icon { background: var(--primary-fill); color: #fff; transform: scale(1.06); }
+.iv-pick-icon { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--primary); transition: transform 0.2s ease, background 0.2s ease; }
+.iv-pick-note { margin: 0; word-break: keep-all; }
+.iv-mic { display: inline-flex; align-items: center; gap: 6px; margin: 8px 0 0; font-size: 0.9rem; font-weight: 700; color: var(--mint-dark); word-break: keep-all; text-align: left; }
+.iv-mic svg { flex: none; }
+.iv-mic.is-off { color: var(--red); }
+.iv-mic-alert { width: 100%; text-align: left; margin: 8px 0 0; }
+.iv-enter { align-self: stretch; justify-content: center; margin-top: 16px; }
+@media (max-width: 420px) { .iv-lobby-stage { height: 180px; } .iv-pick-card { padding: 14px 10px; } }
+@media (max-width: 330px) { .iv-pick-cards { grid-template-columns: 1fr; } }
+
+/* 들어가기: 화면이 어두워지고 면접관이 들어온 뒤 3, 2, 1 */
+.iv-curtain { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #15122a; color: #fff; text-align: center; padding: 24px; animation: iv-dim 0.45s ease both; cursor: pointer; }
+.iv-curtain.is-go { animation: iv-lift 0.6s ease 0.1s forwards; }
+.iv-spot { position: absolute; left: 50%; top: 18%; width: min(520px, 120vw); height: min(520px, 120vw); transform: translateX(-50%) scale(0.6); border-radius: 50%; background: radial-gradient(circle, rgba(170, 150, 255, 0.35) 0%, rgba(108, 78, 246, 0.12) 45%, transparent 70%); opacity: 0; transition: opacity 0.6s ease, transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
+.iv-curtain:not(.is-dim) .iv-spot { opacity: 1; transform: translateX(-50%) scale(1); }
+.iv-curtain-coach { position: relative; opacity: 0; transform: translateY(40px) scale(0.85); transition: opacity 0.5s ease, transform 0.7s cubic-bezier(0.25, 1.4, 0.4, 1); }
+.iv-curtain:not(.is-dim) .iv-curtain-coach { opacity: 1; transform: none; }
+.iv-curtain-coach .coach { display: block; animation: breathe 3s ease-in-out infinite; transform-origin: 50% 100%; filter: drop-shadow(0 18px 30px rgba(0, 0, 0, 0.45)); }
+.iv-curtain-line { position: relative; min-height: 1.5em; margin: 0; font-size: 1.15rem; font-weight: 800; opacity: 0.92; }
+.iv-count { position: relative; height: 96px; font-size: 84px; line-height: 96px; font-weight: 900; font-variant-numeric: tabular-nums; animation: iv-tick 0.7s ease both; }
+.iv-count:empty { animation: none; }
+.iv-skip { position: absolute; bottom: calc(24px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); background: transparent; border: 0; color: rgba(255, 255, 255, 0.7); font: inherit; font-weight: 700; padding: 10px 16px; cursor: pointer; }
+@keyframes iv-dim { from { opacity: 0; } to { opacity: 1; } }
+@keyframes iv-lift { to { opacity: 0; visibility: hidden; } }
+@keyframes iv-tick { 0% { opacity: 0; transform: scale(1.6); } 25% { opacity: 1; transform: scale(1); } 80% { opacity: 1; } 100% { opacity: 0.2; transform: scale(0.92); } }
+@keyframes iv-rise { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+
+/* 면접 중: 면접관 햄스터를 크게, 뒤에 은은한 조명 */
+.room-coach { position: relative; }
+.room-coach::before { content: ''; position: absolute; left: 50%; bottom: -10px; width: 210px; height: 210px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(circle at 50% 60%, var(--primary-soft) 0 52%, transparent 70%); z-index: -1; }
+.room-coach .coach { position: relative; }
+.room-center { isolation: isolate; }
+.room-opts { font-size: 0.9rem; }
+.room-opts summary { cursor: pointer; color: var(--muted); font-weight: 700; list-style: none; }
+.room-opts summary::-webkit-details-marker { display: none; }
+.room-opts[open] summary { margin-bottom: 8px; }
+.room-opts-body { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
+
+/* 앱 곳곳의 모의면접 입구 */
+.mock-hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 6px 12px; padding: 18px 18px 18px 20px; margin: 0 0 16px; border-radius: 24px; background: linear-gradient(160deg, #2a2153 0%, #15122a 100%); color: #fff; text-decoration: none; overflow: hidden; box-shadow: var(--shadow-lg); animation: iv-rise 0.4s ease both; }
+.mock-hero::after { content: ''; position: absolute; right: -40px; bottom: -60px; width: 240px; height: 240px; border-radius: 50%; background: radial-gradient(circle, rgba(170, 150, 255, 0.35) 0%, transparent 65%); pointer-events: none; }
+.mock-hero-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.mock-hero-tag { align-self: flex-start; font-size: 0.78rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
+.mock-hero-title { font-size: 1.3rem; font-weight: 900; line-height: 1.3; word-break: keep-all; }
+.mock-hero-why { margin: 0; font-size: 0.9rem; line-height: 1.5; opacity: 0.85; word-break: keep-all; }
+.mock-hero-go { margin-top: 8px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: #fff; color: #2a2153; font-weight: 850; }
+.mock-hero-coach { position: relative; z-index: 1; margin: -6px -6px -18px 0; }
+.mock-hero-coach .coach { display: block; animation: breathe 3s ease-in-out infinite; transform-origin: 50% 100%; }
+.mock-hero:active { transform: scale(0.99); }
+
+@media (prefers-reduced-motion: reduce) {
+  .iv-lobby, .mock-hero, .iv-curtain, .iv-count { animation: none; }
+  .iv-lobby-coach .coach, .iv-curtain-coach .coach, .mock-hero-coach .coach { animation: none; }
+  .iv-spot, .iv-curtain-coach { transition: none; }
+}

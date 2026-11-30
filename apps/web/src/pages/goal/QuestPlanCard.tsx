@@ -34,7 +34,6 @@ export function QuestPlanCard({ goal, quests }: { goal: Goal; quests: Quest[] })
   const [pickTime, setPickTime] = useState(false);
   const asked = j.profile.prepMinutesPerDay != null;
   const daily = j.profile.prepMinutesPerDay ?? DEFAULT_DAILY_MINUTES;
-  const end = planEnd(goal);
 
   // 계획 재료: 제안된 과제와 담은 과제, 아직 과제가 아닌 이력서 빈칸과 약점 연습
   const blanks = resumeBlankQuests(goal, j.profile, quests);
@@ -48,6 +47,8 @@ export function QuestPlanCard({ goal, quests }: { goal: Goal; quests: Quest[] })
     }),
   ];
   const live = livePlan(goal, quests, daily);
+  // 마감일이 없는 공고는 과제 시간으로 지원 목표일을 잡는다. 담은 계획이 있으면 그 날짜를 따른다
+  const end = live?.end ?? planEnd(goal, new Date(), { items, dailyMinutes: daily, skip });
   const note = live ? replanNote(live, quests) : null;
   const proposing = !live || open || !!note?.needsOk;
 
@@ -70,8 +71,11 @@ export function QuestPlanCard({ goal, quests }: { goal: Goal; quests: Quest[] })
   const plan = planQuests({ goal, items: pool, dailyMinutes: daily, skip });
   if (!plan || !items.length) return null;
   const strategy = planStrategy(plan, pool, goal.roadmap?.gaps ?? [], j.cards, j.weakness);
-  const left = daysUntil(end.date);
-  const eve = end.label === '면접' ? '리허설' : '제출 마무리';
+  // 다시 짜면 지원 목표일도 새로 잡히니 아래는 짠 계획의 끝나는 날을 쓴다
+  const shown = plan.end;
+  const left = daysUntil(shown.date);
+  const [, mm, dd] = shown.date.split('-').map(Number);
+  const eve = shown.label === '면접' ? '리허설' : '제출 마무리';
 
   const setDaily = (m: number) => {
     j.setProfile((p) => ({ ...p, prepMinutesPerDay: m, updatedAt: new Date().toISOString() }));
@@ -101,8 +105,9 @@ export function QuestPlanCard({ goal, quests }: { goal: Goal; quests: Quest[] })
     <section className="plan">
       <h3>{note?.needsOk && !open ? '남은 날에 맞춰 다시 짜 봤어요' : '이렇게 짜 봤어요'}</h3>
       <p className="small muted">
-        {end.label}까지 {left}일, 하루 {minutesLabel(daily)}이면 {minutesLabel(plan.days * daily)} 쓸 수 있어요. 전날은 {eve}로 비워 뒀어요.
+        {shown.label}까지 {left}일, 하루 {minutesLabel(daily)}이면 {minutesLabel(plan.days * daily)} 쓸 수 있어요. 전날은 {eve}로 비워 뒀어요.
       </p>
+      {shown.ideal && <p className="small muted">마감일이 없는 공고라 과제에 드는 시간으로 지원 목표일을 {mm}월 {dd}일로 잡았어요.</p>}
       {note?.needsOk && !open && <p className="small">{note.text}</p>}
       {strategy && <p className="plan-strategy">{strategy}</p>}
       {(!asked || pickTime) && (
@@ -118,7 +123,7 @@ export function QuestPlanCard({ goal, quests }: { goal: Goal; quests: Quest[] })
         </div>
       )}
       {plan.days === 0 ? (
-        <p className="small">{end.label}이 코앞이라 과제 대신 {eve}에 집중해요.</p>
+        <p className="small">{shown.label}이 코앞이라 과제 대신 {eve}에 집중해요.</p>
       ) : (
         <ol className="plan-days">
           {plan.slots.map((s) => (
@@ -140,7 +145,7 @@ export function QuestPlanCard({ goal, quests }: { goal: Goal; quests: Quest[] })
               <span className="plan-when">시간 나면</span>
               <div className="plan-what">
                 <strong>{x.title}</strong>
-                <span className="small muted">{x.reason === 'long' ? `${x.effort}쯤 걸려서 ${end.label} 전엔 빠듯해요.` : '뺀 과제예요.'}</span>
+                <span className="small muted">{x.reason === 'long' ? `${x.effort}쯤 걸려서 ${shown.label} 전엔 빠듯해요.` : '뺀 과제예요.'}</span>
               </div>
               <span />
               {x.reason === 'skipped' ? (

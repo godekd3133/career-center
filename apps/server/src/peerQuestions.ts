@@ -158,7 +158,12 @@ function load(): Promise<Store> {
   loading ??= readFile(join(dir(), 'rows.json'), 'utf8')
     .then((t) => JSON.parse(t) as Store)
     .catch((): Store => ({ rows: [] }))
-    .then((s) => (store = { rows: Array.isArray(s.rows) ? s.rows : [] }));
+    .then(async (s) => {
+      store = { rows: Array.isArray(s.rows) ? s.rows : [] };
+      // 불러올 때 보관 기간이 지난 줄을 지우고 파일에도 남긴다
+      if (prune(store, Date.now())) await save().catch((err) => console.warn('peer prune', (err as Error).message));
+      return store;
+    });
   return loading;
 }
 
@@ -216,9 +221,12 @@ function monthsAgo(month: string, now: number): number {
 const daily = new Map<string, { day: string; n: number }>();
 const ipDevices = new Map<string, { day: string; who: Set<string> }>();
 
+/** 하루는 한국 시간 0시에 바뀐다 */
+export const kstDay = (now: number) => new Date(now + 9 * 3600_000).toISOString().slice(0, 10);
+
 function allowWrite(who: string, ip: string, now: number): boolean {
   const lim = limits();
-  const day = new Date(now).toISOString().slice(0, 10);
+  const day = kstDay(now);
   const d = daily.get(who);
   const n = d?.day === day ? d.n : 0;
   if (n >= lim.writesPerDevicePerDay) return false;
@@ -233,9 +241,31 @@ function allowWrite(who: string, ip: string, now: number): boolean {
   return true;
 }
 
-function prune(s: Store, now: number) {
+/** 보관 기간(keepMonths)이 지난 줄을 지운다. 지운 줄 수를 돌려준다 */
+function prune(s: Store, now: number): number {
   const keep = limits().keepMonths;
+  const before = s.rows.length;
   s.rows = s.rows.filter((r) => monthsAgo(r.month, now) < keep);
+  return before - s.rows.length;
+}
+
+/** 보관 기간이 지난 줄을 지우고 파일에 남긴다 */
+export function prunePeerRows(now = Date.now()): Promise<number> {
+  return exclusive(async (s) => {
+    const removed = prune(s, now);
+    if (removed) await save();
+    return removed;
+  });
+}
+
+let pruneTimer: ReturnType<typeof setInterval> | null = null;
+/** 하루에 한 번 보관 기간이 지난 줄을 지운다. 서버가 끄려 할 때 막지 않는다 (unref) */
+export function startPeerPruner(): void {
+  if (pruneTimer) return;
+  pruneTimer = setInterval(() => void prunePeerRows().catch((err) => console.warn('peer prune', (err as Error).message)), 86400_000);
+  pruneTimer.unref();
+  // 켤 때도 한 번 불러와서 지난 줄을 지운다 (load가 지운다)
+  void load().catch(() => undefined);
 }
 
 function upsert(s: Store, row: Row, same: (r: Row) => boolean) {
@@ -374,6 +404,8 @@ export function resetPeerForTest() {
   store = null;
   loading = null;
   salt = null;
+  if (pruneTimer) clearInterval(pruneTimer);
+  pruneTimer = null;
   daily.clear();
   ipDevices.clear();
 }

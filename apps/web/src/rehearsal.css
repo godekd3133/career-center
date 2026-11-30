@@ -16,7 +16,7 @@
 .rh-steps li.done::before, .rh-steps li.now::before { background: var(--primary); transition: background 0.4s; }
 .rh-dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 0.82rem; font-weight: 900; background: var(--surface-2); color: var(--muted); transition: background 0.3s, color 0.3s, transform 0.3s; }
 .rh-steps li.done .rh-dot { background: var(--primary); color: var(--on-primary, #fff); }
-.rh-steps li.now .rh-dot { background: var(--primary); color: var(--on-primary, #fff); transform: scale(1.12); box-shadow: 0 0 0 5px var(--primary-soft); }
+.rh-steps li.now .rh-dot { background: var(--primary); color: var(--on-primary, #fff); transform: scale(1.12); }
 .rh-steps li.now { color: var(--text, inherit); }
 .rh-label { font-size: 0.78rem; font-weight: 800; line-height: 1.25; }
 .rh-min { font-size: 0.72rem; }
@@ -78,7 +78,7 @@
 /* 목표 화면과 오늘 화면의 "이 회사 면접 연습" 버튼 */
 .rehearsal-btn { width: 100%; margin: 4px 0 12px; }
 .rehearsal-btn .small { opacity: 0.75; font-weight: 600; margin-left: 2px; }
-.today-rehearsal { display: flex; align-items: center; gap: 12px; margin: 12px 16px 0; padding: 14px 16px; border-radius: 20px; background: var(--primary); color: var(--on-primary, #fff); text-decoration: none; box-shadow: 0 6px 18px rgba(108, 78, 246, 0.25); animation: fadeUp 0.4s backwards; }
+.today-rehearsal { display: flex; align-items: center; gap: 12px; margin: 12px 16px 0; padding: 14px 16px; border-radius: 20px; background: var(--primary); color: var(--on-primary, #fff); text-decoration: none; box-shadow: 0 4px 0 var(--primary-dark); animation: fadeUp 0.4s backwards; }
 .today-rehearsal span { display: flex; flex-direction: column; gap: 2px; flex: 1; min-width: 0; }
 .today-rehearsal strong { font-size: 1.05rem; }
 .today-rehearsal .small { opacity: 0.85; font-weight: 500; }
@@ -103,3 +103,4 @@
 .doc-mismatch .dm-left { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 10px 12px; border-radius: 12px; background: var(--surface); }
 .doc-mismatch .dm-left p { margin: 0; }
 .doc-mismatch .dm-left b { color: var(--primary); margin-right: 4px; }
+.answer-mode-setting .answer-mode { margin: 8px 0 0; max-width: 360px; }

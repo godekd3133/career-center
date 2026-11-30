@@ -137,6 +137,8 @@ export interface SafeFetchOptions {
   maxBytes: number;
   timeoutMs?: number;
   maxRedirects?: number;
+  /** 갈 수 있는 이름인지. 주면 첫 주소와 리다이렉트로 가는 곳마다 다시 확인한다 */
+  allowHost?: (hostname: string) => boolean;
   transport?: Transport;
 }
 export interface SafeResponse {
@@ -158,7 +160,11 @@ export async function safeFetch(raw: string, opts: SafeFetchOptions): Promise<Sa
   const headers: Record<string, string> = { 'Accept-Encoding': 'identity' };
   if (opts.accept) headers.Accept = opts.accept;
   if (opts.userAgent) headers['User-Agent'] = opts.userAgent;
-  let url = checkUrl(raw);
+  const allowed = (u: URL) => {
+    if (opts.allowHost && !opts.allowHost(u.hostname.toLowerCase())) throw new BlockedUrlError('받지 않는 주소예요.');
+    return u;
+  };
+  let url = allowed(checkUrl(raw));
   for (let hops = 0; ; hops++) {
     const res = await transport(url, { headers, signal });
     if (REDIRECT.has(res.status)) {
@@ -166,7 +172,7 @@ export async function safeFetch(raw: string, opts: SafeFetchOptions): Promise<Sa
       const loc = res.headers.location;
       if (!loc) throw new BlockedUrlError('갈 곳이 없는 리다이렉트예요.');
       if (hops >= (opts.maxRedirects ?? 3)) throw new BlockedUrlError('리다이렉트가 너무 많아요.');
-      url = checkUrl(new URL(loc, url));
+      url = allowed(checkUrl(new URL(loc, url)));
       continue;
     }
     const type = res.headers['content-type'] ?? '';

@@ -177,7 +177,7 @@ type SavedReports = Record<string, { at: string; report: CompanyReport }>;
 const reportKey = (company: string, pick?: string) => `${company}\n${pick ?? ''}`;
 function readReports(): SavedReports {
   try {
-    return JSON.parse(localStorage.getItem(REPORT_KEY) || '{}') as SavedReports;
+    return JSON.parse(kv.getItem(REPORT_KEY) || '{}') as SavedReports;
   } catch {
     return {};
   }
@@ -189,7 +189,7 @@ export function saveReport(company: string, pick: string | undefined, report: Co
   const all = { ...readReports(), [reportKey(company, pick)]: { at: new Date().toISOString(), report } };
   const kept = Object.entries(all).sort((a, b) => b[1].at.localeCompare(a[1].at)).slice(0, 30);
   try {
-    localStorage.setItem(REPORT_KEY, JSON.stringify(Object.fromEntries(kept)));
+    kv.setItem(REPORT_KEY, JSON.stringify(Object.fromEntries(kept)));
   } catch {
     // 저장 공간이 차도 보고서는 화면에 보여 준다
   }

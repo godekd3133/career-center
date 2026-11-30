@@ -116,7 +116,7 @@ export interface PauseSpan {
 
 /** 면접 중 질문. 꼬리질문이면 앞 답변에서 집은 말(quote)과 묻는 종류(probe)를 함께 둔다 */
 export type SessionQuestion = InterviewQuestion & {
-  followUp?: { quote: string | null; probe: FollowUpProbe | null };
+  followUp?: { quote: string | null; probe: FollowUpProbe | null; /** 내부 표시: 짚은 서류 구절. 같은 구절을 두 번 묻지 않게 */ docQuote?: string | null };
   /** 어려울 만한 단어와 쉬운 한국어 풀이. 면접 화면에서 눌러 본다 (외국인 지원자 질문 연습) */
   glossary?: { word: string; easy: string }[];
 };
@@ -137,6 +137,11 @@ export interface AnswerRecord {
   feedbackError?: string;
   /** 사용자가 "이 평가 틀렸어요"를 누른 시각. 이 평가에서 나온 약점은 약점 지도와 다음 연습에 넣지 않는다 (evalCheck.ts) */
   feedbackDisputed?: string;
+}
+
+/** 믿고 쓸 평가. "이 평가 틀렸어요"를 누른 평가는 점수, 비교, 다시 묻기 어디에도 넣지 않는다 */
+export function trustedFeedback(a: Pick<AnswerRecord, 'feedback' | 'feedbackDisputed'>): AnswerFeedback | undefined {
+  return a.feedbackDisputed ? undefined : a.feedback;
 }
 
 export interface InterviewSession {

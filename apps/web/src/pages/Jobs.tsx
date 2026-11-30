@@ -8,6 +8,7 @@ import { go } from '../lib/router.ts';
 import { useInbox, type InboxItem } from '../lib/store.ts';
 import { widgetJob } from '../lib/widget.ts';
 import { Coach, itemSrc } from '../components/Character.tsx';
+import { toast } from '../lib/celebrate.ts';
 
 
 /** 채용공고: 나에게 맞는 공고, 찾기, 저장 */
@@ -77,13 +78,25 @@ export function InboxPage() {
   useEffect(() => {
     if (jobIds) void prefetchDetails(jobIds.split(','));
   }, [jobIds]);
+  const today = new Date().toDateString();
   const markRead = (id: string) => setItems((list) => list.map((i) => (i.id === id ? { ...i, read: true } : i)));
   const tap = (i: InboxItem) => {
     markRead(i.id);
     if (i.job) setOpen(i.job);
     else if (i.url) window.location.hash = i.url.replace(/^\/?#?/, '#');
   };
-  const today = new Date().toDateString();
+  // 지우고 잠깐 되돌릴 수 있게 한다. 저장 공간이 찼을 때 여기서 비우라고 안내한다
+  const clear = (which: 'all' | 'old') => {
+    const gone = items.filter((i) => which === 'all' || new Date(i.at).toDateString() !== today);
+    if (!gone.length) return;
+    if (!confirm(which === 'all' ? `알림 ${gone.length}개를 모두 지울까요?` : `지난 알림 ${gone.length}개를 지울까요?`)) return;
+    const ids = new Set(gone.map((i) => i.id));
+    setItems((list) => list.filter((i) => !ids.has(i.id)));
+    toast('알림을 지웠어요', `${gone.length}개`, {
+      ms: 6000,
+      action: { label: '되돌리기', run: () => setItems((list) => [...list, ...gone.filter((g) => !list.some((i) => i.id === g.id))].sort((a, b) => b.at.localeCompare(a.at))) },
+    });
+  };
   const groups = [
     { label: '오늘', list: items.filter((i) => new Date(i.at).toDateString() === today) },
     { label: '지난 알림', list: items.filter((i) => new Date(i.at).toDateString() !== today) },
@@ -93,11 +106,18 @@ export function InboxPage() {
     <div className="page narrow">
       <div className="section-head">
         <h1>알림함</h1>
-        {unread > 0 && (
-          <button className="link-btn" onClick={() => setItems((list) => list.map((i) => ({ ...i, read: true })))}>
-            모두 읽음
-          </button>
-        )}
+        <span className="row">
+          {unread > 0 && (
+            <button className="link-btn" onClick={() => setItems((list) => list.map((i) => ({ ...i, read: true })))}>
+              모두 읽음
+            </button>
+          )}
+          {items.length > 0 && (
+            <button className="link-btn" onClick={() => clear('all')}>
+              모두 지우기
+            </button>
+          )}
+        </span>
       </div>
       {items.length === 0 && (
         <div className="empty card">
@@ -111,7 +131,14 @@ export function InboxPage() {
       )}
       {groups.map((g) => (
         <section key={g.label}>
-          <h2 className="group-label">{g.label}</h2>
+          <h2 className="group-label">
+            {g.label}
+            {g.label === '지난 알림' && (
+              <button className="link-btn small" style={{ marginLeft: 8 }} onClick={() => clear('old')}>
+                지난 알림 지우기
+              </button>
+            )}
+          </h2>
           <div className="inbox-list">
             {g.list.map((i) => {
               return (

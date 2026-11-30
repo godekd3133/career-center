@@ -8,6 +8,8 @@ const SHELL = BUILD ? `cc-shell-${BUILD.version}` : null;
 const RUNTIME = 'cc-runtime-v3';
 // 쓰면서 모으는 파일은 이만큼만 두고, 넘으면 오래된 것부터 지운다
 const RUNTIME_MAX = 150;
+// 앱이 적어 두는 기기 id (서비스 워커는 localStorage를 못 읽는다). 버전이 바뀌어도 지우지 않는다
+const META = 'cc-meta';
 
 // 새 버전은 기다렸다가 앱을 모두 닫고 다음에 열 때 반영된다(skipWaiting 하지 않음).
 self.addEventListener('install', (event) => {
@@ -19,7 +21,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('cc-') && k !== SHELL && k !== RUNTIME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('cc-') && k !== SHELL && k !== RUNTIME && k !== META).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -174,5 +176,44 @@ self.addEventListener('notificationclick', (event) => {
       const focused = await win.focus().catch(() => win);
       (focused || win).postMessage({ type: 'navigate', url });
     }),
+  );
+});
+
+/** 앱이 notify.ts에서 적어 둔 기기 id */
+async function storedDeviceId() {
+  try {
+    const res = await (await caches.open(META)).match('/__cc/device');
+    return res ? (await res.text()).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function base64ToBytes(base64) {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+// 브라우저가 구독을 바꾸거나 없앴을 때: 같은 서버 키로 다시 구독하고 서버에 새 구독을 알린다 (notify.ts의 /api/push/subscribe와 같은 모양)
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      let key = event.oldSubscription?.options?.applicationServerKey || null;
+      if (!key) {
+        const res = await fetch('/api/push/key');
+        if (!res.ok) return;
+        key = base64ToBytes((await res.json()).publicKey);
+      }
+      const sub = event.newSubscription || (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+      const deviceId = await storedDeviceId();
+      // 기기 id가 없으면 다음에 앱을 열 때 앱이 다시 맞춘다 (ensurePushSubscription)
+      if (!deviceId) return;
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceId, subscription: sub.toJSON() }),
+      });
+    })().catch(() => undefined),
   );
 });

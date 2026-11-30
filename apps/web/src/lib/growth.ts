@@ -7,6 +7,7 @@ import {
   docFitScore,
   filled,
   finalizeRoadmap,
+  growthNoticeKind,
   growthQuest,
   hiredGoal,
   isGoalJob,
@@ -17,7 +18,6 @@ import {
   roleTitle,
   topWeaknesses,
   weekKey,
-  workLogDue,
   GROWTH_GOAL_ID,
   GROWTH_WATCH_MAX,
   type CommonTerm,
@@ -47,8 +47,12 @@ export interface GrowthState {
   fit: Record<string, FitPoint[]>;
   /** 이번 주 하나: 담은 주, 과제 id, 채울 말, 담을 때의 점수 */
   week?: { week: string; questId: string; term: string; before: Record<string, number> };
-  /** 일하는 중이면 한 주에 한 번 이번 주에 한 일을 남긴다 */
+  /** 일하는 중이면 한 주에 한 번 이번 주에 한 일을 남긴다. 사용자가 켰을 때만 (합격만으로는 켜지 않는다) */
   working?: boolean;
+  /** 설정의 "일주일에 한 번 알려 주기". 없으면 꺼짐 (예전에 저장한 사람도 꺼짐으로 읽는다) */
+  weekly?: boolean;
+  /** 최종 합격 뒤 "일한 기록 남기기"를 소개한 목표 id. 한 목표에 한 번만 */
+  hireIntro?: string;
   logs: WorkLog[];
   /** 합격한 뒤 키울 공고를 다음 단계 공고로 바꾸자고 한 번 권했는지 */
   careerAsked?: boolean;
@@ -278,13 +282,29 @@ export function growthGoal(role: string): Goal {
 
 // ───────── 일하는 중 ─────────
 
-/** 일하는 중인지: 설정에서 골랐거나, 마지막 전형에 붙었다고 적은 목표가 있을 때 */
-export function isWorking(s: GrowthState, goals: Goal[]): boolean {
-  return !!s.working || !!hiredGoal(goals);
+/** 일하는 중인지: 사용자가 켰을 때만. 합격했다고 적은 것만으로는 켜지 않고, 그 순간 한 번 소개만 한다 */
+export function isWorking(s: GrowthState): boolean {
+  return !!s.working;
 }
 
 export function setWorking(on: boolean) {
   updateGrowth((s) => ({ ...s, working: on }));
+}
+
+/** 최종 합격을 적었고 아직 "일한 기록 남기기"를 소개하지 않은 목표 */
+export function hireIntroGoal(s: GrowthState, goals: Goal[]): Pick<Goal, 'id' | 'company' | 'role'> | null {
+  const hired = hiredGoal(goals);
+  if (!hired || s.working || s.hireIntro === hired.id) return null;
+  return hired;
+}
+
+/** 소개를 봤다 (켰든 넘겼든). on이면 일하는 중도 켠다 */
+export function answerHireIntro(goalId: string, on: boolean) {
+  updateGrowth((s) => ({ ...s, hireIntro: goalId, working: on ? true : s.working }));
+}
+
+export function setWeeklyNotice(on: boolean) {
+  updateGrowth((s) => ({ ...s, weekly: on }));
 }
 
 export function saveWorkLog(text: string, cardIds: string[]) {
@@ -296,26 +316,29 @@ export function markCareerAsked() {
   updateGrowth((s) => ({ ...s, careerAsked: true }));
 }
 
-// ───────── 주 1회 알림 ─────────
+// ───────── 주 1회 알림 (켠 사람만) ─────────
 
 /**
- * 한 주에 한 번 알림함에 남긴다. 키울 공고가 있거나 일하는 중일 때만.
- * 일하는 중이면 이번 주에 한 일 남기기, 아니면 이번 주 하나 고르기.
+ * 설정에서 "일주일에 한 번 알려 주기"를 켠 사람만 한 주에 한 번 알림함에 남긴다 (기본은 꺼짐).
+ * 일하는 중이면 이번 주에 한 일 남기기, 키울 공고가 있으면 이번 주 하나 고르기.
+ * 꺼 두면 예전에 넣어 둔 읽지 않은 성장 알림도 거둔다.
  */
 export function growthInbox(now = new Date()) {
   const s = readGrowth();
-  const goals = readGoals();
-  const working = isWorking(s, goals);
-  if (!s.watch.length && !working) return;
   const week = weekKey(now);
-  if (s.notedWeek === week) return;
-  const due = workLogDue(working, s.logs, now);
-  if (!due && !s.watch.length) return;
+  if (!s.weekly) {
+    const list = readInbox();
+    const kept = list.filter((i) => !(i.id.startsWith('growth-') && !i.read));
+    if (kept.length !== list.length) writeInbox(kept);
+    return;
+  }
+  const kind = growthNoticeKind({ on: true, watching: s.watch.length > 0, working: isWorking(s), logs: s.logs, notedWeek: s.notedWeek }, now);
+  if (!kind) return;
   const id = `growth-${week}`;
   const list = readInbox();
   if (!list.some((i) => i.id === id))
     writeInbox([
-      due
+      kind === 'log'
         ? { id, kind: 'reminder', at: now.toISOString(), title: '이번 주에 한 일 1분 남기기', body: '말이나 글로 남기면 경험 카드 초안으로 바꿔 드려요.', url: '#/me/growth' }
         : { id, kind: 'reminder', at: now.toISOString(), title: '이번 주에 채울 것 하나 골라요', body: `${s.watch[0].company} 공고에 다가가는 과제 하나예요.`, url: '#/me/growth' },
       ...list,

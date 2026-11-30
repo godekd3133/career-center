@@ -86,3 +86,15 @@ test('크기 한도를 넘으면 읽는 도중에 끊는다', async () => {
   const small = fakeTransport({ 'https://a.example/s': { status: 200, chunks: [chunk, chunk] } });
   assert.equal((await safeFetch('https://a.example/s', { maxBytes: 10_000, transport: small.transport })).body.length, 2048);
 });
+
+test('받을 이름 목록을 주면 리다이렉트로 가는 곳마다 다시 확인한다', async () => {
+  const allowHost = (h: string) => /(^|\.)saramin\.co\.kr$/.test(h);
+  const { transport, seen } = fakeTransport({
+    'https://img.saramin.co.kr/a.png': { status: 302, headers: { location: 'https://evil.example.com/a.png' } },
+    'https://img.saramin.co.kr/b.png': { status: 200, headers: { 'content-type': 'image/png' }, chunks: [new Uint8Array([1, 2])] },
+  });
+  await assert.rejects(safeFetch('https://img.saramin.co.kr/a.png', { maxBytes: 100, allowHost, transport }), BlockedUrlError);
+  assert.deepEqual(seen, ['https://img.saramin.co.kr/a.png']);
+  await assert.rejects(safeFetch('https://evil.example.com/a.png', { maxBytes: 100, allowHost, transport }), BlockedUrlError);
+  assert.equal((await safeFetch('https://img.saramin.co.kr/b.png', { maxBytes: 100, allowHost, transport })).body.length, 2);
+});

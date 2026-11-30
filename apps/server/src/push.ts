@@ -1,10 +1,12 @@
-import webpush, { type PushSubscription } from 'web-push';
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import webpush, { type PushSubscription, type RequestOptions } from 'web-push';
+import { createHash } from 'node:crypto';
+import { chmod, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 import { isNewSince, isQuietAt, newJobsCopy, notifyCopyFor, type JobInterest, type NotifyPrefs } from '@cc/core';
 import { recommendJobs } from './yio.ts';
 import { ProviderError } from './providers/types.ts';
+import { writeFileAtomic } from './atomicFile.ts';
 
 /**
  * 앱 밖 알림(웹 푸시).
@@ -13,8 +15,9 @@ import { ProviderError } from './providers/types.ts';
  * 새 공고 알림을 켜면 관심 직무, 기술, 경력 단계와 이미 알린 공고 id도 저장한다.
  */
 
-const DIR = join(process.env.CC_DATA_HOME || join(process.cwd(), '.cache'), 'push');
-const FILE = join(DIR, 'store.json');
+// VAPID 비밀 키가 들어 있어서 주인만 읽을 수 있게 둔다
+const FILE = () => join(process.env.CC_DATA_HOME || join(process.cwd(), '.cache'), 'push', 'store.json');
+const FILE_MODE = 0o600;
 
 // 알려진 푸시 서비스 (FCM/Chrome, Apple, Mozilla, Windows). 이 밖의 주소로는 서버가 요청을 보내지 않는다
 const PUSH_HOSTS = [/^fcm\.googleapis\.com$/, /^([a-z0-9-]+\.)*push\.apple\.com$/, /^([a-z0-9-]+\.)*push\.services\.mozilla\.com$/, /^([a-z0-9-]+\.)*notify\.windows\.com$/];
@@ -41,19 +44,14 @@ const JOB_CHECKS_PER_HOUR = Number(process.env.PUSH_JOB_CHECKS_PER_HOUR || 100);
 const TEST_GAP_MS = 60_000;
 const TEST_PER_DAY = 10;
 
-/**
- * 웹 푸시에서 기기를 구분하는 id. 앱은 무작위 UUID를 보낸다 (apps/web/src/lib/notify.ts).
- * 저장소의 열쇠로 쓰는 글자라 영문, 숫자, 붙임표만 받는다 ("__proto__" 같은 이름으로 다른 기기의 값을 건드리지 못하게)
- */
-export const DeviceId = z.string().regex(/^[A-Za-z0-9-]{8,80}$/);
-
 export const Reminder = z.object({
   id: z.string().max(80),
   at: z.string().datetime(),
   title: z.string().max(80),
   body: z.string().max(200),
-  // 알림을 누르면 여는 주소. 이 앱 안의 경로만 받는다 (바깥 주소나 //로 시작하는 주소는 받지 않는다)
-  url: z.string().max(200).regex(/^\/(?![/\\])/).default('/'),
+  url: z.string().max(200).default('/'),
+  /** 이 시각이 지나면 보내도 소용없는 알림 (면접 직전 알림은 면접 시작 무렵). 앱이 계산해 넘긴다 */
+  latest: z.string().datetime().optional(),
 });
 export type Reminder = z.infer<typeof Reminder>;
 
@@ -83,35 +81,27 @@ interface Store {
   >;
 }
 
-type Device = Store['devices'][string];
-
 let store: Store | null = null;
 let loading: Promise<Store> | null = null;
 
-/**
- * 저장소를 한 번만 읽는다. 동시에 온 첫 요청들이 저마다 읽고 서로 다른 VAPID 키를 만들지 않게 같은 약속을 나눠 쓴다.
- * 파일이 아직 없을 때만 새로 시작한다. 읽다가 다른 오류가 나면 그대로 던져서, 멀쩡한 구독 기록을 빈 것으로 덮어쓰지 않는다
- */
+/** 처음 부를 때 한 번만 읽는다. 동시에 여러 요청이 와도 같은 약속을 나눠 써서 VAPID 키를 두 번 만들지 않는다 */
 function load(): Promise<Store> {
-  if (store) return Promise.resolve(store);
   loading ??= (async () => {
     let s: Store;
     try {
-      s = JSON.parse(await readFile(FILE, 'utf8')) as Store;
-    } catch (err) {
-      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && !(err instanceof SyntaxError)) throw err;
-      // 깨진 파일은 덮어쓰기 전에 옆에 남겨 둔다
-      if (err instanceof SyntaxError) await rename(FILE, `${FILE}.broken`).catch(() => undefined);
+      s = JSON.parse(await readFile(FILE(), 'utf8')) as Store;
+      // 예전에 누구나 읽을 수 있게 만든 파일이면 권한을 좁힌다
+      await chmod(FILE(), FILE_MODE).catch(() => undefined);
+    } catch {
       s = { devices: {} };
     }
-    // 기기 id는 바깥에서 온 글자다. 물려받은 속성이 없는 객체에 담아 "constructor" 같은 이름이 기기로 읽히지 않게 한다
-    s.devices = Object.assign(Object.create(null) as Store['devices'], s.devices);
-    const fresh = !s.vapid;
-    const vapid = s.vapid ?? webpush.generateVAPIDKeys();
-    s.vapid = vapid;
-    webpush.setVapidDetails(process.env.PUSH_CONTACT || 'mailto:push@career-center.local', vapid.publicKey, vapid.privateKey);
+    s.devices ??= {};
     store = s;
-    if (fresh) await save();
+    if (!s.vapid) {
+      s.vapid = webpush.generateVAPIDKeys();
+      await save();
+    }
+    webpush.setVapidDetails(process.env.PUSH_CONTACT || 'mailto:push@career-center.local', s.vapid.publicKey, s.vapid.privateKey);
     return s;
   })().catch((err) => {
     loading = null;
@@ -120,21 +110,61 @@ function load(): Promise<Store> {
   return loading;
 }
 
-/** 이 id로 등록한 기기. 저장소에 직접 넣은 것만 본다 */
-const deviceOf = (s: Store, id: string): Device | undefined => (Object.hasOwn(s.devices, id) ? s.devices[id] : undefined);
-
-// 저장은 한 번에 하나씩, 임시 파일에 쓴 뒤 이름을 바꾼다. 쓰다가 서버가 꺼져도 깨진 파일이 남지 않는다 (VAPID 키와 구독이 함께 든 파일이다)
 let saving: Promise<void> = Promise.resolve();
+/** 저장은 차례로 한다. 차례가 오면 그때의 내용을 써서, 늦게 끝난 쓰기가 새 내용을 덮지 않게 한다 */
 function save(): Promise<void> {
-  saving = saving
-    .catch(() => undefined)
-    .then(async () => {
-      await mkdir(DIR, { recursive: true });
-      const tmp = `${FILE}.${process.pid}.tmp`;
-      await writeFile(tmp, JSON.stringify(store, null, 2), { mode: 0o600 });
-      await rename(tmp, FILE);
-    });
-  return saving;
+  const job = saving.then(
+    () => writeFileAtomic(FILE(), JSON.stringify(store, null, 2), { mode: FILE_MODE }),
+    () => writeFileAtomic(FILE(), JSON.stringify(store, null, 2), { mode: FILE_MODE }),
+  );
+  saving = job.catch(() => undefined);
+  return job;
+}
+
+/** 테스트용: 메모리 상태를 비운다 */
+export function resetPushState() {
+  store = null;
+  loading = null;
+}
+
+/** 테스트용: VAPID 공개 키와 비밀 키 */
+export async function vapidKeys() {
+  return (await load()).vapid!;
+}
+
+// ───────── 보내는 방법 (유효 시간, 급한 정도, 덮어쓰기 묶음) ─────────
+
+const HOUR = 3600;
+/** 매일 알림처럼 때가 조금 늦어도 되는 알림이 기다리는 최대 시간 */
+const DEFAULT_TTL = 12 * HOUR;
+
+/** 알림 id 앞부분으로 종류를 나눈다 (core의 planReminders, stageReminders 등이 붙이는 이름) */
+export function reminderKind(id: string): string {
+  const m = id.match(/^(ev-warm|ev-eve|debrief-ev|saved-dl|daily|warm|eve|debrief|docreview|doc0|doc1|doc3|stage-[a-zA-Z]+|new-jobs|test)(?=-|$)/);
+  return m ? m[1] : 'other';
+}
+
+/** 시간이 지나면 의미가 없어지는 알림: 직전 알림, 마감 당일 */
+const URGENT = new Set(['warm', 'ev-warm', 'doc0']);
+
+/**
+ * 푸시 서비스에 넘기는 보내기 설정.
+ * - TTL: 기기가 꺼져 있어도 이 시간 안에 켜지면 받는다. latest가 있으면 그때까지만 (면접이 끝난 뒤에 "곧 면접"이 오지 않게)
+ * - urgency: 직전 알림은 high (절전 중인 휴대폰도 바로 깨운다)
+ * - topic: 같은 종류(같은 목표)의 알림은 아직 전하지 못한 앞 알림을 새 알림이 바꾼다
+ */
+export function pushOptions(r: { id: string; at?: string; latest?: string }, now = Date.now()): RequestOptions {
+  const kind = reminderKind(r.id);
+  let ttl = DEFAULT_TTL;
+  if (r.latest) ttl = Math.floor((Date.parse(r.latest) - now) / 1000);
+  else if (kind === 'warm' || kind === 'ev-warm') ttl = 90 * 60;
+  else if (kind === 'test') ttl = 10 * 60;
+  ttl = Math.max(60, Math.min(DEFAULT_TTL, Number.isFinite(ttl) ? ttl : DEFAULT_TTL));
+  // topic은 32자 안의 URL-safe base64 글자만 쓸 수 있다. 목표마다 나누려고 id 뒷부분은 해시로 줄인다
+  const rest = kind === 'other' ? r.id : r.id.slice(kind.length).replace(/^-/, '');
+  const scoped = kind === 'daily' || kind === 'new-jobs' || kind === 'test' || kind === 'saved-dl' || !rest;
+  const topic = scoped ? kind : `${kind}-${createHash('sha256').update(rest).digest('base64url').slice(0, 10)}`;
+  return { TTL: ttl, urgency: URGENT.has(kind) ? 'high' : 'normal', topic: topic.slice(0, 32) };
 }
 
 export async function publicKey(): Promise<string> {
@@ -144,9 +174,8 @@ export async function publicKey(): Promise<string> {
 export async function subscribe(deviceId: string, subscription: PushSubscription) {
   if (!isPushEndpoint(subscription.endpoint)) throw new ProviderError('알려진 푸시 서비스 주소가 아니에요.', 400);
   const s = await load();
-  const prev = deviceOf(s, deviceId);
-  if (!prev && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
-  s.devices[deviceId] = { ...prev, subscription, reminders: prev?.reminders ?? [] };
+  if (!s.devices[deviceId] && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
+  s.devices[deviceId] = { ...s.devices[deviceId], subscription, reminders: s.devices[deviceId]?.reminders ?? [] };
   await save();
 }
 
@@ -159,7 +188,7 @@ export async function unsubscribe(deviceId: string) {
 /** 이 기기의 예약 알림 전체를 바꾼다 (앱이 계산한 목록을 그대로 맞춘다) */
 export async function setReminders(deviceId: string, reminders: Reminder[], prefs?: NotifyPrefs) {
   const s = await load();
-  const d = deviceOf(s, deviceId);
+  const d = s.devices[deviceId];
   if (!d) return false;
   if (prefs) d.prefs = prefs;
   const sent = new Set(d.reminders.filter((r) => r.sent).map((r) => r.id));
@@ -171,7 +200,7 @@ export async function setReminders(deviceId: string, reminders: Reminder[], pref
 /** 새 공고 알림에 쓸 관심사. 바꾸면 이미 알린 공고는 그대로 두고 다음 확인부터 새 기준으로 찾는다 */
 export async function setInterest(deviceId: string, interest: JobInterest | null) {
   const s = await load();
-  const d = deviceOf(s, deviceId);
+  const d = s.devices[deviceId];
   if (!d) return false;
   d.interest = interest;
   d.jobsCheckedAt ??= new Date().toISOString();
@@ -208,7 +237,7 @@ async function checkNewJobs() {
     // 같은 말만 오면 금방 무시하게 되니 몇 가지 말 중 하나로
     const { title, body } = notifyCopyFor(newJobsCopy(fresh, `${id}-${d.jobsCheckedAt}`), `new-jobs-${d.jobsCheckedAt}`, d.prefs);
     try {
-      await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body, url: '/#/inbox' }));
+      await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body, url: '/#/inbox' }), pushOptions({ id: 'new-jobs' }));
     } catch (err) {
       const code = (err as { statusCode?: number }).statusCode;
       if (code === 404 || code === 410) delete s.devices[id];
@@ -219,7 +248,7 @@ async function checkNewJobs() {
 
 export async function sendTest(deviceId: string) {
   const s = await load();
-  const d = deviceOf(s, deviceId);
+  const d = s.devices[deviceId];
   if (!d) return false;
   if (!isPushEndpoint(d.subscription.endpoint)) return false;
   const now = Date.now();
@@ -229,7 +258,7 @@ export async function sendTest(deviceId: string) {
   }
   d.tests = [...recent, now];
   await save();
-  await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'test', title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', url: '/#/today' }));
+  await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'test', title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', url: '/#/today' }), pushOptions({ id: 'test' }));
   return true;
 }
 
@@ -250,10 +279,10 @@ export function startScheduler() {
         if (r.sent || Date.parse(r.at) > now) continue;
         r.sent = true;
         changed = true;
-        // 너무 오래 지난 알림(하루 이상)은 보내지 않는다
-        if (now - Date.parse(r.at) > 86400000) continue;
+        // 너무 오래 지난 알림(하루 이상)이나 쓸모없어진 알림(면접이 이미 시작됨)은 보내지 않는다
+        if (now - Date.parse(r.at) > 86400000 || (r.latest && Date.parse(r.latest) <= now)) continue;
         try {
-          await webpush.sendNotification(d.subscription, JSON.stringify({ id: r.id, title: r.title, body: r.body, url: r.url }));
+          await webpush.sendNotification(d.subscription, JSON.stringify({ id: r.id, title: r.title, body: r.body, url: r.url }), pushOptions(r, now));
         } catch (err) {
           const code = (err as { statusCode?: number }).statusCode;
           // 구독이 만료됐으면 지운다

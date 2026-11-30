@@ -5,7 +5,7 @@
 .mt-title { margin: var(--space-1) 0 0; font-size: 1.5rem; letter-spacing: -0.02em; }
 
 /* 햄스터 무대: 읽어 줄 때는 숨쉬듯, 들을 때는 둘레가 퍼진다 */
-.mt-stage { position: relative; display: grid; place-items: center; border-radius: 50%; padding: 10px; background: radial-gradient(circle, var(--primary-soft), transparent 70%); }
+.mt-stage { position: relative; display: grid; place-items: center; border-radius: 50%; padding: 10px; background: var(--primary-soft); }
 .mt-stage::after { content: ''; position: absolute; inset: 6px; border-radius: 50%; border: 3px solid var(--primary); opacity: 0; pointer-events: none; }
 .mt-stage.listening::after { animation: mtRing 1.6s ease-out infinite; }
 .mt-stage.speaking { animation: mtBreathe 2.4s ease-in-out infinite; }

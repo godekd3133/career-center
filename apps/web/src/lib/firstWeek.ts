@@ -90,7 +90,7 @@ export function coreLoop(goals: Goal[], sessions: InterviewSession[], profile: P
   let task: TodayTask | null = null;
   if (next === 'goal') task = { kind: 'goal', title: '공고 골라 목표 만들기', detail: '공고 하나를 고르면 그 회사에 맞춰 서류와 면접 질문을 준비해요.', href: '#/jobs' };
   else if (goal && next === 'docs') task = { kind: 'roadmap', title: `${goal.company} 자소서 쓰기`, detail: `${goal.company} 공고 문항에 맞춰 내 경험으로 써요. 이 글에서 면접 질문이 나와요.`, href: `#/goal/${goal.id}/form` };
-  else if (goal && next === 'mock') task = { kind: 'interview', title: `${goal.company} 모의면접 보기`, detail: '내 서류로 만든 질문 3개에 답해요. 지금 실력을 재 두면 나아진 게 보여요.', href: `#/goal/${goal.id}/practice` };
+  else if (goal && next === 'mock') task = { kind: 'interview', title: `${goal.company} 모의면접 보기`, detail: '내 서류로 만든 질문 3개에 답해요. 지금 한 번 해 두면 나아진 게 보여요.', href: `#/goal/${goal.id}/practice` };
   else if (goal && next === 'retry' && weakLeft) {
     const t = retryTarget(weakLeft)!;
     task = { kind: 'retry', title: `${t.n}번 질문 다시 답하기`, detail: `${goal.company} 모의면접에서 가장 아쉬웠던 질문이에요. 다시 답하면 첫 시도와 나란히 비교해 드려요.`, href: retryHref(weakLeft.id) };

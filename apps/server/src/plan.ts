@@ -16,8 +16,9 @@ import { join } from 'node:path';
  * - 구독하지 않아도 조금은 무료로 쓴다. 이용권을 받은 첫 주는 한 번 제대로 써 볼 만큼, 그 뒤로는 매주 조금씩.
  *   이용권은 누구나 새로 받을 수 있으므로, 구독하지 않은 기기 전체가 한 주에 쓰는 양에도 상한을 둔다.
  * - 기기는 서버가 서명한 이용권(pass)으로 구분한다.
- * - 인앱결제를 붙이기 전이라 테스트 결제(store: 'test')만 받는다. 로컬(또는 CC_TEST_PURCHASE=1)에서만 열린다.
- * 서버에는 이용권 id, 구독 만료일과 해지 여부, 이번 주 사용량, 남은 리셋권만 저장한다.
+ * - 인앱결제를 붙이기 전이라 가상 결제(store: 'test')만 받는다. 로컬(또는 CC_TEST_PURCHASE=1)에서만 열린다.
+ *   결제 수단은 종류(카드, 간편결제 등)만 받고, 가장 최근 결제는 7일 안에 결제 취소(가상 환불)로 되돌린다.
+ * 서버에는 이용권 id, 구독 만료일과 해지 여부, 이번 주 사용량, 남은 리셋권, 결제 내역(상품, 값, 결제 수단 종류, 시각)만 저장한다.
  */
 
 /** 100만 토큰당 달러 */
@@ -190,6 +191,41 @@ interface Pass {
   week: string;
   usedMicros: number;
   tickets: number;
+  /** 같은 IP나 기기에서 이번 주 이미 첫 주 몫을 여러 번 받아 이 이용권은 첫 주 몫 없이 보통 무료 몫만 받는지 */
+  noWelcome?: boolean;
+  /** 결제 내역 (새 것이 앞). 가상 결제라 결제 수단 종류만 남기고 카드 번호 같은 값은 받지도 남기지도 않는다 */
+  orders?: Order[];
+}
+
+/** 가상 결제에서 고르는 결제 수단 종류. 모양만 있고 실제 결제사와 이어지지 않는다 */
+export const PAY_METHODS = ['card', 'easy', 'transfer', 'phone'] as const;
+export type PayMethod = (typeof PAY_METHODS)[number];
+
+interface Order {
+  id: string;
+  product: ProductId;
+  price: number;
+  method: PayMethod;
+  at: number;
+  refundedAt?: number;
+  /** 결제 취소하면 되돌릴 결제 전 구독 상태 */
+  before: { tier?: Tier; subUntil?: number; canceled?: boolean };
+}
+/** 결제 취소할 수 있는 기간 */
+const REFUND_DAYS = 7;
+/** 이용권 하나에 남기는 결제 내역 수 */
+const MAX_ORDERS = 50;
+
+export interface OrderView {
+  id: string;
+  product: ProductId;
+  title: string;
+  price: number;
+  method: PayMethod;
+  at: string;
+  refundedAt: string | null;
+  /** 지금 결제 취소할 수 있는지 (가장 최근 결제이고, 7일 안이고, 리셋권이면 아직 쓰지 않았을 때) */
+  refundable: boolean;
 }
 interface Store {
   passes: Record<string, Pass>;
@@ -197,6 +233,8 @@ interface Store {
   receipts: Record<string, number>;
   /** 이번 주 구독하지 않은 기기 전체가 쓴 양 */
   free?: { week: string; usedMicros: number };
+  /** 이번 주 IP와 기기마다 첫 주 몫을 준 이용권 수. 키는 해시라 IP 원문은 남기지 않는다 */
+  welcomeGrants?: { week: string; counts: Record<string, number> };
 }
 let store: Store | null = null;
 let loading: Promise<Store> | null = null;
@@ -209,8 +247,42 @@ async function load(): Promise<Store> {
   loading ??= readFile(join(dir(), 'passes.json'), 'utf8')
     .then((t) => JSON.parse(t) as Store)
     .catch((): Store => ({ passes: {}, receipts: {} }))
-    .then((s) => (store = { passes: s.passes ?? {}, receipts: s.receipts ?? {}, free: s.free }));
+    .then(async (s) => {
+      store = { passes: s.passes ?? {}, receipts: s.receipts ?? {}, free: s.free, welcomeGrants: s.welcomeGrants };
+      // 지난주 IP와 기기 해시는 불러올 때 바로 지운다
+      if (dropOldWelcome(store, Date.now())) await save().catch((err) => console.warn('plan prune', (err as Error).message));
+      return store;
+    });
   return loading;
+}
+
+/**
+ * 첫 주 몫 상한에 쓰는 IP(/64)와 기기 해시는 이번 주(한국 시간 월요일 0시부터) 것만 둔다.
+ * 지난주 것이면 통째로 지운다. 지웠으면 true
+ */
+function dropOldWelcome(s: Store, now: number): boolean {
+  if (!s.welcomeGrants || s.welcomeGrants.week === weekOf(now).week) return false;
+  delete s.welcomeGrants;
+  return true;
+}
+
+/** 지난주 IP와 기기 해시를 지우고 파일에 남긴다. 지웠으면 true */
+export function pruneWelcomeGrants(now = Date.now()): Promise<boolean> {
+  return exclusive(async (s) => {
+    const dropped = dropOldWelcome(s, now);
+    if (dropped) await save();
+    return dropped;
+  });
+}
+
+let pruneTimer: ReturnType<typeof setInterval> | null = null;
+/** 서버를 켤 때와 1시간마다 지난주 해시를 지운다. 이용권을 새로 받는 사람이 없어도 지워진다 (unref) */
+export function startPlanPruner(): void {
+  if (pruneTimer) return;
+  const run = () => void pruneWelcomeGrants().catch((err) => console.warn('plan prune', (err as Error).message));
+  run();
+  pruneTimer = setInterval(run, 3600_000);
+  pruneTimer.unref();
 }
 
 // 저장은 한 번에 하나씩, 임시 파일에 쓴 뒤 이름을 바꿔 깨진 파일이 남지 않게 한다
@@ -240,6 +312,10 @@ export function resetPlanForTest() {
   store = null;
   loading = null;
   secret = null;
+  if (pruneTimer) clearInterval(pruneTimer);
+  pruneTimer = null;
+  inFlight.clear();
+  freeReserved = 0;
 }
 
 // ───────── 서명한 이용권 ─────────
@@ -261,10 +337,55 @@ function passSecret(): Promise<Buffer> {
 
 const sign = async (id: string) => createHmac('sha256', await passSecret()).update(`pass:${id}`).digest('base64url');
 
-/** 새 이용권. "id.서명" */
-export async function issuePass(): Promise<string> {
+/** 한 IP(또는 한 기기)가 한 주에 첫 주 몫을 받을 수 있는 이용권 수. 넘으면 이용권은 주되 보통 무료 몫만 준다 */
+const welcomePerWeek = () => Math.max(0, Math.floor(usdEnv('CC_WELCOME_PER_WEEK', 3)));
+/** 한 주에 기억하는 IP와 기기 수. 넘으면 새 이용권에 첫 주 몫을 주지 않는다 (무료 몫 전체를 지키는 쪽으로) */
+const MAX_WELCOME_KEYS = 200_000;
+
+/** IP를 묶는 키. IPv6는 한 집이 /64를 통째로 받으므로 앞 64비트로 묶는다 */
+export function ipGroup(ip: string): string {
+  const v = ip.trim().toLowerCase().replace(/^::ffff:(?=\d+\.)/, '');
+  if (!v.includes(':')) return v;
+  const [head, tail = ''] = v.split('::');
+  const h = head ? head.split(':') : [];
+  const t = tail ? tail.split(':') : [];
+  const full = v.includes('::') ? [...h, ...Array(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h;
+  return full.slice(0, 4).map((x) => x.replace(/^0+(?=.)/, '')).join(':') + '::/64';
+}
+
+export interface PassOrigin {
+  ip?: string;
+  device?: string;
+}
+
+/**
+ * 새 이용권. "id.서명"
+ * origin(요청 IP와 x-cc-device)을 주면 같은 IP나 기기가 이번 주 첫 주 몫을 받은 수를 센다.
+ * welcomeCap이 켜져 있고 이미 상한만큼 받았으면 이용권은 주되 첫 주 몫 없이 보통 무료 몫만 준다.
+ * 이용권을 계속 새로 받아 무료 몫 전체를 혼자 다 쓰지 못하게 한다.
+ */
+export async function issuePass(origin?: PassOrigin, welcomeCap = false, now = Date.now()): Promise<string> {
   const id = randomBytes(16).toString('base64url');
-  return `${id}.${await sign(id)}`;
+  const token = `${id}.${await sign(id)}`;
+  if (!welcomeCap || !origin) return token;
+  const secretKey = await passSecret();
+  const keyOf = (kind: string, v: string) => `${kind}:${createHmac('sha256', secretKey).update(`welcome:${kind}:${v}`).digest('base64url').slice(0, 22)}`;
+  const keys = [origin.ip ? keyOf('ip', ipGroup(origin.ip)) : '', origin.device ? keyOf('dev', origin.device.slice(0, 200)) : ''].filter(Boolean);
+  if (!keys.length) return token;
+  await exclusive((s) => {
+    const { week } = weekOf(now);
+    if (s.welcomeGrants?.week !== week) s.welcomeGrants = { week, counts: {} };
+    const counts = s.welcomeGrants.counts;
+    const cap = welcomePerWeek();
+    const full = keys.some((k) => (counts[k] ?? 0) >= cap) || (keys.some((k) => !(k in counts)) && Object.keys(counts).length >= MAX_WELCOME_KEYS);
+    if (full) {
+      current(s, id, now).noWelcome = true;
+    } else {
+      for (const k of keys) counts[k] = (counts[k] ?? 0) + 1;
+    }
+  });
+  await save();
+  return token;
 }
 
 /** 이 서버가 서명한 이용권이면 id, 아니면 null */
@@ -313,7 +434,8 @@ function current(s: Store, id: string, now: number): Pass {
   if (!p) {
     // 너무 많으면 쓰지 않는 이용권(구독도, 리셋권도 없는 것)부터 버린다
     if (Object.keys(s.passes).length >= MAX_PASSES()) {
-      for (const [k, v] of Object.entries(s.passes)) if (!(v.subUntil && v.subUntil > now) && !v.tickets) delete s.passes[k];
+      // 첫 주 몫 없이 받은 이번 주 이용권은 남겨 둔다 (버리면 다시 첫 주 몫을 받는다)
+      for (const [k, v] of Object.entries(s.passes)) if (!(v.subUntil && v.subUntil > now) && !v.tickets && !(v.noWelcome && v.week === week)) delete s.passes[k];
     }
     p = s.passes[id] = { createdAt: now, week, usedMicros: 0, tickets: 0 };
   }
@@ -334,7 +456,7 @@ function freePool(s: Store, now: number): { week: string; usedMicros: number } {
 function stateOf(s: Store, p: Pass, now: number): PlanState {
   const sub = !!p.subUntil && p.subUntil > now;
   const tier = sub ? (p.tier ?? 'pro') : null;
-  const welcome = !tier && weekOf(p.createdAt).week === p.week;
+  const welcome = !tier && !p.noWelcome && weekOf(p.createdAt).week === p.week;
   const limitTokens = toTokens(tier ? PLANS[tier].weeklyUsd : welcome ? freeFirstWeekUsd() : freeWeeklyUsd());
   // 무료 몫 전체가 바닥나면(이어 하는 대화 몫만 남으면) 구독하지 않은 기기는 다음 주까지 새로 시작하지 않는다
   const poolEmpty = !tier && freePool(s, now).usedMicros >= freePoolUsd() * 1e6 * (1 - POOL_RESERVE);
@@ -369,39 +491,106 @@ export type Admit = 'ok' | 'need-plan' | 'tired';
  * - 구독하지 않은 기기 전체의 주간 상한은 넘기지 않는다. 새 시작은 상한의 95%에서 막아 이어 하는 대화 몫을 남겨 둔다.
  */
 export function admit(id: string, continuing: boolean, now = Date.now()): Promise<Admit> {
-  return exclusive((s) => {
-    const p = current(s, id, now);
-    const st = stateOf(s, p, now);
-    if (st.limitTokens === 0) return 'need-plan';
-    if (!continuing) return st.leftTokens > 0 ? 'ok' : 'tired';
-    const sub = !!p.subUntil && p.subUntil > now;
-    if (!sub && freePool(s, now).usedMicros >= freePoolUsd() * 1e6) return 'tired';
-    return p.usedMicros < st.limitTokens * MICROS_PER_TOKEN + GRACE_INTERVIEWS * interviewMicros() ? 'ok' : 'tired';
-  });
+  return exclusive((s) => decide(s, id, continuing, now));
+}
+
+function decide(s: Store, id: string, continuing: boolean, now: number): Admit {
+  const p = current(s, id, now);
+  const st = stateOf(s, p, now);
+  if (st.limitTokens === 0) return 'need-plan';
+  const sub = !!p.subUntil && p.subUntil > now;
+  // 아직 끝나지 않은 요청이 잡아 둔 값도 쓴 것으로 본다. 동시에 여러 요청을 보내 한도를 넘지 못하게
+  const reserved = inFlight.get(id)?.micros ?? 0;
+  const pool = sub ? 0 : freePool(s, now).usedMicros + freeReserved;
+  if (!continuing) {
+    if (!sub && pool >= freePoolUsd() * 1e6 * (1 - POOL_RESERVE)) return 'tired';
+    return st.leftTokens * MICROS_PER_TOKEN - reserved > 0 ? 'ok' : 'tired';
+  }
+  if (!sub && pool >= freePoolUsd() * 1e6) return 'tired';
+  return p.usedMicros + reserved < st.limitTokens * MICROS_PER_TOKEN + GRACE_INTERVIEWS * interviewMicros() ? 'ok' : 'tired';
 }
 
 /** 쓴 만큼 더한다 */
 export async function chargeUsage(id: string, micros: number, now = Date.now()): Promise<void> {
   if (micros <= 0) return;
-  await exclusive((s) => {
-    const p = current(s, id, now);
-    p.usedMicros += micros;
-    if (!(p.subUntil && p.subUntil > now)) freePool(s, now).usedMicros += micros;
-  });
+  await exclusive((s) => addTo(s, id, micros, now));
   await save();
+}
+
+function addTo(s: Store, id: string, micros: number, now: number) {
+  if (micros <= 0) return;
+  const p = current(s, id, now);
+  p.usedMicros += micros;
+  if (!(p.subUntil && p.subUntil > now)) freePool(s, now).usedMicros += micros;
+}
+
+// ───────── 동시에 도는 요청 ─────────
+
+/** 이용권 하나가 동시에 돌릴 수 있는 커리어센터 AI 요청 수 */
+export const MAX_IN_FLIGHT = 3;
+/** 요청을 받을 때 미리 잡아 두는 값 (모의면접 한 번의 15분의 1, 답 평가 한 번쯤). 끝나면 실제로 쓴 양으로 바꾼다 */
+export const reserveMicros = () => Math.ceil(interviewMicros() / 15);
+/** 이용권마다 아직 끝나지 않은 요청 수와 잡아 둔 값. 서버 메모리에만 둔다 */
+const inFlight = new Map<string, { count: number; micros: number }>();
+/** 구독하지 않은 기기들이 잡아 둔 값의 합 (무료 몫 전체) */
+let freeReserved = 0;
+
+export type Ticket = { verdict: 'need-plan' | 'tired' | 'busy' } | { verdict: 'ok'; settle: (micros: number) => Promise<void> };
+
+/**
+ * 커리어센터 AI 요청을 받으면서 값을 미리 잡아 둔다 (admit + 예약).
+ * 남은 몫은 끝나지 않은 요청이 잡아 둔 값을 뺀 만큼으로 보고, 한 이용권이 동시에 MAX_IN_FLIGHT개까지만 돌린다.
+ * 받으면 settle(쓴 값)을 꼭 한 번 불러 잡아 둔 값을 풀고 실제로 쓴 양을 더한다.
+ */
+export function begin(id: string, continuing: boolean, now = Date.now()): Promise<Ticket> {
+  return exclusive((s): Ticket => {
+    const f = inFlight.get(id) ?? { count: 0, micros: 0 };
+    if (f.count >= MAX_IN_FLIGHT) return { verdict: 'busy' };
+    const verdict = decide(s, id, continuing, now);
+    if (verdict !== 'ok') return { verdict };
+    const p = current(s, id, now);
+    const free = !(p.subUntil && p.subUntil > now);
+    const r = reserveMicros();
+    f.count += 1;
+    f.micros += r;
+    inFlight.set(id, f);
+    if (free) freeReserved += r;
+    let settled = false;
+    return {
+      verdict: 'ok',
+      settle: async (micros: number) => {
+        if (settled) return;
+        settled = true;
+        // 잡아 둔 값을 푸는 일과 쓴 양을 더하는 일을 한 번에 해서 그 사이에 몫이 비어 보이지 않게 한다
+        await exclusive((st) => {
+          const g = inFlight.get(id);
+          if (g) {
+            g.count -= 1;
+            g.micros -= r;
+            if (g.count <= 0) inFlight.delete(id);
+          }
+          if (free) freeReserved = Math.max(0, freeReserved - r);
+          addTo(st, id, micros, Date.now());
+        });
+        if (micros > 0) await save();
+      },
+    };
+  });
 }
 
 /**
  * 결제가 끝난 상품을 이용권에 준다. 같은 영수증은 한 번만 준다.
  * 같은 플랜을 다시 사면 한 달을 늘리고, 다른 플랜으로 바꾸면 바로 바뀌고 오늘부터 한 달이다.
  */
-export async function grant(id: string, product: ProductId, receipt: string, now = Date.now()): Promise<PlanState | 'no-plan'> {
+export async function grant(id: string, product: ProductId, receipt: string, now = Date.now(), method: PayMethod = 'card'): Promise<PlanState | 'no-plan'> {
   const out = await exclusive((s) => {
     const p = current(s, id, now);
     if (s.receipts[receipt]) return stateOf(s, p, now);
     // 리셋권은 구독 중에만 판다 (구독하지 않으면 쓸 수 없으니 사게 두지 않는다)
     if (product === 'reset' && !(p.subUntil && p.subUntil > now)) return 'no-plan' as const;
     s.receipts[receipt] = now;
+    const price = product === 'reset' ? RESET_PRICE : PLANS[product].price;
+    p.orders = [{ id: randomBytes(9).toString('base64url'), product, price, method, at: now, before: { tier: p.tier, subUntil: p.subUntil, canceled: p.canceled } }, ...(p.orders ?? [])].slice(0, MAX_ORDERS);
     // 영수증 기록은 40일이 지나면 버린다
     for (const [k, at] of Object.entries(s.receipts)) if (at < now - 40 * DAY) delete s.receipts[k];
     if (product === 'reset') p.tickets += 1;
@@ -427,6 +616,56 @@ export async function setCanceled(id: string, cancel: boolean, now = Date.now())
     const p = current(s, id, now);
     if (!(p.subUntil && p.subUntil > now)) return 'no-plan' as const;
     p.canceled = cancel;
+    return stateOf(s, p, now);
+  });
+  if (typeof out === 'object') await save();
+  return out;
+}
+
+/** 결제 취소할 수 있는 결제: 취소하지 않은 것 가운데 가장 최근 결제만, 7일 안에, 리셋권이면 아직 남아 있을 때 */
+function refundableOrder(p: Pass, now: number): Order | null {
+  const last = (p.orders ?? []).find((o) => !o.refundedAt);
+  if (!last || last.at < now - REFUND_DAYS * DAY) return null;
+  if (last.product === 'reset' && p.tickets <= 0) return null;
+  return last;
+}
+
+const viewOf = (p: Pass, o: Order, now: number): OrderView => ({
+  id: o.id,
+  product: o.product,
+  title: o.product === 'reset' ? '주간 한도 리셋권' : `${PLANS[o.product].title} 플랜 한 달`,
+  price: o.price,
+  method: o.method,
+  at: new Date(o.at).toISOString(),
+  refundedAt: o.refundedAt ? new Date(o.refundedAt).toISOString() : null,
+  refundable: refundableOrder(p, now)?.id === o.id,
+});
+
+/** 이 이용권의 결제 내역 (새 것이 앞) */
+export function orderHistory(id: string, now = Date.now()): Promise<OrderView[]> {
+  return exclusive((s) => {
+    const p = current(s, id, now);
+    return (p.orders ?? []).map((o) => viewOf(p, o, now));
+  });
+}
+
+/**
+ * 결제 취소(가상 환불). 가장 최근 결제만 되돌린다: 플랜이면 결제 전 구독 상태로, 리셋권이면 한 장을 뺀다.
+ * 최근 것부터 하나씩만 되돌리므로 남겨 둔 결제 전 상태가 늘 맞는다.
+ */
+export async function refund(id: string, orderId: string, now = Date.now()): Promise<PlanState | 'not-found' | 'not-refundable'> {
+  const out = await exclusive((s) => {
+    const p = current(s, id, now);
+    const o = (p.orders ?? []).find((x) => x.id === orderId);
+    if (!o) return 'not-found' as const;
+    if (refundableOrder(p, now)?.id !== o.id) return 'not-refundable' as const;
+    o.refundedAt = now;
+    if (o.product === 'reset') p.tickets -= 1;
+    else {
+      p.tier = o.before.tier;
+      p.subUntil = o.before.subUntil;
+      p.canceled = o.before.canceled;
+    }
     return stateOf(s, p, now);
   });
   if (typeof out === 'object') await save();

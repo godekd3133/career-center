@@ -1,11 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { APTITUDE_LABEL, generateAptitudeSet, scoreAptitude, updateWeaknessFromAptitude, type AptitudeKind, type AptitudeQuestion, type AptitudeResult } from '@cc/core';
-import { uid, useTests, useWeakness } from '../lib/store.ts';
+import { addTest, uid, useTests, useWeakness } from '../lib/store.ts';
+import { TestHistory } from '../components/TestHistory.tsx';
 import { go, useRoute } from '../lib/router.ts';
 import { ExamRunner } from './Exam.tsx';
 import { GamePage } from './Games.tsx';
 
 const TOTAL_SEC = 12 * 60;
+
+/** 이 화면에서 푼 적성검사 (기업형 모의검사와 다시 풀기는 detail.format이 있다) */
+const isGeneralAptitude = (t: { kind: string; detail: unknown }) => t.kind === 'aptitude' && !(t.detail as { format?: string } | null)?.format;
 
 /** #/practice/aptitude/exam/gsat, /drill/figure,logic, /game/memory 는 여기서 나눈다 */
 export function AptitudePage() {
@@ -31,7 +35,7 @@ function GeneralAptitude() {
     const r = scoreAptitude(questions, p);
     setResult(r);
     setWeakness((m) => updateWeaknessFromAptitude(m, r));
-    setTests((list) => [{ id: uid(), kind: 'aptitude' as const, createdAt: new Date().toISOString(), score: Math.round((r.correct / r.total) * 100), detail: r }, ...list].slice(0, 50));
+    setTests((list) => addTest(list, { id: uid(), kind: 'aptitude', createdAt: new Date().toISOString(), score: Math.round((r.correct / r.total) * 100), detail: r }));
   };
 
   useEffect(() => {
@@ -62,6 +66,7 @@ function GeneralAptitude() {
         <button className="btn btn--primary btn--lg" onClick={start}>
           시작
         </button>
+        <TestHistory match={isGeneralAptitude} />
       </div>
     );
 
@@ -85,6 +90,7 @@ function GeneralAptitude() {
             </div>
           ))}
         </div>
+        <TestHistory match={isGeneralAptitude} />
         <h2>풀이</h2>
         {questions.map((q, n) => {
           const p = picks[q.id];
@@ -168,7 +174,7 @@ function GeneralAptitude() {
           </button>
         ) : (
           <button className="btn btn--primary btn--sm" onClick={() => finish()}>
-            제출
+            다 풀었어요
           </button>
         )}
       </div>

@@ -169,7 +169,7 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
   };
   const saveWord = async () => {
     const r = await saveResumeDocx(doc, layout.template, fileName, layout.leadNumbers);
-    if (r === 'cancelled') return;
+    if (r !== 'shared' && r !== 'downloaded') return;
     const kept = version ? '' : remember('word');
     const plain = layout.template === 'standard' || layout.template === 'simple' || layout.template === 'career';
     toast('Word 파일로 저장했어요', kept || (plain ? '열어서 바로 고칠 수 있어요' : '꾸민 모양은 PDF로 받을 수 있어요'));
@@ -462,7 +462,7 @@ function GoalNext({ goal }: { goal: Goal }) {
     <section className="card rd-card rd-next">
       <h2>{written ? '이 서류로 면접 준비하기' : '자기소개서도 함께 쓰기'}</h2>
       <p className="small muted">
-        {written ? `이력서와 ${goal.company} 자소서에 쓴 문장으로 면접관이 물어볼 질문을 받아요.` : `${goal.company}에서 받은 양식을 넣으면 같은 경험으로 문항마다 써 드려요.`}
+        {written ? `이력서와 ${goal.company} 자소서에 쓴 문장으로 면접관이 물어볼 질문을 받아요.` : `$고른 경험으로 {goal.company} 자소서를 써 드려요. 받은 양식이 있으면 문항마다 맞춰요.`}
       </p>
       <div className="row">
         {written ? (

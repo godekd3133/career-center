@@ -110,6 +110,57 @@ test('리셋권은 가장 싼 구독보다 싸고, 구독 중에만 산다', asy
   assert.equal((await call('POST', '/api/plan/buy', pass, { product: 'reset', store: 'test', receipt: receipt() })).body.tickets, 1);
 });
 
+test('가상 결제는 결제 수단 종류만 받고, 결제 내역에 남고, 최근 결제부터 취소하면 이용권이 되돌아간다', async () => {
+  const { pass } = (await call('POST', '/api/plan/pass')).body;
+  const receipt = () => `test-${crypto.randomUUID()}`;
+  // 카드 번호 같은 값은 받지 않는다
+  assert.equal((await call('POST', '/api/plan/buy', pass, { product: 'lite', store: 'test', receipt: receipt(), method: 'card', cardNumber: '4111111111111111' })).status, 400);
+  assert.equal((await call('POST', '/api/plan/buy', pass, { product: 'lite', store: 'test', receipt: receipt(), method: 'bitcoin' })).status, 400);
+  assert.deepEqual((await call('GET', '/api/plan/history', pass)).body.orders, []);
+
+  let plan = (await call('POST', '/api/plan/buy', pass, { product: 'lite', store: 'test', receipt: receipt(), method: 'easy' })).body;
+  assert.equal(plan.plan, 'lite');
+  plan = (await call('POST', '/api/plan/buy', pass, { product: 'plus', store: 'test', receipt: receipt(), method: 'card' })).body;
+  assert.equal(plan.plan, 'plus');
+  plan = (await call('POST', '/api/plan/buy', pass, { product: 'reset', store: 'test', receipt: receipt(), method: 'phone' })).body;
+  assert.equal(plan.tickets, 1);
+
+  let { orders } = (await call('GET', '/api/plan/history', pass)).body;
+  assert.deepEqual(orders.map((o: { product: string }) => o.product), ['reset', 'plus', 'lite']);
+  assert.deepEqual(orders.map((o: { method: string }) => o.method), ['phone', 'card', 'easy']);
+  assert.deepEqual(orders.map((o: { price: number }) => o.price), [990, 9900, 2900]);
+  // 가장 최근 결제만 취소할 수 있다
+  assert.deepEqual(orders.map((o: { refundable: boolean }) => o.refundable), [true, false, false]);
+  assert.equal((await call('POST', '/api/plan/refund', pass, { orderId: orders[1].id })).status, 409);
+  assert.equal((await call('POST', '/api/plan/refund', pass, { orderId: 'nothing-here' })).status, 404);
+
+  // 리셋권을 취소하면 한 장이 빠지고, 플러스를 취소하면 라이트로 돌아가고, 라이트까지 취소하면 무료로 돌아간다
+  plan = (await call('POST', '/api/plan/refund', pass, { orderId: orders[0].id })).body;
+  assert.equal(plan.tickets, 0);
+  assert.equal(plan.plan, 'plus');
+  plan = (await call('POST', '/api/plan/refund', pass, { orderId: orders[1].id })).body;
+  assert.equal(plan.plan, 'lite');
+  assert.equal(plan.limitTokens, 250_000);
+  // 같은 결제를 두 번 취소하지 않는다
+  assert.equal((await call('POST', '/api/plan/refund', pass, { orderId: orders[1].id })).status, 409);
+  plan = (await call('POST', '/api/plan/refund', pass, { orderId: orders[2].id })).body;
+  assert.equal(plan.plan, 'free');
+  assert.equal(plan.subUntil, null);
+  ({ orders } = (await call('GET', '/api/plan/history', pass)).body);
+  assert.ok(orders.every((o: { refundedAt: string | null; refundable: boolean }) => o.refundedAt && !o.refundable));
+});
+
+test('쓴 리셋권은 결제 취소하지 못한다', async () => {
+  const { pass } = (await call('POST', '/api/plan/pass')).body;
+  const receipt = () => `test-${crypto.randomUUID()}`;
+  await call('POST', '/api/plan/buy', pass, { product: 'lite', store: 'test', receipt: receipt() });
+  await call('POST', '/api/plan/buy', pass, { product: 'reset', store: 'test', receipt: receipt() });
+  await call('POST', '/api/plan/reset', pass, {});
+  const { orders } = (await call('GET', '/api/plan/history', pass)).body;
+  assert.equal(orders[0].refundable, false);
+  assert.equal((await call('POST', '/api/plan/refund', pass, { orderId: orders[0].id })).status, 409);
+});
+
 test('구독은 한 번에 해지하고, 해지해도 만료일까지 쓰고, 다시 켜거나 새로 결제하면 이어진다', async () => {
   const { pass } = (await call('POST', '/api/plan/pass')).body;
   const id = (await verifyPass(pass))!;
@@ -281,4 +332,98 @@ test('무료 몫 전체 상한은 이어 하는 대화도 넘지 못하고, 상�
 test('구독하지 않고 무료 몫도 없는 서버에서는 이어 하는 요청도 구독부터 안내한다', async () => {
   const id = (await verifyPass((await call('POST', '/api/plan/pass')).body.pass))!;
   assert.equal(await admit(id, true), 'need-plan');
+});
+
+test('같은 IP나 기기가 이용권을 계속 새로 받아도 첫 주 몫은 한 주에 3장까지만 준다', async () => {
+  process.env.CC_FREE_FIRST_WEEK_USD = '0.8';
+  process.env.CC_FREE_WEEKLY_USD = '0.2';
+  process.env.CC_FREE_POOL_WEEKLY_USD = '1000';
+  const { issuePass } = await import('../src/plan.ts');
+  const welcomeOf = async (token: string) => (await planState((await verifyPass(token))!)).welcome;
+  try {
+    // 한 IP에서 세 장까지는 첫 주 몫, 네 번째부터는 보통 무료 몫만
+    const fromIp: boolean[] = [];
+    for (let i = 0; i < 4; i++) fromIp.push(await welcomeOf(await issuePass({ ip: '203.0.113.7' }, true)));
+    assert.deepEqual(fromIp, [true, true, true, false]);
+    const extra = await planState((await verifyPass(await issuePass({ ip: '203.0.113.7' }, true)))!);
+    assert.equal(extra.limitTokens, 50_000);
+    // IPv6는 /64로 묶는다
+    for (let i = 0; i < 3; i++) assert.equal(await welcomeOf(await issuePass({ ip: `2001:db8:1:2::${i + 1}` }, true)), true);
+    assert.equal(await welcomeOf(await issuePass({ ip: '2001:db8:1:2:ffff::9' }, true)), false);
+    // 같은 기기가 IP를 바꿔 받아도 센다
+    for (let i = 0; i < 3; i++) assert.equal(await welcomeOf(await issuePass({ ip: `198.51.100.${i + 1}`, device: 'dev-x' }, true)), true);
+    assert.equal(await welcomeOf(await issuePass({ ip: '198.51.100.99', device: 'dev-x' }, true)), false);
+    // 다음 주에는 다시 받는다
+    const nextWeek = Date.now() + 7 * 86_400_000;
+    const later = (await verifyPass(await issuePass({ ip: '203.0.113.7' }, true, nextWeek)))!;
+    assert.equal((await planState(later, nextWeek)).welcome, true);
+    // 상한을 켜지 않으면(로컬) 세지 않는다
+    for (let i = 0; i < 5; i++) assert.equal(await welcomeOf(await issuePass({ ip: '203.0.113.7' })), true);
+  } finally {
+    for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
+  }
+});
+
+test('지난주 IP와 기기 해시는 이용권을 새로 받지 않아도 파일에서 지운다', async () => {
+  const { issuePass, pruneWelcomeGrants } = await import('../src/plan.ts');
+  const { readFile } = await import('node:fs/promises');
+  const file = join(process.env.CC_DATA_HOME!, 'plan', 'passes.json');
+  await issuePass({ ip: '192.0.2.44', device: 'dev-prune' }, true);
+  const saved = () => readFile(file, 'utf8').then((t) => JSON.parse(t) as { welcomeGrants?: { counts: Record<string, number> } });
+  assert.ok(Object.keys((await saved()).welcomeGrants?.counts ?? {}).length > 0);
+  // IP 원문은 남기지 않는다
+  assert.ok(!(await readFile(file, 'utf8')).includes('192.0.2.44'));
+  // 같은 주에는 그대로 둔다
+  assert.equal(await pruneWelcomeGrants(), false);
+  // 8일 뒤에는 지운다
+  assert.equal(await pruneWelcomeGrants(Date.now() + 8 * 86_400_000), true);
+  assert.equal((await saved()).welcomeGrants, undefined);
+});
+
+test('공개 모드의 이용권 받기도 IP마다 첫 주 몫을 센다', async () => {
+  process.env.CC_FREE_FIRST_WEEK_USD = '0.8';
+  process.env.CC_FREE_WEEKLY_USD = '0.2';
+  process.env.CC_FREE_POOL_WEEKLY_USD = '1000';
+  process.env.CC_RATE_LIMIT = 'on';
+  const { resetRateLimits } = await import('../src/security.ts');
+  resetRateLimits();
+  try {
+    const welcome: boolean[] = [];
+    for (let i = 0; i < 4; i++) {
+      const { pass } = (await call('POST', '/api/plan/pass')).body;
+      welcome.push((await planState((await verifyPass(pass))!)).welcome);
+    }
+    assert.deepEqual(welcome, [true, true, true, false]);
+  } finally {
+    process.env.CC_RATE_LIMIT = '';
+    resetRateLimits();
+    for (const k of ['CC_FREE_FIRST_WEEK_USD', 'CC_FREE_WEEKLY_USD', 'CC_FREE_POOL_WEEKLY_USD']) process.env[k] = '0';
+  }
+});
+
+test('웹 앱에 없는 파일 주소는 화면 대신 404로 본다', async () => {
+  const { missingFile } = await import('../src/index.ts');
+  assert.equal(missingFile('/assets/index-old.js'), true);
+  assert.equal(missingFile('/assets/x'), true);
+  assert.equal(missingFile('/sw.js'), true);
+  assert.equal(missingFile('/'), false);
+  assert.equal(missingFile('/goals'), false);
+});
+
+test('공고 그림 읽기, 공고, 로고에도 속도 제한이 걸린다', async () => {
+  process.env.CC_RATE_LIMIT = 'on';
+  const { resetRateLimits, LIMITS } = await import('../src/security.ts');
+  resetRateLimits();
+  try {
+    let last = 0;
+    for (let i = 0; i <= LIMITS.jobs[0].max; i++) last = (await fetch(`${base}/api/jobs/search?q=${'a'.repeat(200)}`)).status;
+    assert.equal(last, 429);
+    for (let i = 0; i <= LIMITS.ai[0].max; i++) last = (await call('POST', '/api/posting-image', undefined, {})).status;
+    assert.equal(last, 429);
+    for (let i = 0; i <= LIMITS.logo[0].max; i++) last = (await fetch(`${base}/api/logo`)).status;
+    assert.equal(last, 429);
+  } finally {
+    process.env.CC_RATE_LIMIT = '';
+    resetRateLimits();
+  }
 });

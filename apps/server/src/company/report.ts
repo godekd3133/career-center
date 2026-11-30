@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { unescapeDeep } from '../postprocess.ts';
 import type { CompanyInfo } from './index.ts';
+import { untrusted, UNTRUSTED_RULE } from '../untrusted.ts';
 
 /**
  * 회사 보고서: 공고 화면의 회사 정보(국민연금 가입 정보, 전자공시 재무)를 AI가 지원자 눈높이로 풀어 쓴다.
@@ -31,7 +32,8 @@ export const SYSTEM_COMPANY_REPORT = `당신은 취업 준비생 곁에서 함�
 - 숫자는 받은 그대로 쓰고 새로 계산하지 않습니다. 증감률과 비율은 미리 계산해 드린 값을 씁니다.
 - 국민연금 가입자 수는 실제 직원 수와 다를 수 있고(해외 인력, 일부 계약직 등), 입사와 퇴사는 국민연금 가입과 상실 인원이라는 점을 알고 해석합니다.
 - 좋다, 나쁘다를 단정하지 말고 "이렇게 볼 수 있어요"처럼 지원자가 판단할 수 있게 씁니다.
-- 모든 출력은 한국어 해요체. 짧고 쉬운 문장으로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "증거" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.`;
+- 모든 출력은 한국어 해요체. 짧고 쉬운 문장으로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "증거" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.
+${UNTRUSTED_RULE}`;
 
 /** 원 → "3조 3,266억원", "165억원" */
 export function wonText(n: number): string {
@@ -105,7 +107,7 @@ export function companyFacts(info: CompanyInfo): string {
 export function companyReportPrompt(info: CompanyInfo, role: string): string {
   return `지원자가 ${info.name}${role ? `의 "${role}" 공고` : ' 공고'}를 보고 있어요. 아래 공개 자료로 이 회사를 지원자 눈높이에서 풀어 주세요.
 
-${companyFacts(info)}
+${untrusted('company_facts', companyFacts(info), 12000)}
 
 쓰는 법:
 - headline: 숫자에서 보이는 가장 큰 흐름 한 문장 (예: "매출은 3년째 늘고 사람도 조금씩 늘고 있어요").
@@ -125,7 +127,7 @@ export function unknownCompanyPrompt(name: string, location: string, role: strin
   return `지원자가 ${name}${role ? `의 "${role}" 공고` : ' 공고'}를 보고 있어요.${location ? ` 근무 지역은 ${location}이에요.` : ''}
 국민연금 가입 정보, 금융감독원 전자공시, 채용 사이트 회사 소개 어디에서도 이 회사의 공개 자료를 찾지 못했어요. 작은 가게나 새로 생긴 회사일 수 있어요.
 
-${text ? `[공고 글]\n${text}` : '공고 글도 받지 못했어요.'}
+${text ? `[공고 글]\n${untrusted('posting', text, 4000)}` : '공고 글도 받지 못했어요.'}
 
 쓰는 법:
 - headline: 공개된 회사 자료가 없어서 지원 전에 직접 확인할 것이 많다는 것을 부드럽게 한 문장으로.

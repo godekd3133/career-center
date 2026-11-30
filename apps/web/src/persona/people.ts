@@ -223,7 +223,7 @@ export const OTTOGI_POSTING = `오뚜기 2026 하반기 신입사원 채용
 - 데이터 분석 역량을 갖춘 분
 - 영어 가능자`;
 
-const trait = (t: string, description: string, verified: boolean, evidence = verified ? '회사 채용 사이트의 핵심 가치' : '일반적 직무 요구 기반 추정') => ({ trait: t, description, evidence, verified });
+const trait = (t: string, description: string, verified: boolean, evidence = verified ? '회사 채용 사이트의 핵심 가치' : '') => ({ trait: t, description, evidence, verified });
 
 export const CJ_RESEARCH: CompanyInsight = {
   companySummary: 'CJ제일제당은 비비고, 햇반, 백설 같은 식품 브랜드와 바이오 사업을 함께 하는 국내 대표 식품 기업이에요. 비비고 만두를 앞세워 해외 매출을 키우고 있어요.',

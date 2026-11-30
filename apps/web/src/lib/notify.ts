@@ -37,11 +37,17 @@ export function deviceId(): string {
   }
 }
 
+/** iPadOS는 데스크톱 맥처럼 보이게 UA를 보낸다. 터치가 되는 "맥"이면 아이패드로 본다 */
+function isIOS(): boolean {
+  if (/iPhone|iPad|iPod/.test(navigator.userAgent)) return true;
+  return /Macintosh/.test(navigator.userAgent) && (navigator.maxTouchPoints ?? 0) > 1;
+}
+
 export function notifySupported(): { ok: boolean; reason: string } {
   if (isNative()) return localPlugin() ? { ok: true, reason: '' } : { ok: false, reason: '알림 기능이 앱에 포함되지 않았어요.' };
   if (isElectron()) return 'Notification' in window ? { ok: true, reason: '' } : { ok: false, reason: '이 기기는 알림을 지원하지 않아요.' };
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
-    const ios = /iPhone|iPad/.test(navigator.userAgent);
+    const ios = isIOS();
     return { ok: false, reason: ios ? '아이폰에서는 공유 버튼으로 "홈 화면에 추가"한 뒤 그 앱에서 알림을 켤 수 있어요.' : '이 브라우저는 알림을 지원하지 않아요.' };
   }
   return { ok: true, reason: '' };
@@ -89,12 +95,53 @@ export async function enableNotifications(): Promise<void> {
   if (perm !== 'granted') throw new Error('알림이 꺼져 있어요. 브라우저 설정에서 이 사이트의 알림을 허용해 주세요.');
   const reg = await navigator.serviceWorker.register('/sw.js');
   await navigator.serviceWorker.ready;
-  const { publicKey } = (await fetch('/api/push/key').then((r) => r.json())) as { publicKey: string };
-  const sub = (await reg.pushManager.getSubscription()) ?? (await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource }));
-  await post('/api/push/subscribe', { deviceId: deviceId(), subscription: sub.toJSON() });
+  await subscribePush(reg);
   localStorage.setItem(ENABLED_KEY, 'on');
   lastSent = '';
   lastInterest = '';
+}
+
+/** 구독을 가져오거나 새로 만들고 서버에 알린다. 서비스 워커가 구독이 바뀔 때 다시 맞출 수 있게 기기 id도 넘겨 둔다 */
+async function subscribePush(reg: ServiceWorkerRegistration): Promise<void> {
+  let sub = await reg.pushManager.getSubscription();
+  if (!sub) {
+    const { publicKey } = (await fetch('/api/push/key').then((r) => r.json())) as { publicKey: string };
+    sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(publicKey) as BufferSource });
+  }
+  await post('/api/push/subscribe', { deviceId: deviceId(), subscription: sub.toJSON() });
+  await rememberDeviceForWorker();
+}
+
+/** 서비스 워커는 localStorage를 못 읽어서, 구독이 바뀌었을 때(pushsubscriptionchange) 쓸 기기 id를 캐시에 둔다 (sw.js의 META) */
+async function rememberDeviceForWorker(): Promise<void> {
+  try {
+    const c = await caches.open('cc-meta');
+    await c.put('/__cc/device', new Response(deviceId(), { headers: { 'content-type': 'text/plain' } }));
+  } catch {
+    /* 캐시를 못 쓰는 브라우저 */
+  }
+}
+
+let lastCheck = 0;
+/**
+ * 앱을 열 때: 알림을 켜 뒀는데 브라우저가 구독을 지웠으면(만료, 사이트 데이터 정리) 다시 구독하고, 서버에도 구독을 다시 알린다.
+ * 다시 볼 때마다 부르지 않게 10분에 한 번만 확인한다
+ */
+export async function ensurePushSubscription(now = Date.now()): Promise<void> {
+  if (isNative() || isElectron() || !notifyEnabled() || !('serviceWorker' in navigator)) return;
+  if (now - lastCheck < 10 * 60_000) return;
+  lastCheck = now;
+  try {
+    const reg = await navigator.serviceWorker.getRegistration('/sw.js');
+    if (!reg) return;
+    // 구독이 남아 있어도 서버가 잃었을 수 있어(서버 이전 같은 때) 다시 알린다. 같은 구독이면 서버는 덮어쓰기만 한다.
+    // 서버가 잃었으면 예약 알림과 관심 직무도 없으니 다음 맞추기에서 다시 보낸다
+    await subscribePush(reg);
+    lastSent = '';
+    lastInterest = '';
+  } catch {
+    lastCheck = 0;
+  }
 }
 
 export async function disableNotifications(): Promise<void> {
@@ -158,6 +205,7 @@ export function notifyPrefs(): NotifyPrefs {
 /** 목표나 알림 시간, 저장한 공고가 바뀌면 예약 알림을 다시 맞춘다 */
 export async function syncReminders(goals: Goal[], dailyTime: string | null | undefined): Promise<void> {
   if (!notifyEnabled()) return;
+  await ensurePushSubscription();
   // 휴대폰 앱: 한 번뿐인 알림은 60일 앞까지, 매일 알림은 기기가 되풀이하는 알림 하나로 (앱을 열지 않아도 계속 온다)
   // 웹 푸시: 서버가 보내므로 매일 알림도 30일 치를 미리 넘긴다. 컴퓨터 앱: 켜져 있는 동안만이라 20일 치
   // 보내기 직전에 막힌 시간은 미루고, 티 안 나게 알리기면 문구를 바꾼다 (core의 applyNotifyPrefs 한 곳에서)

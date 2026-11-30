@@ -18,6 +18,7 @@ import { ForeignAskEntry } from './ForeignAsk.tsx';
 import { StoryDigEntry } from './StoryDig.tsx';
 import { GroupInterviewEntry } from './GroupInterview.tsx';
 import { isPublicOrg } from '@cc/core';
+import { MockHero } from '../components/MockHero.tsx';
 import { LOOP_LABEL, useFirstWeek, type CoreLoop, type FirstWeek, type LoopStepKey } from '../lib/firstWeek.ts';
 import '../todayFocus.css';
 
@@ -162,14 +163,6 @@ export function PracticeHub() {
           </span>
           <ChevronRight size={20} />
         </a>
-        <a className="card card--link drill" href={j.goals.length ? '#/goals' : '#/goal/new'}>
-          <img className="sticker" src={itemSrc('badge')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <span className="task-body">
-            <strong>회사에 맞춘 모의면접</strong>
-            <span className="muted small">{j.goals.length ? '목표 회사 질문으로 처음부터 끝까지 연습해요.' : '목표 회사를 정하면 그 회사 질문으로 연습해요.'}</span>
-          </span>
-          <ChevronRight size={20} />
-        </a>
       </div>
     </>
   );
@@ -210,6 +203,7 @@ export function PracticeHub() {
       <div className="page">
         <h1>면접 연습</h1>
         <p className="lead">처음 일주일은 한 회사로 한 바퀴만 돌아 봐요. 그 회사에 낼 서류를 쓰고, 그 서류로 면접을 보고, 아쉬운 질문에 다시 답해요.</p>
+        <MockHero place="practice" />
         {retryCard}
         <LoopCard loop={week.loop} hidePrimary={!!due} />
         <NeededNow week={week} aptitude={aptitude} />
@@ -239,7 +233,9 @@ export function PracticeHub() {
   return (
     <div className="page">
       <h1>면접 연습</h1>
-      <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
+      <p className="lead">면접관 햄스터와 실제처럼 모의면접을 보고, 짧은 연습으로 말버릇을 다져요.</p>
+
+      <MockHero place="practice" />
 
       {retryCard}
 

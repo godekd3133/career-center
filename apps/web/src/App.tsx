@@ -1,12 +1,11 @@
 import { lazy, Suspense, useEffect, type ComponentType } from 'react';
 import { useRoute } from './lib/router.ts';
+import { TAB_SWITCH_EVENT } from './lib/motion.ts';
 import { useGoals, useInbox, useProfile, useSavedJobs, useSessions, useSettings } from './lib/store.ts';
 import { checkInbox } from './lib/jobs.ts';
 import { growthInbox } from './lib/growth.ts';
 import { jobInterest } from '@cc/core';
 import { go } from './lib/router.ts';
-import { StartPage, WarmupPage } from './pages/Start.tsx';
-import { ResumeBuilderPage } from './pages/ResumeBuilder.tsx';
 import { rememberRoute } from './lib/startFlow.ts';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
@@ -21,18 +20,28 @@ import { useHomeWidget } from './lib/widget.ts';
 import { StageCheckHost } from './components/StageCheck.tsx';
 import { SyncNudgeHost } from './components/SyncNudge.tsx';
 import { InstallNudge } from './components/InstallNudge.tsx';
+import { SyncBadge } from './components/SyncBadge.tsx';
 import { RouteBoundary } from './components/RouteBoundary.tsx';
+import { clearChunkReload, isChunkLoadError, reloadOnceForChunk } from './lib/chunkReload.ts';
 
 // 첫 화면(오늘, 시작)만 먼저 받고, 나머지 화면은 열 때 받는다.
 // 첫 화면을 그린 뒤 한가할 때 미리 받아 두어서, 옮겨 갈 때는 기다리지 않는다.
 const prefetchers: (() => Promise<unknown>)[] = [];
 function page<M, K extends keyof M>(load: () => Promise<M>, name: K) {
   prefetchers.push(load);
-  return lazy(() => load().then((m) => ({ default: m[name] as ComponentType<any> })));
-}
-/** 시작 로딩 동안 나머지 화면 코드를 받아 둔다 */
-export function preloadPages() {
-  return Promise.all(prefetchers.map((load) => load().catch(() => undefined)));
+  return lazy(() =>
+    load().then(
+      (m) => {
+        clearChunkReload();
+        return { default: m[name] as ComponentType<any> };
+      },
+      (e) => {
+        // 새 버전이 올라가 예전 화면 코드 파일이 없어졌을 때: 한 번만 새로 불러온다
+        if (isChunkLoadError(e) && reloadOnceForChunk()) return new Promise<never>(() => undefined);
+        throw e;
+      },
+    ),
+  );
 }
 function prefetchPages() {
   const run = () => prefetchers.forEach((load) => void load().catch(() => undefined));
@@ -40,6 +49,10 @@ function prefetchPages() {
   if (idle) idle(run, { timeout: 3000 });
   else setTimeout(run, 1200);
 }
+// 시작 흐름은 처음 한 번만 쓰니 열 때 받는다 (처음 쓰는 사람은 받는 동안 잠깐 빈 화면)
+const StartPage = page(() => import('./pages/Start.tsx'), 'StartPage');
+const WarmupPage = page(() => import('./pages/Start.tsx'), 'WarmupPage');
+const ResumeBuilderPage = page(() => import('./pages/ResumeBuilder.tsx'), 'ResumeBuilderPage');
 const JobsPage = page(() => import('./pages/Jobs.tsx'), 'JobsPage');
 const InboxPage = page(() => import('./pages/Jobs.tsx'), 'InboxPage');
 const GoalsPage = page(() => import('./pages/Goals.tsx'), 'GoalsPage');
@@ -126,7 +139,8 @@ const TITLES: Record<string, string> = {
 /** 경로가 어느 탭에 속하는지 */
 function tabOf(page: string): string {
   if (page === 'goals' || page === 'goal' || page === 'report' || page === 'jobs' || page === 'retro') return 'goals';
-  if (page === 'practice') return 'practice';
+  // 모의면접, 토론, 역할극 방은 연습 탭 화면이다 (방 안에서는 탭 줄을 숨긴다)
+  if (page === 'practice' || page === 'interview' || page === 'debate' || page === 'roleplay') return 'practice';
   if (page === 'me' || page === 'legal') return 'me';
   if (page === 'inbox') return '';
   return 'today';
@@ -254,7 +268,16 @@ export function App() {
       body = <Missing title="없는 화면이에요" detail="주소가 바뀌었거나 잘못 들어왔어요." />;
   }
 
-  const active = tabOf(page);
+  // 다른 탭의 방으로 들어가기 직전에 탭 줄이 먼저 그 탭으로 옮겨 간다 (lib/motion.ts switchTabThen)
+  const [tabAhead, setTabAhead] = useState<string | null>(null);
+  useEffect(() => {
+    const on = (e: Event) => setTabAhead((e as CustomEvent<string | null>).detail);
+    window.addEventListener(TAB_SWITCH_EVENT, on);
+    return () => window.removeEventListener(TAB_SWITCH_EVENT, on);
+  }, []);
+  useEffect(() => setTabAhead(null), [page, params[0]]);
+  const active = tabAhead ?? tabOf(page);
+  const activeIdx = TABS.findIndex((t) => t.key === active);
   const [menu, setMenu] = useState(false);
   // 본문에 큰 제목이 있으면 위쪽 바 제목은 그 제목을 지나 내려갔을 때만 보인다 (같은 제목이 두 번 보이지 않게)
   const [barTitle, setBarTitle] = useState(true);
@@ -290,6 +313,7 @@ export function App() {
       )}
       {/* 날짜가 지났는데 소식이 없는 목표에 서류 냈는지, 결과, 면접 날짜를 묻는다 */}
       {!inRoom && !fresh && page !== 'legal' && <StageCheckHost />}
+      {!inRoom && <SyncBadge hidden={page === 'me' && params[0] === 'settings'} />}
       {/* 경험 카드가 쌓이면 보관함(기기 간 동기화)을 켜 두자고 두 번까지만 권한다. 조용한 화면에서만 */}
       {!inRoom && !fresh && (page === 'today' || page === 'home' || page === 'goals' || (page === 'me' && !params[0])) && <SyncNudgeHost />}
       {/* 안드로이드 브라우저면 홈 화면에 추가하는 법을 한 번만 */}
@@ -303,6 +327,8 @@ export function App() {
       </main>
       {!inRoom && (
         <nav className="tabbar" aria-label="주요 화면">
+          {/* 고른 탭 뒤의 판. 탭이 바뀌면 미끄러져 옮겨 간다 */}
+          {activeIdx >= 0 && <span className="tabbar-thumb" aria-hidden style={{ '--tab': activeIdx } as React.CSSProperties} />}
           {TABS.map((t) => (
             <a key={t.key} href={`#/${t.key}`} className={active === t.key ? 'on' : ''} aria-current={active === t.key ? 'page' : undefined}>
               <t.icon size={22} strokeWidth={2.3} />

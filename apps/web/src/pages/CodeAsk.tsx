@@ -35,6 +35,7 @@ import { go } from '../lib/router.ts';
 import { Coach } from '../components/Character.tsx';
 import { InlineWaiting } from '../components/Waiting.tsx';
 import '../codeAsk.css';
+import { kv } from '../lib/kv.ts';
 
 const LAST_KEY = 'cc.codeAsk.v1';
 type Last = { url: string; login: string };
@@ -358,7 +359,7 @@ const STRUCTURE_LAST_KEY = 'cc.structureAsk.v1';
 const STRUCTURE_EXAMPLE = 'BattleManager -> EnemySpawner, UIManager\nEnemySpawner -> ObjectPool\nUIManager -> PlayerData // 체력 표시';
 function readStructureDraft(): { project: string; text: string } {
   try {
-    const v = JSON.parse(localStorage.getItem(STRUCTURE_LAST_KEY) ?? 'null') as { project: string; text: string } | null;
+    const v = JSON.parse(kv.getItem(STRUCTURE_LAST_KEY) ?? 'null') as { project: string; text: string } | null;
     return v && typeof v.text === 'string' ? v : { project: '', text: '' };
   } catch {
     return { project: '', text: '' };
@@ -366,7 +367,7 @@ function readStructureDraft(): { project: string; text: string } {
 }
 function writeStructureDraft(v: { project: string; text: string }) {
   try {
-    localStorage.setItem(STRUCTURE_LAST_KEY, JSON.stringify(v));
+    kv.setItem(STRUCTURE_LAST_KEY, JSON.stringify(v));
   } catch {
     /* 이 기기에 못 남겨도 다시 적으면 된다 */
   }

@@ -24,13 +24,14 @@ import { clearPendingRoute, pendingRoute } from '../lib/startFlow.ts';
 import { avatarSrc, Character, DEFAULT_AVATAR } from '../components/Character.tsx';
 import '../start.css';
 import '../resumeBuilder.css';
+import { kv } from '../lib/kv.ts';
 
 /** 답하던 중에 닫아도 이어서 하게 이 기기에 잠깐 둔다 */
 const DRAFT_KEY = 'cc.resumeBuilder.v1';
 
 function readDraft(): { a: ResumeAnswers; i: number } | null {
   try {
-    const raw = localStorage.getItem(DRAFT_KEY);
+    const raw = kv.getItem(DRAFT_KEY);
     if (!raw) return null;
     const d = JSON.parse(raw) as { a: Partial<ResumeAnswers>; i: number };
     return { a: { ...emptyResumeAnswers(), ...d.a }, i: d.i ?? 0 };
@@ -41,7 +42,7 @@ function readDraft(): { a: ResumeAnswers; i: number } | null {
 
 function writeDraft(a: ResumeAnswers, i: number) {
   try {
-    localStorage.setItem(DRAFT_KEY, JSON.stringify({ a, i }));
+    kv.setItem(DRAFT_KEY, JSON.stringify({ a, i }));
   } catch {
     /* noop */
   }
@@ -49,7 +50,7 @@ function writeDraft(a: ResumeAnswers, i: number) {
 
 function clearDraft() {
   try {
-    localStorage.removeItem(DRAFT_KEY);
+    kv.removeItem(DRAFT_KEY);
   } catch {
     /* noop */
   }
@@ -240,7 +241,7 @@ function StepAnswer({ step, a, roles, setA, onPicked }: { step: ResumeStep; a: R
               }}
             />
             <button className="btn" onClick={add} disabled={!draft.trim()}>
-              추가
+              추가하기
             </button>
           </div>
         )}

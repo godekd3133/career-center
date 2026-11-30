@@ -15,32 +15,29 @@ import {
   type InterviewTarget,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { saveSession, uid, useSettings } from '../lib/store.ts';
+import { saveSession, uid, useSettings, writeSlot } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { useBusy } from '../lib/useBusy.ts';
 import { InlineWaiting } from './Waiting.tsx';
 import { AiPrivacyNote } from './AiPrivacyNote.tsx';
 import '../gapAnswer.css';
+import { kv } from '../lib/kv.ts';
 
-/** 내 상황과 같이 만든 답. 이 기기에만 둔다 (목표마다, 연습 탭은 하나) */
+/** 내 상황과 같이 만든 답 (목표마다, 연습 탭은 하나). 동기화를 켜면 다른 기기와 칸마다 합친다 */
 const STORE_KEY = 'cc.gapAnswer.v1';
 type Saved = { situation: GapSituation; result: GapAnswer | null; mine: string };
 const EMPTY: Saved = { situation: { did: '', prepared: '', ready: '' }, result: null, mine: '' };
 function readSaved(slot: string): Saved {
   try {
-    return (JSON.parse(localStorage.getItem(STORE_KEY) || '{}') as Record<string, Saved>)[slot] ?? EMPTY;
+    return (JSON.parse(kv.getItem(STORE_KEY) || '{}') as Record<string, Saved>)[slot] ?? EMPTY;
   } catch {
     return EMPTY;
   }
 }
 function writeSaved(slot: string, value: Saved) {
-  try {
-    const all = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') as Record<string, Saved>;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ ...all, [slot]: value }));
-  } catch {
-    // 저장하지 못해도 이번 화면에서는 그대로 쓴다
-  }
+  // 저장하지 못해도 이번 화면에서는 그대로 쓴다
+  writeSlot('gapAnswer', slot, value);
 }
 
 /**

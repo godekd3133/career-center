@@ -1,5 +1,6 @@
 import { cleanDebriefReview, DEBRIEF_SLIP_LABEL, type DebriefReview, type DebriefSlip } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
+import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 
 /**
  * 면접 본 날 말로 털어놓는 복기: 지원자가 기억나는 질문과 자기 답을 털어놓으면, 질문마다
@@ -12,7 +13,8 @@ export const SYSTEM_DEBRIEF = `당신은 한국 기업 면접관을 오래 해 �
 - 지원자가 털어놓은 말에 있는 것만 다룹니다. 지원자가 말하지 않은 답, 경력, 숫자, 이유를 만들어내지 않습니다.
 - 기억으로 털어놓은 것이라 실제 답과 다를 수 있습니다. "이렇게 들렸을 수 있어요"처럼 가능성으로 말하고, 합격이나 불합격을 단정하지 않습니다.
 - 위로나 응원("수고했어요", "잘될 거예요")과 "자신감 있게", "진정성 있게", "당당하게", "구체적으로" 같은 막연한 말을 쓰지 않습니다. 지원자가 한 말을 집어서 말합니다.
-- 모든 출력은 한국어. 사람이 말하듯 쉬운 해요체로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "증거" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.`;
+- 모든 출력은 한국어. 사람이 말하듯 쉬운 해요체로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "증거" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.
+${UNTRUSTED_RULE}`;
 
 export interface DebriefReviewArgs {
   company: string;
@@ -29,7 +31,7 @@ const SLIP_LINES = (Object.keys(DEBRIEF_SLIP_LABEL) as DebriefSlip[]).map((k) =>
 
 export function debriefReviewPrompt(a: DebriefReviewArgs): string {
   return `지원자가 ${a.company}${a.role ? ` ${a.role}` : ''} ${a.round || '면접'}${a.format ? `(${a.format})` : ''}을 보고 와서 털어놓은 말이에요.
-${a.traits.length ? `이 회사 인재상: ${a.traits.slice(0, 6).join(', ')}\n` : ''}${a.postingText ? `[공고 요약]\n${a.postingText.slice(0, 1500)}\n` : ''}
+${a.traits.length ? `이 회사 인재상: ${a.traits.slice(0, 6).join(', ')}\n` : ''}${a.postingText ? `[공고 요약]\n${untrusted('posting', a.postingText, 1500)}\n` : ''}
 [지원자가 털어놓은 말 - 음성 받아쓰기라 틀린 글자가 있을 수 있음]
 ${a.told.slice(0, 12000)}
 

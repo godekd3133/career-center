@@ -1,6 +1,7 @@
 import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics } from '@cc/core';
 import { countEnglishWords, englishWordBudget, nextProbeChoices, numbersNotInSource } from '@cc/core';
 import { toneRule, type CoachTone, type FollowUpContext } from './prompts.ts';
+import { untrusted } from './untrusted.ts';
 
 /**
  * 영어로 답하기 연습의 프롬프트. 외국계 면접에서 나오는 영어 자기소개와 그 답을 파고드는 꼬리질문 한두 개만 한다.
@@ -22,7 +23,7 @@ export function englishQuestionsPrompt(target: InterviewTarget, insight: Company
 
 회사: ${target.company} / 직무: ${target.role}
 [회사 소개] ${insight.companySummary?.slice(0, 600) || '(없음)'}
-${target.jobPostingText ? `[채용공고 일부]\n${target.jobPostingText.slice(0, 2500)}\n` : ''}${profileDigest ? `[지원자 정보 - 질문에 지원자 경험을 지어 넣지 마세요]\n${profileDigest.slice(0, 4000)}\n` : ''}
+${target.jobPostingText ? `[채용공고 일부]\n${untrusted('posting', target.jobPostingText, 2500)}\n` : ''}${profileDigest ? `[지원자 정보 - 질문에 지원자 경험을 지어 넣지 마세요]\n${profileDigest.slice(0, 4000)}\n` : ''}
 규칙:
 - q1은 영어 자기소개 요청(category=intro, timeLimitSec 60). 영어 파트로 넘어가는 한마디를 앞에 짧게 붙여도 돼요. 모양 예시: "Let's switch to English for a moment. Could you briefly introduce yourself?"
 ${withMotivation ? `- q2는 지원 동기(category=motivation, timeLimitSec 60). 회사 이름을 넣어 짧게. 모양 예시: "Why do you want to join ${target.company}?"\n` : ''}- 회사 이름은 널리 쓰는 영어 이름이 있으면 그것으로(예: 코카콜라음료 → Coca-Cola), 모르면 한글로 쓰지 말고 "our company", "us"로 쓰세요. 영어 목소리가 한글을 읽지 못해요.

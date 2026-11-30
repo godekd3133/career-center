@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, ChevronRight } from 'lucide-react';
+import { ArrowLeft, Check } from 'lucide-react';
 import { daysUntil, deadlineGuide, docWait, eventName, localDay, type Debrief, type Goal } from '@cc/core';
 import { STAGES, type StageKey, type StageProgress } from '../lib/journey.ts';
 import { GoalMenu } from '../pages/goal/GoalMenu.tsx';
@@ -70,14 +70,14 @@ function outcomeWhen({ outcome, date, final }: Debrief, today: Date): GoalWhen {
 
 /**
  * 목표 화면 머리: 회사 이름(화면 제목은 여기 한 번), 5단계 중 어디인지, 면접이나 마감까지 며칠인지.
- * 칸을 누르면 그 단계를 연다
+ * 칸을 누르면 그 단계 페이지를 연다. shown은 지금 펼쳐 보고 있는 단계 (밑줄로 표시)
  */
-export function GoalHeader({ goal, now, progress, onPick }: { goal: Goal; now: StageKey; progress: Record<StageKey, StageProgress>; onPick: (key: StageKey) => void }) {
+export function GoalHeader({ goal, now, progress, shown, onPick }: { goal: Goal; now: StageKey; progress: Record<StageKey, StageProgress>; shown?: StageKey | null; onPick: (key: StageKey) => void }) {
   const nowIdx = STAGES.findIndex((s) => s.key === now);
   // 면접까지 보고 왔으면 다섯 칸이 모두 지난 칸이다
   const allDone = now === 'interview' && progress.interview === 'done';
   const when = goalWhen(goal);
-  const current = STAGES[nowIdx];
+  const doneCount = allDone ? STAGES.length : nowIdx;
   return (
     <header className="gh">
       <div className="gh-top">
@@ -100,20 +100,20 @@ export function GoalHeader({ goal, now, progress, onPick }: { goal: Goal; now: S
         )}
       </div>
       <div className="gh-steps">
-        <button type="button" className="gh-now" onClick={() => onPick(now)}>
-          <span className="gh-now-num">{allDone ? '다섯 단계를 모두 지나왔어요' : `${nowIdx + 1}단계`}</span>
-          {!allDone && <strong>{current.title}</strong>}
-          <ChevronRight size={18} aria-hidden />
-        </button>
+        <div className="gh-count small">
+          <span>{allDone ? '다섯 단계를 모두 지나왔어요' : `다섯 단계 중 ${doneCount}단계를 지나왔어요`}</span>
+          <span className="gh-count-hint muted">눌러서 단계별로 봐요</span>
+        </div>
         <ol className="gh-bar" aria-label="목표 여정">
           {STAGES.map((s, i) => {
             const state = allDone || i < nowIdx ? 'past' : i === nowIdx ? 'now' : 'next';
+            const isShown = shown === s.key;
             return (
-              <li key={s.key} className={`gh-seg gh-seg--${state}`}>
+              <li key={s.key} className={`gh-seg gh-seg--${state} ${isShown ? 'gh-seg--shown' : ''}`} style={{ '--i': i } as React.CSSProperties}>
                 <button
                   type="button"
                   onClick={() => onPick(s.key)}
-                  aria-current={state === 'now' ? 'step' : undefined}
+                  aria-current={isShown ? 'page' : state === 'now' ? 'step' : undefined}
                   aria-label={`${i + 1}단계 ${s.title}${state === 'past' ? ', 지나온 단계' : state === 'now' ? ', 지금 단계' : ''}`}
                 >
                   <span className="gh-seg-fill" aria-hidden>

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Building2, ExternalLink, Sparkles } from 'lucide-react';
-import { safeHref, companyCacheKey } from '@cc/core';
+import { companyCacheKey } from '@cc/core';
 import { useCompanyPicks, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
 import { change, companyLookup, onCompanyChange, peekCompany, saveReport, savedReport, won, ym, ymd, type CompanyCandidate, type CompanyInfo, type CompanyLookup, type CompanyReport } from '../lib/company.ts';
+import { safeHref } from '../lib/safeHref.ts';
 
 /**
  * 공고 상세의 회사 정보: 국민연금 가입 정보(직원 수, 입사와 퇴사)와 금융감독원 전자공시(개요, 재무).
@@ -153,10 +154,10 @@ function CompanyFacts({ info, picked, onRepick, children }: { info: CompanyInfo;
   if (info.revenueText && !info.finance.length) facts.push(['매출', info.revenueText]);
   if (info.business) facts.push(['하는 일', info.business]);
   if (info.address) facts.push(['주소', info.address]);
-  if (info.homepage)
+  if (info.homepage && safeHref(info.homepage))
     facts.push([
       '홈페이지',
-      <a href={safeHref(info.homepage)} target="_blank" rel="noreferrer">
+      <a href={safeHref(info.homepage)!} target="_blank" rel="noreferrer">
         {info.homepage.replace(/^https?:\/\//, '').replace(/\/$/, '')} <ExternalLink size={13} />
       </a>,
     ]);

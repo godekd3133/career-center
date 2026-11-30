@@ -39,8 +39,8 @@ const median = (xs: number[]) => {
   return s.length ? s[Math.floor(s.length / 2)] : 0;
 };
 
-/** 말 덩어리: 말하는 칸이 이어진 구간([시작 칸, 끝 칸]). 짧은 쉼(GAP_MS 이하)은 덩어리 안으로 본다. 목소리 데이터(voiceData.ts)도 같은 덩어리로 잰다 */
-export function speechPhrases(voiced: boolean[], intervalMs: number): [number, number][] {
+/** 말 덩어리: 말하는 칸이 이어진 구간. 짧은 쉼(GAP_MS 이하)은 덩어리 안으로 본다 */
+function phrases(voiced: boolean[], intervalMs: number): [number, number][] {
   const gap = Math.round(GAP_MS / intervalMs);
   const out: [number, number][] = [];
   let start = -1;
@@ -70,7 +70,7 @@ export function analyzeProsody(track: ProsodyTrack): ProsodyMetrics | undefined 
   const spread = Math.sqrt(st.reduce((a, s) => a + (s - mean) ** 2, 0) / st.length);
 
   const tail = Math.max(1, Math.round(TAIL_MS / intervalMs));
-  const ps = speechPhrases(voiced, intervalMs);
+  const ps = phrases(voiced, intervalMs);
   let trailed = 0;
   for (const [a, b] of ps) {
     const body = median(levels.slice(a, b + 1));

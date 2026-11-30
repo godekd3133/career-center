@@ -31,6 +31,10 @@ export interface FormRewriteItem extends FormQuestionInput {
 /** 목표에 저장하는 양식 맞춤 결과 */
 export interface FormRewriteDoc {
   items: FormRewriteItem[];
+  /** free: 양식 없이 경험으로 쓴 한 편, form: 받은 양식 문항마다 (예전 기록에는 없고 form으로 본다) */
+  mode?: 'form' | 'free';
+  /** 이번 글에서 뺀 경험 카드 id. 없으면 모든 카드를 녹인다 */
+  excludedCards?: string[];
   updatedAt: string;
 }
 

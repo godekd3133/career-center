@@ -4,7 +4,6 @@ import {
   applyTailorEdits,
   countChars,
   findPastAnswers,
-  FIT_TOTAL_MINUTES,
   TAILOR_KIND_TEXT,
   type CharUnit,
   type Experience,
@@ -104,9 +103,9 @@ export function TailorPage({ goal, update }: { goal: Goal; update: (patch: Parti
       </a>
       <h1>공고에 맞춰 고치기</h1>
       <p className="muted">내가 쓴 자소서를 {withJosa(goal.company, '이', '가')} 보는 것에 맞춰 고칠 곳만 골라 드려요. 내 문장은 최대한 그대로 두고, 내가 적지 않은 경험이나 숫자는 넣지 않아요.</p>
-      {!goal.fit?.done.includes('write') && !saved.length && (
+      {!saved.length && (
         <p className="small muted">
-          아직 쓴 글이 없다면 <a href={`#/goal/${goal.id}/fit`}>이 회사에 맞추기(약 {FIT_TOTAL_MINUTES}분)</a>로 첫 문단부터 써 보세요.
+          아직 쓴 글이 없다면 <a href={`#/goal/${goal.id}/form`}>자소서 쓰기</a>부터 해 보세요.
         </p>
       )}
 
@@ -317,7 +316,7 @@ function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; 
                   const items = before.items.map((it) => (it.id === formItem.id ? { ...it, text: letter.text } : it));
                   update({ formRewrite: { items, updatedAt: new Date().toISOString() } });
                   setPut(false);
-                  toast('양식 답을 바꿨어요', '양식에 맞춰 쓰기에서 볼 수 있어요', { ms: 6000, action: { label: '되돌리기', run: () => update({ formRewrite: before }) } });
+                  toast('양식 답을 바꿨어요', '자소서 쓰기에서 볼 수 있어요', { ms: 6000, action: { label: '되돌리기', run: () => update({ formRewrite: before }) } });
                 }}
               >
                 바꾸기

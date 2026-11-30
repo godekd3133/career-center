@@ -1,5 +1,5 @@
 import type { AnswerFeedback, CompanyInsight, InterviewQuestion } from './schemas.ts';
-import type { AnswerRecord, InterviewSession } from './types.ts';
+import { trustedFeedback, type AnswerRecord, type InterviewSession } from './types.ts';
 import { firstAttempts } from './retry.ts';
 import type { Goal } from './journey.ts';
 import { goalLetterText } from './form.ts';
@@ -109,14 +109,15 @@ export interface DocMismatch {
  */
 export function docMismatches(session: InterviewSession): DocMismatch[] {
   return firstAttempts(session).flatMap((first, i) => {
-    const fb = first.feedback;
-    if (!fb || first.feedbackDisputed) return [];
+    const fb = trustedFeedback(first);
+    if (!fb) return [];
     const memorized = fb.spokenStyle?.soundsMemorized ? fb.spokenStyle.comment.trim() || '외운 글을 읽는 것처럼 들렸어요.' : '';
     const issues = fb.consistencyIssues ?? [];
     if (!issues.length && !memorized) return [];
     const later = session.answers.filter((a) => a.questionId === first.questionId && a !== first);
     const latest = later.at(-1) ?? null;
-    const fixed = !!latest?.feedback && !latest.feedback.consistencyIssues?.length && !latest.feedback.spokenStyle?.soundsMemorized;
+    const latestFb = latest ? trustedFeedback(latest) : undefined;
+    const fixed = !!latestFb && !latestFb.consistencyIssues?.length && !latestFb.spokenStyle?.soundsMemorized;
     return [{ n: i + 1, first, issues, memorized, latest, fixed }];
   });
 }

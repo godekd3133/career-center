@@ -1,4 +1,4 @@
-import { CUT_MAX, cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
+import { CUT_MAX, probeKeywords, cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type ContentRubric, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -87,8 +87,89 @@ function feedbackNoDot(f: AnswerFeedback): AnswerFeedback {
   };
 }
 
-export function cleanFeedback(fb: AnswerFeedback, transcript: string, opts: { over?: boolean } = {}): AnswerFeedback {
+// ───────── 내용 채점표 ─────────
+
+/** 채점표 항목 무게 (합 100) */
+const RUBRIC_WEIGHT: Record<keyof ContentRubric, number> = { answered: 30, myPart: 25, result: 20, reasoning: 15, order: 10 };
+/** 단계별 몫: 없음 0, 약함 0.3, 흐림 0.6, 분명 1 */
+const LEVEL_SHARE = [0, 0.3, 0.6, 1];
+
+/**
+ * 채점표로 내용 점수를 매긴다. 항목마다 0~3단계라 같은 답을 여러 번 돌려도 점수가 덜 흔들린다.
+ * 10점에서 시작해 나머지 85점을 항목 무게대로 나눈다 (질문을 피한 답도 0점은 주지 않고, 다 분명해도 95점까지). 채점표가 없으면 null
+ * 서류와 다른 말(consistencyIssues)은 하나에 20점씩, 둘까지 뺀다. 숫자를 지어낸 답이 잘 쓴 답처럼 높게 나오지 않게
+ */
+export function rubricScore(r: ContentRubric | undefined, mismatches = 0): number | null {
+  if (!r) return null;
+  let sum = 0;
+  for (const [k, w] of Object.entries(RUBRIC_WEIGHT) as [keyof ContentRubric, number][]) {
+    const level = Math.max(0, Math.min(3, Math.round(Number(r[k]) || 0)));
+    sum += w * LEVEL_SHARE[level];
+  }
+  return Math.max(10, Math.round(10 + sum * 0.85) - 20 * Math.min(2, Math.max(0, mismatches)));
+}
+
+// ───────── 다듬은 답의 새 사실 ─────────
+
+// 다듬은 답에서 이어 주는 말. 새 사실이 아니다
+const GLUE = new Set('결론 결론부터 말씀 말씀드리면 말씀드리겠습니다 먼저 정리하면 그래서 그때 그다음 다음 덕분에 그러면서 결과 결과적으로 직접 제가 했던 일은 일은 이었습니다 였습니다 했습니다 됐습니다 있습니다 습니다 마지막 마지막으로 이후 이후로'.split(' '));
+
+/** 낱말이 자료에 있는지. 두 글자 낱말은 그대로, 세 글자 넘으면 앞 두 글자(말끝이 바뀐 동사, "팀원들" 같은 붙임)까지 본다 */
+function knownWord(word: string, src: string): boolean {
+  const w = squash(word);
+  if (src.includes(w)) return true;
+  return w.length >= 3 && src.includes(w.slice(0, 2));
+}
+
+/** 다듬은 답 한 문장에서 내 답, 질문, 서류에 없는 낱말 */
+export function newFactWords(sentence: string, source: string): string[] {
+  const src = squash(source);
+  // 괄호 빈칸은 지원자가 채울 자리라 새 사실이 아니다
+  const body = sentence.replace(/\([^()]{1,40}\)/g, ' ');
+  // "쪽을", "건데"처럼 두 글자에 조사가 붙은 말은 새 사실을 가리기엔 약해 세지 않는다
+  return probeKeywords(body).filter((w) => !/[a-z]/i.test(w) && !GLUE.has(w) && !(w.length === 2 && /[을를이가은는에도로와과만데]$/.test(w)) && !knownWord(w, src));
+}
+
+/** 다듬은 답에서 지어낸 사실이 든 문장을 뺀 뒤 남는 것이 없을 때 보여 줄 빈칸 틀 */
+export const IMPROVED_BLANK = '(이 질문에 맞는 내 경험 하나)에서 제가 직접 한 일은 (내가 한 일)이었습니다. 그 뒤로 (달라진 점)이 달라졌습니다.';
+
+/**
+ * 다듬은 답(improvedAnswer)에서 지원자가 말하지 않은 사실(사람, 역할, 행동, 숫자)이 든 문장을 뺀다.
+ * - 숫자나 수상이 자료(내 답, 앞 답, 질문, 서류)에 없으면 뺀다 (unsupportedClaims)
+ * - 자료에 없는 낱말이 둘 넘게 들어 있으면 뺀다 (질문을 피한 답에 "팀원들은 릴스 촬영을 맡았고요"처럼 채운 문장)
+ * - 괄호 빈칸("(내가 한 일)")은 지원자가 채울 자리라 둔다
+ * - 남는 문장이 없으면 빈칸 틀로 바꾼다
+ */
+export function trimImprovedAnswer(text: string, source: string): { text: string; dropped: string[] } {
+  const sentences = (text.match(/[^.!?。\n]+[.!?。]*/g) ?? []).map((x) => x.trim()).filter(Boolean);
+  const kept: string[] = [];
+  const dropped: string[] = [];
+  for (const s of sentences) {
+    const bad = unsupportedClaims(s, source).length > 0 || newFactWords(s, source).length >= 2;
+    (bad ? dropped : kept).push(s);
+  }
+  if (!dropped.length) return { text, dropped };
+  const left = kept.filter((s) => squash(s.replace(/\([^()]*\)/g, '')).length >= 8);
+  return { text: left.length ? kept.join(' ') : IMPROVED_BLANK, dropped };
+}
+
+export interface FeedbackContext {
+  /** 권장 시간을 넘긴 말 답 */
+  over?: boolean;
+  /** 다듬은 답이 기댈 수 있는 자료: 질문, 앞 답(꼬리질문이면), 서류 요약 */
+  question?: string;
+  earlierAnswer?: string;
+  profileDigest?: string;
+}
+
+export function cleanFeedback(fb: AnswerFeedback, transcript: string, opts: FeedbackContext = {}): AnswerFeedback {
   const f = feedbackNoDot(unescapeDeep(fb));
+  const score = rubricScore(f.contentRubric, Array.isArray(f.consistencyIssues) ? f.consistencyIssues.length : 0);
+  if (score != null) f.contentScore = score;
+  if (typeof f.improvedAnswer === 'string' && f.improvedAnswer.trim()) {
+    const source = [transcript, opts.earlierAnswer ?? '', opts.question ?? '', opts.profileDigest ?? ''].join('\n');
+    f.improvedAnswer = trimImprovedAnswer(f.improvedAnswer, source).text;
+  }
   const cut = cleanCuts(f.cut, transcript, !!opts.over);
   f.improvements = dropVague(f.improvements ?? []);
   const flagged = f.consistencyIssues.map((c) => c.answerSays);
@@ -163,8 +244,23 @@ export function cleanSummary(s: SessionSummary, answers?: { transcript: string }
   const topPriorities = dropVague(out.topPriorities ?? []);
   const first = topPriorities[0] ?? '';
   const nextOne = (out.nextOne || first.split(/(?<=[.!?。])\s|\n/)[0] || '').trim();
-  const topFix = answers ? cleanTopFix(out.topFix, answers.map((a) => a.transcript)) : out.topFix;
+  const fixed = answers ? cleanTopFix(out.topFix, answers.map((a) => a.transcript)) : out.topFix;
+  const topFix = fixed && answers ? { ...fixed, rewrite: dropBlanks(fixed.rewrite ?? '', answers.map((a) => a.transcript).join('\n')) } : fixed;
   return { ...out, topPriorities, nextOne, ...(topFix ? { topFix } : {}) };
+}
+
+/**
+ * 바꿔 말하기 예시에서 괄호 빈칸("(처음 목표)", "(결과 판단)")이 든 문장을 뺀다.
+ * 지원자가 말하지 않은 목표나 숫자를 채우라는 예시가 되어 버린다. 답에 그대로 있는 괄호 말("(GA4)")은 빈칸이 아니다.
+ * 남는 문장이 없으면 빈 문자열 (화면은 바꿔 말하기 칸을 숨긴다)
+ */
+export function dropBlanks(rewrite: string, said: string): string {
+  const src = squash(said);
+  const isBlank = (inner: string) => !src.includes(squash(inner));
+  const hasBlank = (s: string) => [...s.matchAll(/[(（]([^()（）]{1,40})[)）]/g)].some((m) => isBlank(m[1]));
+  if (!hasBlank(rewrite)) return rewrite;
+  const sentences = (rewrite.match(/[^.!?。\n]+[.!?。]*/g) ?? []).map((x) => x.trim()).filter(Boolean);
+  return sentences.filter((s) => !hasBlank(s)).join(' ');
 }
 
 /** 면접 연습 과제는 앱의 모의면접에서 세 문항 이상 답하면 끝난다 (core practiceDoneBy) */
@@ -190,11 +286,16 @@ function categoryFor(q: RoadmapPlan['quests'][number]): RoadmapPlan['quests'][nu
  * - 회사가 주는 경험이나 분위기 문장을 요건에서 뺀다
  * - 면접 연습(practice)은 소리 내어 답하는 연습만 남기고, 끝내는 조건을 모의면접 규칙과 맞춘다
  */
+/** 화면이 링크로 열어도 되는 주소인지 (javascript:, data: 같은 주소는 막는다) */
+export const isWebUrl = (u: unknown): u is string => typeof u === 'string' && /^https?:\/\/[^\s]+$/i.test(u.trim());
+
 export function cleanRoadmap(plan: RoadmapPlan, postingText: string): RoadmapPlan {
   const p = unescapeDeep(plan);
   const quote = (q: string | null) => (q && quoteInPosting(q, postingText) ? q : null);
   const requirements = p.requirements.filter((r) => !OFFER.test(r.sourceQuote ?? '')).map((r) => ({ ...r, sourceQuote: quote(r.sourceQuote) }));
-  const quests = p.quests.map((q) => {
+  const quests = p.quests.map((raw) => {
+    // AI가 적은 링크는 http(s) 주소만 남긴다
+    const q = { ...raw, links: (raw.links ?? []).filter((l) => isWebUrl(l.url)).map((l) => ({ ...l, url: l.url.trim() })) };
     const sourceQuote = quote(q.sourceQuote);
     if (q.category !== 'practice') return { ...q, sourceQuote };
     if (!SPOKEN.test(q.title)) return { ...q, sourceQuote, category: categoryFor(q) };
@@ -217,7 +318,9 @@ const OFF_LIMITS = /결혼|배우자|자녀|출산|임신|나이|종교|가족\s
  * - 최근 소식은 확인한 주소가 있는 것만, 웹 검색 없이 조사했으면 뺀다
  */
 export function cleanInsight(insight: CompanyInsight, opts: { web?: boolean } = {}): CompanyInsight {
-  const i = unescapeDeep(insight);
+  const u = unescapeDeep(insight);
+  // 출처 주소는 http(s)만 남긴다 (화면이 링크로 연다)
+  const i = { ...u, sources: (u.sources ?? []).map((s) => ({ ...s, url: isWebUrl(s.url) ? s.url.trim() : null })) };
   // 기출 출처 이름이 판매 자료 페이지 제목과 같으면 그 주소로도 판단한다
   const urlOf = new Map(i.sources.map((s) => [s.title.trim(), s.url ?? '']));
   const pastQuestions = i.pastQuestions

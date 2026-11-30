@@ -14,6 +14,6 @@ export type NumberDrillNext = z.infer<typeof NumberDrillNext>;
 export const NumberDrillWrap = z.object({
   sentence: z.string().describe('지원자가 말한 숫자와 사실만으로 다시 쓴 이력서 한 줄. 모르는 숫자는 넣지 않는다'),
   template: z.string().catch('').describe('모른다고 한 숫자 자리를 {숫자 이름}으로 비워 둔 한 줄. 모르는 숫자가 없으면 빈 문자열'),
-  sayUnsure: z.string().catch('').describe('확인 못 한 숫자를 면접에서 거짓말 없이 말하는 법 한두 문장. 범위로 말해도 되는지, 어디서 본 숫자인지 붙이는 말, 빼야 하는지. 확인 못 한 숫자가 없으면 빈 문자열'),
+  sayUnsure: z.string().catch('').describe('기억이 흐린 숫자를 면접에서 거짓말 없이 말하는 법 한두 문장. 범위로 말해도 되는지, 어디서 본 숫자인지 붙이는 말, 빼야 하는지. 정확히 모르는 숫자가 없으면 빈 문자열'),
 });
 export type NumberDrillWrap = z.infer<typeof NumberDrillWrap>;

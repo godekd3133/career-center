@@ -299,24 +299,3 @@ export async function checkInbox(profile: Profile, goals: Goal[], dailyTime?: st
     running = false;
   }
 }
-
-// ───────── 공고로 목표 만들기 ─────────
-
-const PICK_KEY = 'cc.pickjob';
-/** 공고 화면에서 고른 공고를 새 목표 화면으로 넘긴다 */
-export function handOffJob(job: JobPosting) {
-  try {
-    sessionStorage.setItem(PICK_KEY, JSON.stringify(job));
-  } catch {
-    /* noop */
-  }
-}
-export function takeHandedJob(): JobPosting | null {
-  try {
-    const raw = sessionStorage.getItem(PICK_KEY);
-    sessionStorage.removeItem(PICK_KEY);
-    return raw ? (JSON.parse(raw) as JobPosting) : null;
-  } catch {
-    return null;
-  }
-}

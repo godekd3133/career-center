@@ -44,6 +44,14 @@ test('호스트를 미국과 유럽 쪽으로 고정하고, JSON 스키마로 �
   assert.deepEqual(b.provider.order.slice(0, 2), ['together', 'fireworks']);
   for (const host of ['deepseek', 'baidu', 'alibaba', 'siliconflow']) assert.ok(b.provider.ignore.includes(host), host);
   assert.ok(!b.provider.quantizations.includes('fp4'));
+  // 목록 밖 호스트로 넘어가지 않는다
+  assert.equal(b.provider.allow_fallbacks, false);
+});
+
+test('정해 둔 호스트가 모두 막히면 다른 호스트로 넘기지 않고 알려 준다', async () => {
+  const sent = fakeOpenRouter([() => ({ status: 404, json: { error: { message: 'No endpoints found matching your data policy' } } })]);
+  await assert.rejects(new OpenRouterProvider().run({ kind: 'evaluate', system: '평가', prompt: '답', schema: Schema }), (e) => (e as { status?: number }).status === 503 && /개인정보를 지키는 서버/.test((e as Error).message));
+  assert.equal(sent.length, 1);
 });
 
 test('쓴 값은 OpenRouter가 알려 준 실제 값으로, 없으면 가격표로 센다', async () => {

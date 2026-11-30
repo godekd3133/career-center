@@ -18,6 +18,7 @@ import {
 } from '@cc/core';
 import type { useJourney } from './journey.ts';
 import type { FirstWeek } from './firstWeek.ts';
+import { morningDoneByGoal } from './morningDone.ts';
 
 /** 오늘 화면 맨 위의 "지금 할 일 하나". why는 내 기록을 짚어 말하는 이유 한 줄 */
 export interface FocusTask extends TodayTask {
@@ -62,7 +63,7 @@ const goalOf = (goals: Goal[], href: string) => {
  */
 export function pickToday(j: Journey, week: FirstWeek, now = new Date()): TodayPick {
   const wantsJobs = hasInterest(jobInterest(j.profile, j.goals));
-  const all = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs, dailyMinutes: j.profile.prepMinutesPerDay, today: now });
+  const all = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: wantsJobs, dailyMinutes: j.profile.prepMinutesPerDay, today: now, warmupDone: morningDoneByGoal(j.goals) });
 
   // 0. 면접 본 날
   if (all[0]?.quiet) return { main: { ...all[0], why: whyOf(all[0], j, now) }, rest: [], quiet: true };
@@ -157,7 +158,7 @@ function whyOf(t: TodayTask, j: Journey, now: Date): string {
       return ago <= 0 ? `오늘 본 ${goal.company} 면접, 받은 질문만 적어 두면 돼요.` : `${goal.company} 면접을 본 지 ${ago}일 지났어요. 받은 질문만 먼저 적어 두면 돼요.`;
     }
     case 'interview':
-      return goal ? `${goal.company} 질문으로 처음 연습해요. 지금 실력을 재 두면 다음에 나아진 게 보여요.` : t.detail;
+      return goal ? `${goal.company} 질문으로 처음 연습해요. 지금 한 번 해 두면 나아진 게 보여요.` : t.detail;
     case 'research':
       return goal ? `${goal.company} 목표를 만들었어요. 회사부터 알아보면 질문이 이 회사에 맞춰져요.` : t.detail;
     case 'practice': {

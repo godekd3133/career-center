@@ -7,6 +7,7 @@ import { useJourney } from '../../lib/journey.ts';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
 import { DemoQuestFill } from '../../lib/demoSlots.ts';
+import { savedNote } from '../../lib/sync.ts';
 
 const PROOF_HINT: Record<string, string> = {
   cert: '자격증 이름과 합격일을 적어 주세요.',
@@ -201,7 +202,7 @@ export function CompleteQuest({ goal, q, onDone }: { goal: Goal; q: Quest; onDon
           나중에 하기
         </button>
       </div>
-      <p className="muted small">내가 낸 결과물은 이 기기에만 저장돼요.</p>
+      <p className="muted small">내가 낸 결과물은 {savedNote()}</p>
     </div>
   );
 }

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProviderStatus } from '@cc/core';
-import { extractJson, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+import { abortedError, deadline, extractJson, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
 import { addMicros, addUsage } from '../plan.ts';
 
 const BASE = () => (process.env.OPENROUTER_BASE_URL || 'https://openrouter.ai/api/v1').replace(/\/$/, '');
@@ -9,10 +9,14 @@ export const MODEL = () => process.env.OPENROUTER_MODEL || 'deepseek/deepseek-v4
 /** 짧고 빨라야 하는 일 (꼬리질문) */
 const FAST_MODEL = () => process.env.OPENROUTER_FAST_MODEL || MODEL();
 const list = (v: string | undefined, fallback: string[]) => (v ? v.split(',').map((s) => s.trim()).filter(Boolean) : fallback);
-/** 먼저 쓸 호스트 순서. 막히면 다른 호스트로 넘어간다 */
-const HOSTS = () => list(process.env.OPENROUTER_HOSTS, ['together', 'fireworks', 'nebius', 'crusoe', 'coreweave']);
+const DEFAULT_HOSTS = ['together', 'fireworks', 'nebius', 'crusoe', 'coreweave'];
+/** 쓸 호스트와 순서. 이 목록 밖의 호스트로는 넘어가지 않는다 (allow_fallbacks: false). 비워 두면 기본 목록을 쓴다 */
+export const HOSTS = () => {
+  const v = list(process.env.OPENROUTER_HOSTS, DEFAULT_HOSTS);
+  return v.length ? v : DEFAULT_HOSTS;
+};
 /** 쓰지 않을 호스트. 이력서와 면접 답이 중국 서버로 가지 않게 한다 */
-const BLOCKED_HOSTS = () => list(process.env.OPENROUTER_BLOCKED_HOSTS, ['deepseek', 'baidu', 'alibaba', 'siliconflow', 'streamlake']);
+export const BLOCKED_HOSTS = () => list(process.env.OPENROUTER_BLOCKED_HOSTS, ['deepseek', 'baidu', 'alibaba', 'siliconflow', 'streamlake']);
 /** 너무 줄여 돌리는(fp4 등) 호스트는 답이 나빠질 수 있어 뺀다. unknown은 Together, Fireworks처럼 밝히지 않은 곳 */
 const QUANTS = ['fp8', 'mxfp8', 'fp16', 'bf16', 'fp32', 'unknown'];
 /**
@@ -23,6 +27,7 @@ const SEARCH_ENGINES = () => list(process.env.OPENROUTER_SEARCH_ENGINES, ['exa',
 /** 검색어 하나에 엔진을 몇 개까지 시도할지 (비용 상한) */
 const MAX_ENGINE_TRIES = 2;
 const TIMEOUT_MS = 180_000;
+const FAST_TIMEOUT_MS = 60_000;
 
 interface Usage {
   prompt_tokens?: number;
@@ -61,7 +66,7 @@ export class OpenRouterProvider implements AIProvider {
     let prompt = task.prompt;
     if (task.web) {
       const target = (task.input as { target?: { company?: string; role?: string } } | undefined)?.target;
-      const notes = await this.research(target?.company?.trim() ?? '', target?.role?.trim() ?? '');
+      const notes = await this.research(target?.company?.trim() ?? '', target?.role?.trim() ?? '', task.signal);
       if (notes) prompt = `${task.prompt}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
     const model = task.fast ? FAST_MODEL() : MODEL();
@@ -81,9 +86,10 @@ export class OpenRouterProvider implements AIProvider {
         model,
         messages,
         max_tokens: task.fast ? 1500 : 32000,
+        ...(task.temperature != null ? { temperature: task.temperature } : {}),
         reasoning: task.fast ? { effort: 'none' } : { effort: 'medium', exclude: true },
         response_format: schema ? { type: 'json_schema', json_schema: { name: task.kind, strict: false, schema } } : { type: 'json_object' },
-      });
+      }, { signal: task.signal, timeoutMs: task.fast ? FAST_TIMEOUT_MS : TIMEOUT_MS });
       let parsed: unknown;
       try {
         parsed = extractJson(text);
@@ -102,14 +108,14 @@ export class OpenRouterProvider implements AIProvider {
    * 프롬프트 전체를 검색어로 넘기면 엔진이 아무것도 못 찾거나 다른 회사를 찾아서, 검색어를 직접 정한다.
    * 출처가 하나도 없으면 다음 엔진으로 한 번 더 찾는다. 검색이 안 되면 빈 메모로 넘어간다.
    */
-  private async research(company: string, role: string): Promise<string> {
+  private async research(company: string, role: string, signal?: AbortSignal): Promise<string> {
     if (!company) return '';
     const queries = [`${company} 공식 채용 홈페이지 인재상 핵심가치`, `${company} ${role} 면접 후기 질문`.replace(/\s+/g, ' ')];
-    const parts = await Promise.all(queries.map((q) => this.searchNotes(company, q)));
+    const parts = await Promise.all(queries.map((q) => this.searchNotes(company, q, signal)));
     return parts.filter(Boolean).join('\n\n').slice(0, 20000);
   }
 
-  private async searchNotes(company: string, query: string): Promise<string> {
+  private async searchNotes(company: string, query: string, signal?: AbortSignal): Promise<string> {
     for (const engine of SEARCH_ENGINES().slice(0, MAX_ENGINE_TRIES)) {
       try {
         const { text, citations } = await this.chat({
@@ -121,30 +127,34 @@ export class OpenRouterProvider implements AIProvider {
           max_tokens: 4000,
           reasoning: { effort: 'low', exclude: true },
           plugins: [{ id: 'web', engine, max_results: 8 }],
-        });
+        }, { signal });
         // 엔진에 따라 출처를 annotations로 주거나 본문 링크로만 쓴다. 둘 다 없으면 못 찾은 것
         const linked = /https?:\/\//.test(text);
         if (!citations.length && !linked) continue;
         return [text, ...citations.map((c) => `(출처: ${c.title ?? ''} ${c.url})`)].join('\n');
       } catch (err) {
+        if (signal?.aborted) throw err;
         console.error('OpenRouter 웹 조사 실패', engine, (err as Error).message);
       }
     }
     return '';
   }
 
-  private async chat(body: Record<string, unknown>): Promise<{ text: string; citations: { url: string; title?: string }[] }> {
+  private async chat(body: Record<string, unknown>, opt: { signal?: AbortSignal; timeoutMs?: number } = {}): Promise<{ text: string; citations: { url: string; title?: string }[] }> {
     if (!process.env.OPENROUTER_API_KEY) throw new ProviderError('지금은 커리어센터 AI를 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
-    const provider = { order: HOSTS(), ignore: BLOCKED_HOSTS(), allow_fallbacks: true, require_parameters: true, data_collection: 'deny', quantizations: QUANTS };
-    let res = await this.post({ ...body, provider });
+    // 목록에 든 호스트만 쓴다. 모두 막혀도 목록 밖 호스트로 넘어가지 않는다
+    const provider = { order: HOSTS(), ignore: BLOCKED_HOSTS(), allow_fallbacks: false, require_parameters: true, data_collection: 'deny', quantizations: QUANTS };
+    let res = await this.post({ ...body, provider }, opt);
     // 생각 끄기를 받지 않는 모델이면 생각 설정 없이 한 번 더 보낸다
-    if (res.status === 400 && body.reasoning && /reason/i.test(res.data.error?.message ?? '')) res = await this.post({ ...body, provider, reasoning: undefined });
+    if (res.status === 400 && body.reasoning && /reason/i.test(res.data.error?.message ?? '')) res = await this.post({ ...body, provider, reasoning: undefined }, opt);
     const { status, data } = res;
     if (status < 200 || status >= 300 || data.error) {
-      console.error('OpenRouter 오류', status, data.error?.message);
+      console.error('OpenRouter 오류', status, data.error?.message?.slice(0, 200));
       if (status === 401) throw new ProviderError('지금은 커리어센터 AI를 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 401);
       if (status === 402) throw new ProviderError('지금은 커리어센터 AI를 쓸 수 없어요. 잠시 후 다시 해 주세요.', 503);
       if (status === 429) throw new ProviderError('지금 요청이 많아요. 잠시 후 다시 해 주세요.', 429);
+      // 정해 둔 호스트가 이 모델을 돌리지 않거나 모두 막혔다 (다른 호스트로 넘기지 않는다)
+      if (noAllowedHost(status, data.error?.message)) throw new ProviderError('지금은 개인정보를 지키는 서버에서 이 AI를 돌릴 수 없어요. 잠시 후 다시 해 주세요.', 503);
       throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
     }
     // 커리어센터 구독의 주간 사용량에 더한다. OpenRouter가 실제 값을 알려 주면 그 값을, 없으면 가격표로 센다
@@ -161,21 +171,34 @@ export class OpenRouterProvider implements AIProvider {
     return { text, citations: [...new Map(citations.map((c) => [c.url, c])).values()] };
   }
 
-  private async post(body: Record<string, unknown>): Promise<{ status: number; data: ChatResponse }> {
+  private async post(body: Record<string, unknown>, opt: { signal?: AbortSignal; timeoutMs?: number }): Promise<{ status: number; data: ChatResponse }> {
     try {
       const res = await fetch(`${BASE()}/chat/completions`, {
         method: 'POST',
         headers: { authorization: `Bearer ${process.env.OPENROUTER_API_KEY}`, 'content-type': 'application/json', 'x-title': 'Career Center' },
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: deadline(opt.timeoutMs ?? TIMEOUT_MS, opt.signal),
       });
-      return { status: res.status, data: (await res.json().catch(() => ({}))) as ChatResponse };
+      const data = (await res.json().catch(() => ({}))) as ChatResponse;
+      if (opt.signal?.aborted) throw abortedError();
+      return { status: res.status, data };
     } catch (err) {
+      if (opt.signal?.aborted) throw abortedError();
       console.error('OpenRouter 연결 실패', (err as Error).message);
+      if ((err as Error).name === 'TimeoutError') throw tooSlowError();
       throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
     }
   }
 }
+
+/** 허락한 호스트 중 이 요청을 받을 곳이 없다는 OpenRouter 답인지 */
+export const noAllowedHost = (status: number, message = '') => status === 404 || /no (allowed )?(endpoints|providers)|provider.*(not available|unavailable)|data policy/i.test(message);
+
+/**
+ * 읽어주기(TTS) 요청에 붙일 호스트 설정. 채팅과 같이 데이터를 모으는 곳과 막아 둔 호스트는 쓰지 않는다.
+ * 읽어주기 모델(구글, OpenAI)은 채팅 호스트 목록에 없어서 순서는 정하지 않는다
+ */
+export const ttsProvider = () => ({ data_collection: 'deny', ignore: BLOCKED_HOSTS() });
 
 /** 요청에 넣을 JSON 스키마. 바꿀 수 없으면 null (그때는 JSON 모드로 받는다) */
 function jsonSchema(schema: z.ZodType): object | null {

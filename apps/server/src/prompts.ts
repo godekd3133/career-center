@@ -7,25 +7,31 @@ import { screenEvaluateNote, screenFollowUpNote } from './screenAsk.ts';
 import { DEBATE_EVALUATE_NOTE, debateSetupNote, debateTurnNote, publicFollowUpNote, publicQuestionsNote, publicResearchNote, rehearsedEvaluateNote, rehearsedSummaryNote } from './publicInterview.ts';
 import { foreignEvaluateNote, foreignFollowUpNote } from './foreignAsk.ts';
 import { storyEvaluateNote, storyFollowUpNote } from './storyDig.ts';
+import { questionSlots, slotRules } from './questionDocs.ts';
+import { docLines, type DocLine } from './docAnchor.ts';
+import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 
 export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번 진행해 본 면접관이자 면접 코치입니다.
 원칙:
 - 사용자가 제공하지 않은 경력, 기간, 수치, 자격을 만들어내지 않습니다. 개선 답변도 사용자가 말한 사실 안에서만 씁니다.
 - 회사 인재상과 기출 질문은 확인 가능한 출처가 있을 때만 그 회사 고유의 기준으로 다룹니다. 근거가 약하면 직무 공통 기준으로 자연스럽게 바꾸고, 사용자에게 "추정", "모름", "확인 못 함" 같은 말을 하지 않습니다. 기출을 지어내지 않습니다.
 - 피드백은 구체적으로: 어떤 문장이 왜 문제인지, 어떻게 바꾸면 되는지.
-- 모든 출력은 한국어 존댓말. 사람이 말하듯 자연스러운 문장으로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준" 같은 꼬리표를 붙이지 않습니다.`;
+- 모든 출력은 한국어 존댓말. 사람이 말하듯 자연스러운 문장으로 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준" 같은 꼬리표를 붙이지 않습니다.
+${UNTRUSTED_RULE}`;
+
+export { untrusted };
 
 /** facts: 국민연금, 전자공시, 채용 사이트에서 확인한 회사 정보 (researchFacts.ts). 없으면 빈 문자열 */
 export function researchPrompt(target: InterviewTarget, profileDigest: string, withWeb: boolean, facts = ''): string {
-  return `다음 회사·직무의 면접 준비를 위한 조사 결과를 정리하세요.
+  return `다음 회사와 직무의 면접 준비를 위한 조사 결과를 정리하세요.
 
 회사: ${target.company}
 직무: ${target.role}
 면접 유형: ${target.interviewType}
-${target.jobPostingText ? `\n[채용공고 원문]\n${target.jobPostingText.slice(0, 15000)}\n` : ''}${target.extraNotes ? `\n[사용자가 메모한 인재상/기출]\n${target.extraNotes.slice(0, 8000)}\n` : ''}${facts ? `\n[공개 자료로 확인한 회사 정보 - 업종, 규모, 하는 일은 이것을 믿고 쓰세요]\n${facts.slice(0, 4000)}\n` : ''}${profileDigest ? `\n[지원자 정보 - 조사 범위 판단에만 참고]\n${profileDigest.slice(0, 3000)}\n` : ''}
+${target.jobPostingText ? `\n[채용공고 원문]\n${untrusted('posting', target.jobPostingText, 15000)}\n` : ''}${target.extraNotes ? `\n[사용자가 메모한 인재상/기출]\n${target.extraNotes.slice(0, 8000)}\n` : ''}${facts ? `\n[공개 자료로 확인한 회사 정보 - 업종, 규모, 하는 일은 이것을 믿고 쓰세요]\n${untrusted('company_facts', facts, 4000)}\n` : ''}${profileDigest ? `\n[지원자 정보 - 조사 범위 판단에만 참고]\n${profileDigest.slice(0, 3000)}\n` : ''}
 ${
   withWeb
-    ? '웹 검색으로 회사 공식 채용 페이지/인재상, 공고, 공식 블로그, 그리고 면접 후기(잡플래닛·블라인드·커뮤니티 등에 공개된 범위)를 찾아보세요. 찾은 페이지는 sources에 제목과 URL로 남기세요.'
+    ? '웹 검색으로 회사 공식 채용 페이지/인재상, 공고, 공식 블로그, 그리고 면접 후기(잡플래닛, 블라인드, 커뮤니티 등에 공개된 범위)를 찾아보세요. 찾은 페이지는 sources에 제목과 URL로 남기세요.'
     : '웹 검색을 사용할 수 없습니다. 공고 원문과 사용자 메모, 그리고 일반적으로 알려진 사실만 사용하세요. 공식 자료로 확인하지 못한 인재상은 verified=false로 두세요.'
 }
 - 기출 질문(pastQuestions)은 지원자가 실제로 받은 질문을 적은 면접 후기에서만 넣고, 사용자 메모에 있는 질문은 source="사용자 입력"으로 넣으세요. 지어내지 마세요. source에는 그 질문이 실린 곳의 이름을 사람이 알아볼 수 있게 적으세요(예: "잡플래닛 면접 후기", "블라인드 면접 후기"). 어디서 나왔는지 댈 수 없는 질문은 넣지 마세요. year에는 그 후기를 쓴 해(또는 면접을 본 해)가 후기에 적혀 있을 때만 숫자로 넣고, 모르면 null로 두세요. 연도를 짐작해서 채우지 마세요. 판매용 예상 질문과 모범 답안 자료(리포트월드, 해피캠퍼스, 리포트샵 같은 곳)는 기출이 아닙니다. 다른 직무나 다른 회사 면접 후기의 질문(여러 회사를 함께 다룬 글 포함)과 결혼, 나이, 가족처럼 물어서는 안 되는 질문도 넣지 마세요.
@@ -68,24 +74,32 @@ function businessRule(withWeb: boolean): string {
 
 export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = [], gaps: string[] = []): string {
   const exec = target.format === 'exec';
+  // 일반 면접과 다대일 면접은 질문 수에 맞춰 칸을 나눈다 (내 서류를 짚는 질문 보장). PT와 임원면접은 형식 규칙을 따른다
+  const slotted = target.format !== 'pt' && !exec;
+  const slots = slotted ? questionSlots(count, { hasDocs: docLines(profileDigest).length > 0, pastCount: insight.pastQuestions.length, hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0, format: target.format }) : null;
   return `아래 정보로 실제 ${exec ? '임원면접' : '1차 면접'}처럼 질문 ${count}개를 만드세요.
-${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')} — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.\n` : ''}${target.jobPostingText ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${target.jobPostingText.slice(0, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')} — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).\n` : ''}
+${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')}${slots ? '' : ' — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.'}\n` : ''}${target.jobPostingText ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${untrusted('posting', target.jobPostingText, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')}${slots ? '' : ' — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).'}\n` : ''}
 회사: ${target.company} / 직무: ${target.role} / 면접 유형: ${target.interviewType}
 [조사 결과]
 ${JSON.stringify(insight).slice(0, 12000)}
-${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지원자 정보] 없음 — 이력서 없이도 답할 수 있는 직무·인성 질문 위주로, 지원자가 자신의 경험을 꺼내도록 유도하세요.'}
+${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지원자 정보] 없음 — 이력서 없이도 답할 수 있는 직무와 인성 질문 위주로, 지원자가 자신의 경험을 꺼내도록 유도하세요.'}
 
 규칙:
-- 첫 질문은 자기소개(category=intro, timeLimitSec 60~90).
-- 한 질문에는 하나만 물으세요. "~했나요? 그리고 ~는요?"처럼 두 가지를 묶지 마세요.
+${slots ? slotRules(count, slots, { hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0 }) : '- 첫 질문은 자기소개(category=intro, timeLimitSec 60~90).\n'}- 한 질문에는 하나만 물으세요. "~했나요? 그리고 ~는요?"처럼 두 가지를 묶지 마세요.
 - text는 면접관이 지원자 앞에서 소리 내어 묻는 말 그대로 쓰세요. 한두 문장, 40~60자 안팎. "~한 적 있으세요?", "~말씀해 주시겠어요?", "~어떻게 하셨어요?"처럼 자연스러운 구어 존댓말로 쓰고, "~습니까", "~십시오" 같은 글말은 쓰지 마세요.
 - 무엇을 확인하려는지는 질문에 늘어놓지 말고 intent에 따로 쓰세요. 나쁜 예: "설문이나 리뷰, 판매 자료를 직접 모아서 정리하고, 그래서 무엇을 해야 한다는 결론까지 끌어낸 경험이 있습니까?" 좋은 예: "자료를 직접 모아서 결론까지 내 본 경험이 있으세요?" (intent: 자료를 모으고 정리해 실행할 결론을 내는 힘)
-- 기출 질문이 있으면 최소 ${Math.min(2, insight.pastQuestions.length)}개는 그것을 바탕으로 하고 fromPastQuestion=true. 다만 다른 직무 면접에서 나온 기출(직무 지식이 전혀 다른 것)은 쓰지 마세요.
+${
+  slots
+    ? `- 인재상은 따로 칸을 늘리지 말고, 위 칸의 질문이 인재상을 확인하면 traitsProbed에 조사 결과의 인재상 이름을 그대로 적으세요("직무 적합성"처럼 목록에 없는 이름을 만들지 마세요).
+- 면접 유형이 technical이면 나머지 칸을 직무 지식 질문으로 채우세요.
+`
+    : `- 기출 질문이 있으면 최소 ${Math.min(2, insight.pastQuestions.length)}개는 그것을 바탕으로 하고 fromPastQuestion=true. 다만 다른 직무 면접에서 나온 기출(직무 지식이 전혀 다른 것)은 쓰지 마세요.
 - 인재상 키워드마다 그것을 확인하는 질문이 하나 이상 있게 하고 traitsProbed에 조사 결과의 인재상 이름을 그대로 적으세요("직무 적합성"처럼 목록에 없는 이름을 만들지 마세요).
 - 지원자 정보가 있으면 구체적인 경험을 짚어 묻는 질문을 넣으세요 (예: "OO 프로젝트에서 ~하셨는데").
 - 면접 유형이 technical이면 직무 지식 질문 비중을 높이세요.
 - 마지막은 지원 동기나 마지막 한마디처럼 마무리 질문.
-${formatRule(target)}${exec ? execFactsBlock(insight) : ''}${styleRule(target)}${publicQuestionsNote(target.company)}
+`
+}${formatRule(target)}${exec ? execFactsBlock(insight) : ''}${styleRule(target)}${publicQuestionsNote(target.company)}
 ${exec ? '- 임원면접의 basis는 위 회사 사실 번호만 씁니다. 아래 근거 표시 규칙은 자기소개와 마무리 질문에만 따르세요.\n' : ''}- 근거 표시(basis): verified=true인 인재상, 공고에 명시된 요건, 기출 질문에서 나온 질문만 "이 질문은 OO 인재상에서 나왔어요"처럼 긍정적인 한 문장으로 쓰세요. verified=false인 인재상이나 일반 직무 질문은 basis=null. 자기소개와 지원 동기 질문은 기출에서 그대로 가져온 경우가 아니면 basis=null.
 - 기출이 없으면 category=past와 fromPastQuestion=true를 쓰지 마세요.
 - verified=false인 인재상은 회사 고유 기준처럼 다루지 말고 직무 공통 질문으로 자연스럽게 바꾸세요. 질문 문장이나 basis에 "추정", "확인되지 않은" 같은 불확실성 표현을 쓰지 마세요.
@@ -225,7 +239,7 @@ ${
   return `모의면접 답변을 평가하세요.
 
 회사: ${target.company} / 직무: ${target.role}
-인재상: ${insight.talentTraits.map((t) => `${t.trait}(${t.verified ? '확인됨' : '추정'}): ${t.description}`).join(' | ')}
+인재상: ${insight.talentTraits.map((t) => `${t.trait}(${t.verified ? '회사 공식' : '직무 공통'}): ${t.description}`).join(' | ')}
 직무 기대역량: ${insight.roleExpectations.join(', ')}
 
 [질문] ${question.text}
@@ -240,19 +254,37 @@ ${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.sl
 ${profileDigest ? `[지원자가 제출한 서류 요약 - 일관성 검사용]\n${profileDigest.slice(0, 20000)}` : '[제출 서류 없음] consistencyIssues는 빈 배열로 두세요.'}
 
 평가 기준:
-- contentScore: 질문 의도에 답했는지, 구체성(상황·행동·결과), 논리, 결론 먼저 말하기.
+- contentRubric: 내용 채점표예요. 항목마다 0(없음), 1(약함), 2(있지만 흐림), 3(분명함) 중 하나만 고르세요. 같은 답이면 언제 봐도 같은 단계가 나오도록, 답에 실제로 있는 말만 보고 매기세요.
+  - answered: 질문이 물은 것에 첫머리에서 바로 답했는지 (질문을 피했으면 0)
+  - myPart: 내가 직접 한 일이 팀 일과 섞이지 않고 분명한지
+  - result: 결과와 무엇이 달라졌는지가 숫자나 장면으로 있는지 ("많이 늘었다"처럼 흐리면 1)
+  - reasoning: 무엇을 보고 왜 그렇게 판단했는지가 있는지
+  - order: 결론이 앞에 오고 흐름을 따라가기 쉬운지
+  - 서류와 다른 숫자나 역할을 말했다면(consistencyIssues가 있으면) 그 숫자와 역할은 믿을 수 없으니 myPart와 result는 1 이하로 매기세요.
+- contentScore: 위 채점표를 보고 0~100으로. 서버가 채점표 합으로 다시 매기니 채점표를 정확히 매기는 데 집중하세요.
 - deliveryScore: ${typed ? '글로 쓴 답변이라 말하기 지표는 없습니다. 문장이 읽기 쉽고 결론이 분명한지만 보고 매기세요.' : '위 자동 지표를 출발점으로, 문장 구성의 명료함을 반영해 조정.'}
-- fitScore: 인재상·직무 기대역량과 맞는지. 인재상과 충돌하는 발언(예: 협업 중시 회사에서 "혼자 하는 게 편하다")은 level=conflict.
+- fitScore: 인재상, 직무 기대역량과 맞는지. 인재상과 충돌하는 발언(예: 협업 중시 회사에서 "혼자 하는 게 편하다")은 level=conflict.
 - awkwardExpressions: 틀린 말(문법, 맞춤법, 높임법 오류)이나 면접에서 분명히 불리한 말투(반말, 비속어, 남 탓)만. 원문을 답변에서 글자 그대로 인용하고 고친 말을 제시. 구어로 자연스러운 말("~해 보시고", "~던 날")은 고치지 마세요. 문장 구조나 순서를 바꾸자는 제안은 여기가 아니라 improvements에 넣으세요. 서류와 다른 내용은 consistencyIssues에만 넣으세요. 고칠 게 없으면 빈 배열. ${typed ? '오타는 제외.' : '음성 인식 오류로 보이는 것은 제외.'}
-- consistencyIssues: 답변 내용이 제출 서류(이력서·자소서·포트폴리오)와 다르거나 과장된 곳.
+- consistencyIssues: 답변에서 말한 숫자, 역할, 기간이 제출 서류(이력서, 자소서, 포트폴리오, 경험 카드)에 적힌 것과 다르거나 부풀려진 곳만. 서류에 있는 내용을 답에서 말하지 않은 것(빠뜨림)은 다른 게 아니니 넣지 말고 improvements에서 다루세요. documentSays에는 서류에 실제로 적힌 문장을 옮기고, 어느 서류인지 모르면 "서류에는"이라고만 쓰세요. 확실하지 않으면 넣지 마세요.
 - spokenStyle: 서류 문장을 외워서 읽는 듯한 문어체인지.
-- improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간(${question.timeLimitSec}초) 안에 말할 수 있게. 새 사실을 더하거나 문어체로 바꾸지 마세요.
+- improvedAnswer: 지원자가 실제로 쓴 단어와 말끝을 최대한 그대로 두고, 순서(결론 먼저)와 구조(상황, 한 일, 결과)만 다듬은 답변. 권장 시간(${question.timeLimitSec}초) 안에 말할 수 있게. 문어체로 바꾸지 마세요.
+  - 이번 답, 앞 답, 제출 서류 어디에도 없는 사실은 한 가지도 더하지 마세요. 사람(팀원, 사장님 등)이 한 일, 맡은 역할, 한 행동, 숫자, 기간 모두요. 서류에 적힌 사실은 서류 문장 그대로만 쓸 수 있어요.
+  - 답에 꼭 있어야 하는데 지원자가 말하지 않은 것은 지어내지 말고 "(내가 직접 한 일)", "(달라진 숫자)"처럼 괄호 빈칸으로 두세요.
+  - 질문을 피했거나 쓸 사실이 거의 없는 답이면, 한두 문장 틀을 괄호 빈칸으로 주세요 (예: "제가 직접 한 일은 (내가 한 일)이었습니다. 그 뒤로 (달라진 점)이 달라졌습니다.").
 - interviewerNote: 이 회사 면접관이 평가표에 실제로 적을 법한 메모. impression은 한 줄 인상, liked는 좋게 본 점, concern은 걱정되거나 더 확인하고 싶은 점.
 - improvements: 항목마다 지원자가 실제로 한 말을 따옴표로 짧게 짚고("~라고 하셨는데"), 무엇이 문제인지와 어떻게 바꿀지를 한 줄로. "자신감 있게", "구체적으로", "명확하게", "논리적으로" 같은 막연한 말만으로 끝내지 마세요. 많아야 3개, 가장 중요한 것부터.
 ${cutRule(args)}
 - followUpQuestion: 답변이 모호하거나 더 파고들 만한 지점이 있으면 실제 면접관이 할 꼬리질문 하나.${upcoming.length ? ' 위 "이어서 물을 질문"과 묻는 내용이 겹치면 꼬리질문을 만들지 마세요(null). 꼬리질문은 이번 답변에서 나온 내용만 파고드세요.' : ''}
-- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${ptRule(question)}${typed ? '\n- 글로 쓴 답변이므로 말속도, 답변 시간, 끊김 이야기는 넣지 마세요. 위에서 센 군말과 흐린 말끝은 "글에도 보인 군말"처럼 글 습관으로만 짚고, 세지 않은 말버릇이 없었다고 말하지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
+- 용어: "필러워드", "STAR", "두괄식" 같은 전문 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.
+${TALK_RULE}${ptRule(question)}${typed ? '\n- 글로 쓴 답변이므로 말속도, 답변 시간, 끊김 이야기는 넣지 마세요. 위에서 센 군말과 흐린 말끝은 "글에도 보인 군말"처럼 글 습관으로만 짚고, 세지 않은 말버릇이 없었다고 말하지 마세요.' : ''}${toneRule(args.tone)}${args.target.interviewerStyle === 'deep' ? ' 이번 면접관은 꼬리를 무는 스타일이라, 조금이라도 모호하면 반드시 꼬리질문을 하세요. 다만 이어서 물을 질문과 겹치면 하지 마세요.' : args.target.interviewerStyle === 'warm' ? ' 이번 면접관은 다정한 스타일이라 꼭 필요할 때만 부드럽게 물으세요.' : ''}`;
 }
+
+/**
+ * 평가와 정리 설명 글의 낱말 규칙 (ui-copy-style). "근거"가 답 평가 11번 중 8번 나와서 바꿔 쓸 말을 함께 준다.
+ * 남으면 서버가 그 문장만 다시 묻는다 (evalTalk.ts)
+ */
+export const TALK_RULE = `- 쓰지 않는 말: "근거", "증거", "추정", 가운뎃점(·), 영어 낱말(vague, point 등). 지원자가 답에서 한 말을 따옴표로 옮길 때만 예외예요.
+  바꿔 쓸 말: "판단 근거가 빠졌어요" → "무엇을 보고 그렇게 판단했는지가 빠졌어요", "근거로 든 숫자" → "이유로 든 숫자", "성과의 증거" → "성과를 보여 줄 숫자나 장면", "결과가 vague해요" → "결과가 흐려요".`;
 
 /** 요약에 쓰는 답변 기록. 서버가 받는 필드만 */
 export type SummaryAnswer = Pick<AnswerRecord, 'question' | 'transcript' | 'typed' | 'metrics'> & Partial<Pick<AnswerRecord, 'segments' | 'pauses'>> & {
@@ -305,7 +337,7 @@ ${rehearsedSummaryNote(answers.map((a, i) => ({ n: i + 1, text: a.transcript, ty
   repeats는 같은 약점이 보이는 다른 답변들이에요. 답변마다 answerNumber와 그 답변 transcript 속 말 그대로(40자 안쪽)를 1~3개. 되풀이되지 않았으면 빈 배열.
   problem은 그 약점 하나만 이름 붙이듯 80자 안쪽 한 문장으로, 몇 번 답변들에서 되풀이됐는지 넣어요 (예: "1, 2, 4번 답변 모두 숫자는 있는데, 왜 그 숫자를 목표로 잡았는지는 한 번도 안 나왔어요"). "구체적으로 말하기", "결과를 말하기", "결론부터 말하기"처럼 어느 지원자에게나 할 수 있는 말이면 실패예요. 이 사람 답을 읽은 사람만 쓸 수 있는 말로 쓰세요.
   why는 면접관이 이 약점을 듣고 이 사람을 어떻게 읽는지 한 문장이에요 (예: "목표를 누가 정해 줘야 움직이는 사람으로 읽힐 수 있어요", "성과가 시장 덕인지 본인 덕인지 가릴 수 없어요").
-  rewrite는 quote를 바꾼 말 한두 문장이에요. 지원자가 말한 사실 안에서만 쓰고, 말하지 않은 숫자, 목표, 이유는 지어내지 말고 "(처음 목표)", "(그 목표로 잡은 이유)"처럼 괄호로 빈칸을 두세요.
+  rewrite는 quote를 바꾼 말 한두 문장이에요. 지원자가 말한 사실만으로 순서와 말머리를 바꿔 쓰세요. 말하지 않은 숫자, 목표, 이유는 지어내지 말고 괄호 빈칸으로 남기지도 마세요("(처음 목표)" 같은 빈칸은 지원자에게 없는 사실을 채우라는 말이 돼요). 말한 사실로 바꿀 문장이 없으면 빈 문자열로 두세요.
   followUpOf가 있는 문항은 그 번호 답변에 이어 면접관이 한 마디를 붙잡고 파고든 꼬리질문이에요. 꼬리질문에 실제로 했는지, 내 몫, 결과를 첫 문장에서 바로 답하지 못한 일이 되풀이됐다면 실제 면접에서 가장 많이 떨어지는 곳이라 그 약점을 먼저 고르세요. 그때 rewrite는 앞 답변과 꼬리질문 답에서 지원자가 말한 사실만으로 첫 문장에 바로 답하는 말로 쓰세요.
   "자신감 있게", "구체적으로", "명확하게", "논리적으로", "열정을 보여" 같은 막연한 말은 problem, why, rewrite에 쓰지 마세요.
   problem과 topPriorities는 지원자에게 하는 말이라 "~빠졌어요", "~붙이기"처럼 해요체로 쓰세요. rewrite는 면접에서 할 말이라 "~했습니다"체로 써도 돼요.
@@ -316,7 +348,8 @@ ${rehearsedSummaryNote(answers.map((a, i) => ({ n: i + 1, text: a.transcript, ty
 - verdict는 ${target.company} 면접관이 이번 답변들만 듣고 평가표에 적을 판정이에요. pass는 다음 전형에 올릴 만할 때, borderline은 다른 지원자에 따라 갈릴 때, notYet은 이대로면 떨어질 가능성이 클 때예요. 점수를 후하게 주지 말고, 인재상을 보여줬는지와 답변 내용을 먼저 보세요. 말하기 습관만으로 notYet을 주지 마세요. reasons는 "3번 답변에서 내가 한 일이 빠졌어요"처럼 몇 번 답변의 무엇 때문인지 2~3개. levelUp은 한 단계 올라가려면 고칠 것 하나. reasons와 levelUp은 "~했어요", "~하기"처럼 해요체로 쓰세요. 확률이나 퍼센트, "합격 보장" 같은 말은 쓰지 마세요.
 - answeredBy가 "글"인 문항은 지원자가 글로 답한 것이라 말버릇, 말속도, 답변 시간, 끊김을 언급하지 마세요. 말하기 이야기는 "말"로 답한 문항에서만 하세요.${answers.length > 0 && answers.every((a) => a.typed) ? ' 이번에는 모든 문항을 글로 답했으니 말하기 이야기는 아예 하지 마세요. "말버릇이 거의 없었다"처럼 재지 않은 것을 칭찬하지도 마세요. topPriorities 첫 줄은 내용(결과를 말했는지, 내가 한 일, 숫자)에서 고르세요.' : ''}
 - writing은 글로 답한 문항의 글에 쓴 군말(fillers)과 "~것 같아요" 같은 흐린 말끝(hedges) 개수예요. 짚을 때는 "글에도 보인 군말"처럼 글 습관으로 말하세요.
-- "필러워드", "STAR", "두괄식" 같은 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.${toneRule(tone)}`;
+- "필러워드", "STAR", "두괄식" 같은 용어 대신 '"음", "어" 같은 말버릇', '상황, 한 일, 결과 순서', '결론 먼저'처럼 쉬운 말로 쓰세요.
+${TALK_RULE}${toneRule(tone)}`;
 }
 
 /** 보고서 고칠 점이 어느 지원자에게나 할 말로 나왔을 때 한 번 더 물으며 붙이는 말 */
@@ -359,7 +392,7 @@ export function roadmapPrompt(args: { goal: { company: string; role: string; pos
 
 회사: ${args.goal.company} / 직무: ${args.goal.role}
 [공고 원문]
-${args.goal.postingText ? args.goal.postingText.slice(0, 15000) : '(없음)'}
+${args.goal.postingText ? untrusted('posting', args.goal.postingText, 15000) : '(없음)'}
 [회사 조사]
 인재상: ${args.insight.talentTraits.map((t) => `${t.trait}${t.verified ? '' : '(일반 직무 기준)'}: ${t.description}`).join(' | ')}
 직무 기대역량: ${args.insight.roleExpectations.join(', ')}
@@ -378,14 +411,14 @@ ${args.weaknesses.length ? args.weaknesses.join(', ') : '(아직 없음)'}
 - category=practice(면접 연습)는 면접 질문에 소리 내어 답해 보는 연습만입니다. 앱의 모의면접에서 답하면 끝나는 과제라 doneWhen은 "${PRACTICE_DONE_WHEN}"로 쓰고, title에는 무엇을 소리 내어 답해 볼지 쓰세요(예: "1분 자기소개와 지원 동기를 소리 내어 답해 보기"). 콘텐츠를 만들거나 분석하고 글을 쓰는 일은 portfolio, study, experience로 고르세요.
 - 근무 가능 기간, 병역, 학력처럼 준비해서 채우는 것이 아닌 조건은 requirements에만 두고 과제를 만들지 마세요. 공고가 요구하지 않은 자격증을 권할 때는 그 과제의 sourceQuote를 null로 두세요.
 - quest 제목은 "준비하기", "역량 키우기" 같은 추상적인 말이 아니라 바로 해 볼 수 있는 행동과 결과물로 쓰세요. 좋은 예: "SQLD 자격증 따기", "주문 API 미니 프로젝트를 만들어 GitHub에 올리기", "동아리에서 발표 1번 해 보기".
-- 과제는 취준생이 혼자서, 또는 학교·동아리·알바처럼 이미 속한 곳에서 2주 안에 끝낼 수 있어야 합니다. 실제 회사나 모르는 사람에게 영업 연락(콜드메일, 전화, 방문)을 하거나, 남의 허락이나 반응이 있어야 끝나는 과제는 만들지 마세요. 영업·고객 발굴 역량이 필요하면 직접 연락하는 대신 결과물을 만드는 과제로 바꾸세요. 예: "고객이 될 만한 회사 10곳을 정리하고 한 곳에 보낼 첫 메일 써 보기", "가상의 고객 한 곳을 정해 제안서 만들기".
+- 과제는 취준생이 혼자서, 또는 학교, 동아리, 알바처럼 이미 속한 곳에서 2주 안에 끝낼 수 있어야 합니다. 실제 회사나 모르는 사람에게 영업 연락(콜드메일, 전화, 방문)을 하거나, 남의 허락이나 반응이 있어야 끝나는 과제는 만들지 마세요. 영업이나 고객 발굴 역량이 필요하면 직접 연락하는 대신 결과물을 만드는 과제로 바꾸세요. 예: "고객이 될 만한 회사 10곳을 정리하고 한 곳에 보낼 첫 메일 써 보기", "가상의 고객 한 곳을 정해 제안서 만들기".
 - 과제 하나에는 할 일을 하나만 담으세요. "정리하고, 연락하고, 기록하기"처럼 여러 단계를 한 과제에 묶지 마세요.
 - doneWhen에는 무엇을 내면 끝인지 한 줄로: 자격증은 "자격증 이름과 합격일", 포트폴리오는 "결과물 링크와 한 줄 설명", 경험은 "어떤 일을 했는지 적은 글", 공부는 "배운 것 세 줄".
 - 구체적인 자격증이나 프로젝트를 추천할 때 공고에 근거가 없으면 sourceQuote는 null.
 - round: 서류 단계에 힘이 되는 과제(자격증, 포트폴리오)는 서류, 인적성 대비는 인적성, 말하기와 경험 정리는 면접.
 - 공고의 자격요건에서 나온 과제만 sourceQuote에 그 문장을 넣고, 나머지는 null.
 - links는 공식 사이트처럼 확실한 URL만. 모르면 빈 배열. 강의를 직접 만들지 말고 연결만 하세요.
-- why는 이 회사·직무에 왜 도움이 되는지 사람에게 말하듯 한두 문장. "증거", "근거" 같은 딱딱한 말은 쓰지 마세요.`;
+- why는 이 회사와 직무에 왜 도움이 되는지 사람에게 말하듯 한두 문장. "증거", "근거" 같은 딱딱한 말은 쓰지 마세요.`;
 }
 
 export function questCardPrompt(args: { questTitle: string; questWhy: string; target: string; result: string; company: string; role: string }): string {
@@ -399,7 +432,7 @@ export function questCardPrompt(args: { questTitle: string; questWhy: string; ta
 [지원자가 적은 결과]
 ${args.result}
 
-규칙: 지원자가 적은 사실만 쓰세요. 수치·기간을 지어내지 마세요. title은 면접에서 부르기 좋은 짧은 이름으로. traits에는 이 경험이 보여주는 역량을 넣으세요.
+규칙: 지원자가 적은 사실만 쓰세요. 수치나 기간을 지어내지 마세요. title은 면접에서 부르기 좋은 짧은 이름으로. traits에는 이 경험이 보여주는 역량을 넣으세요.
 - 카드는 지원자가 면접과 서류에서 그대로 꺼내 쓰는 내 경험입니다. 이 앱의 과제, 목표 회사 지원 준비, "과제를 맡았다"는 말을 상황에 넣지 마세요. 상황은 지원자가 왜 이 일을 시작했는지(관심, 문제, 계기)로 적고, 계기를 적지 않았다면 "~해 보고 싶어서"처럼 짧게 두세요.`;
 }
 
@@ -409,7 +442,7 @@ export function reverseQuestionsPrompt(args: { company: string; role: string; in
 회사: ${args.company} / 직무: ${args.role}
 인재상: ${args.insight.talentTraits.map((t) => `${t.trait}${t.verified ? '' : '(일반 직무 기준)'}: ${t.description}`).join(' | ')}
 회사 요약: ${args.insight.companySummary}
-${args.postingText ? `[공고]\n${args.postingText.slice(0, 6000)}` : ''}
+${args.postingText ? `[공고]\n${untrusted('posting', args.postingText, 6000)}` : ''}
 
 규칙:
 - 회사가 실제로 중요하게 여기는 것(위 인재상, 공고 업무)에 관심을 보여 주는 질문으로.
@@ -452,7 +485,7 @@ export function debateSetupPrompt(args: { company: string; role: string; insight
   return `${args.company} ${args.role} 채용의 토론 면접(지원자 여러 명이 한 주제로 토론) 연습을 준비하세요.
 회사가 찾는 모습: ${args.insight.talentTraits.map((t) => t.trait).join(', ')}
 
-- 주제는 이 회사·직무와 관련 있고, 정답이 하나로 정해지지 않아 의견이 갈리는 것으로.
+- 주제는 이 회사나 직무와 관련 있고, 정답이 하나로 정해지지 않아 의견이 갈리는 것으로.
 - 참가자 3명은 서로 다른 입장과 성격.
 ${debateSetupNote(args.company)}
 - 이름은 "지원자 A", "지원자 B", "지원자 C".`;
@@ -495,9 +528,10 @@ const FOLLOW_UP_STYLE = {
 } as const;
 
 /** 답변 직후 바로 묻는 꼬리질문. 평가 전체보다 훨씬 짧게 */
-export function followUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[] }): string {
-  const { target, question, transcript, upcoming = [], asked = [] } = args;
+export function followUpPrompt(args: { target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[]; docs?: DocLine[]; retry?: string }): string {
+  const { target, question, transcript, upcoming = [], asked = [], docs = [] } = args;
   const style = target.interviewerStyle ? FOLLOW_UP_STYLE[target.interviewerStyle] : '';
+  const answerNumbers = [...new Set(transcript.match(/\d[\d,]*(?:\.\d+)?\s*[가-힣%]{0,2}/g) ?? [])].map((n) => n.trim()).filter((n) => !/^(19|20)\d\d$/.test(n));
   return `${target.company} ${target.role} 면접관으로서, 지원자 답변을 듣고 바로 이어서 물을 꼬리질문 하나를 정하세요.
 실제 면접에서 지원자가 무너지는 순간은 답의 한 마디를 붙잡고 "그래서 실제로 해 보셨어요?", "그때 결과는 어땠어요?" 하고 파고들 때예요. 그 순간을 연습하게 하는 질문이어야 해요.
 
@@ -505,6 +539,12 @@ export function followUpPrompt(args: { target: InterviewTarget; question: Interv
 [질문 의도] ${question.intent}
 ${target.format === 'exec' ? `[임원면접] 답이 회사 사업 숫자나 사실과 이어지는지 몰아붙이세요. 사업 이야기를 한 구절을 집어 "그 수익원이 지금 매출에서 차지하는 비중은 얼마로 보세요?"처럼 숫자나 회사 사실로 답하게 물으세요(probe=result).${question.basis ? ` 이 질문이 기댄 회사 사실: ${question.basis}` : ''}\n` : ''}[지원자 답변] ${transcript.slice(0, 4000) || '(답변이 거의 없음)'}
 ${target.codeContext ? codeFollowUpNote(target.codeContext) : ''}${target.screenContext ? screenFollowUpNote(target.screenContext) : ''}${target.foreignApplicant ? foreignFollowUpNote() : ''}${target.storyContext ? storyFollowUpNote(target.storyContext) : ''}${target.structureContext ? structureFollowUpNote(target.structureContext) : ''}${publicFollowUpNote(target.company)}${upcoming.length ? `\n[이 면접에서 이어서 물을 질문]\n${upcoming.slice(0, 15).map((u) => `- ${u.slice(0, 200)}`).join('\n')}\n` : ''}${asked.length ? `\n[이 면접에서 이미 파고든 말 - 다시 집지 마세요]\n${asked.slice(0, 20).map((a) => `- ${a.slice(0, 100)}`).join('\n')}\n` : ''}
+${docs.length ? `\n[지원자 서류에서 이 답과 이어지는 문장]\n${docs.map((d) => `- (${d.from === 'letter' ? '자소서' : '이력서'}) ${d.text.slice(0, 200)}`).join('\n')}\n` : ''}
+무엇을 집을지 고르는 순서:
+- 답에 숫자가 있으면(${answerNumbers.length ? `이 답에는 ${answerNumbers.slice(0, 5).join(', ')}` : '이 답에는 숫자가 없어요'}) 그 숫자가 든 구절을 집어, 그 숫자를 어떻게 쟀는지, 그중 지원자 몫은 얼마인지, 무엇과 견준 숫자인지 중 하나를 먼저 물으세요(probe=result 또는 myPart). 예: "아까 '불량률이 3%로 줄었다'고 하셨는데, 그건 어떻게 재셨어요?"
+${docs.length ? `- 답에 숫자가 없는데 위 서류 문장에 숫자가 있으면, 답의 구절보다 그 서류 숫자를 먼저 짚으세요. 면접관은 서류에 쓴 숫자를 정말 지원자가 만들었는지, 그중 지원자 몫이 얼마인지 확인하고 싶어 해요. 서류 구절을 따옴표로 짚어 "자소서엔 '~'라고 쓰셨는데, ~"로 이으세요(이력서 문장이면 "이력서엔"). 서류에도 숫자가 없으면 서류의 구체적인 일을 짚어도 돼요. 서류 구절은 docQuote에 서류에 적힌 그대로 옮기고, quote에는 답에서 짚은 구절이 있으면 그 구절, 없으면 null. 예: "자소서엔 '방문자를 두 배로 늘렸다'고 쓰셨는데, 그중 직접 하신 몫은 얼마였어요?"
+` : ''}- 그 밖에는 아래 만드는 법을 따르세요. 답과 서류에 없는 숫자는 지어내지 마세요.
+${args.retry ? `\n[다시 묻는 이유] ${args.retry}\n` : ''}
 만드는 법:
 1. 답변에서 지원자가 한 일, 성과, 역할, 방법을 말한 구절 하나를 고르세요. "개선했다", "주도했다", "조율했다", "줄였다"처럼 크게 말했는데 무엇을 어떻게 했는지, 누가 했는지, 얼마나 달라졌는지가 빠진 말일수록 좋아요.
 2. 그 구절을 답변에서 글자 그대로 quote에 옮기세요. 20자 안팎으로, 고치거나 요약하지 마세요.
@@ -527,7 +567,7 @@ ${style ? `6. ${style}\n` : ''}
 
 
 export function formSplitPrompt(args: { text: string; hasImages: boolean }): string {
-  return `지원자가 회사에서 받은 자기소개서·지원서 양식을 ${args.hasImages ? '사진으로' : '글로'} 넣었어요. 글로 답하는 문항을 순서대로 나눠 주세요.
+  return `지원자가 회사에서 받은 자기소개서나 지원서 양식을 ${args.hasImages ? '사진으로' : '글로'} 넣었어요. 글로 답하는 문항을 순서대로 나눠 주세요.
 ${args.text ? `\n[양식 글]\n${args.text.slice(0, 20000)}\n` : ''}
 규칙:
 - 문항은 양식에 적힌 문장 그대로 옮기세요. 고치거나 새 문항을 만들지 마세요.
@@ -548,13 +588,15 @@ export function formRewritePrompt(args: {
   pastWriting: string;
   extraFacts: string;
   questions: { question: string; limit: number; unit: 'withSpaces' | 'withoutSpaces'; min?: number }[];
+  mode?: 'form' | 'free';
 }): string {
+  if (args.mode === 'free') return freeLetterPrompt(args);
   return `지원자가 ${args.company || '지원하는 회사'}${args.role ? ` ${args.role}` : ''}에 낼 지원서 양식의 문항마다 답을 써 주세요. 지원자가 이미 가진 이력서, 자소서, 경험 기록을 이 양식에 맞게 다시 쓰는 일입니다.
 
 [문항]
 ${args.questions.map((q, i) => `${i + 1}. ${q.question}${q.limit ? ` (${q.unit === 'withoutSpaces' ? '공백 제외' : '공백 포함'} ${q.min ? `${q.min}자 이상 ` : ''}${q.limit}자 이내)` : ''}`).join('\n')}
 
-${args.traits ? `[회사가 찾는 모습] ${args.traits}\n` : ''}${args.postingText ? `[공고]\n${args.postingText.slice(0, 6000)}\n` : ''}
+${args.traits ? `[회사가 찾는 모습] ${args.traits}\n` : ''}${args.postingText ? `[공고]\n${untrusted('posting', args.postingText, 6000)}\n` : ''}
 [지원자 정보, 이력서, 경험 카드]
 ${args.profileDigest.slice(0, 15000) || '(없음)'}
 ${args.pastWriting ? `\n[지원자가 전에 쓴 자소서]\n${args.pastWriting.slice(0, 12000)}\n` : ''}${args.extraFacts ? `\n[지원자가 이번에 덧붙인 사실]\n${args.extraFacts.slice(0, 4000)}\n` : ''}
@@ -569,6 +611,30 @@ ${args.pastWriting ? `\n[지원자가 전에 쓴 자소서]\n${args.pastWriting.
 - 최소 글자 수가 있는 문항은 자료가 허락하는 한 최소를 넘기세요. 사실이 모자라 못 넘기면 지어내지 말고 missing에 무엇이 더 필요한지 적으세요.
 - text는 "~습니다"체로 쓰세요. missing은 지원자에게 하는 말이라 "~이 더 필요해요", "~을 알려 주세요"처럼 "~해요"체로 쓰세요. 상투적인 첫 문장("저는 어려서부터")과 회사 칭찬만 늘어놓는 문장은 피하세요.
 - usedFacts에는 답에 실제로 쓴 경험 카드 제목이나 이력서 항목 이름을 자료에 적힌 그대로 넣으세요.
+- 이 앱의 과제나 연습을 했다는 말은 쓰지 마세요.`;
+}
+
+/** 양식 없이 내 경험으로 자기소개서 한 편. 답은 items 하나에 담는다 (문항 자리에는 "자기소개서") */
+function freeLetterPrompt(args: Parameters<typeof formRewritePrompt>[0]): string {
+  const q = args.questions[0];
+  const size = q.limit ? `${q.unit === 'withoutSpaces' ? '공백 제외' : '공백 포함'} ${q.limit}자 이내, 제한의 85~95%를 목표로 하되 절대 넘기지 마세요` : '공백 포함 1500자 안팎';
+  return `지원자가 ${args.company || '지원하는 회사'}${args.role ? ` ${args.role}` : ''}에 낼 자기소개서 한 편을 써 주세요. 회사 양식이 따로 없어서, 지원자의 이력서와 경험 기록으로 자유 양식 자소서를 처음부터 쓰는 일입니다.
+
+${args.traits ? `[회사가 찾는 모습] ${args.traits}\n` : ''}${args.postingText ? `[공고]\n${untrusted('posting', args.postingText, 6000)}\n` : ''}
+[지원자 정보, 이력서, 이번에 녹일 경험 카드]
+${args.profileDigest.slice(0, 15000) || '(없음)'}
+${args.pastWriting ? `\n[지원자가 전에 쓴 자소서]\n${args.pastWriting.slice(0, 12000)}\n` : ''}${args.extraFacts ? `\n[지원자가 이번에 덧붙인 사실]\n${args.extraFacts.slice(0, 4000)}\n` : ''}
+가장 중요한 규칙: 위 자료에 없는 경험, 숫자, 기간, 인원, 성과, 수상, 자격, 회사명을 만들지 마세요. 문장을 다듬는 것은 좋지만 사실을 보태면 안 됩니다. 이 규칙이 분량 채우기보다 먼저입니다.
+
+규칙:
+- 경험 카드는 지원자가 이번 자소서에 녹이려고 고른 것입니다. 고른 경험이 고루 드러나게 쓰되, 공고와 회사가 찾는 모습에 가장 잘 맞는 경험에 무게를 두세요.
+- 3~5개 문단으로 쓰고, 문단마다 첫 줄에 [소제목]을 대괄호로 한 줄 붙이세요. 흐름은 지원 동기와 직무에 맞는 이유, 경험마다 상황과 내가 한 일과 결과, 입사 후 하고 싶은 일 순서로 잡으세요.
+- 결과는 자료에 적힌 만큼만 쓰고, 적혀 있지 않으면 "~을 배웠습니다"처럼 숫자 없이 쓰세요.
+- 분량: ${size}. 자료가 모자라면 짧아도 됩니다.
+- 쓸 자료가 아예 없으면 text를 빈 문자열로 두세요. 자료가 모자라면 missing에 "~한 경험이 더 있으면 좋아요"처럼 무엇을 더 알려 주면 되는지 한 문장으로 적으세요. 충분하면 빈 문자열.
+- text는 "~습니다"체로 쓰세요. missing은 지원자에게 하는 말이라 "~해요"체로 쓰세요. 상투적인 첫 문장("저는 어려서부터")과 회사 칭찬만 늘어놓는 문장은 피하세요.
+- items에는 하나만 넣고 question은 "${q.question}" 그대로 두세요.
+- usedFacts에는 글에 실제로 쓴 경험 카드 제목이나 이력서 항목 이름을 자료에 적힌 그대로 넣으세요.
 - 이 앱의 과제나 연습을 했다는 말은 쓰지 마세요.`;
 }
 
@@ -590,7 +656,7 @@ export function ptTopicPrompt(args: { target: InterviewTarget; insight: CompanyI
 
 회사 소개: ${insight.companySummary}
 직무 기대역량: ${insight.roleExpectations.join(', ')}
-${target.jobPostingText ? `[채용공고 원문 일부]\n${target.jobPostingText.slice(0, 3000)}\n` : ''}${seed ? `[미리 고른 주제 - 이걸 바탕으로 다듬으세요] ${seed.slice(0, 300)}\n` : ''}
+${target.jobPostingText ? `[채용공고 원문 일부]\n${untrusted('posting', target.jobPostingText, 3000)}\n` : ''}${seed ? `[미리 고른 주제 - 이걸 바탕으로 다듬으세요] ${seed.slice(0, 300)}\n` : ''}
 지원자는 ${args.prepMin}분 준비하고 ${args.presentMin}분 발표한 뒤 질의응답을 받아요.
 
 규칙:

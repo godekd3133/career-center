@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFit, DocReview, LetterImport } from '@cc/core';
+import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFitPlan, DocReview, LetterImport } from '@cc/core';
 import { cleanFormQuestions, cleanFormRewrite } from '../postprocess.ts';
 import { cleanTailor, tailorPrompt } from '../tailor.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from '../docReview.ts';
@@ -37,12 +37,13 @@ export function documentsRoutes(app: Express) {
     ),
   );
 
-  // 내 이력서, 자소서, 경험 카드로 양식 문항마다 답을 쓴다. 자료에 없는 숫자나 성과는 후처리로 거른다
+  // 내 이력서, 자소서, 경험 카드로 자소서를 쓴다. mode가 free면 양식 없이 한 편, form이면 양식 문항마다. 자료에 없는 숫자나 성과는 후처리로 거른다
   app.post(
     '/api/form-rewrite',
     route(
       z.object({
         provider: ProviderIdSchema,
+        mode: z.enum(['form', 'free']).default('form'),
         company: z.string().max(200).default(''),
         role: z.string().max(200).default(''),
         postingText: z.string().max(40000).default(''),
@@ -54,7 +55,7 @@ export function documentsRoutes(app: Express) {
           .array(z.object({ question: z.string().min(2).max(1000), limit: z.number().int().min(0).max(5000).default(0), unit: CharUnitSchema.default('withSpaces'), min: z.number().int().min(0).max(5000).default(0), limitText: z.string().max(80).default('') }))
           .min(1)
           .max(10),
-      }),
+      }).refine((b) => b.mode === 'form' || b.questions.length === 1, { message: '양식 없이 쓸 때는 글 한 편만 써요.' }),
       async (b, p) => {
         const draft = await p.run({ kind: 'formRewrite', system: SYSTEM_COACH, prompt: formRewritePrompt(b), schema: FormRewriteDraft, input: b });
         // 공고에 적힌 숫자(경력 3년 이상 등)는 지원자의 사실이 아니라서 넣지 않는다
@@ -105,7 +106,7 @@ export function documentsRoutes(app: Express) {
     ),
   );
 
-  // 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄. 문단은 지원자가 직접 쓴다 (프롬프트와 다듬기는 companyFit.ts)
+  // 이 회사에 맞추기: 회사가 바라는 것과 내 스펙을 견주고, 모자란 곳을 채울 할 일을 추천한다 (프롬프트와 다듬기는 companyFit.ts)
   app.post(
     '/api/company-fit',
     route(
@@ -116,9 +117,12 @@ export function documentsRoutes(app: Express) {
         postingText: z.string().max(40000).default(''),
         research: z.string().min(10, '회사 알아보기를 먼저 해 주세요.').max(8000),
         cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+        skills: z.array(z.string().max(80)).max(60).default([]),
+        certs: z.array(z.string().max(120)).max(20).default([]),
+        profile: z.string().max(1000).default(''),
         portfolio: z.string().max(10000).default(''),
       }),
-      async (b, p) => cleanCompanyFit(await p.run({ kind: 'companyFit', system: SYSTEM_FIT, prompt: companyFitPrompt(b), schema: CompanyFit, input: b }), b),
+      async (b, p) => cleanCompanyFit(await p.run({ kind: 'companyFit', system: SYSTEM_FIT, prompt: companyFitPrompt(b), schema: CompanyFitPlan, input: b }), b),
     ),
   );
 

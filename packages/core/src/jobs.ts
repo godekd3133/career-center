@@ -1,6 +1,8 @@
 import type { Goal } from './journey.ts';
 import type { Profile } from './types.ts';
 import { type JobInterest } from './jobs.schema.ts';
+import { daysUntil, localDay } from './date.ts';
+import { deadlineTimeOf } from './deadlineTime.ts';
 
 /**
  * 채용공고: 추천, 목록, 새 공고 알림.
@@ -64,11 +66,11 @@ export function sortJobs<T extends JobPosting>(jobs: T[], sort: JobSort, interes
   const fit = (j: T) => ('score' in j && typeof (j as unknown as ScoredJob).score === 'number' ? (j as unknown as ScoredJob).score : interest ? scoreJob(j, interest, now).score : 0);
   const time = (j: T) => Date.parse(j.collectedAt || j.postedAt) || 0;
   const due = (j: T) => {
-    const d = dday(j.deadline, now);
+    const d = dday(j, now);
     return d === '상시' ? Infinity : d === '오늘 마감' ? 0 : Number(d.replace('D-', '')) || Infinity;
   };
   const sizeRank = (j: T) => (j.size ? SIZE_ORDER[j.size] : 9);
-  const live = jobs.filter((j) => dday(j.deadline, now) !== '마감');
+  const live = jobs.filter((j) => dday(j, now) !== '마감');
   const by: Record<JobSort, (a: T, b: T) => number> = {
     fit: (a, b) => fit(b) - fit(a) || time(b) - time(a),
     newest: (a, b) => time(b) - time(a),
@@ -174,16 +176,27 @@ export function cleanTitle(title: string, company = ''): string {
   return t.trim() || title.trim();
 }
 
-/** 마감까지 남은 날 */
-export function dday(deadline: string | null, now = new Date()): string {
-  if (!deadline) return '상시';
-  const d = new Date(`${deadline.slice(0, 10)}T23:59:59`);
-  if (Number.isNaN(d.getTime())) return '상시';
-  const days = Math.ceil((d.getTime() - now.getTime()) / 86400000) - 1;
-  if (days < 0) return '마감';
+/** 마감일과, 알면 마감 시각 (공고 서버가 읽은 시각이나 원문) */
+export type DeadlineLike = { deadline: string | null; deadlineTime?: string | null; postingText?: string };
+
+/**
+ * 마감까지 남은 날. 공고를 통째로 넘기면 마감 시각(오후 6시 같은)까지 보고, 그 시각이 지나면 '마감'.
+ * 날짜만 넘기면 그날 밤 12시까지로 센다 (ISO 시각이 붙어 있으면 그 시각).
+ */
+export function dday(deadline: string | null | DeadlineLike, now = new Date()): string {
+  const job: DeadlineLike = typeof deadline === 'object' && deadline !== null ? deadline : { deadline };
+  if (!job.deadline) return '상시';
+  const day = job.deadline.slice(0, 10);
+  const [y, m, d] = day.split('-').map(Number);
+  const time = deadlineTimeOf(job) ?? '23:59';
+  const [hh, mm] = time.split(':').map(Number);
+  const end = new Date(y, m - 1, d, hh, mm, time === '23:59' ? 59 : 0);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || Number.isNaN(end.getTime())) return '상시';
+  if (now.getTime() > end.getTime()) return '마감';
+  const days = daysUntil(day, now);
   // 1년 넘게 남은 마감일은 사이트가 임시로 넣은 값이라 상시로 본다
   if (days > 365) return '상시';
-  if (days === 0) return '오늘 마감';
+  if (days <= 0) return '오늘 마감';
   return `D-${days}`;
 }
 
@@ -532,7 +545,7 @@ export function seniorTitle(role: string): boolean {
 export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): ScoredJob {
   const reasons: string[] = [];
   let score = 0;
-  if (dday(job.deadline, now) === '마감') return { ...job, score: -100, reasons };
+  if (dday(job, now) === '마감') return { ...job, score: -100, reasons };
 
   const title = job.role.toLowerCase();
   const fields = job.fields.join(' ').toLowerCase();
@@ -618,7 +631,7 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
     } else if (need >= lo) score += 8;
   }
 
-  const dd = dday(job.deadline, now);
+  const dd = dday(job, now);
   if (dd === '오늘 마감' || /^D-[1-3]$/.test(dd)) reasons.push('곧 마감해요');
   // 요건까지 있는 공고는 회사 맞춤 준비에 바로 쓸 수 있어 조금 앞에 둔다
   if (job.hasDetail) score += 6;
@@ -665,7 +678,8 @@ const normRole = (r: string) =>
 export function isNewSince(j: Pick<JobPosting, 'id' | 'postedAt' | 'collectedAt'>, since: number): boolean {
   if (j.id.startsWith('career-')) {
     if (!j.postedAt) return false;
-    const day = new Date(since + 9 * 3600_000).toISOString().slice(0, 10);
+    // since 시각의 기기 날짜로 견준다 (다른 날짜 계산과 같게)
+    const day = localDay(new Date(since));
     return j.postedAt.slice(0, 10) >= day;
   }
   return Date.parse(j.collectedAt) > since;

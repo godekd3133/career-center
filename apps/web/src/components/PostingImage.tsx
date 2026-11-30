@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { safeHref, isDecorImage } from '@cc/core';
+import { isDecorImage } from '@cc/core';
+import { safeHref } from '../lib/safeHref.ts';
 
 /**
  * 공고 원문 그림 한 장.
@@ -23,8 +24,8 @@ export function PostingImage({ src, alt, link = false }: { src: string; alt: str
       onError={() => setHidden(true)}
     />
   );
-  return link ? (
-    <a className="posting-img" href={safeHref(src)} target="_blank" rel="noreferrer">
+  return link && safeHref(src) ? (
+    <a className="posting-img" href={safeHref(src)!} target="_blank" rel="noreferrer">
       {img}
     </a>
   ) : (

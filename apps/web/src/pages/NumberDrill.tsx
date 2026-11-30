@@ -285,7 +285,7 @@ function WrapResult({ wrap, turns, line, placed, onPlace, onSkip }: { wrap: Numb
       {unsure && (
         <div className="numbers-unsure">
           <b className="small">
-            <MessageSquareText size={14} /> 확인 못 한 숫자는 면접에서 이렇게
+            <MessageSquareText size={14} /> 기억이 흐린 숫자는 면접에서 이렇게
           </b>
           <p className="small">{unsure}</p>
         </div>
@@ -318,10 +318,27 @@ function CheckList({ checks, setChecks, onPlace }: { checks: NumberCheck[]; setC
     writeChecks(list);
     setChecks(list);
   };
+  // 지우고 잠깐 되돌릴 수 있게 한다. 되돌릴 때는 저장된 목록을 다시 읽어 원래 자리에 넣는다
   const remove = (id: string) => {
+    const index = checks.findIndex((c) => c.id === id);
+    if (index < 0) return;
+    const gone = checks[index];
     const list = checks.filter((c) => c.id !== id);
     writeChecks(list);
     setChecks(list);
+    toast('확인할 숫자를 지웠어요', gone.need, {
+      ms: 6000,
+      action: {
+        label: '되돌리기',
+        run: () => {
+          const now = readChecks();
+          if (now.some((c) => c.id === id)) return;
+          const back = [...now.slice(0, index), gone, ...now.slice(index)];
+          writeChecks(back);
+          setChecks(back);
+        },
+      },
+    });
   };
   // 같은 줄끼리 묶는다
   const groups = [...new Map(checks.map((c) => [c.line, checks.filter((x) => x.line === c.line)])).entries()];

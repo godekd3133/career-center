@@ -20,6 +20,8 @@ const allowed = () => !isPublic() || !!process.env.CC_MODELS_DIR;
 
 const STT_FILES = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'];
 const sttDir = () => join(modelsRoot(), 'sherpa-ko');
+/** 말소리 구간 찾기(Silero VAD). 있으면 긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다 (없으면 통째로) */
+const vadFile = () => join(modelsRoot(), 'vad', 'silero_vad.onnx');
 const kiwiDir = () => join(modelsRoot(), 'kiwi');
 
 export function localSttAvailable(): boolean {
@@ -126,14 +128,94 @@ export function groupWords(tokens: string[], timestamps: number[], durationSec: 
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export async function transcribeLocal(wav: Buffer): Promise<{ text: string; words: LocalWord[] }> {
-  const { samples, sampleRate } = readWav(wav);
-  const rec = loadRecognizer();
+export interface SherpaVad {
+  acceptWaveform(samples: Float32Array): void;
+  isEmpty(): boolean;
+  front(enableExternalBuffer?: boolean): { start: number; samples: Float32Array };
+  pop(): void;
+  flush(): void;
+}
+
+/** Silero VAD 창 크기 (16kHz에서 512 샘플) */
+const VAD_WINDOW = 512;
+/** 한 조각의 최대 길이. 이보다 길면 VAD가 알아서 끊는다 */
+const MAX_SEGMENT_SEC = 20;
+
+/** 말소리 구간마다 새로 만든다 (상태를 가지므로 요청끼리 나눠 쓰지 않는다). 모델이 없거나 못 만들면 null */
+function createVad(sampleRate: number): SherpaVad | null {
+  if (sampleRate !== 16000 || !existsSync(vadFile())) return null;
+  try {
+    const sherpa = require('sherpa-onnx-node');
+    if (typeof sherpa.Vad !== 'function') return null;
+    return new sherpa.Vad(
+      {
+        sileroVad: { model: vadFile(), threshold: 0.5, minSilenceDuration: 0.5, minSpeechDuration: 0.25, windowSize: VAD_WINDOW, maxSpeechDuration: MAX_SEGMENT_SEC },
+        sampleRate,
+        numThreads: 1,
+        provider: 'cpu',
+        debug: 0,
+      },
+      60,
+    ) as SherpaVad;
+  } catch (err) {
+    console.warn('말소리 구간 모델을 불러오지 못해 통째로 받아써요', err);
+    return null;
+  }
+}
+
+/** 녹음을 말소리 구간으로 나눈다. start는 녹음 처음부터의 샘플 위치 */
+export function splitSpeech(vad: SherpaVad, samples: Float32Array): { start: number; samples: Float32Array }[] {
+  const out: { start: number; samples: Float32Array }[] = [];
+  const drain = () => {
+    while (!vad.isEmpty()) {
+      const seg = vad.front(false);
+      out.push({ start: seg.start, samples: Float32Array.from(seg.samples) });
+      vad.pop();
+    }
+  };
+  for (let i = 0; i < samples.length; i += VAD_WINDOW) {
+    vad.acceptWaveform(samples.subarray(i, Math.min(samples.length, i + VAD_WINDOW)));
+    drain();
+  }
+  vad.flush();
+  drain();
+  return out;
+}
+
+/** 한 조각을 받아쓰고, 낱말 시각은 녹음 처음부터 센 시각으로 옮긴다 */
+async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleRate: number, offsetSec: number): Promise<{ tokens: string[]; timestamps: number[] }> {
   const stream = rec.createStream();
   stream.acceptWaveform({ samples, sampleRate });
   await rec.decodeAsync(stream);
   const r = rec.getResult(stream);
-  const words = groupWords(r.tokens ?? [], r.timestamps ?? [], samples.length / sampleRate);
+  return { tokens: r.tokens ?? [], timestamps: (r.timestamps ?? []).map((t) => t + offsetSec) };
+}
+
+/**
+ * 여러 분짜리 답변을 한 번에 넣으면 메모리를 많이 쓰고 느려서, 말이 끊긴 곳에서 나눠 조각마다 받아쓴 뒤 잇는다.
+ * 조각 사이 쉼은 낱말 시각에 그대로 남는다 (말 사이 간격을 세는 곳이 그대로 쓴다).
+ * VAD 모델이 없거나 말소리를 못 찾으면 예전처럼 통째로 받아쓴다.
+ */
+export async function transcribeLocal(wav: Buffer): Promise<{ text: string; words: LocalWord[] }> {
+  const { samples, sampleRate } = readWav(wav);
+  const rec = loadRecognizer();
+  const vad = createVad(sampleRate);
+  const pieces = vad ? splitSpeech(vad, samples) : [];
+  const tokens: string[] = [];
+  const timestamps: number[] = [];
+  if (pieces.length) {
+    for (const p of pieces) {
+      const r = await decodePiece(rec, p.samples, sampleRate, p.start / sampleRate);
+      // 조각마다 첫 조각은 새 낱말로 시작하게 한다 (앞 조각 끝 낱말에 붙지 않게)
+      r.tokens.forEach((t, i) => tokens.push(i === 0 && !t.startsWith(' ') ? ` ${t}` : t));
+      timestamps.push(...r.timestamps);
+    }
+  } else {
+    const r = await decodePiece(rec, samples, sampleRate, 0);
+    tokens.push(...r.tokens);
+    timestamps.push(...r.timestamps);
+  }
+  const words = groupWords(tokens, timestamps, samples.length / sampleRate);
   return { text: words.map((w) => w.text).join(' '), words };
 }
 

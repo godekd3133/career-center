@@ -72,7 +72,7 @@ test('공개 자료가 없는 회사의 보고서: 공고 글만 넘기고 짐�
   const p = unknownCompanyPrompt('킹크로치', '서울 강남구', '마케터', '주요 업무  SNS 운영\n\n우대 사항 디자인 툴');
   assert.match(p, /"마케터" 공고/);
   assert.match(p, /근무 지역은 서울 강남구/);
-  assert.match(p, /\[공고 글\]\n주요 업무 SNS 운영 우대 사항 디자인 툴/);
+  assert.match(p, /\[공고 글\]\n<posting>\n주요 업무 SNS 운영 우대 사항 디자인 툴\n<\/posting>/);
   assert.match(p, /공개 자료를 찾지 못했어요/);
   assert.match(unknownCompanyPrompt('킹크로치', '', '', ''), /공고 글도 받지 못했어요/);
   assert.equal(unknownCompanyPrompt('a', '', '', 'x'.repeat(9000)).includes('x'.repeat(4001)), false);

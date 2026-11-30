@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { safeHref, BUSINESS_FACT_LABEL, cleanCompanySummary, newsWhen, pastQuestionNote, type CompanyInsight } from '@cc/core';
+import { BUSINESS_FACT_LABEL, cleanCompanySummary, newsWhen, pastQuestionNote, type CompanyInsight } from '@cc/core';
+import { safeHref } from '../lib/safeHref.ts';
 
 /** 지원 동기에 꺼낼 만한 최근 소식. 확인한 페이지가 있는 것만 서버가 남긴다 */
 export function RecentNewsList({ news }: { news: CompanyInsight['recentNews'] }) {
@@ -10,8 +11,8 @@ export function RecentNewsList({ news }: { news: CompanyInsight['recentNews'] })
       <ul className="list small">
         {news.map((n) => (
           <li key={n.title}>
-            {n.url ? (
-              <a href={safeHref(n.url)} target="_blank" rel="noreferrer">
+            {safeHref(n.url) ? (
+              <a href={safeHref(n.url)!} target="_blank" rel="noreferrer">
                 {n.title}
               </a>
             ) : (
@@ -26,8 +27,8 @@ export function RecentNewsList({ news }: { news: CompanyInsight['recentNews'] })
 }
 
 const Linked = ({ url, children }: { url: string | null; children: ReactNode }) =>
-  url ? (
-    <a href={safeHref(url)} target="_blank" rel="noreferrer">
+  safeHref(url) ? (
+    <a href={safeHref(url)!} target="_blank" rel="noreferrer">
       {children}
     </a>
   ) : (
@@ -159,7 +160,7 @@ export function InsightView({ insight, company, compact = false }: { insight: Co
               <summary>참고한 페이지 {insight.sources.length}개</summary>
               <ul className="list small">
                 {insight.sources.map((s, i) => (
-                  <li key={i}>{s.url ? <a href={safeHref(s.url)} target="_blank" rel="noreferrer">{s.title}</a> : s.title}</li>
+                  <li key={i}>{safeHref(s.url) ? <a href={safeHref(s.url)!} target="_blank" rel="noreferrer">{s.title}</a> : s.title}</li>
                 ))}
               </ul>
             </details>

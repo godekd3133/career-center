@@ -1,5 +1,5 @@
 import type { CompanyInsight, InterviewQuestion } from './schemas.ts';
-import type { InterviewSession } from './types.ts';
+import { trustedFeedback, type InterviewSession } from './types.ts';
 import { type ScreenQuestionKind, type ScreenQuestions } from './screenAsk.schema.ts';
 
 /**
@@ -98,7 +98,7 @@ export function screenGaps(session: Pick<InterviewSession, 'questions' | 'answer
   const best = new Map<string, number>();
   for (const a of session.answers) {
     const base = a.question.id.replace(/-f$/, '');
-    const score = a.feedback?.contentScore;
+    const score = trustedFeedback(a)?.contentScore;
     if (score === undefined || screenOfQuestion(base) === null) continue;
     best.set(base, Math.max(best.get(base) ?? 0, score));
   }

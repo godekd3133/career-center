@@ -1,9 +1,10 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ProviderError } from './providers/types.ts';
+import { errorSummary, ProviderError } from './providers/types.ts';
 import { localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
 import { addMicros, sttMicros, ttsMicros } from './plan.ts';
+import { ttsProvider } from './providers/openrouter-api.ts';
 
 /**
  * 음성: 질문 읽어주기(TTS)와 답변 받아쓰기(STT).
@@ -260,6 +261,8 @@ async function geminiTts(text: string, style: keyof typeof TTS_STYLE, index: num
       input: text,
       voice: geminiVoice(style, index),
       response_format: 'pcm',
+      // 채팅과 같은 개인정보 설정 (데이터를 모으는 곳, 막아 둔 호스트는 쓰지 않는다)
+      provider: ttsProvider(),
       instructions: index === 0 ? ttsStyle(style, lang) : '한국인 면접관이나 면접 참가자. 표준어 억양으로 자연스럽게.',
     }),
   });
@@ -296,6 +299,7 @@ async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, inde
       modalities: ['text', 'audio'],
       audio: { voice: index === 0 ? process.env.OPENROUTER_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length], format: 'pcm16' },
       stream: true,
+      provider: ttsProvider(),
       // 마지막 조각에 실제 청구액(usage.cost)을 받는다
       usage: { include: true },
       messages: [
@@ -390,7 +394,7 @@ export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' 
     try {
       return { ...(await transcribeLocal(audio)), engine: 'local' };
     } catch (err) {
-      console.warn('기기 안 받아쓰기 실패', err);
+      console.warn('기기 안 받아쓰기 실패', errorSummary(err));
       throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
     }
   }

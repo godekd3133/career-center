@@ -10,12 +10,13 @@ import { Character, Coach, DEFAULT_AVATAR } from '../../components/Character.tsx
 import { Missing } from '../../components/Missing.tsx';
 import { RetroReportView } from './RetroReportView.tsx';
 import './retro.css';
+import { kv } from '../../lib/kv.ts';
 
 type Question = RetroQuestions['questions'][number];
 
 function readDraft(key: string): { questions: Question[]; answers: RetroAnswer[] } | null {
   try {
-    return JSON.parse(localStorage.getItem(key) || 'null');
+    return JSON.parse(kv.getItem(key) || 'null');
   } catch {
     return null;
   }
@@ -54,7 +55,7 @@ function RetroChat({ goal, outcome, debriefId, onDone }: { goal: Goal; outcome: 
   const [answers, setAnswers] = useState<RetroAnswer[]>(draft?.answers ?? []);
   useEffect(() => {
     try {
-      if (questions) localStorage.setItem(draftKey, JSON.stringify({ questions, answers }));
+      if (questions) kv.setItem(draftKey, JSON.stringify({ questions, answers }));
     } catch {
       /* 저장 공간이 없으면 초안만 못 남긴다 */
     }
@@ -93,7 +94,7 @@ function RetroChat({ goal, outcome, debriefId, onDone }: { goal: Goal; outcome: 
         const retro: Retro = { outcome, debriefId, answers, report, createdAt: new Date().toISOString() };
         j.setGoals((list) => list.map((g) => (g.id === goal.id ? { ...g, retro } : g)));
         try {
-          localStorage.removeItem(draftKey);
+          kv.removeItem(draftKey);
         } catch {
           /* 지우지 못해도 다음 돌아보기에서 새로 묻는다 */
         }

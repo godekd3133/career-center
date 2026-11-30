@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import type { DartCorp, NpsSite } from './match.ts';
 import { noteLoadFailure, noteSourceCall, warmTurn } from '../warm/scope.ts';
+import { lazySweeper, sweepDir } from '../cacheSweep.ts';
 
 /**
  * 회사 정보를 주는 공공 API 두 곳. 키는 서버에만 둔다 (DATA_GO_KR_KEY, DART_API_KEY).
@@ -22,8 +23,15 @@ const DART = 'https://opendart.fss.or.kr/api';
 const fileOf = (key: string) => join(DIR(), `${createHash('sha1').update(key).digest('hex').slice(0, 24)}.json`);
 const pending = new Map<string, Promise<unknown>>();
 
+/** 저장해 둔 회사 정보가 차지할 수 있는 크기 (COMPANY_CACHE_MB, 기본 256MB) */
+const cacheBytes = () => Math.max(1, Number(process.env.COMPANY_CACHE_MB) || 256) * 1024 * 1024;
+/** 30일이 지난 것은 어차피 다시 받으니 지우고, 그래도 크면 오래된 것부터 지운다 */
+export const sweepCompanyCache = (now = Date.now()) => sweepDir(DIR(), { maxAgeMs: TTL, maxBytes: cacheBytes() }, now);
+const maybeSweep = lazySweeper(sweepCompanyCache);
+
 /** 파일에 30일 저장해 두고 다시 쓴다. 같은 것을 동시에 물으면 요청 하나를 나눠 쓴다 */
 export async function cachedJson<T>(key: string, load: () => Promise<T>, ttl = TTL): Promise<T> {
+  maybeSweep();
   const file = fileOf(key);
   const fresh = async (): Promise<{ value: T } | null> => {
     try {

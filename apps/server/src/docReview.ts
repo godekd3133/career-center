@@ -1,5 +1,6 @@
 import { locateQuote, quoteInPosting, type DocReview, type DocReviewLetter } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
+import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 
 /**
  * 떨어진 서류 돌아보기의 프롬프트와 응답 다듬기를 한곳에 둔다.
@@ -21,7 +22,8 @@ export const SYSTEM_DOC_REVIEW = `당신은 취업 준비생 곁에서 함께 �
 - 떨어진 이유는 회사만 압니다. 이유를 안다고 말하거나 "이것 때문에 떨어졌다"고 단정하지 않습니다. 공고와 비교해 글에서 덜 보인 것만 말합니다.
 - 지원자를 탓하지 않습니다. 점수를 매기지 않습니다.
 - 지원자의 글과 공고에 없는 경험, 숫자, 기간, 성과, 자격을 만들지 않습니다.
-- 모든 출력은 한국어 해요체. 사람이 말하듯 쉽게 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "추정", "역량을 어필" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.`;
+- 모든 출력은 한국어 해요체. 사람이 말하듯 쉽게 쓰고, 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "추정", "역량을 어필" 같은 딱딱한 말을 쓰지 않습니다. 이모지를 쓰지 않습니다.
+${UNTRUSTED_RULE}`;
 
 export function docReviewPrompt(a: DocReviewArgs): string {
   const letters = a.letters.map((l, i) => `(${i + 1}) ${l.question ? `문항: ${l.question}\n` : ''}${l.text}`).join('\n\n');
@@ -30,7 +32,7 @@ export function docReviewPrompt(a: DocReviewArgs): string {
 [낸 자소서]
 ${letters}
 
-${a.traits ? `[회사가 찾는 모습]\n${a.traits.slice(0, 3000)}\n\n` : ''}${a.postingText ? `[공고]\n${a.postingText.slice(0, 6000)}\n\n` : ''}할 일:
+${a.traits ? `[회사가 찾는 모습]\n${a.traits.slice(0, 3000)}\n\n` : ''}${a.postingText ? `[공고]\n${untrusted('posting', a.postingText, 6000)}\n\n` : ''}할 일:
 1. lessShown: 공고의 자격요건, 우대사항, 하는 일과 회사가 찾는 모습 중 회사가 서류에서 보려 했을 것인데 내 글에서 덜 보인 것 1~3개.
    - postingQuote에는 그것이 적힌 공고나 회사가 찾는 모습의 문장을 그대로 복사하세요.
    - myQuote에는 내 글에서 그것과 가장 가까운 문장을 그대로 복사하세요. 전혀 없으면 빈 문자열.

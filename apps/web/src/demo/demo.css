@@ -6,7 +6,7 @@ body { padding-top: var(--demo-band); }
 html body .topbar { top: var(--demo-band); }
 html body .side { top: var(--demo-band); }
 html body .toaster { top: calc(var(--demo-band) + 10px); }
-html body .room { min-height: calc(100vh - var(--demo-band)); }
+html body .room { min-height: calc(100vh - var(--demo-band)); min-height: calc(100dvh - var(--demo-band)); }
 html body .start { min-height: calc(100dvh - var(--demo-band)); }
 
 /* 소리와 운전 모드는 체험판에서 쓰지 않는다 */

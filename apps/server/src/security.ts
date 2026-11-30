@@ -52,23 +52,6 @@ export function hostGuard(req: Request, res: Response, next: NextFunction) {
   res.status(403).json({ error: '이 주소로는 열 수 없어요.' });
 }
 
-/**
- * 응답마다 붙이는 보안 머리말. 패키지를 더 들이지 않고 꼭 필요한 것만 붙인다.
- * - X-Content-Type-Options: 브라우저가 응답 형식을 추측해 글을 스크립트로 실행하지 않게
- * - X-Frame-Options, frame-ancestors: 다른 사이트가 이 앱을 iframe에 넣고 누르게 만들지 못하게 (클릭재킹)
- * - Referrer-Policy: 공고 원문 같은 바깥 링크를 열 때 앱 주소를 통째로 넘기지 않게
- * - Strict-Transport-Security: 공개 서버는 다음부터 https로만 열게. 로컬(http)에서는 붙이지 않는다
- * 화면 전체에 거는 Content-Security-Policy는 아직 없다 (index.html의 테마 스크립트, wasm, blob 워커를 모두 적어야 한다)
- */
-export function securityHeaders(_req: Request, res: Response, next: NextFunction) {
-  res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', 'SAMEORIGIN');
-  res.setHeader('Content-Security-Policy', "frame-ancestors 'self'");
-  res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
-  if (isPublic()) res.setHeader('Strict-Transport-Security', 'max-age=15552000');
-  next();
-}
-
 // ───────── 속도 제한 (메모리, 고정 창) ─────────
 
 interface Bucket {
@@ -88,29 +71,6 @@ export function rateLimitEnabled(): boolean {
 
 export function clientIp(req: Request): string {
   return req.ip || req.socket.remoteAddress || 'unknown';
-}
-
-/**
- * 속도 제한에서 같은 곳으로 묶을 주소.
- * - IPv4를 담은 IPv6(::ffff:1.2.3.4)는 IPv4로 본다. 같은 기기가 두 가지 모양으로 와서 한도를 두 번 쓰지 못하게 한다
- * - IPv6는 앞 64비트(/64)까지만 본다. 집이나 휴대폰 하나에 /64 대역이 통째로 주어져서, 주소 끝만 바꿔 가며 한도를 피할 수 있다
- */
-export function limitKeyOf(ip: string): string {
-  const raw = ip.trim().toLowerCase().replace(/^\[|\]$/g, '').replace(/%.*$/, '');
-  if (!raw.includes(':')) return raw;
-  const dotted = raw.match(/^(.*:)(\d{1,3}(?:\.\d{1,3}){3})$/);
-  const [head, tail = ''] = (dotted ? `${dotted[1]}0:0` : raw).split('::');
-  const h = head ? head.split(':') : [];
-  const t = tail ? tail.split(':') : [];
-  const groups = (raw.includes('::') ? [...h, ...Array<string>(Math.max(0, 8 - h.length - t.length)).fill('0'), ...t] : h).map((g) => g.replace(/^0+(?=[0-9a-f])/, ''));
-  // ::ffff:a.b.c.d (16진수로 적은 ::ffff:102:304 포함)는 IPv4 주소다
-  if (groups.length === 8 && groups.slice(0, 5).every((g) => g === '0') && groups[5] === 'ffff') {
-    if (dotted) return dotted[2];
-    const hi = parseInt(groups[6], 16);
-    const lo = parseInt(groups[7], 16);
-    return `${hi >> 8}.${hi & 255}.${lo >> 8}.${lo & 255}`;
-  }
-  return `${groups.slice(0, 4).join(':')}::/64`;
 }
 
 function prune(now: number) {
@@ -162,14 +122,16 @@ export const LIMITS = {
   syncWrite: [{ max: 10, windowMs: MIN }, { max: 300, windowMs: DAY }],
   push: [{ max: 10, windowMs: MIN }, { max: 200, windowMs: DAY }],
   company: [{ max: 30, windowMs: MIN }, { max: 600, windowMs: DAY }],
-  // 큰 본문(9MB까지)을 받는 경로에 본문을 읽기 전에 거는 한도. 경로별 한도보다 넉넉하고, 본문을 실어 보내는 요청만 센다
-  bigBody: [{ max: 40, windowMs: MIN }, { max: 1500, windowMs: DAY }],
+  // 공고 목록은 검색, 회사 채용 사이트, 상세 미리 받기(앱을 열면 12개)를 한꺼번에 부른다
+  jobs: [{ max: 120, windowMs: MIN }, { max: 3000, windowMs: DAY }],
+  // 목록의 회사마다 로고를 하나씩 부른다 (브라우저가 일주일 기억한다)
+  logo: [{ max: 120, windowMs: MIN }, { max: 3000, windowMs: DAY }],
 } satisfies Record<string, Limit[]>;
 
 export function rateLimit(name: keyof typeof LIMITS | string, limits: Limit[]) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (!rateLimitEnabled()) return next();
-    const ip = limitKeyOf(clientIp(req));
+    const ip = clientIp(req);
     for (const l of limits) {
       const r = take(`${name}:${l.windowMs}:${ip}`, l.max, l.windowMs);
       if (!r.ok) {

@@ -5,7 +5,7 @@ import { cleanProbeMap, probeMapPrompt } from '../src/probeMap.ts';
 const text = '학생회에서 축제 준비를 주도했습니다. 우리 팀은 부스 방문객을 크게 늘렸습니다.';
 const args = { text, cards: [{ title: '학생회 축제', detail: '부스 방문객 300명' }], resume: '', otherLetters: [] };
 
-test('글에 없는 문장, 지어낸 숫자, 질문이 아닌 문장, 화면에 띄우지 않는 말은 걸러 낸다', () => {
+test('글에 없는 문장, 지어낸 숫자, 질문이 아닌 문장, 화면에 띄우지 않는 말, 숫자로 확인되지 않는 어긋남은 걸러 낸다', () => {
   const r = cleanProbeMap(
     {
       probes: [
@@ -18,12 +18,10 @@ test('글에 없는 문장, 지어낸 숫자, 질문이 아닌 문장, 화면에
     },
     args,
   );
+  // 어긋남은 같은 것을 센 숫자가 자료와 다를 때만 (이 문장에는 숫자가 없어 틀린 지적이 될 수 있다)
   assert.deepEqual(
     r.probes.map((p) => [p.kind, p.mark, p.questions.length]),
-    [
-      ['bigWord', '주도', 1],
-      ['mismatch', '크게', 1],
-    ],
+    [['bigWord', '주도', 1]],
   );
   assert.equal(r.probes[0].quote, '학생회에서 축제 준비를 주도했습니다.');
   assert.ok(r.probes.every((p) => p.from === 'ai'));

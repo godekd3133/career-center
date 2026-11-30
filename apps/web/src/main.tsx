@@ -1,6 +1,6 @@
 import React from 'react';
 import { createRoot } from 'react-dom/client';
-import { App, preloadPages } from './App.tsx';
+import { App } from './App.tsx';
 import 'pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css';
 import './styles.css';
 import { applyTheme, watchSystemTheme } from './lib/theme.ts';
@@ -10,10 +10,11 @@ import { bootDone, bootStep, capped, screenImages } from './lib/boot.ts';
 import { prefetchDetails, warmJobs } from './lib/jobs.ts';
 import { toast } from './lib/celebrate.ts';
 
-// 앱(휴대폰 앱 래퍼) 안에서는 웹처럼 확대되거나 옆으로 밀리지 않게, 확대를 막고 앱 표시를 단다
-const native = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.() || /Electron/.test(navigator.userAgent);
-if (native) {
-  document.documentElement.classList.add('native');
+// 앱(휴대폰, 데스크톱 앱 래퍼) 안에서는 앱 표시를 단다
+const mobileApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
+if (mobileApp || /Electron/.test(navigator.userAgent)) document.documentElement.classList.add('native');
+// 휴대폰 앱에서만 웹처럼 확대되거나 옆으로 밀리지 않게 확대를 막는다 (데스크톱 앱은 확대를 그대로 둔다)
+if (mobileApp) {
   document.querySelector('meta[name="viewport"]')?.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
   // iOS 핀치 확대 막기 (사파리 계열은 viewport만으로는 막히지 않는다)
   for (const ev of ['gesturestart', 'gesturechange']) document.addEventListener(ev, (e) => e.preventDefault(), { passive: false });
@@ -23,6 +24,7 @@ import { captureInstallPrompt } from './lib/install.ts';
 import { listenNotificationTaps } from './lib/notify.ts';
 import { startMotion } from './lib/motion.ts';
 import { watchTyping } from './lib/typingMode.ts';
+import { listenBackButton } from './lib/backButton.ts';
 
 // 첫 화면이 그려지기 전에 테마를 맞춘다 (깜빡임 방지)
 applyTheme();
@@ -58,18 +60,19 @@ listenNotificationTaps();
 
 // 탭이 미끄러지고, 아래 카드가 떠오르고, 앱 안에서는 누를 때 가볍게 떨린다
 startMotion();
+// 안드로이드 뒤로 버튼: 앱을 닫지 않고 지나온 화면으로 돌아간다
+listenBackButton();
 // 휴대폰에서 글을 쓰는 동안 아래 탭 바를 숨긴다 (키보드와 함께 올라와 입력 칸을 가리지 않게)
 watchTyping();
 
-// 시작 로딩: 기록을 연 뒤, 들어가서 하나씩 늦게 뜨던 것을 여기서 미리 받는다
+// 시작 로딩: 기록을 열면 바로 첫 화면을 그린다. 공고 받기는 그린 뒤 한가할 때 한다
+const idle = (run: () => void, timeout: number) => {
+  const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => void }).requestIdleCallback;
+  if (ric) ric(run, { timeout });
+  else setTimeout(run, Math.min(timeout, 300));
+};
 void ready.then(async () => {
-  bootStep('맞는 공고를 찾고 있어요', 0.35);
-  const jobs = warmJobs(readProfile(), readGoals());
-  const pages = preloadPages();
-  await capped(jobs, 3500);
-  bootStep('화면을 준비하고 있어요', 0.65);
-  await capped(pages, 2000);
-  // 로딩 화면 뒤에서 첫 화면을 그려 두고, 보이는 그림(햄스터, 배경, 회사 로고)이 다 뜰 때까지 기다린다
+  bootStep('화면을 준비하고 있어요', 0.6);
   const root = document.getElementById('root')!;
   createRoot(root).render(
     <React.StrictMode>
@@ -78,10 +81,12 @@ void ready.then(async () => {
   );
   // 개발 모드에서만: 화면에 주 버튼이 둘 이상이면 콘솔에 알린다 (일반 빌드에서는 빠진다)
   if (import.meta.env.DEV) void import('./lib/devPrimaryCheck.ts').then((m) => m.watchPrimaryButtons(root));
-  bootStep('화면을 준비하고 있어요', 0.85);
+  // 그린 뒤 바로 보이는 그림(햄스터, 배경)만 잠깐 기다린다. 그림이 늦게 떠서 깜빡이지 않을 만큼만
   await new Promise((r) => requestAnimationFrame(() => setTimeout(r, 60)));
-  await capped(screenImages(root), 2500);
+  bootStep('화면을 준비하고 있어요', 0.85);
+  await capped(screenImages(root), 700);
   await bootDone(startedAt);
-  // 알림함 공고 상세는 오래 걸릴 수 있어서, 화면을 연 뒤 뒤에서 이어 받는다
-  void prefetchDetails(readInbox().filter((i) => i.job).slice(0, 12).map((i) => i.job!.id));
+  // 맞는 공고와 알림함 공고 상세는 오래 걸릴 수 있어서 화면을 연 뒤 뒤에서 받는다 (다른 화면 코드는 App이 한가할 때 받는다)
+  idle(() => void warmJobs(readProfile(), readGoals()).catch(() => undefined), 1500);
+  idle(() => void prefetchDetails(readInbox().filter((i) => i.job).slice(0, 12).map((i) => i.job!.id)), 4000);
 });

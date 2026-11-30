@@ -5,14 +5,15 @@ import { countSyllables, decideNextOne, isDrill, screenOfQuestion, storyAnswerOf
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, sessionDigest, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { runSummary } from '../lib/summaryJob.ts';
-import { go } from '../lib/router.ts';
+import { blockLeave, go } from '../lib/router.ts';
 import { AnswerRecorder, handsFreeWaitMs, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
 import { measureAnswer } from '../lib/measure.ts';
-import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
+import { answerModeChosen, prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
+import { InterviewEntrance } from '../components/InterviewEntrance.tsx';
 import { AnswerModePick } from '../components/AnswerModePick.tsx';
 import { RehearsalSteps } from './goal/Rehearsal.tsx';
 import { ScreenPeek } from './ScreenAsk.tsx';
@@ -84,6 +85,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setPrefersTyped(typed);
   };
   const [notice, setNotice] = useState('');
+  // 면접장 앞: 처음 연 면접이면 답하는 방법을 확인하고 "면접장 들어가기"로 시작한다.
+  // 질문 하나 연습은 빨리 끝나서, 답하는 방법을 이미 골라 뒀으면 바로 질문으로 간다. 이어 하는 면접과 운전 연습도 바로
+  const [chosen] = useState(answerModeChosen);
+  const [entered, setEntered] = useState(() => initial.status !== 'in-progress' || initial.answers.length > 0 || !!initial.driving || (!!initial.single && chosen));
   const recorder = useRef<AnswerRecorder | null>(null);
   const sessionRef = useRef(session);
   const pendingEval = useRef(0);
@@ -278,8 +283,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       const ctrl = new AbortController();
       const timer = window.setTimeout(() => ctrl.abort(), Math.max(3000, nativeHeldAt.current + DRIVE_FOLLOW_UP_WAIT_MS - 6000 - Date.now()));
       const upcoming = s0.questions.slice(at + 1).map((q) => q.text);
-      const asked = s0.questions.flatMap((q) => (q.followUp?.quote ? [q.followUp.quote] : []));
-      const fu = await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming, asked }, ctrl.signal).catch(() => null);
+      const asked = s0.questions.flatMap((q) => [q.followUp?.quote, q.followUp?.docQuote].filter((x): x is string => !!x));
+      const fu = await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming, asked, profileDigest: sessionDigest(profile, s0) }, ctrl.signal).catch(() => null);
       window.clearTimeout(timer);
       const text = fu?.followUpQuestion;
       if (!text || nativeHold.current !== holdId || sessionRef.current!.questions.some((q) => q.id === `${record.question.id}-f`) || overlapsUpcoming(text, upcoming)) return;
@@ -293,7 +298,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         fromPastQuestion: false,
         basis: null,
         askedBy: null,
-        followUp: { quote: fu?.quote ?? null, probe: fu?.probe ?? null },
+        followUp: { quote: fu?.quote ?? null, probe: fu?.probe ?? null, docQuote: fu?.docQuote ?? null },
       };
       const voice = askerVoice(s0.questions, at);
       const audio = await Promise.race([speechAudio(text, s0.target.interviewerStyle ?? 'warm', voice, s0.target.language ?? 'ko'), new Promise<null>((r) => window.setTimeout(() => r(null), 5000))]);
@@ -455,6 +460,40 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const question: SessionQuestion | undefined = session.questions[index];
   const total = session.questions.length;
 
+  // 답변 시작과 끝내기는 서로 다른 버튼이라, 단계가 바뀌면 초점이 사라진다.
+  // 마지막 초점이 마이크 버튼이었으면 다음에 나타나는 마이크 버튼으로 초점을 옮긴다
+  const micRef = useRef<HTMLButtonElement>(null);
+  const micFocused = useRef(false);
+  useEffect(() => {
+    const on = (e: FocusEvent) => {
+      micFocused.current = e.target instanceof HTMLElement && e.target.classList.contains('mic');
+    };
+    document.addEventListener('focusin', on);
+    return () => document.removeEventListener('focusin', on);
+  }, []);
+  useEffect(() => {
+    if (!micFocused.current || !micRef.current) return;
+    const active = document.activeElement;
+    if (!active || active === document.body || !active.isConnected) micRef.current.focus();
+  }, [phase, index, textMode]);
+
+  // 화면을 못 보는 사람에게 지금 단계와 질문 번호, 평가가 왔는지 알린다
+  const [liveMsg, setLiveMsg] = useState('');
+  useEffect(() => {
+    if (phase === 'recording') setLiveMsg('듣고 있어요');
+    else if (phase === 'thinking') setLiveMsg('답을 살펴보고 있어요');
+    else if (phase === 'asking') setLiveMsg('면접관이 질문하고 있어요');
+    else if (phase === 'finishing') setLiveMsg('결과를 정리하고 있어요');
+    else if (question) setLiveMsg(`질문 ${index + 1}, 모두 ${total}개 중이에요`);
+    else setLiveMsg('모든 질문에 답했어요');
+  }, [phase, index, !!question]);
+  const feedbackCount = session.answers.filter((a) => a.feedback).length;
+  const seenFeedback = useRef(feedbackCount);
+  useEffect(() => {
+    if (feedbackCount > seenFeedback.current) setLiveMsg('답변 평가가 도착했어요');
+    seenFeedback.current = feedbackCount;
+  }, [feedbackCount]);
+
   const ask = async () => {
     if (!question) return;
     setError('');
@@ -602,10 +641,11 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       try {
         const upcoming = s0.questions.slice(atIndex + 1).map((q) => q.text);
         // 이 면접에서 이미 파고든 말은 다시 집지 않게
-        const asked = s0.questions.flatMap((q) => (q.followUp?.quote ? [q.followUp.quote] : []));
+        const asked = s0.questions.flatMap((q) => [q.followUp?.quote, q.followUp?.docQuote].filter((x): x is string => !!x));
         // 두 번째 꼬리질문은 앞 꼬리질문과 다른 종류로 묻게 앞 종류를 넘긴다
         const prevProbe = depth > 0 ? (record.question.followUp?.probe ?? null) : undefined;
-        fu = await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming, asked, prevProbe }, ctrl.signal);
+        // 내 서류를 함께 보내 답에 없는 숫자를 "자소서엔 ~라고 쓰셨는데"로 잇게 한다
+        fu = await api.followUp({ provider: s0.provider, target: s0.target, question: record.question, transcript: record.transcript, upcoming, asked, prevProbe, profileDigest: sessionDigest(profile, s0) }, ctrl.signal);
       } catch {
         fu = null;
       } finally {
@@ -631,7 +671,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         fromPastQuestion: false,
         basis: null,
         askedBy: null,
-        followUp: { quote: fu?.quote ?? null, probe: fu?.probe ?? null },
+        followUp: { quote: fu?.quote ?? null, probe: fu?.probe ?? null, docQuote: fu?.docQuote ?? null },
       };
       commit({ ...s, questions: [...s.questions.slice(0, atIndex + 1), fq, ...s.questions.slice(atIndex + 1)] });
     }
@@ -708,11 +748,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       e.returnValue = '';
     };
     window.addEventListener('beforeunload', onUnload);
-    return () => window.removeEventListener('beforeunload', onUnload);
+    // 뒤로 가기(브라우저, 안드로이드 뒤로 버튼)로 주소가 바뀔 때도 녹음, 평가 중이면 먼저 묻는다
+    const unblock = blockLeave(() => (isBusy() ? leaveMessage() : null));
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      unblock();
+    };
   }, []);
+  const leaveMessage = () => (phaseRef.current === 'recording' ? '지금 말하던 답은 저장되지 않아요. 나갈까요?' : '아직 답변을 평가하고 있어요. 나가면 이 답은 다음에 다시 열 때 평가해요. 나갈까요?');
   const leave = () => {
-    if (isBusy() && !confirm(phase === 'recording' ? '지금 말하던 답은 저장되지 않아요. 나갈까요?' : '아직 답변을 평가하고 있어요. 나가면 이 답은 다음에 다시 열 때 평가해요. 나갈까요?')) return;
-    go(session.goalId ? `goal/${session.goalId}${session.rehearsal ? '/rehearsal' : ''}` : isDrill(session) ? 'practice' : 'today');
+    if (isBusy() && !confirm(leaveMessage())) return;
+    go(session.goalId ? `goal/${session.goalId}${session.rehearsal ? '/rehearsal' : ''}` : isDrill(session) ? 'practice' : 'today', { force: true });
   };
 
   // 평가를 기다리다 나갔거나 새로고침한 답은 다시 열 때 평가한다
@@ -767,7 +813,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       void runSummary(s0.id);
       if (!alive.current) return;
       toast('모의면접 끝! 수고했어요', '고칠 점은 정리되는 대로 보고서에 채워 드릴게요');
-      return go(`report/${s0.id}`);
+      return go(`report/${s0.id}`, { force: true });
     }
     let summarized = false;
     // 질문 하나만 답하는 연습은 답 평가만으로 결과를 보여 준다. 전체 정리를 1분씩 기다리지 않는다
@@ -800,7 +846,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     else if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
     else if (ctrl.signal.aborted) toast('모의면접 끝! 수고했어요', '전체 정리는 보고서에서 다시 할 수 있어요');
     else toast('전체 정리를 하지 못했어요', '보고서에서 "전체 정리하기"를 눌러 주세요');
-    go(s0.rehearsal && s0.goalId ? `goal/${s0.goalId}/rehearsal` : `report/${s0.id}`);
+    go(s0.rehearsal && s0.goalId ? `goal/${s0.goalId}/rehearsal` : `report/${s0.id}`, { force: true });
   };
 
   // 질문 하나만 답하는 연습은 답하자마자 결과로 간다 ("보고서 보기"를 한 번 더 누르지 않게)
@@ -830,6 +876,32 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     if (auto && phase === 'ready' && !question && (session.answers.length || driveOn)) void finish();
   }, [index, phase]);
 
+  // 들어가면 면접관이 첫 질문을 읽는다. 핸즈프리면 읽고 나서 바로 녹음까지
+  const onEntered = () => {
+    setEntered(true);
+    if (!question || isPtFlow(session)) return;
+    if (auto) void ask();
+    else if (speakOn) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
+  };
+
+  if (!entered)
+    return (
+      <div className="room">
+        {session.rehearsal && <RehearsalSteps step="answer" />}
+        <div className="room-top">
+          <button className="btn btn--ghost btn--sm" onClick={leave}>
+            <X size={16} /> 나가기
+          </button>
+        </div>
+        <InterviewEntrance session={session} typed={textMode} chosen={chosen} preset={initial.startTyped !== undefined} onMode={setTextMode}
+          onMicFallback={() => {
+            setPrefersTyped(false);
+            setTextModeState(true);
+          }}
+          onEntered={onEntered} />
+      </div>
+    );
+
   const answeredIds = new Set(session.answers.map((a) => a.questionId));
   const limitMs = (question?.timeLimitSec ?? 90) * 1000;
   const elapsed = live?.elapsedMs ?? 0;
@@ -851,6 +923,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   return (
     <div className="room">
+      <p className="sr-only" role="status" aria-live="polite">
+        {liveMsg}
+      </p>
       {session.rehearsal && <RehearsalSteps step="answer" />}
       {pt && <PtSteps step={pt.step} />}
       <div className="room-top">
@@ -907,7 +982,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         <div className="room-center">
           {/* 면접관 코치: 묻는 동안은 고개를 갸웃, 답하는 동안은 받아 적는다 */}
           <span className="room-coach">
-            <Coach pose={phase === 'recording' ? 'note' : 'think'} size={112} />
+            <Coach pose={phase === 'recording' ? 'note' : 'think'} size={150} />
           </span>
           {/* 다대일: 면접관 자리와 지금 묻는 사람 */}
           <PanelSeats questions={session.questions} index={index} speaking={phase === 'asking'} />
@@ -958,9 +1033,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 {!live?.transcript && !live?.interim && <span className="muted">듣고 있어요… 편하게 말해 보세요.</span>}
               </p>
               {!supported && (
-                <textarea rows={4} value={typed} placeholder="이 브라우저는 음성 인식을 지원하지 않아요. 말한 내용을 직접 적어 주세요(시간과 말 끊김은 그대로 재요)." onChange={(e) => setTyped(e.target.value)} />
+                <textarea rows={4} value={typed} aria-label="말한 내용 적기" placeholder="이 브라우저는 음성 인식을 지원하지 않아요. 말한 내용을 직접 적어 주세요(시간과 말 끊김은 그대로 재요)." onChange={(e) => setTyped(e.target.value)} />
               )}
-              <button className="mic mic--on" onClick={stopAnswer} aria-label="답변 끝내기">
+              <button ref={micRef} className="mic mic--on" onClick={stopAnswer} aria-label="답변 끝내기">
                 <Square size={30} fill="currentColor" />
               </button>
               <p className="muted small">
@@ -985,7 +1060,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
           {phase === 'ready' && (
             <AnswerModePick
-              compact={session.answers.length > 0}
+              compact={session.answers.length > 0 || answerModeChosen()}
               typed={textMode}
               onChange={(typed) => {
                 setTextMode(typed);
@@ -1004,7 +1079,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
           {phase === 'ready' && !textMode && (
             <>
-              <button className="mic" onClick={startAnswer} aria-label="답변 시작">
+              <button ref={micRef} className="mic" onClick={startAnswer} aria-label="답변 시작하기">
                 <Mic size={42} strokeWidth={2.4} />
               </button>
               <div className="row center">
@@ -1035,15 +1110,19 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             <Pause size={16} /> 잠깐 멈추기
           </button>
         )}
-        {!driveOn && (
-          <>
-        <label className="toggle">
-          <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 질문 읽어주기
-        </label>
-        <label className="toggle">
-          <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 (자동 진행)
-        </label>
-          </>
+        {/* 면접에 집중하게 진행 방식은 접어 둔다. 설정에서도 바꿀 수 있다 */}
+        {!driveOn && phase !== 'recording' && (
+          <details className="room-opts">
+            <summary>진행 방식</summary>
+            <div className="room-opts-body">
+              <label className="toggle">
+                <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 질문 읽어주기
+              </label>
+              <label className="toggle">
+                <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 (자동 진행)
+              </label>
+            </div>
+          </details>
         )}
         {session.answers.length > 0 && question && phase === 'ready' && (
           <button className="btn btn--ghost btn--sm" onClick={finish}>

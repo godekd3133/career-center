@@ -1,15 +1,21 @@
+/** 면접 당일 아침 10분을 끝낸 날. 답은 기록으로 저장하지 않아서 끝낸 날만 이 기기에 남긴다 */
 import { localDay } from '@cc/core';
 
-/** 면접 당일 아침 10분을 끝낸 날. 답은 기록으로 저장하지 않아서 끝낸 날만 이 기기에 남긴다 */
 const doneKey = (goalId: string) => `cc.morning.done.${goalId}`;
 
-/** 오늘 이 목표로 아침 10분을 끝냈는지 (이 기기 기준) */
-export function morningDoneToday(goalId: string): boolean {
+/** 이 목표로 아침 10분을 끝낸 날들 ('YYYY-MM-DD'). ddayPlan의 warmupDone으로 넘긴다 */
+export function morningDoneDays(goalId: string): string[] {
   try {
-    return localStorage.getItem(doneKey(goalId)) === localDay();
+    const day = localStorage.getItem(doneKey(goalId));
+    return day ? [day] : [];
   } catch {
-    return false;
+    return [];
   }
+}
+
+/** 목표마다 아침 10분을 끝낸 날 (todayTasks의 warmupDone) */
+export function morningDoneByGoal(goals: { id: string }[]): Record<string, string[]> {
+  return Object.fromEntries(goals.map((g) => [g.id, morningDoneDays(g.id)]));
 }
 
 export function markMorningDone(goalId: string) {

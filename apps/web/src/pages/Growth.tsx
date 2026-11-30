@@ -13,6 +13,7 @@ import {
   finishWeekQuest,
   fitTargets,
   growthGoal,
+  hireIntroGoal,
   isWorking,
   markCareerAsked,
   recordFits,
@@ -31,6 +32,7 @@ import { InlineWaiting } from '../components/Waiting.tsx';
 import { SpokenAnswerBox } from '../components/SpokenAnswerBox.tsx';
 import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import { RecallChip } from '../components/RecallChip.tsx';
+import { HireLogIntro } from '../components/GrowthCard.tsx';
 import '../growth.css';
 
 type Primary = 'log' | 'quest' | 'take' | 'watch' | null;
@@ -46,8 +48,9 @@ type Primary = 'log' | 'quest' | 'take' | 'watch' | null;
 export function GrowthPage() {
   const j = useJourney();
   const s = useGrowth();
-  const working = isWorking(s, j.goals);
+  const working = isWorking(s);
   const hired = hiredGoal(j.goals);
+  const hireIntro = hireIntroGoal(s, j.goals);
   const targets = useMemo(() => fitTargets(j.goals, s, j.cards), [j.goals, s, j.cards]);
   const common = useCommonGaps(j.profile, j.goals, s);
   const weekQuest = weekQuestOf(s, j.quests);
@@ -85,6 +88,8 @@ export function GrowthPage() {
       {/* 몇 주 전 점수와 그때 한 말 */}
       <RecallChip screen="growth" className="recall--growth" ctx={{ screen: 'growth' }} />
 
+      {/* 최종 합격을 적었는데 아직 일한 기록을 켜지 않았으면 한 번 소개한다 (합격 뒤 매주 권하기는 켠 사람만) */}
+      {hireIntro && <HireLogIntro goal={hireIntro} />}
       {working && <WorkLogCard due={logDue} primary={primary === 'log'} cards={j.cards} />}
       {hired && !s.careerAsked && s.watch.length > 0 && <CareerNudge company={hired.company} onLook={() => setAdding(true)} />}
 
@@ -128,7 +133,7 @@ function WorkLogCard({ due, primary, cards }: { due: boolean; primary: boolean; 
   if (!due && !rows)
     return (
       <section className="growth-sec growth-done">
-        <Check size={18} aria-hidden /> <span>이번 주에 한 일을 남겼어요. 다음 주에 또 알려 드릴게요.</span>
+        <Check size={18} aria-hidden /> <span>이번 주에 한 일을 남겼어요. 다음 주에 또 여기서 남겨요.</span>
       </section>
     );
 

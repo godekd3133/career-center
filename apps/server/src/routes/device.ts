@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { JobInterest } from '@cc/core';
 import { getVault, putVault, VaultBody, VaultId } from '../sync.ts';
 import { peerRouter } from '../peerQuestions.ts';
-import { DeviceId, NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, subscribe, unsubscribe } from '../push.ts';
+import { NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, subscribe, unsubscribe } from '../push.ts';
 import type { Express } from 'express';
 
 /** 다른 지원자와 나누기, 기기 간 동기화, 앱 밖 알림 */
@@ -30,6 +30,7 @@ export function deviceRoutes(app: Express) {
   });
 
   // ───────── 앱 밖 알림 (웹 푸시) ─────────
+  const DeviceId = z.string().min(8).max(80);
   app.get('/api/push/key', async (_req, res, next) => {
     try {
       res.json({ publicKey: await publicKey() });

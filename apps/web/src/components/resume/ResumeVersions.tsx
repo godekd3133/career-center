@@ -120,7 +120,7 @@ export function GoalResumeCard({ goal, practice = true, main = false }: { goal: 
         <li>
           <span className="goal-docs-text">
             <strong>자기소개서</strong>
-            <span className="small muted">{sent ? `${goal.company}에 낸 글을 붙였어요` : written ? `${written}문항 썼어요` : '받은 양식에 맞춰 문항마다 써 드려요'}</span>
+            <span className="small muted">{sent ? `${goal.company}에 낸 글을 붙였어요` : written ? `${written}문항 썼어요` : '고른 경험으로 한 편, 양식이 있으면 문항마다 써 드려요'}</span>
             {!letter && (
               <a className="small" href={`#/goal/${goal.id}/letter`}>
                 이미 냈다면 낸 글 붙여 넣기

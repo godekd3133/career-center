@@ -1,6 +1,5 @@
 import type { PauseSpan, TimedSegment } from './types.ts';
 import { analyzeProsody, type ProsodyMetrics, type ProsodyTrack } from './prosody.ts';
-import { analyzeVoice, type VoiceData } from './voiceData.ts';
 import { analyzeLanguage, tooManyConjunctions, type LanguageMetrics, type Morph } from './language.ts';
 import { analyzeEnglishSpeech } from './english.ts';
 
@@ -51,11 +50,6 @@ export interface SpeechMetrics {
   hedgeCount: number;
   /** 목소리 높낮이와 문장 끝 크기. 녹음 정보가 없거나 짧으면 없다 (점수에는 넣지 않는다) */
   prosody?: ProsodyMetrics;
-  /**
-   * 목소리 데이터: 높이, 음량, 리듬을 숫자로 바꾼 것과 60칸으로 줄인 흐름 (voiceData.ts). 3초 넘게 말로 답했을 때만 있다.
-   * 점수에는 넣지 않고, 기기에만 두며 AI로 보내지 않는다. 예전 기록에는 없다
-   */
-  voice?: VoiceData;
   /** 형태소로 센 문장 습관. 형태소 분석을 쓸 수 없었으면 없다 (흐린 말끝은 hedgeCount에 반영한다) */
   language?: LanguageMetrics;
   /** 운전하면서 한 답변이라 말 끊김과 첫마디까지 걸린 시간은 세지 않았는지. 예전 기록에는 없다 */
@@ -334,7 +328,6 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
 
   const fillerPerMin = Math.round((fillerTotal / minutes) * 10) / 10;
   const prosody = input.prosody ? analyzeProsody(input.prosody) : undefined;
-  const voice = input.prosody ? analyzeVoice(input.prosody) : undefined;
 
   let score = 100;
   score -= Math.min(30, fillerPerMin * 4);
@@ -386,7 +379,6 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
     startLatencySec: Math.round(startLatencyMs / 100) / 10,
     hedgeCount,
     prosody,
-    ...(voice ? { voice } : {}),
     language,
     ...(input.driving ? { driving: true } : {}),
     deliveryScore: measured ? Math.max(0, Math.round(score)) : 0,

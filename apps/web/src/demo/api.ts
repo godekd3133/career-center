@@ -58,7 +58,7 @@ function evaluate(b: { question: { id: string; text: string; traitsProbed: strin
     fitScore: fit,
     summary: content >= 75 ? '내가 한 일과 결과가 또렷하게 들려요. 이대로 면접관이 되물을 거리가 분명해요.' : '무슨 일이 있었는지는 알겠는데, 내가 한 일과 달라진 결과가 아직 안 들려요.',
     structure: { hasSituation: m.len >= 15, hasAction: m.mine, hasResult: m.result, comment: m.result ? '상황, 한 일, 결과 순서가 보여요.' : '결과 문장이 빠져 있어요.' },
-    traitFit: b.question.traitsProbed.map((trait) => ({ trait, level: fit >= 75 ? ('strong' as const) : fit >= 55 ? ('partial' as const) : ('missing' as const), comment: fit >= 75 ? '숫자와 내 몫으로 보여 줬어요.' : '말은 했지만 근거가 아직 부족해요.' })),
+    traitFit: b.question.traitsProbed.map((trait) => ({ trait, level: fit >= 75 ? ('strong' as const) : fit >= 55 ? ('partial' as const) : ('missing' as const), comment: fit >= 75 ? '숫자와 내 몫으로 보여 줬어요.' : '말은 했지만 뒷받침할 이야기가 아직 부족해요.' })),
     awkwardExpressions: m.hedge ? [{ original: m.hedge, suggestion: '~했습니다', reason: '확신 없이 들려요.' }] : [],
     consistencyIssues: [],
     spokenStyle: { soundsMemorized: false, comment: '' },
@@ -97,7 +97,7 @@ function summary(b: { answers: AnswerRecord[]; target: InterviewTarget }): Sessi
     },
     topPriorities: ['경험을 말할 때 마지막에 결과 숫자를 한 문장 붙이기', '"제가"로 시작해 내 몫을 먼저 말하기', '"~것 같습니다"를 "~했습니다"로 끊기'],
     nextOne: '경험을 말할 때 마지막에 결과 숫자 한 문장 붙이기',
-    traitCoverage: traits.map((trait) => ({ trait, level: overall >= 75 ? ('strong' as const) : ('partial' as const), comment: overall >= 75 ? '답에서 또렷하게 보였어요.' : '말은 했지만 근거가 약해요.' })),
+    traitCoverage: traits.map((trait) => ({ trait, level: overall >= 75 ? ('strong' as const) : ('partial' as const), comment: overall >= 75 ? '답에서 또렷하게 보였어요.' : '말은 했지만 뒷받침할 이야기가 약해요.' })),
     deliveryComment: '글로 답해서 말버릇과 속도는 재지 않았어요. 실제 앱에서 소리 내어 답하면 함께 재요.',
     nextPracticePlan: ['가장 약했던 질문에 지금 바로 다시 답하기', '내일 같은 질문을 소리 내어 한 번 더 하기'],
     verdict: {

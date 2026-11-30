@@ -29,16 +29,19 @@
 
 /* 5칸 진행 표시 */
 .gh-steps { background: var(--surface); border-radius: var(--radius-lg); box-shadow: var(--shadow); padding: 12px 14px 10px; }
-.gh-now { display: flex; align-items: center; gap: var(--space-2); width: 100%; padding: 0 0 10px; border: 0; background: none; font: inherit; color: inherit; text-align: left; cursor: pointer; }
-.gh-now-num { font-size: var(--fs-sm); font-weight: 800; color: var(--primary-ink); }
-.gh-now strong { flex: 1; font-size: 1.05rem; font-weight: 850; }
-.gh-now svg { color: var(--muted); margin-left: auto; }
+.gh-count { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); padding: 0 2px 10px; font-weight: 800; color: var(--ink); }
+.gh-count-hint { font-weight: 600; font-size: var(--fs-xs); }
 .gh-bar { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: var(--space-2); }
-.gh-seg button { width: 100%; display: flex; flex-direction: column; gap: var(--space-2); padding: 0; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; min-width: 0; }
-.gh-seg-fill { height: 12px; border-radius: var(--radius-pill); background: var(--surface-2); display: grid; place-items: center; color: var(--on-primary); transition: background 0.3s ease; }
-.gh-seg-name { font-size: 0.7rem; line-height: 1.25; color: var(--muted); text-align: center; word-break: keep-all; }
+.gh-seg button { position: relative; width: 100%; display: flex; flex-direction: column; gap: var(--space-2); padding: 0 0 8px; border: 0; background: none; font: inherit; color: inherit; cursor: pointer; min-width: 0; transition: transform 0.18s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.gh-seg button:active { transform: scale(0.94); }
+.gh-seg-fill { height: 12px; border-radius: var(--radius-pill); background: var(--surface-2); display: grid; place-items: center; color: var(--on-primary); transition: background 0.3s ease, box-shadow 0.3s ease; transform-origin: left center; animation: ghFill 0.6s cubic-bezier(0.2, 0.9, 0.2, 1) both; animation-delay: calc(var(--i, 0) * 0.07s + 0.15s); }
+.gh-seg-name { font-size: 0.72rem; line-height: 1.25; color: var(--muted); text-align: center; word-break: keep-all; transition: color 0.2s; }
+/* 지금 펼쳐 보는 단계: 이름을 진하게, 아래에 밑줄 */
+.gh-seg button::after { content: ''; position: absolute; left: 22%; right: 22%; bottom: 0; height: 3px; border-radius: 3px; background: var(--ink); transform: scaleX(0); transition: transform 0.3s cubic-bezier(0.3, 1.5, 0.5, 1); }
+.gh-seg--shown button::after { transform: scaleX(1); }
+.gh-seg--shown .gh-seg-name { color: var(--ink); font-weight: 850; }
 .gh-seg--past .gh-seg-fill { background: var(--mint); }
-.gh-seg--now .gh-seg-fill { height: 12px; background: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.gh-seg--now .gh-seg-fill { height: 12px; background: var(--primary); }
 .gh-seg--now .gh-seg-name { color: var(--primary-ink); font-weight: 800; }
 .gh-seg--next .gh-seg-fill { background: var(--line); }
 .gh-seg button:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; border-radius: var(--radius-xs); }
@@ -46,13 +49,13 @@
 @media (max-width: 380px) {
   .gh-when { min-width: 96px; padding: 10px; }
   .gh-when-big { font-size: 1.8rem; }
-  /* 좁은 화면에서는 지금 칸 이름만 */
-  .gh-seg:not(.gh-seg--now) .gh-seg-name { visibility: hidden; }
+  .gh-seg-name { font-size: 0.66rem; letter-spacing: -0.02em; }
 }
 
 @keyframes ghIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes ghFill { from { transform: scaleX(0.2); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes ghPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.03); } }
 @media (prefers-reduced-motion: reduce) {
-  .gh, .gh-when--today { animation: none; }
-  .gh-when, .gh-seg-fill { transition: none; }
+  .gh, .gh-when--today, .gh-seg-fill { animation: none; }
+  .gh-when, .gh-seg-fill, .gh-seg button, .gh-seg button::after { transition: none; }
 }

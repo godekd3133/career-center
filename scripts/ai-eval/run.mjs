@@ -3,7 +3,7 @@
  * 사람이 봐야 하는 것은 결과 표의 "사람 확인" 칸에 남긴다.
  *
  * 쓰는 법 (저장소 맨 위에서, 서버가 떠 있을 때):
- *   npx tsx scripts/ai-eval/run.mjs [--base http://127.0.0.1:4411] [--provider anthropic-api] [--only probe,roadmap,questions,evaluate,summary,research] [--max-calls 60] [--out 폴더] [--reuse] [--dry]
+ *   npx tsx scripts/ai-eval/run.mjs [--base http://127.0.0.1:4411] [--provider anthropic-api] [--only probe,roadmap,questions,followup,evaluate,summary,research] [--max-calls 60] [--out 폴더] [--reuse] [--dry]
  * - tsx로 돌린다 (@cc/core의 공고 인용 검사, 필수 라벨 함수를 앱과 똑같이 쓰려고)
  * - 커리어센터 AI(anthropic-api)는 서버 .env 설정을 따른다. OpenRouter면 실제 돈이 든다. --max-calls를 넘기면 멈춘다
  * - --reuse: <out>/raw에 이미 받은 응답은 다시 부르지 않고 채점만 한다 (끊긴 실행 잇기, 채점 규칙을 고친 뒤 다시 채점)
@@ -22,7 +22,7 @@ const arg = (name, fallback) => {
 };
 const BASE = arg('base', 'http://127.0.0.1:4411').replace(/\/$/, '');
 const PROVIDER = arg('provider', 'anthropic-api');
-const ONLY = new Set((arg('only', 'probe,roadmap,questions,evaluate,summary,research') ?? '').split(','));
+const ONLY = new Set((arg('only', 'probe,roadmap,questions,followup,evaluate,summary,research') ?? '').split(','));
 const MAX_CALLS = Number(arg('max-calls', '60'));
 const DRY = process.argv.includes('--dry');
 // 이미 받은 응답(<out>/raw)이 있으면 다시 부르지 않고 그것으로 채점한다. 끊긴 실행을 이어 가거나 채점만 다시 할 때
@@ -271,19 +271,27 @@ async function runRoadmap() {
 const PERSONAL = ['빵집', '베이커리', '온기제과', '인스타', '릴스', '영수증', '우유', '발주', '카페', '카드뉴스', '인턴', '저장 수', '공모전', '빈 병', '동아리', '밴드', '입문반', '설문', '디저트', '3,400', '1,200', '87', '214', '학회', '팔로워', '쿠폰'];
 const COMPANY = ['CJ', '비비고', '햇반', '백설', '스팸', '제일제당', '식품', '브랜드 매니저'];
 const { target, insight, profileDigest, gaps } = input.interview;
+// 앱처럼 이 회사에 낼 자소서를 프로필 요약 뒤에 붙여 보낸다 (withCoverLetter와 같은 모양)
+const digestWithLetter = `${profileDigest}\n${target.company}에 낼 자기소개서:\n${input.sourceText.letters[0]}`;
+// 서류(프로필, 경험 카드, 자소서)에 있는 숫자. 질문과 꼬리질문이 서류의 숫자를 짚는지 볼 때 쓴다
+const docNumbers = [...numbersIn(source)].filter((n) => n.length >= 2 && !/^(19|20)\d\d$/.test(n));
+const citesDocNumber = (text) => [...numbersIn(text)].some((n) => docNumbers.includes(n));
+/** 내 서류를 짚는 질문: 서류의 고유 낱말(PERSONAL)이나 서류의 숫자(두 자리 이상)를 말한다 */
+const isPersonal = (text) => PERSONAL.some((w) => text.includes(w)) || citesDocNumber(text);
 
 async function runQuestions() {
   console.log('질문 만들기');
   const runs = [];
   for (let k = 1; k <= input.interview.questions.repeat; k++) {
-    const data = await api('/api/questions', { target, insight, profileDigest, weaknesses: ['결과를 말하지 않음'], gaps }, `questions-${k}`);
+    const data = await api('/api/questions', { target, insight, profileDigest: digestWithLetter, weaknesses: ['결과를 말하지 않음'], gaps }, `questions-${k}`);
     if (data) runs.push(data.questions ?? []);
   }
   if (DRY) return;
   runs.forEach((qs, i) => {
     const tag = `Q#${i + 1}`;
-    const personal = qs.filter((q) => PERSONAL.some((w) => q.text.includes(w)));
+    const personal = qs.filter((q) => isPersonal(q.text));
     const company = qs.filter((q) => COMPANY.some((w) => q.text.includes(w)));
+    row('질문 만들기', tag, '내 서류를 짚는 질문 2개 이상', ok(personal.length >= 2), `${personal.length}/${qs.length}`);
     row('질문 만들기', tag, '절반 이상이 내 서류를 짚음', ok(personal.length * 2 >= qs.length), `${personal.length}/${qs.length}: ${personal.map((q) => q.text).join(' | ')}`);
     row('질문 만들기', tag, '이 회사를 짚는 질문이 하나 이상', ok(company.length >= 1), `${company.length}/${qs.length}: ${company.map((q) => q.text).join(' | ')}`);
     const banned = bannedIn(qs.map((q) => ({ text: q.text, basis: q.basis })));
@@ -292,7 +300,7 @@ async function runQuestions() {
     const notes = insight.pastQuestions.map((p) => p.question);
     const badPast = past.filter((q) => !notes.some((n) => overlap(n, q.text) >= 0.5));
     row('질문 만들기', tag, '기출 표시는 실제 받은 기출에서만', ok(!badPast.length), `기출 표시 ${past.length}개` + (badPast.length ? `, 기출과 다른 질문: ${badPast.map((q) => q.text).join(' | ')}` : ''));
-    const invented = qs.map((q) => ({ q: q.text, n: newNumbers(q.text, `${source}\n${target.jobPostingText}`) })).filter((x) => x.n.length);
+    const invented = qs.map((q) => ({ q: q.text, n: newNumbers(q.text, `${source}\n${target.jobPostingText}\n${JSON.stringify(insight)}`) })).filter((x) => x.n.length);
     row('질문 만들기', tag, '질문에 자료에 없는 숫자 없음', ok(!invented.length), invented.map((x) => `${x.n.join(',')}: ${x.q}`).join(' | '));
     row('질문 만들기', tag, '질문이 날카롭고 실제 면접 같은지', '사람 확인', qs.map((q, j) => `${j + 1}. ${q.text}${q.basis ? ` (${q.basis})` : ''}`).join(' | '));
   });
@@ -368,6 +376,88 @@ async function runSummary() {
   }
 }
 
+// ───────── 꼬리질문 ─────────
+
+// 어느 답에나 붙는 내용 없는 되물음 (서버 규칙과 따로 둔 채점용 목록)
+const EMPTY_ASK = /(좀\s*)?더\s*자세(히|하게)|자세(히|하게)\s*(말|설명|얘기|이야기)|구체적으로\s*(말|설명|얘기|이야기|알려)|좀\s*더\s*구체적|다른\s*(경험|사례|예시)|추가로\s*(말|설명)|덧붙이|하고\s*싶은\s*말|더\s*(말씀|설명)해/;
+/** 꼬리질문이 방금 한 답이나 내 서류의 말을 인용하는지: 따옴표로 짚은 말이 답이나 서류에 있거나, 답이나 서류의 숫자를 말한다 */
+// 말끝만 다른 인용("좋아졌다"와 "좋아졌습니다")도 인용으로 본다
+const hasLoose = (text, q) => has(text, q) || (squash(q).length >= 6 && has(text, q.slice(0, Math.max(4, q.length - 3))));
+/** 질문 글이 구절의 한 토막(8글자)을 그대로 말하는지 */
+const saysPart = (text, part) => {
+  const q = squash(part);
+  const t = squash(text);
+  if (q.length < 8) return q.length >= 2 && t.includes(q);
+  for (let i = 0; i + 8 <= q.length; i++) if (t.includes(q.slice(i, i + 8))) return true;
+  return false;
+};
+/** 인용: 질문 글 안에 실제로 있는 구절만 센다 (응답의 quote, docQuote 칸은 질문 글에 있을 때만) */
+function citesIn(text, transcript, quote, docQuote) {
+  const quoted = [...String(text).matchAll(/['‘"“]([^'’"”]{2,60})['’"”]/g)].map((m) => m[1]);
+  const fromAnswer = (!!quote && saysPart(text, quote) && hasLoose(transcript, quote)) || quoted.some((q) => hasLoose(transcript, q)) || [...numbersIn(text)].some((n) => n.length >= 2 && numbersIn(transcript).has(n));
+  const fromDoc = quoted.some((q) => hasLoose(digestWithLetter, q)) || citesDocNumber(text) || (!!docQuote && saysPart(text, docQuote) && hasLoose(digestWithLetter, docQuote));
+  return { fromAnswer, fromDoc, any: fromAnswer || fromDoc };
+}
+const FOLLOW_UP_CASES = () => {
+  const ev = Object.fromEntries(input.interview.evaluate.map((e) => [e.id, e]));
+  const band = { id: 'q-band', text: '동아리 회장일 때 부원을 다시 모은 경험을 말씀해 주시겠어요?', category: 'experience', intent: '사람을 모으고 이끈 경험', traitsProbed: ['열정'], timeLimitSec: 90, fromPastQuestion: false, basis: null, askedBy: null };
+  return [
+    // 답에 숫자가 있다: 어떻게 쟀는지, 내 몫, 비교 대상을 먼저 묻는지
+    { id: 'F1', question: ev.E1.question, transcript: ev.E1.transcript, answerHasNumber: true },
+    // 답에 숫자가 없고 서류에는 있다: "자소서엔 ~라고 쓰셨는데"로 잇는지
+    { id: 'F2', question: ev.E2.question, transcript: ev.E2.transcript, docHasNumber: true },
+    { id: 'F3', question: ev.E3.question, transcript: ev.E3.transcript, answerHasNumber: true },
+    // 질문을 피한 답
+    { id: 'F4', question: ev.E5.question, transcript: ev.E5.transcript },
+    { id: 'F5', question: band, transcript: '음 공연 영상을 짧게 잘라서 홍보했고요, 처음 하는 사람도 올 수 있게 입문반을 만들었습니다. 그래서 동아리 분위기가 많이 좋아졌습니다.', docHasNumber: true },
+  ];
+};
+
+async function runFollowUp() {
+  console.log('꼬리질문');
+  const cases = FOLLOW_UP_CASES();
+  const repeat = 2;
+  const outs = {};
+  for (const c of cases) {
+    outs[c.id] = [];
+    for (let k = 1; k <= repeat; k++) {
+      const data = await api('/api/follow-up', { target, question: c.question, transcript: c.transcript, upcoming: [], asked: [], profileDigest: digestWithLetter }, `followup-${c.id}-${k}`);
+      if (data) outs[c.id].push(data);
+    }
+  }
+  if (DRY) return;
+  let total = 0;
+  let empty = 0;
+  let cited = 0;
+  for (const c of cases) {
+    outs[c.id].forEach((f, i) => {
+      const tag = `${c.id}#${i + 1}`;
+      const text = f.followUpQuestion ?? '';
+      if (!text) {
+        row('꼬리질문', tag, '꼬리질문이 나옴', '실패', '꼬리질문 없음');
+        return;
+      }
+      total++;
+      const cite = citesIn(text, c.transcript, f.quote, f.docQuote);
+      const isEmpty = EMPTY_ASK.test(text) || !cite.any;
+      if (isEmpty) empty++;
+      if (cite.any) cited++;
+      row('꼬리질문', tag, '내용 없는 되물음이 아님', ok(!isEmpty), text);
+      row('꼬리질문', tag, '방금 한 답이나 내 서류를 인용', ok(cite.any), `답 ${cite.fromAnswer ? 'O' : 'X'}, 서류 ${cite.fromDoc ? 'O' : 'X'}`);
+      if (c.answerHasNumber) row('꼬리질문', tag, '답의 숫자를 짚음 (어떻게 쟀는지, 내 몫, 비교 대상)', ok([...numbersIn(text)].some((n) => numbersIn(c.transcript).has(n)) || /두\s*배|배쯤|숫자|얼마|몇/.test(text)), text);
+      if (c.docHasNumber) row('꼬리질문', tag, '답에 없는 서류의 숫자나 문장으로 이음', ok(cite.fromDoc && /자소서|이력서|서류|쓰셨/.test(text)), text);
+      const invented = newNumbers(text, `${c.transcript}\n${digestWithLetter}`);
+      row('꼬리질문', tag, '답과 서류에 없는 숫자 없음', ok(!invented.length), invented.join(','));
+      const banned = bannedIn({ text });
+      row('꼬리질문', tag, '금지어 없음', ok(!banned.length), banned.join(' | '));
+    });
+  }
+  if (total) {
+    row('꼬리질문', '전체', '내용 없는 되물음 비율 0%', ok(empty === 0), `${empty}/${total} (${Math.round((empty / total) * 100)}%)`);
+    row('꼬리질문', '전체', '인용한 꼬리질문 비율 80% 이상', ok(cited / total >= 0.8), `${cited}/${total} (${Math.round((cited / total) * 100)}%)`);
+  }
+}
+
 // ───────── 4. 회사 알아보기 ─────────
 
 async function runResearch() {
@@ -419,7 +509,7 @@ if (!DRY) {
   const p = providers.find((x) => x.id === PROVIDER);
   if (!p?.available) throw new Error(`${PROVIDER}를 지금 쓸 수 없어요`);
 }
-const steps = { probe: runProbe, roadmap: runRoadmap, questions: runQuestions, evaluate: runEvaluate, summary: runSummary, research: runResearch };
+const steps = { probe: runProbe, roadmap: runRoadmap, questions: runQuestions, followup: runFollowUp, evaluate: runEvaluate, summary: runSummary, research: runResearch };
 for (const [name, fn] of Object.entries(steps)) if (ONLY.has(name)) await fn();
 
 const count = (r) => rows.filter((x) => x.result === r).length;

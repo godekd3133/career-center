@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { payInStore } from './payments.ts';
+import { payInStore, type PayMethod } from './payments.ts';
 
 /**
  * 커리어센터 구독: 커리어센터 AI의 주간 사용량(햄스터 힘)과 한도 리셋권.
@@ -94,9 +94,9 @@ async function call<T>(path: string, init: RequestInit = {}, retry = true): Prom
 
 export const fetchPlan = () => call<PlanInfo>('/api/plan');
 
-/** 스토어에서 결제하고, 서버가 영수증을 확인하면 상품을 받는다 */
-export async function buy(product: ProductId): Promise<PlanInfo> {
-  const paid = await payInStore(product);
+/** 스토어에서 결제하고(지금은 가상 결제), 서버가 영수증을 확인하면 상품을 받는다 */
+export async function buy(product: ProductId, method: PayMethod = 'card', onStage?: (i: number) => void): Promise<PlanInfo> {
+  const paid = await payInStore(product, method, onStage);
   const state = await call<PlanInfo>('/api/plan/buy', { method: 'POST', body: JSON.stringify({ product, ...paid }) });
   window.dispatchEvent(new Event(PLAN_EVENT));
   return state;
@@ -112,6 +112,27 @@ export async function cancelPlan(): Promise<PlanInfo> {
 /** 해지한 구독을 만료 전에 다시 켠다 (결제하지 않는다) */
 export async function resumePlan(): Promise<PlanInfo> {
   const state = await call<PlanInfo>('/api/plan/resume', { method: 'POST', body: '{}' });
+  window.dispatchEvent(new Event(PLAN_EVENT));
+  return state;
+}
+
+export interface Order {
+  id: string;
+  product: ProductId;
+  title: string;
+  price: number;
+  method: PayMethod;
+  at: string;
+  refundedAt: string | null;
+  refundable: boolean;
+}
+
+/** 결제 내역 (새 것이 앞) */
+export const fetchOrders = () => call<{ orders: Order[] }>('/api/plan/history').then((r) => r.orders);
+
+/** 결제 취소(가상 환불). 가장 최근 결제만 7일 안에 되돌린다 */
+export async function refundOrder(orderId: string): Promise<PlanInfo> {
+  const state = await call<PlanInfo>('/api/plan/refund', { method: 'POST', body: JSON.stringify({ orderId }) });
   window.dispatchEvent(new Event(PLAN_EVENT));
   return state;
 }

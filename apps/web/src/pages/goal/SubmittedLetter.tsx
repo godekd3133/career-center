@@ -6,6 +6,7 @@ import { useSettings } from '../../lib/store.ts';
 import { startLetterPractice } from '../../lib/letterPractice.ts';
 import { go } from '../../lib/router.ts';
 import './formRewrite.css';
+import { savedNote } from '../../lib/sync.ts';
 
 /** 너무 짧으면 면접관이 물을 문장이 없다 */
 const MIN_CHARS = 80;
@@ -51,7 +52,7 @@ export function SubmittedLetterPage({ goal, update }: { goal: Goal; update: (pat
           </button>
         )}
       </div>
-      <p className="muted small">이 기기에만 저장돼요.</p>
+      <p className="muted small">{savedNote()}</p>
     </div>
   );
 }

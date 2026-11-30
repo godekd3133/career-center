@@ -46,22 +46,34 @@ export function onPersistFail(fn: Listener) {
   failed.add(fn);
 }
 
-function persist(key: string, value: string | null) {
+/** 여러 키를 한 번에 저장한다. 한 트랜잭션이라 모두 저장되거나 모두 안 된다. 다른 탭에는 저장을 마친 뒤에 알린다 */
+function persist(entries: [string, string | null][]): Promise<boolean> {
+  let ok = false;
   queue = queue
     .then(async () => {
-      if (value === null) await db!.kv.delete(key);
-      else await db!.kv.put({ key, value });
-      if (value === null) saved.delete(key);
-      else saved.set(key, value);
-      channel?.postMessage({ key, value });
+      await db!.transaction('rw', db!.kv, async () => {
+        for (const [key, value] of entries) {
+          if (value === null) await db!.kv.delete(key);
+          else await db!.kv.put({ key, value });
+        }
+      });
+      for (const [key, value] of entries) {
+        if (value === null) saved.delete(key);
+        else saved.set(key, value);
+      }
+      for (const [key, value] of entries) channel?.postMessage({ key, value });
+      ok = true;
     })
     .catch((e) => {
       console.warn('저장 실패', e);
-      const back = saved.get(key);
-      if (back === undefined) mem.delete(key);
-      else mem.set(key, back);
-      failed.forEach((fn) => fn(key));
+      for (const [key] of entries) {
+        const back = saved.get(key);
+        if (back === undefined) mem.delete(key);
+        else mem.set(key, back);
+      }
+      for (const [key] of entries) failed.forEach((fn) => fn(key));
     });
+  return queue.then(() => ok);
 }
 
 export const kv = {
@@ -72,12 +84,44 @@ export const kv = {
   setItem(key: string, value: string) {
     if (mode === 'local') return localStorage.setItem(key, value);
     mem.set(key, value);
-    persist(key, value);
+    persist([[key, value]]);
   },
   removeItem(key: string) {
     if (mode === 'local') return localStorage.removeItem(key);
     mem.delete(key);
-    persist(key, null);
+    persist([[key, null]]);
+  },
+  /**
+   * 여러 키를 함께 바꾼다 (null은 지우기). IndexedDB에는 한 트랜잭션으로 저장한다.
+   * localStorage로 돌 때 꽉 차면 던진다 (앞에서 이미 바꾼 키는 부른 쪽이 되돌린다)
+   */
+  setMany(entries: [string, string | null][]) {
+    if (!entries.length) return;
+    if (mode === 'local') {
+      for (const [key, value] of entries) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      }
+      return;
+    }
+    for (const [key, value] of entries) {
+      if (value === null) mem.delete(key);
+      else mem.set(key, value);
+    }
+    persist(entries);
+  },
+  /**
+   * setMany와 같지만 디스크에 저장을 마칠 때까지 기다린다. 저장하지 못하면 던진다 (IndexedDB면 메모리는 이미 되돌렸다).
+   * 백업 가져오기처럼 "다 저장됐어요"를 말하기 전에 쓴다
+   */
+  async setManyNow(entries: [string, string | null][]): Promise<void> {
+    if (!entries.length) return;
+    if (mode === 'local') return kv.setMany(entries);
+    for (const [key, value] of entries) {
+      if (value === null) mem.delete(key);
+      else mem.set(key, value);
+    }
+    if (!(await persist(entries))) throw new Error('저장하지 못했어요');
   },
   keys(): string[] {
     if (mode === 'idb') return [...mem.keys()];
@@ -85,8 +129,8 @@ export const kv = {
     for (let i = 0; i < localStorage.length; i++) out.push(localStorage.key(i)!);
     return out;
   },
-  /** 기다리고 있는 저장을 모두 마칠 때까지 */
-  flush: () => queue,
+  /** 기다리고 있는 저장을 모두 마칠 때까지. 새로 불러오기 전에 부른다 (IndexedDB가 멈춰도 ms 뒤에는 넘어간다) */
+  flush: (ms = 3000): Promise<void> => Promise.race([queue, new Promise<void>((r) => setTimeout(r, ms))]),
   get mode() {
     return mode;
   },

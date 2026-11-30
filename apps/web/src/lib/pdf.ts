@@ -18,19 +18,26 @@ export async function extractText(file: File): Promise<Extracted> {
     const pdfjs = await import('pdfjs-dist');
     const worker = await import('pdfjs-dist/build/pdf.worker.min.mjs?url');
     pdfjs.GlobalWorkerOptions.workerSrc = worker.default;
+    // 한글 PDF는 글자표(cmaps)가 있어야 글자가 나온다. 앱과 함께 실린 /pdfjs/에서 읽는다 (vite.config.ts)
+    const assets = `${import.meta.env.BASE_URL}pdfjs/`;
+    const task = pdfjs.getDocument({ data: await file.arrayBuffer(), cMapUrl: `${assets}cmaps/`, cMapPacked: true, standardFontDataUrl: `${assets}standard_fonts/` });
     try {
-      const doc = await pdfjs.getDocument({ data: await file.arrayBuffer() }).promise;
+      const doc = await task.promise;
       const pages: string[] = [];
       for (let i = 1; i <= Math.min(doc.numPages, MAX_PAGES); i++) {
         const page = await doc.getPage(i);
         const content = await page.getTextContent();
-        pages.push(content.items.map((it) => ('str' in it ? it.str : '')).join(' '));
+        // pdf.js가 낱말 사이 공백은 따로 넣어 주므로 그대로 붙이고, 줄 끝(hasEOL)에서만 줄을 바꾼다
+        pages.push(content.items.map((it) => ('str' in it ? it.str + (it.hasEOL ? '\n' : '') : '')).join(''));
+        page.cleanup();
       }
-      const text = pages.join('\n\n').replace(/[ \t]+/g, ' ').trim();
+      const text = pages.join('\n\n').replace(/[ \t]+/g, ' ').replace(/ *\n */g, '\n').replace(/\n{3,}/g, '\n\n').trim();
       const note = doc.numPages > MAX_PAGES ? `${doc.numPages}쪽 중 앞 ${MAX_PAGES}쪽만 읽었어요. 뒤쪽에 중요한 내용이 있다면 복사해 붙여 넣어 주세요.` : undefined;
       return { text, note };
     } catch (e) {
       throw pdfError(e);
+    } finally {
+      void task.destroy();
     }
   }
   return { text: (await file.text()).trim() };

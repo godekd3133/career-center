@@ -396,7 +396,7 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
       <div className="empty-mini">
         <FileText size={28} />
         <p>이력서나 자기소개서를 넣으면, 면접관이 문장마다 물어볼 질문을 미리 보여 드려요.</p>
-        <p className="small">아직 서류가 없다면 내 경험 카드로 이 공고 양식에 맞춘 자소서부터 써 봐요.</p>
+        <p className="small">아직 서류가 없다면 내 경험 카드로 자소서부터 써 봐요.</p>
         <div className="row">
           <a className="btn btn--sm btn--primary" href={`#/goal/${goal.id}/form`}>
             자소서 쓰기

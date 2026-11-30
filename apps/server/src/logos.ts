@@ -1,10 +1,12 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import { BlockedUrlError, checkUrl, safeFetch } from './safeFetch.ts';
 import { sizeHint, type CompanySize } from '@cc/core';
 import { knownHomepage } from './knownCompanies.ts';
+import { writeFileAtomic } from './atomicFile.ts';
+import { lazySweeper, sweepDir } from './cacheSweep.ts';
 
 /**
  * 회사 로고: 여러 곳에서 찾아 가장 나은 것을 보여 준다.
@@ -103,8 +105,7 @@ export async function learnCompany(company: string, info: { homepage?: string | 
   if (info.homepage) homepage = homepageOrigin(info.homepage) ?? homepage;
   const logo = siteLogoUrl(info.logo) ?? m[key]?.logo ?? null;
   m[key] = { homepage, logo, size: info.size ?? m[key]?.size ?? null, employees: info.employees ?? m[key]?.employees ?? null, v: LOOKUP_VERSION, at: new Date().toISOString() };
-  await mkdir(DIR, { recursive: true });
-  await writeFile(MAP, JSON.stringify(m));
+  await writeFileAtomic(MAP, JSON.stringify(m));
 }
 
 /** 원문 읽기 서버가 채용 사이트에서 찾은 회사 홈페이지를 기억한다 (AI 조사 출처는 넣지 않는다) */
@@ -122,6 +123,15 @@ interface Logo {
 }
 const memo = new Map<string, { at: number; logo: Logo | null }>();
 const fileOf = (homepage: string) => join(DIR, createHash('sha1').update(homepage).digest('hex').slice(0, 16));
+
+/** 저장해 둔 로고가 차지할 수 있는 크기 (LOGO_CACHE_MB, 기본 100MB) */
+const logoCacheBytes = () => Math.max(1, Number(process.env.LOGO_CACHE_MB) || 100) * 1024 * 1024;
+/**
+ * 30일이 지난 로고는 다시 받으니 지운다. 그림과 설명 파일(.json)은 함께 지우고, 회사 목록(homepages.json)은 남긴다
+ */
+export const sweepLogoCache = (now = Date.now(), dir = DIR) =>
+  sweepDir(dir, { maxAgeMs: 30 * 86400_000, maxBytes: logoCacheBytes(), keep: (n) => n === 'homepages.json', group: (n) => n.replace(/\.json$/, '') }, now);
+const maybeSweep = lazySweeper(() => sweepLogoCache());
 
 async function get(url: string, accept: string, maxBytes: number): Promise<{ type: string; body: Buffer; finalUrl: string } | null> {
   try {
@@ -241,6 +251,7 @@ async function fetchLogo(homepage: string | null, siteLogo: string | null): Prom
 
 /** 회사 로고. 없으면 null (화면은 첫 글자로) */
 export async function logoFor(company: string): Promise<Logo | null> {
+  maybeSweep();
   const stored = await homepageFor(company);
   // 예전에 기억한 http 주소나 막힌 주소는 여기서 다시 거른다
   const homepage = stored ? homepageOrigin(stored) : null;
@@ -261,9 +272,8 @@ export async function logoFor(company: string): Promise<Logo | null> {
     /* 아직 없음 */
   }
   const logo = await fetchLogo(homepage, siteLogo);
-  await mkdir(DIR, { recursive: true });
-  if (logo) await writeFile(file, logo.data);
-  await writeFile(`${file}.json`, JSON.stringify({ type: logo?.type ?? null, at: Date.now() }));
+  if (logo) await writeFileAtomic(file, logo.data);
+  await writeFileAtomic(`${file}.json`, JSON.stringify({ type: logo?.type ?? null, at: Date.now() }));
   memo.set(key, { at: Date.now(), logo });
   return logo;
 }
