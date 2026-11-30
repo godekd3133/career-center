@@ -1,5 +1,5 @@
 import { useCallback, useSyncExternalStore } from 'react';
-import { BACKUP_FIELDS, emptyProfile, filled, makeBackup, mergeEntry, parseBackup, MERGE_RULES, pruneClocks, roleTitle, stampClocks, type Bundle, type Clocks, type MergeOptions, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
+import { BACKUP_FIELDS, digestProfile, emptyProfile, withCoverLetter, filled, makeBackup, mergeEntry, parseBackup, MERGE_RULES, pruneClocks, roleTitle, stampClocks, type Bundle, type Clocks, type MergeOptions, type Goal, type JobPosting, type InterviewSession, type Profile, type ProviderId, type Quest, type WeaknessMap } from '@cc/core';
 import { toast } from './celebrate.ts';
 import { kv, onExternalChange, onPersistFail, openStore } from './kv.ts';
 
@@ -332,6 +332,11 @@ export function updateProfile(fn: (p: Profile) => Profile) {
 }
 export function readGoals(): Goal[] {
   return read<Goal[]>(KEYS.goals, []);
+}
+/** 답을 평가할 때 넘길 내 자료. 목표로 본 면접이면 그 회사에 쓴 자소서를 붙여야 자소서와 다르게 말한 곳을 짚는다 */
+export function sessionDigest(profile: Profile, session: Pick<InterviewSession, 'goalId'>): string {
+  const goal = session.goalId ? readGoals().find((g) => g.id === session.goalId) : undefined;
+  return goal ? withCoverLetter(digestProfile(profile), goal) : digestProfile(profile);
 }
 export function updateGoals(fn: (list: Goal[]) => Goal[]) {
   write(KEYS.goals, fn(readGoals()));

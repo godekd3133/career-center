@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, FileSearch, Mic, Sprout } from 'lucide-react';
+import { ArrowLeft, CalendarClock, FileText, Mic } from 'lucide-react';
 import { localDay, START_STEPS, type Goal } from '@cc/core';
 import { uid, useAvatar, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
@@ -17,9 +17,9 @@ const SampleInterview = lazy(() => import('../components/SampleInterview.tsx').t
 
 /** 첫 화면에서 약속하는 것 세 가지. 앱이 실제로 해 주는 일만 적는다 */
 const PROMISES = [
-  { icon: FileSearch, title: '가고 싶은 공고를 나와 비교해요', detail: '공고에 적힌 요건과 내 경험을 맞춰 보고, 채울 일을 알려 드려요.' },
-  { icon: Mic, title: '소리 내서 모의면접을 해요', detail: '꼬리질문을 받고, 말버릇과 약한 답을 바로 짚어 드려요.' },
-  { icon: Sprout, title: '해낸 만큼 햄스터가 자라요', detail: '연습하고 채운 만큼 눈에 보이게 커져요.' },
+  { icon: FileText, title: '나만을 위한 이력서 준비', detail: '내 경험으로 내 이력서와 자소서를 써요. 내가 적지 않은 경험과 숫자는 넣지 않아요.' },
+  { icon: Mic, title: '나만을 위한 면접 준비', detail: '내 자소서 문장에서 나올 질문에 내 말로 답하고, 서류와 다르게 말한 곳을 짚어 드려요.' },
+  { icon: CalendarClock, title: '모든 과정을 먼저 챙겨요', detail: '공고, 일정, 과제를 내 남은 날에 맞춰 알려 드려요.' },
 ];
 
 /**
@@ -118,8 +118,8 @@ export function StartPage() {
         <div key={i} className={`start-body center start-step ${dir}`}>
           <Character avatar={{ look }} stage={0} size={200} />
           <div className="start-say big">
-            <p>안녕하세요! 취업 준비를 같이 할 햄스터예요.</p>
-            <p className="muted">혼자 준비하다 막히는 곳을 같이 채워 드릴게요.</p>
+            <p>안녕하세요! 나만을 위해 일하는 취업 매니저예요.</p>
+            <p className="muted">내 경험 하나로 이력서부터 면접까지 같이 준비해요.</p>
           </div>
           <ul className="start-promise">
             {PROMISES.map((p) => (

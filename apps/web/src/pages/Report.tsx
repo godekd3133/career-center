@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, Quote, RotateCcw } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { decideNextOne, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
+import { decideNextOne, docMismatches, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, saveSession, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -14,6 +14,7 @@ import { LEVEL_LABEL, QuestionReport } from './report/QuestionReport.tsx';
 import { NextStep } from './report/NextStep.tsx';
 import { DailyNudge } from './report/DailyNudge.tsx';
 import { TopRetry } from './report/TopRetry.tsx';
+import { DocMismatch } from './report/DocMismatch.tsx';
 import { ScreenGapsCard } from './ScreenAsk.tsx';
 import { XpGauge } from '../components/XpGauge.tsx';
 import { DemoSpeechExample } from '../lib/demoSlots.ts';
@@ -104,6 +105,14 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
     const latest = getSession(session.id) ?? session;
     update({ ...latest, answers: [...latest.answers, rec] });
   };
+  // 서류와 다르게 말한 곳과 외운 말투는 문항 카드에서 빼고 위로 모은다
+  const mismatches = docMismatches(session);
+  const mismatchSection = mismatches.length > 0 && (
+    <ReportSection title={mismatches.some((m) => m.issues.length) ? '내 서류와 다르게 말한 곳' : '외운 글처럼 들린 답'}>
+      <p className="muted small">면접관은 서류를 옆에 두고 들어요. 다르게 말하면 꼭 되물어요.</p>
+      <DocMismatch session={session} onRetried={retryDone} />
+    </ReportSection>
+  );
   const topRetry = target && <TopRetry target={target} session={session} open={retryOpen} onOpen={() => setRetryOpen(true)} onDone={retryDone} />;
 
   const resummarize = () => void runSummary(session.id);
@@ -123,7 +132,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       ) : null}
       <ReportSheet
         className="interview-report"
-        kicker={drill ? '면접 연습 리포트' : '모의면접 리포트'}
+        kicker={session.single ? '내 자소서 질문 리포트' : drill ? '면접 연습 리포트' : '모의면접 리포트'}
         title={`${session.target.company} ${session.target.role}`}
         subtitle={`Lv.${j.level.level} ${j.level.stageName}`}
         date={session.createdAt}
@@ -159,6 +168,8 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       {session.provider === 'demo' && <div className="note">AI 없이 본 예전 결과예요. 말하기 기록은 실제로 잰 값이에요.</div>}
       {pending && <InlineWaiting text="답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요." onCancel={() => cancelSummary(session.id)} />}
 
+      {/* 자소서 질문 하나만 답했으면 서류와 다른 곳이 가장 먼저 볼 것이다 */}
+      {session.single && mismatchSection}
       {fix ? (
         <ReportSection tone="sun" eyebrow="이것 하나만 고쳐 봐요" title={fix.problem}>
           {fix.why && <p className="fix-why">{fix.why}</p>}
@@ -205,6 +216,8 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
             {topRetry}
           </ReportSection>
         ) : null}
+
+      {!session.single && mismatchSection}
 
       <ReportStats
         items={[
@@ -309,7 +322,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
             </ul>
           </details>
         </ReportSection>
-      ) : pending ? (
+      ) : session.single ? null : pending ? (
         // 정리가 오면 점수, 판정, 회사가 찾는 모습, 다음에 연습할 것이 이 자리에 들어온다
         <ReportSection>
           <div className="rs-skel" aria-hidden>
@@ -353,7 +366,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
 
       <ReportSection tone="bare" title="질문마다 돌아보기" pageBreak>
         {groups.map(({ q, attempts }, i) => (
-          <QuestionReport key={q.id} n={i + 1} attempts={attempts} session={session} onUpdate={update} earlier={attempts.length === 1 ? earlierAnswer(j.sessions, session, q) : null} />
+          <QuestionReport key={q.id} hideDocChecks n={i + 1} attempts={attempts} session={session} onUpdate={update} earlier={attempts.length === 1 ? earlierAnswer(j.sessions, session, q) : null} />
         ))}
       </ReportSection>
 

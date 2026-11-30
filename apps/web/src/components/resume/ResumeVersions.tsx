@@ -1,7 +1,9 @@
 import { Copy, FileText, FolderOpen, Mic } from 'lucide-react';
 import { useState } from 'react';
-import { copyVersionTo, goalDraft, RESUME_TEMPLATES, versionExperienceTitles, versionsOf, versionTitle, type Goal, type ResumeVersion } from '@cc/core';
+import { copyVersionTo, daysUntil, goalDraft, letterQuote, nextLetterQuestion, withJosa, RESUME_TEMPLATES, versionExperienceTitles, versionsOf, versionTitle, type Goal, type ResumeVersion } from '@cc/core';
 import { useJourney } from '../../lib/journey.ts';
+import { useSettings } from '../../lib/store.ts';
+import { startLetterPractice } from '../../lib/letterPractice.ts';
 import { go } from '../../lib/router.ts';
 import { toast } from '../../lib/celebrate.ts';
 import './resumeVersions.css';
@@ -71,21 +73,32 @@ export function VersionList({ versions }: { versions: ResumeVersion[] }) {
   );
 }
 
-/** 목표 화면: 이 회사에 낼 서류. 이력서와 자소서를 한곳에서 보고, 서류가 생기면 그 서류로 면접 연습하러 간다 */
+/**
+ * 목표 화면: 이 회사를 위해 준비한 것. 이력서 준비, 면접 준비, 남은 일정을 내 서류와 기록으로 한곳에 보여 준다.
+ * 이력서와 자소서 → 자소서 문장에서 나올 질문 → 면접까지 남은 날과 과제 순서로 이어진다.
+ */
 export function GoalResumeCard({ goal, practice = true, main = false }: { goal: Goal; practice?: boolean; main?: boolean }) {
   const j = useJourney();
+  const [settings] = useSettings();
   const list = j.profile.resumeVersions;
   const versions = versionsOf(list, goal.id);
   const draft = goalDraft(list, goal.id);
   const last = versions[0];
   const written = (goal.formRewrite?.items ?? []).filter((it) => it.text.trim()).length;
-  if (!last && !draft && !written && !j.cards.length && !j.profile.resumeText) return null;
-  const hasDoc = !!(last || draft || written);
+  const sent = goal.submittedLetter?.text.trim() ?? '';
+  if (!last && !draft && !written && !sent && !j.cards.length && !j.profile.resumeText) return null;
+  const hasDoc = !!(last || draft || written || sent);
+  const letter = !!(written || sent);
+  const next = nextLetterQuestion(goal, j.sessions);
+  const asks = goal.docFollowUps?.length ?? 0;
+  const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
+  const questsLeft = j.quests.filter((q) => q.goalId === goal.id && q.status === 'accepted').length;
+  const plan = [dday !== null && dday >= 0 ? (dday === 0 ? '오늘 면접' : `면접까지 ${dday}일`) : '', questsLeft ? `남은 과제 ${questsLeft}개` : ''].filter(Boolean).join(', ');
   return (
     <section className="card goal-resume">
       <div className="goal-resume-head">
         <FileText size={18} />
-        <strong>{goal.company}에 낼 서류</strong>
+        <strong>{withJosa(goal.company, '을', '를')} 위해 준비한 것</strong>
       </div>
       <ul className="goal-docs">
         <li>
@@ -107,7 +120,12 @@ export function GoalResumeCard({ goal, practice = true, main = false }: { goal: 
         <li>
           <span className="goal-docs-text">
             <strong>자기소개서</strong>
-            <span className="small muted">{written ? `${written}문항 썼어요` : '받은 양식에 맞춰 문항마다 써 드려요'}</span>
+            <span className="small muted">{sent ? `${goal.company}에 낸 글을 붙였어요` : written ? `${written}문항 썼어요` : '받은 양식에 맞춰 문항마다 써 드려요'}</span>
+            {!letter && (
+              <a className="small" href={`#/goal/${goal.id}/letter`}>
+                이미 냈다면 낸 글 붙여 넣기
+              </a>
+            )}
           </span>
           <span className="row">
             {written > 0 && (
@@ -116,14 +134,48 @@ export function GoalResumeCard({ goal, practice = true, main = false }: { goal: 
               </a>
             )}
             <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
-              {written ? '보기' : '쓰기'}
+              {letter ? '보기' : '쓰기'}
             </a>
           </span>
         </li>
+        {letter && (
+          <li>
+            <span className="goal-docs-text">
+              <strong>면접 준비</strong>
+              <span className="small muted">
+                {next ? `"${letterQuote(next.item.sentence)}", 면접관이 먼저 물어봐요` : asks ? `내 자소서 질문 ${asks}개에 모두 말로 답했어요` : '내 자소서에서 나올 질문을 찾아 드려요'}
+              </span>
+            </span>
+            <span className="row">
+              {next ? (
+                <button className="btn btn--sm" onClick={() => startLetterPractice(goal, [next], settings.provider)}>
+                  <Mic size={14} /> 말로 답하기
+                </button>
+              ) : (
+                <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
+                  {asks ? '다시 보기' : '찾기'}
+                </a>
+              )}
+            </span>
+          </li>
+        )}
+        {plan && (
+          <li>
+            <span className="goal-docs-text">
+              <strong>일정과 과제</strong>
+              <span className="small muted">{plan}</span>
+            </span>
+            <span className="row">
+              <a className="btn btn--sm btn--ghost" href={`#/goal/${goal.id}/prepare`}>
+                보기
+              </a>
+            </span>
+          </li>
+        )}
       </ul>
       {/* 목표 화면이 주 버튼으로 고를 때만 주 버튼, 아니면 보조. 끝난 목표에는 두지 않는다 (pages/Goal.tsx 표) */}
       {practice && hasDoc && goal.research && (
-        <a className={`btn btn--sm goal-resume-practice ${main ? 'btn--primary' : ''}`} href={`#/goal/${goal.id}/practice${written ? '/doc' : ''}`}>
+        <a className={`btn btn--sm goal-resume-practice ${main ? 'btn--primary' : ''}`} href={`#/goal/${goal.id}/practice${letter ? '/doc' : ''}`}>
           <Mic size={14} /> 이 서류로 면접 연습하기
         </a>
       )}

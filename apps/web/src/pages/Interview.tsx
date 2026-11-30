@@ -1,9 +1,9 @@
 import { toast } from '../lib/celebrate.ts';
 import { Car, ChevronDown, Mic, Pause, Square, Volume2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { countSyllables, digestProfile, decideNextOne, isDrill, screenOfQuestion, storyAnswerOf, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
+import { countSyllables, decideNextOne, isDrill, screenOfQuestion, storyAnswerOf, lastNextOne, updateWeaknessMap, type AnswerRecord, type FollowUp, type InterviewSession, type SessionQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, readWeakness, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
+import { getSession, readWeakness, sessionDigest, saveSession, useProfile, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { runSummary } from '../lib/summaryJob.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder, handsFreeWaitMs, micErrorMessage, speak, speechRecognitionSupported, stopSpeaking, type RecorderUpdate } from '../lib/recorder.ts';
@@ -554,7 +554,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         question: record.question,
         transcript: record.transcript,
         metrics: record.metrics,
-        profileDigest: digestProfile(profile),
+        // 이 회사에 쓴 자소서도 함께 보내야 자소서와 다르게 말한 곳을 짚는다
+        profileDigest: sessionDigest(profile, s0),
         tone: settings.coachTone,
         typed: record.typed,
         upcoming: s0.questions.slice(atIndex + 1).map((q) => q.text),
@@ -589,7 +590,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     // 전날 30분 연습은 질문 5개로 시간을 맞춰서 붙이지 않고, 운전 중에는 25분에 맞춰 하나만
     const english = isEnglish(s0.target);
     const depth = followUpDepth(record.question.id);
-    if (canAskFollowUp(record.question.id, { english, rehearsal: !!s0.rehearsal || s0.drill === 'story', driving: drivingNow() }) && countSyllables(record.transcript) >= 10) {
+    if (!s0.single && canAskFollowUp(record.question.id, { english, rehearsal: !!s0.rehearsal || s0.drill === 'story', driving: drivingNow() }) && countSyllables(record.transcript) >= 10) {
       const ctrl = new AbortController();
       // 운전 중에는 말없이 오래 기다리지 않게 짧게. 기다리는 동안 소리로 알려 주고 "다음 질문"을 듣는다
       const driving = drivingNow();
@@ -737,6 +738,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   };
 
   const finish = async () => {
+    // 질문 하나 연습은 답하자마자 저절로 끝내서, 버튼과 겹쳐 두 번 끝내지 않게 막는다
+    if (finishCtrl.current && !finishCtrl.current.signal.aborted) return;
     // 멈춘 운전 연습을 여기서 끝내면 앱 진행도 끈다
     if (nativeOn.current) {
       nativeOn.current = false;
@@ -767,7 +770,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       return go(`report/${s0.id}`);
     }
     let summarized = false;
-    if (!ctrl.signal.aborted) {
+    // 질문 하나만 답하는 연습은 답 평가만으로 결과를 보여 준다. 전체 정리를 1분씩 기다리지 않는다
+    if (!ctrl.signal.aborted && !s0.single) {
       setFinishStep('summary');
       // 운전 중에는 결과를 읽어 줄 때까지 너무 오래 기다리지 않게 1분에서 끊는다 (자세한 정리는 보고서에서 다시 받을 수 있다)
       if (driving) window.setTimeout(() => ctrl.abort(), 60_000);
@@ -792,11 +796,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       void driveAudio(false);
       if (!alive.current) return;
     }
-    if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
+    if (s0.single) toast('답했어요', '바로 결과를 보여 드릴게요');
+    else if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
     else if (ctrl.signal.aborted) toast('모의면접 끝! 수고했어요', '전체 정리는 보고서에서 다시 할 수 있어요');
     else toast('전체 정리를 하지 못했어요', '보고서에서 "전체 정리하기"를 눌러 주세요');
     go(s0.rehearsal && s0.goalId ? `goal/${s0.goalId}/rehearsal` : `report/${s0.id}`);
   };
+
+  // 질문 하나만 답하는 연습은 답하자마자 결과로 간다 ("보고서 보기"를 한 번 더 누르지 않게)
+  useEffect(() => {
+    if (session.single && !question && session.status !== 'completed' && session.answers.length) void finish();
+  }, [question, session.single]);
 
   // 지금 질문과 다음 질문의 목소리를 미리 만들어 둔다 (구글 목소리는 만드는 데 시간이 걸린다)
   useEffect(() => {

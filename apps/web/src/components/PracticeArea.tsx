@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { Check, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
 import { PT_QNA_COUNT, ptDefaults } from '@cc/core';
-import { ANSWER_KIND, coverLetterText, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
+import { ANSWER_KIND, answeredIn, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
+import { startLetterPractice, useLetterQuestions } from '../lib/letterPractice.ts';
 import { InlineWaiting, Waiting } from './Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import { prefetchOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
@@ -374,22 +375,10 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
   );
 }
 
-/** 서류가 바뀌었는지 알아보는 짧은 값 */
-function docKey(text: string) {
-  let h = 0;
-  for (let i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
-  return `${text.length}:${h}`;
-}
-
 function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch: Partial<Goal>) => void; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
-  const { busy, error, run, cancel } = useBusy();
-  // 이 공고용 자소서를 먼저 읽고, 이력서와 포트폴리오를 함께 본다
-  const doc = [coverLetterText(goal), j.profile.resumeText, j.profile.portfolioText].filter(Boolean).join('\n\n');
-  const list = goal.docFollowUps ?? [];
-  // 질문을 뽑을 때 AI가 함께 본 완성도. 그 뒤로 서류가 바뀌었으면 지난 판단은 보여 주지 않는다
-  const readiness = goal.docReadiness?.docKey === docKey(doc) ? goal.docReadiness : undefined;
+  const { doc, list, readiness, make, busy, error, cancel } = useLetterQuestions(goal, update);
   const chatArgs = useDiscoveryArgs(goal.id);
   // 누르려고 할 때 첫 질문을 미리 받아 둔다
   const warm = () => prefetchOpening(chatArgs);
@@ -399,26 +388,8 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
     </a>
   );
 
-  const make = () =>
-    run(async (signal) => {
-      const r = await api.docFollowUps({ provider: settings.provider, company: goal.company, role: goal.role, docText: doc }, signal);
-      update({ docFollowUps: r.items, docReadiness: r.readiness ? { ...r.readiness, docKey: docKey(doc) } : undefined });
-    });
-
-  const practice = () => {
-    const qs: InterviewQuestion[] = list.slice(0, 6).map((x, i) => ({
-      id: `doc${i + 1}`,
-      text: x.question,
-      category: 'experience',
-      intent: `서류에 쓴 "${x.sentence.slice(0, 40)}"를 확인하는 질문`,
-      traitsProbed: [],
-      timeLimitSec: 90,
-      fromPastQuestion: false,
-      basis: '내 자소서 문장에서 나온 질문이에요',
-      askedBy: null,
-    }));
-    startSession(goal, makeTarget({ questionCount: qs.length }), qs, settings.provider);
-  };
+  const practice = () => startLetterPractice(goal, list.slice(0, 6).map((item, index) => ({ item, index })), settings.provider);
+  const answered = (q: string) => answeredIn(j.sessions, goal.id, q);
 
   if (!doc)
     return (
@@ -467,17 +438,20 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
       ) : (
         <>
           <ul className="docq">
-            {list.map((x) => (
+            {list.map((x, index) => (
               <li key={x.sentence}>
                 <div className="quote small">“{x.sentence}”</div>
                 <strong>{x.question}</strong>
                 <div className="small muted">{x.prepare}</div>
+                <button className="btn btn--ghost btn--sm docq-one" onClick={() => startLetterPractice(goal, [{ item: x, index }], settings.provider)}>
+                  {answered(x.question) ? <><Check size={14} /> 답했어요, 다시 답하기</> : <><Mic size={14} /> 이것만 말로 답해 보기</>}
+                </button>
               </li>
             ))}
           </ul>
           <div className="row">
             <button className="btn btn--primary btn--sm" onClick={practice}>
-              <Mic size={15} /> 이 질문들로 연습하기
+              <Mic size={15} /> {Math.min(list.length, 6)}문항 이어서 연습하기
             </button>
             {busy ? (
               <InlineWaiting text="서류를 다시 읽고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
