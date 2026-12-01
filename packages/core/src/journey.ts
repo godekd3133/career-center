@@ -1,4 +1,4 @@
-import type { CompanyInsight, InterviewQuestion, RoadmapPlan } from './schemas.ts';
+import { isRubricKind, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type RubricKind } from './schemas.ts';
 import type { DebriefTold } from './debriefTalk.ts';
 import { trustedFeedback, type AnswerRecord, type Experience, type InterviewSession, type InterviewTarget, type NextOne, type ProviderId } from './types.ts';
 import { withJosa } from './jobs.ts';
@@ -507,7 +507,7 @@ export interface WeaknessItem {
   key: string;
   kind: 'speech' | 'trait' | 'content' | 'consistency' | 'aptitude';
   label: string;
-  /** 최근 관측에서 문제가 있었던 비율 기반 0~100 */
+  /** 최근 관측에서 문제가 있었던 비율 0~100 (본 수를 따지지 않은 단순 비율). 순위와 화면 표시는 weaknessStanding의 score로 본다 */
   severity: number;
   hits: number;
   seen: number;
@@ -529,6 +529,15 @@ interface Observation {
   /** 관측한 질문 (같은 질문을 곧바로 다시 답했는지 볼 때) */
   q?: string;
 }
+
+/** 서버가 평가와 함께 준 채점표 종류 (예전 평가에는 없다) */
+export function rubricKindOf(a: Pick<AnswerRecord, 'feedback'>): RubricKind | undefined {
+  const k = (a.feedback as { rubricKind?: unknown } | undefined)?.rubricKind;
+  return isRubricKind(k) ? k : undefined;
+}
+
+/** 상황 판단 질문에서 쌓는 약점. 이 약점으로 만드는 연습 질문도 상황 판단 질문이다 */
+const SITUATION_WEAKNESS = new Set(['content:criteria', 'content:risk']);
 
 /** 답변 하나에서 약점 관측값을 뽑는다. 문제 없음(hit=false)도 기록해야 개선이 반영된다 */
 export function observeAnswer(a: AnswerRecord): Observation[] {
@@ -562,15 +571,24 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
   const fb = trustedFeedback(a);
   // 기술 질문(내 코드 질문 포함)은 경험 이야기가 아니라 인재상은 보지 않는다
   const story = a.question?.category !== 'technical';
-  // 결과와 내가 한 행동은 경험, 상황 질문에서만 본다. 지원 동기나 자기소개, 회사 문화 질문에는 "결과"가 없어도 된다 (종류를 모르면 예전처럼 본다)
+  // 결과와 내가 한 행동은 경험 질문에서만 본다. 지원 동기나 자기소개, 회사 문화 질문에는 "결과"가 없어도 된다 (종류를 모르면 예전처럼 본다)
+  // 상황 판단 질문(임원면접 사업 질문, PT 주제)은 겪은 일을 묻지 않으니 결과, 행동 대신 판단 기준과 위험, 대안을 본다.
+  // 서버가 매긴 채점표 종류(rubricKind)를 먼저 따른다. 상황 질문의 꼬리질문도 상황 판단 채점표다
   const cat = a.question?.category;
-  const starStory = !cat || cat === 'experience' || cat === 'situation';
+  const kind = rubricKindOf(a);
+  const situation = kind ? kind === 'situation' : cat === 'situation';
+  const starStory = !situation && (!cat || cat === 'experience' || cat === 'situation');
   // 평가를 받지 못한 글 답변도 결과 문장이 있는지는 글에서 바로 본다 (틀렸다고 표시한 평가도 평가가 없는 것으로 본다)
   if (!fb && written && starStory) obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !written.hasResult });
   if (fb) {
     if (starStory) {
       obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !fb.structure.hasResult });
       obs.push({ key: 'content:action', kind: 'content', label: '내가 한 행동이 드러나지 않음', hit: !fb.structure.hasAction });
+    }
+    // 상황 판단 채점표의 reasoning은 판단 기준, result는 위험과 대안 (apps/server/src/postprocess.ts RUBRIC.situation). 채점표가 없으면 보지 않는다
+    if (situation && fb.contentRubric) {
+      obs.push({ key: 'content:criteria', kind: 'content', label: '무엇을 보고 정하는지 말하지 않음', hit: fb.contentRubric.reasoning <= 1 });
+      obs.push({ key: 'content:risk', kind: 'content', label: '위험과 대안을 짚지 않음', hit: fb.contentRubric.result <= 1 });
     }
     obs.push({ key: 'consistency', kind: 'consistency', label: '서류와 다른 답변', hit: fb.consistencyIssues.length > 0 });
     if (story) for (const t of fb.traitFit) {
@@ -711,10 +729,47 @@ export function speakingWeakness(map: WeaknessMap): WeaknessMap {
   return Object.fromEntries(Object.entries(map).filter(([, w]) => w.kind !== 'aptitude'));
 }
 
+/** 이만큼은 봐야 약점이라고 말한다. 한두 번 걸린 것으로 상위 약점이나 질문 만들기에 넣지 않는다 */
+export const MIN_WEAKNESS_SEEN = 3;
+/** Wilson 점수 구간의 z (한쪽 약 84%). 본 수가 적을수록 아래 끝이 낮아진다 */
+export const WILSON_Z = 1;
+/** 상위 약점으로 올리는 점수와 "자주 나와요"로 보여 주는 점수 (weaknessStanding의 score) */
+export const WEAKNESS_TOP_AT = 34;
+export const WEAKNESS_OFTEN_AT = 67;
+
+/**
+ * 걸린 비율의 Wilson 점수 구간 아래 끝 (0~1). 1번 중 1번(100%)처럼 본 수가 적으면 낮게 잡힌다.
+ * lower = (p + z²/2n - z·√(p(1-p)/n + z²/4n²)) / (1 + z²/n)
+ */
+export function wilsonLower(hits: number, n: number, z = WILSON_Z): number {
+  if (!(n > 0)) return 0;
+  const p = Math.min(1, Math.max(0, hits / n));
+  const z2 = z * z;
+  const center = p + z2 / (2 * n);
+  const margin = z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n));
+  return Math.max(0, (center - margin) / (1 + z2 / n));
+}
+
+/**
+ * 약점 하나를 얼마나 믿고 말할 수 있는지. 최근 관측(곧바로 다시 답한 관측은 빼고)으로 센다.
+ * - score: 걸린 비율의 Wilson 아래 끝 0~100. 상위 약점과 화면의 "자주 나와요"는 이 값으로 본다
+ * - settled: MIN_WEAKNESS_SEEN번 넘게 봤는지. 아니면 화면에 "아직 더 봐야 해요"로 따로 둔다
+ * 예전 기록처럼 history가 비어 있으면 hits, seen으로 센다
+ */
+export function weaknessStanding(w: Pick<WeaknessItem, 'history' | 'hits' | 'seen'>): { seen: number; hits: number; score: number; settled: boolean } {
+  const counted = (w.history ?? []).filter((h) => !h.retry);
+  const seen = counted.length ? counted.length : Math.max(0, w.seen || 0);
+  const hits = counted.length ? counted.filter((h) => h.hit).length : Math.min(seen, Math.max(0, w.hits || 0));
+  return { seen, hits, score: Math.round(wilsonLower(hits, seen) * 100), settled: seen >= MIN_WEAKNESS_SEEN };
+}
+
+/** 상위 약점: MIN_WEAKNESS_SEEN번 넘게 봤고 Wilson 아래 끝이 WEAKNESS_TOP_AT 이상인 것만, 점수 높은 순 */
 export function topWeaknesses(map: WeaknessMap, n = 5): WeaknessItem[] {
   return Object.values(map)
-    .filter((w) => w.severity >= 34 && w.hits > 0)
-    .sort((a, b) => b.severity - a.severity || b.hits - a.hits)
+    .map((w) => ({ w, s: weaknessStanding(w) }))
+    .filter(({ w, s }) => w.hits > 0 && s.settled && s.score >= WEAKNESS_TOP_AT)
+    .sort((a, b) => b.s.score - a.s.score || b.w.hits - a.w.hits)
+    .map(({ w }) => w)
     .slice(0, n);
 }
 
@@ -759,6 +814,10 @@ export function practiceQuestFor(w: WeaknessItem): Pick<Quest, 'title' | 'why' |
       return { ...base, title: '천천히 또박또박 문장 3개 소리 내어 읽기', why: '긴장하면 말이 빨라져요. 쉼표에서 한 박자 쉬면 듣기 편해져요.' };
     case 'content:action':
       return { ...base, title: '"제가 한 일" 중심으로 경험 다시 말하기', why: '팀 이야기보다 내 판단과 행동이 보여야 해요.' };
+    case 'content:criteria':
+      return { ...base, title: '"무엇을 보고 정하겠다"를 먼저 말하는 상황 답변 2개', why: '결론 앞에 무엇을 보고 정했는지 밝히면 같은 결론도 훨씬 믿음직하게 들려요.' };
+    case 'content:risk':
+      return { ...base, title: '"이게 안 되면 이렇게 하겠다"로 끝내는 상황 답변 2개', why: '위험과 대안까지 말하면 생각이 한 단계 더 깊어 보여요.' };
     case 'consistency':
       return { ...base, title: '서류와 답변 사실관계 맞추기', why: '기간과 역할, 숫자를 서류와 똑같이 말할 수 있게 정리해요.' };
     default:
@@ -1159,7 +1218,7 @@ export function todayTasks(args: {
 // ───────── 연습 탭 기록과 목표 기록 나누기 ─────────
 
 // 예전 연습 탭 기록은 kind 없이 저장됐다. 질문 id로 알아본다
-const DRILL_QUESTION = /^(daily|weak|u\d+)$/;
+const DRILL_QUESTION = /^(daily(-\d+)?|weak|u\d+)$/;
 
 /** 연습 탭에서 한 연습인지 (오늘의 3분 면접, 모르는 질문 받아치기, 약점 질문) */
 export function isDrill(s: InterviewSession): boolean {
@@ -1221,6 +1280,8 @@ const NEXT_ONE_TIP: Record<string, string> = {
   'writing:filler': '"음", "뭐랄까" 없이 바로 본론 말하기',
   'content:result': '마지막 문장을 결과로 끝내기',
   'content:action': '"제가 한 일"을 먼저 말하기',
+  'content:criteria': '결론 앞에 무엇을 보고 정했는지 한 줄 말하기',
+  'content:risk': '위험 하나와 대안 하나 덧붙이기',
   consistency: '서류에 쓴 기간과 숫자 그대로 말하기',
 };
 
@@ -1351,51 +1412,101 @@ const DAILY_BANK: Record<string, string[]> = {
   'speech:pace': ['지원한 직무를 고른 이유를 천천히 말해 주세요.', '가장 자신 있는 역량 하나를 예시와 함께 말해 주세요.'],
   'content:result': ['성과를 냈던 경험과 그 결과를 말해 주세요.', '무언가를 개선해 본 경험이 있나요?'],
   'content:action': ['팀 프로젝트에서 내가 직접 한 일을 말해 주세요.', '갈등이 생겼을 때 내가 한 행동을 말해 주세요.'],
+  'content:criteria': ['신제품 출시와 기존 제품 개선 중 하나만 할 수 있다면 무엇을 먼저 하겠어요?', '예산이 절반으로 줄면 어떤 일부터 줄이겠어요?'],
+  'content:risk': ['맡은 사업의 매출이 석 달째 줄고 있다면 어떻게 하겠어요?', '내가 낸 계획에 팀장이 반대하면 어떻게 하겠어요?'],
   consistency: ['이력서에 쓴 경험 하나를 골라 자세히 설명해 주세요.'],
   default: ['1분 자기소개 부탁드립니다.', '최근에 새로 배운 것이 있나요?', '실패했던 경험과 거기서 배운 점을 말해 주세요.', '동료와 의견이 달랐던 경험을 말해 주세요.'],
 };
 
+/** 면접이 이 날 안으로 다가오면 3분 면접에 차례가 된 질문을 여러 개(MAX_DUE_BURST까지) 낸다 */
+export const DUE_BURST_DAYS = 3;
+export const MAX_DUE_BURST = 3;
+
+/** 가장 가까운 앞으로의 면접 날 (보관하지 않은 목표, 오늘 포함). 없으면 null */
+export function nextInterviewDay(goals: Pick<Goal, 'interviewDate' | 'archivedAt'>[], today = new Date()): string | null {
+  const days = goals.filter((g) => !g.archivedAt && g.interviewDate && daysUntil(g.interviewDate, today) >= 0).map((g) => g.interviewDate.slice(0, 10));
+  return days.sort()[0] ?? null;
+}
+
+interface DueReview {
+  q: InterviewQuestion;
+  retrievability: number;
+  score: number;
+}
+
 /**
- * 오늘의 3분 면접 질문 하나.
- * 아쉬웠던(70점 미만) 적이 있는 질문을 간격 반복(review.ts)으로 다시 내고, 차례가 된 게 없으면 약점 지도에 맞는 질문을 고른다.
- * - 그날 앱을 열지 않았어도 지난 차례는 다음에 열 때 묻는다
- * - 다시 답해서 충분히 익히면 그 질문은 그만 묻는다
+ * 간격 반복(review.ts)으로 오늘 다시 물을 차례가 된 질문들. 기억이 덜 남은(get_retrievability가 낮은) 질문부터.
+ * - 점수는 AI 내용 점수만 본다. 내용 점수가 없는 답(평가 실패, 틀렸다고 표시한 평가)은 차례 계산에서 뺀다
+ * - 시각은 그 답을 한 시각(answeredAt). 없는 예전 기록은 면접 시작 시각
+ * - 그 질문을 받은 목표에 면접 날이 있으면 그날, 없으면 가장 가까운 면접 날에 맞춰 간격을 줄인다
  */
-export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date(), goals: Goal[] = []): { question: InterviewQuestion; reason: string } {
-  const scoreOf = (a: AnswerRecord) => trustedFeedback(a)?.contentScore ?? (deliveryCounts(a) ? a.metrics.deliveryScore : null);
+export function dueReviews(sessions: InterviewSession[], today = new Date(), goals: Goal[] = []): DueReview[] {
+  const scoreOf = (a: AnswerRecord) => {
+    const s = trustedFeedback(a)?.contentScore;
+    return typeof s === 'number' && Number.isFinite(s) ? s : null;
+  };
+  const nearest = nextInterviewDay(goals, today);
+  const goalDay = new Map(goals.filter((g) => !g.archivedAt && g.interviewDate && daysUntil(g.interviewDate, today) >= 0).map((g) => [g.id, g.interviewDate.slice(0, 10)]));
   // 말만 조금 바꾼 질문(AI가 다시 쓴 질문)은 같은 카드로 묶는다 (sameQuestionGroups)
   const groups = new QuestionGroups();
-  const byQuestion = new Map<string, { q: InterviewQuestion; tries: { at: string; score: number | null }[] }>();
+  const byQuestion = new Map<string, { q: InterviewQuestion; day: string | null; tries: { at: string; score: number | null }[] }>();
   for (const s of [...sessions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     for (const a of s.answers) {
       const k = groups.keyOf(a.question.text);
-      const entry = byQuestion.get(k) ?? { q: a.question, tries: [] };
-      entry.tries.push({ at: s.createdAt, score: scoreOf(a) });
+      const entry = byQuestion.get(k) ?? { q: a.question, day: null, tries: [] };
+      entry.day = (s.goalId && goalDay.get(s.goalId)) || entry.day;
+      entry.tries.push({ at: a.answeredAt ?? s.createdAt, score: scoreOf(a) });
       byQuestion.set(k, entry);
     }
   }
   const asked = askedOn(sessions, today, groups);
   const todayDay = localDay(today);
-  const dayDiff = (from: string) => Math.round((Date.parse(`${todayDay}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
-  const due = [...byQuestion.values()]
-    .map(({ q, tries }) => {
+  return [...byQuestion.values()]
+    .map(({ q, day, tries }) => {
       // 오늘 이미 답한 질문은 다시 내지 않는다
       if (asked.has(q.text)) return null;
-      const firstWeak = tries.findIndex((t) => t.score !== null && t.score < 70);
+      const ordered = [...tries].sort((x, y) => x.at.localeCompare(y.at));
+      const firstWeak = ordered.findIndex((t) => t.score !== null && t.score < 70);
       if (firstWeak < 0) return null;
-      const state = reviewState(tries.slice(firstWeak));
-      if (!state || state.mastered) return null;
-      const overdue = dayDiff(state.dueDay);
-      return overdue >= 0 ? { q, overdue, score: tries[firstWeak].score ?? 50 } : null;
+      const state = reviewState(ordered.slice(firstWeak), { interviewDay: day ?? nearest, now: today });
+      if (!state || state.mastered || state.dueDay > todayDay) return null;
+      return { q, retrievability: state.retrievability, score: ordered[firstWeak].score ?? 50 };
     })
-    .filter((x): x is { q: InterviewQuestion; overdue: number; score: number } => !!x)
-    .sort((x, y) => y.overdue - x.overdue || x.score - y.score)[0];
-  if (due) {
-    return {
-      question: { ...due.q, id: 'daily', timeLimitSec: Math.min(90, due.q.timeLimitSec), basis: '전에 아쉬웠던 질문이라 다시 물어봐요', askedBy: null },
-      reason: '전에 아쉬웠던 질문을 다시 풀어 봐요',
-    };
+    .filter((x): x is DueReview => !!x)
+    .sort((x, y) => x.retrievability - y.retrievability || x.score - y.score);
+}
+
+const reviewQuestion = (q: InterviewQuestion, i: number): InterviewQuestion => ({ ...q, id: i ? `daily-${i + 1}` : 'daily', timeLimitSec: Math.min(90, q.timeLimitSec), basis: '전에 아쉬웠던 질문이라 다시 물어봐요', askedBy: null });
+
+/**
+ * 오늘의 3분 면접 질문들. 보통은 하나지만, 면접이 3일 안으로 다가왔고 다시 물을 차례가 된 질문이 여럿이면 최대 3개.
+ * 차례가 된 게 없으면 dailyQuestion의 하나를 낸다
+ */
+export function dailyQuestions(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date(), goals: Goal[] = []): { questions: InterviewQuestion[]; reason: string } {
+  const near = nextInterviewDay(goals, today);
+  const burst = near !== null && daysUntil(near, today) <= DUE_BURST_DAYS;
+  const due = dueReviews(sessions, today, goals);
+  if (burst && due.length > 1) {
+    const picked = due.slice(0, MAX_DUE_BURST);
+    return { questions: picked.map((d, i) => reviewQuestion(d.q, i)), reason: `면접이 가까워서 아쉬웠던 질문 ${picked.length}개를 다시 풀어 봐요` };
   }
+  const one = dailyQuestion(sessions, weakness, today, goals);
+  return { questions: [one.question], reason: one.reason };
+}
+
+/**
+ * 오늘의 3분 면접 질문 하나.
+ * 아쉬웠던(내용 점수 70점 미만) 적이 있는 질문을 간격 반복(review.ts)으로 다시 내고, 차례가 된 게 없으면 약점 지도에 맞는 질문을 고른다.
+ * - 그날 앱을 열지 않았어도 지난 차례는 다음에 열 때 묻는다
+ * - 다시 답해서 충분히 익히면 그 질문은 그만 묻는다
+ * - 면접이 3일 안이면 dailyQuestions가 여러 개를 낸다
+ */
+export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date(), goals: Goal[] = []): { question: InterviewQuestion; reason: string } {
+  const due = dueReviews(sessions, today, goals)[0];
+  if (due) return { question: reviewQuestion(due.q, 0), reason: '전에 아쉬웠던 질문을 다시 풀어 봐요' };
+  const groups = new QuestionGroups();
+  const byQuestion = new Set(sessions.flatMap((s) => s.answers.map((a) => groups.keyOf(a.question.text))));
+  const asked = askedOn(sessions, today, groups);
   const dayMs = 86400000;
   // 다시 물을 질문이 없으면, 내가 쌓은 질문(실제 면접 복기, 내 자소서) 중 아직 답해 보지 않은 것부터
   const own = ownQuestion(goals, (t) => byQuestion.has(groups.find(t) ?? ''), asked, Math.floor(today.getTime() / dayMs));
@@ -1405,7 +1516,7 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
   const seed = Math.floor(today.getTime() / dayMs);
   const text = pickUnasked([pool, DAILY_BANK.default], seed, asked);
   return {
-    question: { id: 'daily', text, category: 'experience', intent: top ? `${nextOneTip(top)} 연습` : '하루 한 번 감 유지하기', traitsProbed: [], timeLimitSec: 60, fromPastQuestion: false, basis: null, askedBy: null },
+    question: { id: 'daily', text, category: top && SITUATION_WEAKNESS.has(top.key) && pool.includes(text) ? 'situation' : 'experience', intent: top ? `${nextOneTip(top)} 연습` : '하루 한 번 감 유지하기', traitsProbed: [], timeLimitSec: 60, fromPastQuestion: false, basis: null, askedBy: null },
     reason: top ? `요즘 자주 나오는 약점을 고쳐 봐요: ${nextOneTip(top)}` : '하루 한 번 감을 유지해요',
   };
 }
@@ -1533,7 +1644,7 @@ export function weaknessQuestion(w: Pick<WeaknessItem, 'key' | 'label'>, session
   return {
     id: 'weak',
     text,
-    category: 'experience',
+    category: SITUATION_WEAKNESS.has(w.key) && pool.includes(text) ? 'situation' : 'experience',
     intent: `${nextOneTip(w)} 연습`,
     traitsProbed: trait ? [trait] : [],
     timeLimitSec: 60,

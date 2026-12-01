@@ -125,6 +125,14 @@ export const ContentRubric = z.object({
 });
 export type ContentRubric = z.infer<typeof ContentRubric>;
 
+/**
+ * 내용 채점표 종류. 서버가 질문 종류로 골라 평가 응답에 rubricKind로 함께 준다 (apps/server/src/postprocess.ts RUBRIC).
+ * star 경험 질문, situation 상황 판단 질문(임원면접 사업 질문, PT 주제), intro 자기소개, motivation 지원 동기, closing 마지막 한마디, culture 인성, technical 직무 지식
+ */
+export const RUBRIC_KINDS = ['star', 'situation', 'intro', 'motivation', 'closing', 'culture', 'technical'] as const;
+export type RubricKind = (typeof RUBRIC_KINDS)[number];
+export const isRubricKind = (v: unknown): v is RubricKind => typeof v === 'string' && (RUBRIC_KINDS as readonly string[]).includes(v);
+
 export const AnswerFeedback = z.object({
   contentScore: z.number().describe('내용 점수 0~100'),
   contentRubric: ContentRubric.optional().catch(undefined).describe('내용 채점표. 항목마다 0~3'),

@@ -1,6 +1,6 @@
 import { citedDoc, docAnchors, relatedDocLines } from './docAnchor.ts';
 import { containsLoose, foldForMatch, normalizeNumbers, numberValues } from './numberNorm.ts';
-import { CUT_MAX, probeKeywords, cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type ContentRubric, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
+import { CUT_MAX, probeKeywords, cleanBusinessFacts, cleanCompanySummary, cleanProducts, cleanRecentNews, cleanYear, fitToLimit, hasRealSource, isUserPastQuestion, matchPastQuestion, pastQuestionNote, quoteInPosting, type FormQuestionInput, type FormQuestions, type FormRewriteDraft, type AnswerFeedback, type ContentRubric, type RubricKind, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type SessionSummary } from '@cc/core';
 
 /**
  * AI 응답을 사용자에게 보이기 전에 다듬는다.
@@ -95,7 +95,7 @@ function feedbackNoDot(f: AnswerFeedback): AnswerFeedback {
  * 질문 종류마다 채점표 항목이 뜻하는 것과 무게 (합 100). 칸 이름(answered, myPart ...)은 저장값 호환을 위해 그대로 두고 뜻만 바꾼다.
  * 무게가 0인 칸은 그 질문에서 따지지 않는다. 자기소개나 마지막 한마디에 "내 몫", "결과"가 없다고 깎지 않게
  */
-export type RubricKind = 'star' | 'intro' | 'motivation' | 'closing' | 'culture' | 'technical';
+export type { RubricKind };
 
 export const RUBRIC: Record<RubricKind, { label: string; items: Partial<Record<keyof ContentRubric, { weight: number; means: string }>> }> = {
   star: {
@@ -106,6 +106,17 @@ export const RUBRIC: Record<RubricKind, { label: string; items: Partial<Record<k
       result: { weight: 20, means: '결과와 무엇이 달라졌는지가 숫자나 장면으로 있는지 ("많이 늘었다"처럼 흐리면 1)' },
       reasoning: { weight: 15, means: '무엇을 보고 왜 그렇게 판단했는지가 있는지' },
       order: { weight: 10, means: '결론이 앞에 오고 흐름을 따라가기 쉬운지' },
+    },
+  },
+  // 임원면접 사업 질문, PT 주제처럼 지원자 경험 밖의 상황을 주고 어떻게 판단할지 묻는 질문. "내 몫", "결과 숫자"를 따지지 않는다
+  situation: {
+    label: '상황 판단 질문',
+    items: {
+      answered: { weight: 20, means: '첫머리에서 무엇을 하겠다는 결론을 먼저 말했는지 (끝까지 결론이 없으면 0)' },
+      reasoning: { weight: 25, means: '무엇을 보고 판단하는지 판단 기준을 밝혔는지 (기준 없이 "상황에 따라"로 넘어가면 1)' },
+      myPart: { weight: 20, means: '여러 일 가운데 무엇을 먼저 할지 우선순위와 그 이유가 있는지' },
+      result: { weight: 20, means: '예상되는 위험이나 반대 의견을 짚고 대안을 내놓았는지' },
+      order: { weight: 15, means: '이 회사의 사업, 제품, 공고의 업무 같은 실제 사실과 이어서 말했는지. 어느 회사에나 할 말이면 1' },
     },
   },
   intro: {
@@ -157,8 +168,9 @@ const CLOSING = /마지막(으로)?\s*(한\s*마디|하고\s*싶은|하실\s*말
 
 /** 질문 종류(QuestionCategory)와 질문 글로 채점표를 고른다. 마지막 한마디는 종류 칸이 따로 없어 글로 찾는다. followUp: 꼬리질문에 한 답 */
 export function rubricKindFor(q: { category?: string; text?: string }, followUp = false): RubricKind {
-  // 꼬리질문 답은 앞 질문 종류와 상관없이 한 일과 결과를 묻는다 (직무 지식 꼬리질문은 그대로 직무 지식)
-  if (followUp) return q.category === 'technical' ? 'technical' : 'star';
+  // 꼬리질문 답은 앞 질문 종류와 상관없이 한 일과 결과를 묻는다. 직무 지식 꼬리질문은 그대로 직무 지식,
+  // 상황 판단 질문(사업 질문, PT 질의응답)의 꼬리질문은 기준과 위험을 더 파고드니 그대로 상황 판단으로 매긴다
+  if (followUp) return q.category === 'technical' ? 'technical' : q.category === 'situation' ? 'situation' : 'star';
   if (CLOSING.test(q.text ?? '')) return 'closing';
   switch (q.category) {
     case 'intro':
@@ -169,6 +181,8 @@ export function rubricKindFor(q: { category?: string; text?: string }, followUp 
       return 'culture';
     case 'technical':
       return 'technical';
+    case 'situation':
+      return 'situation';
     default:
       return 'star';
   }

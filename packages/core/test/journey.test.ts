@@ -121,7 +121,8 @@ test('약점 지도: 반복되면 심해지고, 고치면 줄어든다', () => {
   let map = updateWeaknessMap({}, [answer(true, true), answer(true, false)], '2026-10-01T00:00:00Z');
   assert.equal(map['speech:filler'].severity, 100);
   assert.equal(map['speech:overtime'].severity, 50);
-  assert.equal(topWeaknesses(map)[0].key, 'speech:filler');
+  assert.equal(topWeaknesses(map).length, 0, '두 번 본 것으로는 상위 약점에 올리지 않는다');
+  assert.equal(topWeaknesses(updateWeaknessMap(map, [answer(true, false)], '2026-10-01T01:00:00Z'))[0].key, 'speech:filler');
   map = updateWeaknessMap(map, [answer(false, false), answer(false, false), answer(false, false)], '2026-10-02T00:00:00Z');
   assert.equal(map['speech:filler'].severity, 40);
 });

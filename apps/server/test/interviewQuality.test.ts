@@ -102,7 +102,7 @@ test('채점표: 질문 종류마다 다른 칸을 보고, 따지지 않는 칸�
   assert.equal(rubricKindFor(q('culture')), 'culture');
   assert.equal(rubricKindFor(q('technical')), 'technical');
   assert.equal(rubricKindFor(q('experience')), 'star');
-  assert.equal(rubricKindFor(q('situation')), 'star');
+  assert.equal(rubricKindFor(q('situation')), 'situation');
   assert.equal(rubricKindFor(q('past')), 'star');
   assert.equal(rubricKindFor(q('motivation', '마지막으로 하고 싶은 말씀 있으세요?')), 'closing');
   assert.equal(rubricKindFor(q('culture', '끝으로 한 마디 해 주세요')), 'closing');
@@ -116,6 +116,17 @@ test('채점표: 질문 종류마다 다른 칸을 보고, 따지지 않는 칸�
   assert.equal(rubricScore({ answered: 3, myPart: 3, result: 0, reasoning: 0, order: 3 }, 0, 'closing'), 95);
   // 지원 동기는 회사만의 사실(reasoning)이 무겁다
   assert.ok(rubricScore({ answered: 3, myPart: 3, result: 0, reasoning: 1, order: 3 }, 0, 'motivation')! < 80);
+  // 상황 판단 질문(임원면접 사업 질문, PT 주제): 꼬리질문도 상황 판단 채점표, 마지막 한마디는 그대로 closing
+  assert.equal(rubricKindFor(q('situation'), true), 'situation');
+  assert.equal(rubricKindFor(q('situation', '마지막으로 하고 싶은 말씀 있으세요?')), 'closing');
+  // 결론, 판단 기준, 우선순위, 위험과 대안, 회사 사실이 다 있는 답은 겪은 일과 결과 숫자가 없어도 높게. 경험 채점표로 매길 때보다 덜 깎인다
+  const plan = { answered: 3, reasoning: 3, myPart: 3, result: 3, order: 2 };
+  assert.ok(rubricScore(plan, 0, 'situation')! >= 85);
+  const noRisk = { answered: 3, reasoning: 3, myPart: 2, result: 0, order: 2 };
+  assert.ok(rubricScore(noRisk, 0, 'situation')! < rubricScore(plan, 0, 'situation')! - 15, '위험과 대안이 없으면 깎는다');
+  assert.match(rubricRule('situation'), /판단 기준/);
+  assert.match(rubricRule('situation'), /결과 숫자가 없다고 improvements나 summary에서 깎지 마세요/);
+  assert.doesNotMatch(rubricRule('situation'), /·|근거|증거/);
   // 프롬프트 규칙: 따지지 않는 칸은 3으로 두라고 한다
   assert.match(rubricRule('intro'), /result, reasoning: 이 질문에서는 따지지 않아요/);
   assert.match(rubricRule('star'), /myPart: 내가 직접 한 일/);

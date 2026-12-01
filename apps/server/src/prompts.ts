@@ -248,7 +248,11 @@ export function rubricRule(kind: RubricKind): string {
   const used = keys.filter((k) => r.items[k]);
   const unused = keys.filter((k) => !r.items[k]);
   return `- contentRubric: 내용 채점표예요. 이 질문의 채점표는 "${r.label}"이에요. 아래 뜻으로 매기세요. 항목마다 0(없음), 1(약함), 2(있지만 흐림), 3(분명함) 중 하나만 고르세요. 같은 답이면 언제 봐도 같은 단계가 나오도록, 답에 실제로 있는 말만 보고 매기세요.
-${used.map((k) => `  - ${k}: ${r.items[k]!.means}`).join('\n')}${unused.length ? `\n  - ${unused.join(', ')}: 이 질문에서는 따지지 않아요. 3으로 두고, 이것이 없다고 improvements나 summary에서 깎지 마세요.` : ''}`;
+${used.map((k) => `  - ${k}: ${r.items[k]!.means}`).join('\n')}${unused.length ? `\n  - ${unused.join(', ')}: 이 질문에서는 따지지 않아요. 3으로 두고, 이것이 없다고 improvements나 summary에서 깎지 마세요.` : ''}${
+    kind === 'situation'
+      ? '\n  - 이 질문은 지원자가 겪은 일이 아니라 주어진 상황에서 어떻게 판단할지 묻는 질문이에요. 칸 이름(myPart, result)과 달리 위 뜻으로만 매기고, 내가 직접 한 일이나 결과 숫자가 없다고 improvements나 summary에서 깎지 마세요. structure.hasAction, hasResult는 판단과 실행 방안, 위험과 대안이 있으면 true로 두세요.'
+      : ''
+  }`;
 }
 
 function evaluateBody(args: EvaluateArgs): string {

@@ -175,6 +175,8 @@ test('약점 지도: 자주 틀리는 유형이 쌓이고 연습 과제로 이�
   assert.equal(map['aptitude:figure'].severity, 100);
   assert.equal(map['aptitude:logic'].severity, 0);
   assert.equal(map['aptitude:data'], undefined, '한 문제만 푼 유형은 아직 판단하지 않는다');
+  assert.equal(topWeaknesses(map, 1).length, 0, '두 번 본 것으로는 상위 약점에 올리지 않는다');
+  map = updateWeaknessFromAptitude(map, bad, '2026-10-03T00:00:00.000Z');
   const top = topWeaknesses(map, 1)[0];
   assert.equal(top.key, 'aptitude:figure');
   const quest = practiceQuestFor(top);

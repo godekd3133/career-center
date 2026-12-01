@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
-import { dailyDoneToday, dailyQuestion, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { dailyDoneToday, dailyQuestions, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -49,7 +49,9 @@ export function useStartPractice() {
 /** 연습 탭: 회사와 상관없이 면접 말하기를 다지는 곳. 인적성은 그 아래에 둔다 */
 export function PracticeHub() {
   const j = useJourney();
-  const daily = dailyQuestion(j.sessions, j.weakness, new Date(), j.goals);
+  // 보통 한 문제. 면접이 3일 안이고 다시 물을 질문이 여럿이면 최대 세 문제
+  const dailySet = dailyQuestions(j.sessions, j.weakness, new Date(), j.goals);
+  const daily = { question: dailySet.questions[0], reason: dailySet.reason };
   const doneToday = dailyDoneToday(j.sessions);
   const streak = dailyStreak(j.sessions);
   const start = useStartPractice();
@@ -107,18 +109,19 @@ export function PracticeHub() {
           </span>
           <strong className="daily-q">오늘 몫은 끝났어요</strong>
           <span className="muted small">{streak > 1 ? `${streak}일째 이어 가고 있어요. 내일도 한 문제만 해요.` : '내일도 한 문제만 해요. 이어 하면 며칠째인지 세어 드려요.'}</span>
-          <button className="btn btn--ghost btn--sm daily-go" onClick={() => start([daily.question], '오늘의 3분 면접', 'daily')}>
+          <button className="btn btn--ghost btn--sm daily-go" onClick={() => start(dailySet.questions, '오늘의 3분 면접', 'daily')}>
             <Mic size={15} /> 다른 질문 하나 더
           </button>
         </div>
       ) : (
-        <button className="daily card" onClick={() => start([daily.question], '오늘의 3분 면접', 'daily')}>
+        <button className="daily card" onClick={() => start(dailySet.questions, '오늘의 3분 면접', 'daily')}>
           <span className="daily-tag">
             <Timer size={16} /> 오늘의 3분 면접
             {streak > 0 && <span className="daily-streak">{streak}일째 이어 가는 중</span>}
           </span>
           <strong className="daily-q">{daily.question.text}</strong>
           <span className="muted small">{daily.reason}</span>
+          {dailySet.questions.length > 1 && <span className="muted small">이 질문 말고 {dailySet.questions.length - 1}개가 더 이어져요.</span>}
           {/* 다시 답할 질문이 위에 있으면 주 버튼은 그쪽 하나만 */}
           <span className={`btn ${due || focus ? 'btn--ghost' : 'btn--primary'} btn--sm daily-go`}>
             <Mic size={15} /> 답해 보기
@@ -456,7 +459,7 @@ export function PacePage() {
             <button className="btn btn--sm" onClick={startRec}>
               다시 시도하기
             </button>
-            <button className="btn btn--primary btn--sm" onClick={() => startPractice([dailyQuestion(j.sessions, j.weakness, new Date(), j.goals).question], '오늘의 3분 면접', 'daily')}>
+            <button className="btn btn--primary btn--sm" onClick={() => startPractice(dailyQuestions(j.sessions, j.weakness, new Date(), j.goals).questions, '오늘의 3분 면접', 'daily')}>
               글로 3분 면접 보기
             </button>
           </div>

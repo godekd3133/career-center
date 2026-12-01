@@ -149,7 +149,8 @@ test('3분 면접: 오늘 했으면 끝난 할 일로, 연속 일수, 같은 날
 });
 
 test('오늘 할 일: 약점 할 일은 과제와 겹치지 않고, 목표가 많아도 밀려나지 않는다', () => {
-  const s = session('s1', '2026-10-01T09:00:00Z', [answer(q('q1'), { fillers: 8 })], { goalId: 'g1', kind: 'goal' });
+  // 세 번은 봐야 상위 약점으로 올린다 (MIN_WEAKNESS_SEEN)
+  const s = session('s1', '2026-10-01T09:00:00Z', [1, 2, 3].map((i) => answer(q(`q${i}`), { fillers: 8 })), { goalId: 'g1', kind: 'goal' });
   const weakness = updateWeaknessMap({}, s.answers);
   const goals: Goal[] = ['a', 'b', 'c'].map((id) => ({ ...goal, id, company: id.toUpperCase(), research: undefined }));
   const tasks = todayTasks({ goals, cards: [{} as never, {} as never], quests: [], sessions: [s], weakness });

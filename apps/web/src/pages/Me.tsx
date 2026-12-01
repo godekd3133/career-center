@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronDown, Shuffle, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
-import { useMemo, useState } from 'react';
-import { habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { Fragment, useMemo, useState } from 'react';
+import { habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, weaknessStanding, MIN_WEAKNESS_SEEN, WEAKNESS_OFTEN_AT, WEAKNESS_TOP_AT, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -317,7 +317,13 @@ const HABIT_KEYS = new Set(['speech:filler', 'speech:hedge', 'speech:stutter']);
 export function WeaknessPage() {
   const j = useJourney();
   const start = useStartPractice();
-  const items = Object.values(j.weakness).filter((w) => w.hits > 0).sort((a, b) => b.severity - a.severity);
+  // 본 수가 적은 약점(MIN_WEAKNESS_SEEN번 아래)은 "아직 더 봐야 해요"로 따로 둔다. 순서는 본 수를 따진 점수(Wilson 아래 끝)로
+  const ranked = Object.values(j.weakness)
+    .filter((w) => w.hits > 0)
+    .map((w) => ({ w, s: weaknessStanding(w) }))
+    .sort((a, b) => b.s.score - a.s.score || b.w.hits - a.w.hits);
+  const settled = ranked.filter((x) => x.s.settled);
+  const items = [...settled, ...ranked.filter((x) => !x.s.settled)];
   return (
     <div className="page narrow">
       <a href="#/me" className="back small">
@@ -335,11 +341,24 @@ export function WeaknessPage() {
         </div>
       ) : (
         <div className="stack">
-          {items.map((w) => (
-            <div key={w.key} className="card weak">
+          {items.map(({ w, s }, i) => (
+            <Fragment key={w.key}>
+              {i === settled.length && (
+                <div>
+                  <h2>아직 더 봐야 해요</h2>
+                  <p className="small muted">한두 번 걸린 것만으로는 버릇인지 알기 어려워요. 비슷한 답을 {MIN_WEAKNESS_SEEN}번은 해 봐야 자주 나오는지 알려 드릴게요.</p>
+                </div>
+              )}
+              <div className="card weak">
               <div className="row spread">
                 <strong>{w.label}</strong>
-                <span className={`sev ${w.severity >= 67 ? 'hi' : w.severity >= 34 ? 'mid' : 'lo'}`}>{w.severity >= 67 ? '자주 나와요' : w.severity >= 34 ? '가끔 나와요' : '거의 고쳤어요'}</span>
+                {s.settled ? (
+                  <span className={`sev ${s.score >= WEAKNESS_OFTEN_AT ? 'hi' : s.score >= WEAKNESS_TOP_AT ? 'mid' : 'lo'}`}>{s.score >= WEAKNESS_OFTEN_AT ? '자주 나와요' : s.score >= WEAKNESS_TOP_AT ? '가끔 나와요' : '거의 고쳤어요'}</span>
+                ) : (
+                  <span className="sev lo">
+                    {s.seen}번 중 {s.hits}번
+                  </span>
+                )}
               </div>
               <div className="dots" aria-label="지난 답변들에서 나타났는지">
                 {w.history.map((h, i) => (
@@ -361,7 +380,8 @@ export function WeaknessPage() {
                   내가 자주 쓰는 말 보기
                 </a>
               )}
-            </div>
+              </div>
+            </Fragment>
           ))}
         </div>
       )}

@@ -126,7 +126,13 @@ export function quickRetry(before: AnswerRecord, after: AnswerRecord, startedAt:
 const isExperienceQuestion = (a: AnswerRecord) => {
   const kind = (a.feedback as EvaluatedFeedback | undefined)?.rubricKind;
   if (kind) return kind === 'star';
-  return !['intro', 'motivation', 'culture', 'technical'].includes(a.question.category);
+  return !['intro', 'motivation', 'culture', 'technical', 'situation'].includes(a.question.category);
+};
+
+/** 상황 판단 채점표로 매긴 답인지 (임원면접 사업 질문, PT 주제와 그 꼬리질문) */
+const isSituationAnswer = (a: AnswerRecord) => {
+  const kind = (a.feedback as EvaluatedFeedback | undefined)?.rubricKind;
+  return kind ? kind === 'situation' : a.question.category === 'situation';
 };
 
 const STAR_LABEL = { situation: '상황', task: '맡은 일', action: '내가 한 일', result: '결과' } as const;
@@ -196,7 +202,7 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
       <h3 className="q-text-sm">{a.question.text}</h3>
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
       <p className="muted small">의도: {a.question.intent}</p>
-      {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical'} /> : <MetricChips m={a.metrics} />}
+      {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical' && !isSituationAnswer(a)} /> : <MetricChips m={a.metrics} />}
       <LengthCut a={a} />
       {attempts.length > 1 && <Compare before={firstTry} after={a} caption={quick ? '바로 다시 답한 답이라 점수가 조금 오르내린 건 칠하지 않았어요' : undefined} />}
       {/* 다른 날 같은 질문에 답했으면(오늘의 3분 면접이 다시 물은 질문) 그때 답과 견준다 */}
@@ -274,9 +280,20 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
           <details className="fb-more">
           <summary>이 답변 평가 더 보기</summary>
           <div className="star">
-            <span className={fb.structure.hasSituation ? 'on' : ''}>상황</span>
-            <span className={fb.structure.hasAction ? 'on' : ''}>행동</span>
-            <span className={fb.structure.hasResult ? 'on' : ''}>결과</span>
+            {isSituationAnswer(a) && fb.contentRubric ? (
+              <>
+                {/* 상황 판단 질문은 겪은 일을 묻지 않아 상황, 행동, 결과 대신 판단 이유, 우선순위, 위험과 대안을 짚는다 (서버 RUBRIC.situation) */}
+                <span className={fb.contentRubric.reasoning >= 2 ? 'on' : ''}>판단 이유</span>
+                <span className={fb.contentRubric.myPart >= 2 ? 'on' : ''}>우선순위</span>
+                <span className={fb.contentRubric.result >= 2 ? 'on' : ''}>위험과 대안</span>
+              </>
+            ) : (
+              <>
+                <span className={fb.structure.hasSituation ? 'on' : ''}>상황</span>
+                <span className={fb.structure.hasAction ? 'on' : ''}>행동</span>
+                <span className={fb.structure.hasResult ? 'on' : ''}>결과</span>
+              </>
+            )}
             <span className="muted small">{fb.structure.comment}</span>
           </div>
           {fb.traitFit.length > 0 && (

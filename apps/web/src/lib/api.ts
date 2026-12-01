@@ -11,6 +11,7 @@ import type {
   DiscoveryTurn,
   RoadmapPlan,
   AnswerFeedback,
+  RubricKind,
   AnswerRecord,
   CompanyInsight,
   FormQuestions,
@@ -158,9 +159,9 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
 /**
  * 답변 평가에 서버가 함께 주는 값.
  * - skipped: 너무 짧거나(short) 한국어 면접에서 영어로 한 답(english)이라 AI가 보지 않고 정해 둔 평가를 줬다
- * - rubricKind: 어느 채점표로 매겼는지
+ * - rubricKind: 어느 채점표로 매겼는지 (situation은 상황 판단 질문: 판단 기준, 우선순위, 위험과 대안을 본다)
  */
-export type EvaluatedFeedback = AnswerFeedback & { skipped?: 'short' | 'english'; rubricKind?: string };
+export type EvaluatedFeedback = AnswerFeedback & { skipped?: 'short' | 'english'; rubricKind?: RubricKind };
 
 /** 살펴보지 않은 답에 보여 줄 말 (서버 answerGate.ts와 같다) */
 export const SKIPPED_MESSAGE = {

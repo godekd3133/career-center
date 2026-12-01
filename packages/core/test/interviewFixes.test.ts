@@ -208,15 +208,23 @@ function rec(category: string, opts: { result?: boolean; fillers?: boolean; text
   return { questionId: 'q1', question: q(category, opts.text), transcript, rawTranscript: transcript, segments: [], pauses: [], durationMs: 60_000, metrics, feedback };
 }
 
-test('결과, 행동 약점은 경험과 상황 질문에서만 본다', () => {
-  for (const c of ['motivation', 'intro', 'culture', 'technical']) {
+test('결과, 행동 약점은 경험 질문에서만 본다. 상황 판단 질문은 판단 기준과 위험, 대안을 본다', () => {
+  for (const c of ['motivation', 'intro', 'culture', 'technical', 'situation']) {
     const keys = observeAnswer(rec(c)).map((o) => o.key);
     assert.ok(!keys.includes('content:result') && !keys.includes('content:action'), c);
   }
-  for (const c of ['experience', 'situation']) {
-    const keys = observeAnswer(rec(c)).map((o) => o.key);
-    assert.ok(keys.includes('content:result') && keys.includes('content:action'), c);
-  }
+  const keys = observeAnswer(rec('experience')).map((o) => o.key);
+  assert.ok(keys.includes('content:result') && keys.includes('content:action'));
+  // 상황 질문: 채점표가 있으면 판단 기준(reasoning)과 위험과 대안(result)을 쌓는다
+  const sit = rec('situation');
+  const rubric = { answered: 3, myPart: 2, result: 1, reasoning: 3, order: 2 };
+  const obs = observeAnswer({ ...sit, feedback: { ...(sit.feedback as object), contentRubric: rubric, rubricKind: 'situation' } as never });
+  assert.equal(obs.find((o) => o.key === 'content:criteria')?.hit, false);
+  assert.equal(obs.find((o) => o.key === 'content:risk')?.hit, true);
+  assert.ok(!obs.some((o) => o.key === 'content:result'));
+  // 상황 질문의 꼬리질문이라도 서버가 경험 채점표(star)로 매겼으면 결과, 행동을 본다
+  const star = observeAnswer({ ...sit, feedback: { ...(sit.feedback as object), rubricKind: 'star' } as never }).map((o) => o.key);
+  assert.ok(star.includes('content:result') && !star.includes('content:criteria'));
 });
 
 test('같은 질문을 30분 안에 다시 답하면 기록은 하되 심한 정도는 그대로', () => {
