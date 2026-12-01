@@ -25,7 +25,7 @@ export interface QuestionSlots {
  * 질문 3개부터 자기소개와 마무리가 고정 칸이라, 4개까지는 한 개면 된다
  */
 export function docMinimum(n: number, hasDocs: boolean, format?: InterviewTarget['format']): number {
-  if (!hasDocs || n <= 0 || format === 'pt' || format === 'exec') return 0;
+  if (!hasDocs || n <= 0 || format === 'pt' || format === 'exec' || format === 'ai') return 0;
   if (n <= 4) return 1;
   if (n <= 6) return 2;
   return Math.round(n * 0.35);

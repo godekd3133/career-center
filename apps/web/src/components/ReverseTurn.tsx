@@ -11,7 +11,8 @@ export const REVERSE_PROMPT = '마지막으로 궁금한 점 있으세요?';
 
 /** 역질문 차례를 둘 면접인지. 질문 하나 연습, 운전 중, 전날 30분 연습, 영어 연습, 연습 탭 연습은 빼고 실제 면접처럼 한 모의면접만 */
 export function wantsReverseTurn(s: InterviewSession): boolean {
-  return !s.single && !s.driving && !s.rehearsal && !s.drill && s.kind !== 'drill' && s.target.language !== 'en' && s.answers.length > 0;
+  // AI 면접은 화면 속 AI에게 되묻는 차례가 없다
+  return !s.single && !s.driving && !s.rehearsal && !s.drill && s.kind !== 'drill' && s.target.language !== 'en' && s.target.format !== 'ai' && s.answers.length > 0;
 }
 
 /**

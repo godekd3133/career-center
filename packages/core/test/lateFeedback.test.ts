@@ -60,8 +60,8 @@ test('retryScene: 내용 점수가 8점 아래로 바뀌면 좋아졌다, 나빠
   assert.equal(content?.text, '내용 점수가 70점에서 75점으로 비슷해요');
 });
 
-test('압박 면접관도 꼬리질문을 둘까지 붙이고, 짧은 답에는 예를 들어 달라고 묻는다', () => {
-  assert.equal(maxFollowUps({ style: 'pressure' }), 2);
+test('압박 면접관은 한 단계 더 붙이고, 짧은 답에는 예를 들어 달라고 묻는다', () => {
+  assert.equal(maxFollowUps({ style: 'pressure' }), 3);
   assert.equal(followUpKind('q1-f', { style: 'pressure' }, '제가 회의를 열어 일을 나눴고 일정이 맞았습니다'), 'probe');
   assert.equal(followUpKind('q1', { style: 'warm' }, '네 했어요'), 'example');
 });

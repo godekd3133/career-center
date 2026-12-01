@@ -1,4 +1,4 @@
-import type { FollowUp, FollowUpProbe } from '@cc/core';
+import { followUpTooLong, type FollowUp, type FollowUpProbe } from '@cc/core';
 import { unescapeDeep } from './postprocess.ts';
 import { englishProbeQuestion, isGenericEnglishFollowUp } from './english.ts';
 import { anchorNumbers, docLabel, docPhrase, LEAD_SKIP, numbersOf, type DocLine } from './docAnchor.ts';
@@ -95,8 +95,23 @@ export function probeQuestion(probe: FollowUpProbe | null, quote: string | null)
       return `${head} 다시 한다면 무엇을 바꾸시겠어요?`;
     case 'learned':
       return `${head} 그 일로 무엇을 배우셨어요?`;
+    case 'why':
+      return `${head} 왜 그 방법을 고르셨어요?`;
+    case 'alternative':
+      return `${head} 다른 방법과 견주면 어때요?`;
+    case 'principle':
+      return `${head} 그건 안에서 어떻게 동작해요?`;
+    case 'scale':
+      return `${head} 사용자가 열 배로 늘면 어떻게 될까요?`;
+    case 'failure':
+      return `${head} 그 부분이 장애가 나면 어떻게 되나요?`;
+    case 'basic':
+      return BASIC_PROBE;
   }
 }
+
+/** 답이 무너졌을 때(모름, 틀림) 묻는 한 단계 쉬운 확인 질문 */
+export const BASIC_PROBE = '괜찮아요. 그럼 기본 개념부터, 아시는 만큼만 설명해 주시겠어요?';
 
 /** 질문 글에서 따옴표로 짚은 말을 꺼낸다 (AI가 quote 칸을 비웠을 때) */
 function quotedIn(text: string, en = false): string | null {
@@ -257,7 +272,9 @@ export function cleanFollowUp(raw: FollowUp, transcript: string, asked: string[]
   if (!quote && docQuote && asked.some((a) => sameQuote(a, docQuote!))) return EMPTY;
   if (quote && !probe) probe = 'didIt';
   if (!quote && !probe) probe = docQuote ? 'myPart' : 'example';
-  if (en ? isGenericEnglishFollowUp(text) : isGenericFollowUp(text)) use(fallback(probe, quote));
+  // 짚은 말 빼고 60자를 넘으면 소리로 듣기에 길다. 집은 말로 묻는 기본 질문으로 바꾼다
+  if (!en && !replaced && followUpTooLong(text)) use(fallback(probe, quote));
+  else if (en ? isGenericEnglishFollowUp(text) : isGenericFollowUp(text)) use(fallback(probe, quote));
   // 답도 서류도 짚지 않은 되물음은 답의 숫자나 서류 문장으로 바꾼다 (아무것도 짚지 않고 "예를 들면?"만 묻지 않게)
   else if (!en && !quote && !docQuote && !replaced && isEmptyFollowUp({ followUpQuestion: text, quote: null, probe }, transcript, docText)) {
     const c = contentFollowUp(transcript, docs?.related ?? []);
@@ -279,5 +296,17 @@ function noQuoteQuestion(probe: Exclude<FollowUpProbe, 'example'>): string {
       return '방금 말씀하신 일을 다시 한다면 무엇을 바꾸시겠어요?';
     case 'learned':
       return '방금 말씀하신 일로 무엇을 배우셨어요?';
+    case 'why':
+      return '방금 말씀하신 방법, 왜 그걸 고르셨어요?';
+    case 'alternative':
+      return '방금 말씀하신 방법 말고 다른 선택지와 견주면 어때요?';
+    case 'principle':
+      return '방금 말씀하신 것, 안에서는 어떻게 동작해요?';
+    case 'scale':
+      return '방금 말씀하신 구조, 사용자가 열 배로 늘면 어떻게 될까요?';
+    case 'failure':
+      return '방금 말씀하신 부분이 장애가 나면 어떻게 되나요?';
+    case 'basic':
+      return BASIC_PROBE;
   }
 }

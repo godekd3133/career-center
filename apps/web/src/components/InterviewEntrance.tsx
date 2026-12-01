@@ -82,7 +82,7 @@ export function InterviewEntrance({
   const t = session.target;
   const count = session.questions.length;
   const minutes = Math.max(3, Math.round(session.questions.reduce((n, q) => n + q.timeLimitSec, 0) / 60 + count * 0.5));
-  const who = t.format === 'panel' ? '면접관 3명' : t.format === 'exec' ? '임원 면접관' : STYLE_LABEL[t.interviewerStyle ?? 'warm'];
+  const who = t.format === 'panel' ? '면접관 3명' : t.format === 'exec' ? '임원 면접관' : t.format === 'ai' ? '화면 속 AI' : STYLE_LABEL[t.interviewerStyle ?? 'warm'];
   const where = t.role === '기본기 연습' ? t.company : `${t.company} ${t.role}`;
 
   const choose = (v: boolean) => {

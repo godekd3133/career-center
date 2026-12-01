@@ -66,7 +66,7 @@ export const Target = z.object({
   interviewType: z.enum(['personality', 'technical', 'mixed']).default('mixed'),
   questionCount: z.number().int().min(1).max(12).default(6),
   interviewerStyle: InterviewerStyleInput,
-  format: z.enum(['one', 'pt', 'panel', 'exec']).optional(),
+  format: z.enum(['one', 'pt', 'panel', 'exec', 'ai']).optional(),
   // 영어로 답하기 연습이면 'en'. 없으면 한국어
   language: z.enum(['ko', 'en']).optional(),
   // 내 코드로 기술면접이면 지원자가 고른 코드 묶음 (꼬리질문과 평가 때 본다)
@@ -153,6 +153,8 @@ export const QuestionInput = z.object({
   fromPastQuestion: z.boolean().default(false),
   basis: z.string().max(1000).nullable().default(null),
   askedBy: z.string().max(200).nullable().default(null),
+  // AI 면접의 가치관 고르기 두 선택지 (평가가 무엇을 골랐는지 본다)
+  choices: z.array(z.string().max(100)).max(2).nullable().optional(),
 });
 export const MetricsInput = z.object({
   wordsMeasured: z.boolean().optional(),

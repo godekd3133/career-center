@@ -192,5 +192,17 @@ export function englishProbeQuestion(probe: FollowUpProbe | null, quote: string 
       return `${head}What was the result?`;
     case 'redo':
       return `${head}What would you do differently?`;
+    case 'why':
+      return `${head}Why did you choose that approach?`;
+    case 'alternative':
+      return `${head}What other option did you consider?`;
+    case 'principle':
+      return `${head}How does that work under the hood?`;
+    case 'scale':
+      return `${head}What would change at ten times the scale?`;
+    case 'failure':
+      return `${head}What happens if that part fails?`;
+    case 'basic':
+      return 'Let me ask an easier one. Could you explain the basic idea in your own words?';
   }
 }

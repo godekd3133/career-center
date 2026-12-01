@@ -46,6 +46,8 @@ export interface Settings {
   provider: ProviderId;
   speakQuestions: boolean;
   handsFree: boolean;
+  /** 꼬리질문 깊이: 짧게(하나만), 보통, 깊게(한 단계 더). 없으면 보통 */
+  followUpDepth?: 'short' | 'normal' | 'deep';
   /** 코치 말투: 응원형, 담백형, 직설형 */
   coachTone?: 'cheer' | 'plain' | 'direct';
   /** 매일 3분 면접 알림 시각 HH:MM, 끄면 null */

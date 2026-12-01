@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Check, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
-import { PT_QNA_COUNT, ptDefaults } from '@cc/core';
+import { AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, AI_PREP_SEC, PT_QNA_COUNT, ptDefaults } from '@cc/core';
 import { ANSWER_KIND, answeredIn, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { recentAskedQuestions } from '../lib/recentQuestions.ts';
@@ -94,6 +94,7 @@ const FORMATS = [
   ['pt', 'PT 발표'],
   ['panel', '다대일'],
   ['exec', '임원면접'],
+  ['ai', 'AI 면접'],
   ['debate', '토론'],
 ] as const;
 const STYLES = [
@@ -125,7 +126,13 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   const debate = format === 'debate';
   const asPlanned = format === plan.format && (debate || (style === plan.style && type === plan.type && count === plan.count));
   const typeLabel = type === 'mixed' ? '인성과 직무' : type === 'technical' ? '직무 위주' : '인성 위주';
-  const summary = english ? ['영어로 답하기', enMotivation ? '자기소개와 지원 동기' : '자기소개', '영어 꼬리질문'] : debate ? [FORMATS.find(([k]) => k === format)![1]] : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
+  const summary = english
+    ? ['영어로 답하기', enMotivation ? '자기소개와 지원 동기' : '자기소개', '영어 꼬리질문']
+    : debate
+      ? [FORMATS.find(([k]) => k === format)![1]]
+      : format === 'ai'
+        ? ['AI 면접', `질문 ${count}개`]
+        : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
   // 이유는 가장 와닿는 한 줄만: 공고에서 형식을 읽었으면 그걸, 아니면 면접관을 고른 이유
   const why = plan.format !== 'one' ? plan.reasons.format : plan.reasons.style;
 
@@ -187,6 +194,11 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
         )}
       </div>
       {!english && format === 'pt' && <p className="muted small">주제와 자료를 받고 {ptDefaults(goal.company).prepMin}분 준비해요. {ptDefaults(goal.company).presentMin}분 발표하면 면접관이 발표 내용으로 질문 {PT_QNA_COUNT}개를 해요.</p>}
+      {!english && format === 'ai' && (
+        <p className="muted small">
+          화면 속 AI가 자기소개, 상황 판단, 가치관 고르기를 차례로 물어요. 질문마다 준비 {AI_PREP_SEC}초가 지나면 바로 녹음이 시작되고, {AI_ANSWER_MIN_SEC}~{AI_ANSWER_MAX_SEC}초가 끝나면 그 자리에서 끊겨요. 다시 답하기와 꼬리질문은 없어요.
+        </p>
+      )}
       {!english && format === 'panel' && <p className="muted small">면접관 3명이 번갈아 물어요. 목소리도 사람마다 달라서 누가 묻는지 화면에서 보여 줘요.</p>}
       {!english && format === 'exec' && (
         <p className="muted small">
@@ -220,6 +232,8 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           )}
           {(!debate || english) && (
             <>
+              {/* AI 면접은 사람 면접관이 없어 고르지 않는다 */}
+              {(format !== 'ai' || english) && (
               <div className="opt">
                 <span className="opt-label">면접관</span>
                 <div className="chips">
@@ -231,6 +245,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
                 </div>
                 {style === 'pressure' && <p className="muted small">숫자와 사실을 끝까지 파고들어요</p>}
               </div>
+              )}
               {!english && (
               <div className="opt">
                 <span className="opt-label">질문</span>

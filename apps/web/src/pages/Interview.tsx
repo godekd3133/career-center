@@ -30,8 +30,10 @@ import { DRIVE_FOLLOW_UP_WAIT_MS, DRIVE_THINKING_LINE, driveMinutesLabel, driveP
 import { canKeepScreenOn, CommandListener, driveAudio, keepScreenOn, onAudioInterrupted } from '../lib/drive.ts';
 import { driveQueue, driveQueueStart, nativeAnswersToRecord, queueItem, wantsDriveFollowUp, type NativeDriveAnswer } from '@cc/core';
 import { nativeAnswerToResult, nativeDrive, nativeDriveSupported, onNativeDrive, speechAudio, startNativeDrive, type NativeDriveState } from '../lib/driveNative.ts';
-import { followUpDepth, followUpKind, isEnglish, overlapsUpcoming } from '@cc/core';
+import { followUpDepth, followUpKind, followUpRulesFor, isEnglish, keepDigging, maxFollowUps, overlapsUpcoming, FOLLOW_UP_DEPTH_LABEL, type FollowUpDepthSetting } from '@cc/core';
+import { AI_KIND_LABEL, aiQuestionKind, hardLimitMs, interviewTiming, wantsThinkTime } from '@cc/core';
 import '../story.css';
+import '../aiInterview.css';
 
 type Phase = 'ready' | 'asking' | 'pondering' | 'recording' | 'thinking' | 'finishing';
 
@@ -45,13 +47,9 @@ const fmt = (ms: number) => {
 const FOLLOW_UP_WAIT_MS = 12_000;
 /** 답이 짧을 때 AI 없이 바로 묻는 부드러운 꼬리질문 (서버 GENTLE_PROBE와 같은 말) */
 const GENTLE_PROBE_TEXT = '천천히 하셔도 괜찮아요. 그때 있었던 일 하나만 예로 들어 말씀해 주시겠어요?';
-/** 권장 시간이 지나고 이만큼 더 말하면 면접관이 한 번 정리를 부탁한다 */
-const WRAP_UP_AFTER_MS = 15_000;
 const WRAP_UP_LINE = '정리해서 말씀해 주시겠어요?';
-/** 권장 시간의 이 배수가 되면 답을 저절로 마친다 */
-const HARD_LIMIT_RATIO = 1.5;
-/** 답하기 전 생각할 시간 (초). 켜고 끄는 건 이 기기에만 둔다 */
-const THINK_SEC = 5;
+// 생각할 시간, 정리 부탁 시각, 저절로 마치는 배수는 면접 형식마다 다르다 (core interviewTiming.ts)
+/** 답하기 전 생각할 시간을 켜고 끄는 건 이 기기에만 둔다 */
 const THINK_KEY = 'cc.thinkFirst';
 const readThinkFirst = () => {
   try {
@@ -89,6 +87,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   });
   const [settings, setSettings] = useSettings();
   const [profile] = useProfile();
+  // 면접 형식의 시간 규칙. AI 면접은 준비 30초, 답 시간에서 정확히 끊기, 마무리 알림과 다시 답하기 없음
+  const timing = interviewTiming(initial.target.format);
+  const aiMode = initial.target.format === 'ai';
   // 받아쓰기가 잘 알아듣게 넘길 낱말: 회사, 직무, 내 서류에 나온 기술과 경험 이름
   const keyterms = useMemo(() => answerKeyterms(initial.target, profile), [initial.target.company, initial.target.role, profile]);
   // 답하기 전 생각할 시간 (이 기기 설정)
@@ -529,7 +530,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [liveMsg, setLiveMsg] = useState('');
   useEffect(() => {
     if (phase === 'recording') setLiveMsg('듣고 있어요');
-    else if (phase === 'pondering') setLiveMsg(`생각할 시간 ${THINK_SEC}초예요`);
+    else if (phase === 'pondering') setLiveMsg(`${timing.thinkLabel} ${timing.thinkSec}초예요`);
     else if (phase === 'thinking') setLiveMsg('답을 살펴보고 있어요');
     else if (phase === 'asking') setLiveMsg('면접관이 질문하고 있어요');
     else if (phase === 'finishing') setLiveMsg('결과를 정리하고 있어요');
@@ -554,15 +555,15 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       // 읽는 동안 화면을 떠났거나 운전 연습을 멈췄으면 녹음을 시작하지 않는다
       if (!alive.current || drivePausedNow()) return;
     }
-    if (driving || (!textMode && (auto || !speakOn))) await startAnswer();
+    if (driving || (!textMode && (auto || !speakOn || timing.autoFlow))) await startAnswer();
     else setPhase('ready');
   };
   askRef.current = ask;
 
-  /** 생각할 시간: 5초를 센 뒤 녹음을 시작한다. "바로 답하기"로 건너뛸 수 있다 */
+  /** 생각할 시간: 형식의 시간(보통 5초, AI 면접 준비 30초)을 센 뒤 녹음을 시작한다. "바로 답하기"로 건너뛸 수 있다 */
   const ponder = () =>
     new Promise<void>((resolve) => {
-      let left = THINK_SEC;
+      let left = timing.thinkSec;
       setPonderLeft(left);
       setPhase('pondering');
       const done = () => {
@@ -586,7 +587,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setError('');
     stopSpeaking();
     if (drivePausedNow()) return;
-    if (thinkFirst && !opts.now && !drivingNow() && phaseRef.current !== 'pondering') {
+    if (wantsThinkTime(timing, thinkFirst) && !opts.now && !drivingNow() && phaseRef.current !== 'pondering') {
       await ponder();
       if (!alive.current || drivePausedNow()) return;
     }
@@ -597,8 +598,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       // 말을 시작하면 면접관이 읽던 질문을 멈춘다 (말 끊고 들어오기)
       bargeIn: true,
       onSpeechStart: () => stopSpeaking(),
-      // 권장 시간이 되면 화면에 살짝 알리고, 15초 더 말하면 면접관이 한 번 정리를 부탁한다
-      warnAtMs: limit,
+      // 권장 시간이 되면 화면에 살짝 알리고, 15초 더 말하면 면접관이 한 번 정리를 부탁한다 (AI 면접은 알림 없이 끊는다)
+      warnAtMs: timing.wrapUpWarning ? limit : undefined,
       onWarn: () => {
         if (recorder.current !== rec) return;
         setNudge('over');
@@ -607,13 +608,14 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           setNudge('wrap');
           const s = sessionRef.current!;
           if (speakOn) void speak(WRAP_UP_LINE, s.target.interviewerStyle, askerVoice(s.questions, indexRef.current), s.target.language);
-        }, WRAP_UP_AFTER_MS);
+        }, timing.wrapUpAfterMs);
       },
-      // 권장 시간의 1.5배가 되면 답을 마친다
-      maxMs: Math.round(limit * HARD_LIMIT_RATIO),
+      // 권장 시간의 1.5배(AI 면접은 답 시간 그대로)가 되면 답을 마친다
+      maxMs: hardLimitMs(timing, question.timeLimitSec),
       onLimit: () => {
         if (recorder.current !== rec) return;
-        toast('답이 길어져서 여기서 마쳤어요', '권장 시간의 1.5배가 지나면 저절로 다음으로 넘어가요');
+        if (aiMode) toast('답 시간이 끝났어요', '실제 AI 면접처럼 여기서 끊고 다음 질문으로 넘어가요');
+        else toast('답이 길어져서 여기서 마쳤어요', '권장 시간의 1.5배가 지나면 저절로 다음으로 넘어가요');
         void stopAnswer();
       },
     });
@@ -705,7 +707,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       commit(done ? settleLateWeakness({ ...s, answers }, done) : { ...s, answers });
       // 너무 짧거나 영어로 한 답이면 다시 답하기를 권한다. 짧은 답에 "예를 들어 주세요" 꼬리질문이 붙었으면 그걸로 대신한다
       const kind = skippedOf(fb);
-      if (kind && alive.current && (kind === 'english' || !sessionRef.current!.questions.some((q) => q.id === `${record.questionId}-f`))) {
+      if (kind && alive.current && timing.retry && (kind === 'english' || !sessionRef.current!.questions.some((q) => q.id === `${record.questionId}-f`))) {
         const at = sessionRef.current!.questions.findIndex((q) => q.id === record.questionId);
         if (at >= 0) setSkipped({ questionId: record.questionId, at, kind });
       }
@@ -732,7 +734,13 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const followUpPlan = (q: SessionQuestion, transcript: string) => {
     const s0 = sessionRef.current!;
     if (s0.single || returnTo.current !== null) return null;
-    return followUpKind(q.id, { english: isEnglish(s0.target), rehearsal: !!s0.rehearsal || s0.drill === 'story', driving: drivingNow(), style: s0.target.interviewerStyle }, transcript);
+    return followUpKind(q.id, chainRules(q), transcript);
+  };
+
+  /** 꼬리질문 규칙: 기술 질문이면 더 깊이, 압박 면접관 +1, 진행 방식의 꼬리질문 깊이, AI 면접은 없음 */
+  const chainRules = (q: SessionQuestion) => {
+    const s0 = sessionRef.current!;
+    return { ...followUpRulesFor(s0.target, q, { rehearsal: !!s0.rehearsal || s0.drill === 'story', driving: drivingNow(), depth: settings.followUpDepth }), english: isEnglish(s0.target) };
   };
 
   const askFollowUp = (q: SessionQuestion, transcript: string, atIndex: number, signal: AbortSignal): Promise<FollowUp | null> => {
@@ -743,7 +751,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     // 두 번째 꼬리질문은 앞 꼬리질문과 다른 종류로 묻게 앞 종류를 넘긴다
     const prevProbe = followUpDepth(q.id) > 0 ? (q.followUp?.probe ?? null) : undefined;
     // 내 서류를 함께 보내 답에 없는 숫자를 "자소서엔 ~라고 쓰셨는데"로 잇게 한다
-    return api.followUp({ provider: s0.provider, target: s0.target, question: q, transcript, upcoming, asked, prevProbe, profileDigest: sessionDigest(profile, s0) }, signal).catch(() => null);
+    // 사슬에서 지금 자리: 서버가 더 내려갈지(continue) 정할 때 본다
+    const chain = { depth: followUpDepth(q.id), max: maxFollowUps(chainRules(q)) };
+    return api.followUp({ provider: s0.provider, target: s0.target, question: q, transcript, upcoming, asked, prevProbe, profileDigest: sessionDigest(profile, s0), chain }, signal).catch(() => null);
   };
 
   /** 녹음을 멈춘 즉시 기기 받아쓰기 글로 꼬리질문을 미리 묻는다. 서버 받아쓰기가 끝나면 그 결과를 그대로 쓴다 */
@@ -798,7 +808,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     waitingFor.current = -1;
     const s = sessionRef.current!;
     const upcoming = s.questions.slice(atIndex + 1).map((q) => q.text);
-    const text = fu?.followUpQuestion ?? null;
+    // 첫 꼬리질문 아래로는 답의 질을 보고 AI가 정한 대로 더 내려갈지 (답이 무너졌으면 쉬운 확인 질문으로)
+    const text = keepDigging(record.question.id, fu) ? (fu?.followUpQuestion ?? null) : null;
     if (text && !s.questions.some((q) => q.id === `${record.question.id}-f`) && !overlapsUpcoming(text, upcoming)) {
       const fq: SessionQuestion = {
         id: `${record.question.id}-f`,
@@ -1013,7 +1024,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   useEffect(() => {
     // 운전 연습을 멈춘 동안은 넘어가지 않는다. 아이폰 앱이 진행할 때는 앱이 넘긴다
     if (drivePaused || nativeOn.current) return;
-    if (auto && phase === 'ready' && question && index > 0) void ask();
+    // AI 면접은 핸즈프리가 아니어도 다음 질문이 저절로 이어진다
+    if ((auto || timing.autoFlow) && phase === 'ready' && question && index > 0) void ask();
     if (auto && phase === 'ready' && !question && (session.answers.length || driveOn) && !reverseOpen) void finish();
   }, [index, phase]);
 
@@ -1022,7 +1034,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     unlockAudio();
     setEntered(true);
     if (!question || isPtFlow(session)) return;
-    if (auto) void ask();
+    if (auto || timing.autoFlow) void ask();
     else if (speakOn) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
   };
 
@@ -1131,10 +1143,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         </div>
       ) : (
         <div className="room-center">
-          {/* 면접관 코치: 묻는 동안은 고개를 갸웃, 답하는 동안은 받아 적는다 */}
-          <span className="room-coach">
-            <Coach pose={phase === 'recording' ? 'note' : 'think'} size={150} />
-          </span>
+          {/* 면접관 코치: 묻는 동안은 고개를 갸웃, 답하는 동안은 받아 적는다. AI 면접은 얼굴 대신 단순한 화면 */}
+          {aiMode ? (
+            <div className={`ai-screen ai-screen--${phase}`} aria-hidden>
+              <span className="ai-screen-dot" />
+              <span className="ai-screen-label">{phase === 'recording' ? '답변 녹화 중' : phase === 'pondering' ? timing.thinkLabel : AI_KIND_LABEL[aiQuestionKind(question)]}</span>
+            </div>
+          ) : (
+            <span className="room-coach">
+              <Coach pose={phase === 'recording' ? 'note' : 'think'} size={150} />
+            </span>
+          )}
           {/* 다대일: 면접관 자리와 지금 묻는 사람 */}
           <PanelSeats questions={session.questions} index={index} speaking={phase === 'asking'} />
           {index === 0 && session.answers.length === 0 && <PanelIntro questions={session.questions} />}
@@ -1148,6 +1167,14 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {/* 꼬리질문이 내 답의 어느 말을 듣고 묻는지 */}
           {question.followUp?.quote && <p className="follow-heard">내 답에서 "{question.followUp.quote}"</p>}
           <h1 className="q-text">{question.text}</h1>
+          {/* AI 면접 가치관 고르기: 둘 중 하나를 고르고 이유를 말한다 */}
+          {question.choices?.length === 2 && (
+            <div className="ai-choices">
+              <span className="ai-choice">{question.choices[0]}</span>
+              <span className="ai-choice-or">또는</span>
+              <span className="ai-choice">{question.choices[1]}</span>
+            </div>
+          )}
           {/* 외국인 지원자 질문 연습: 어려울 만한 단어를 누르면 쉬운 한국어 풀이 */}
           {question.glossary?.length ? <GlossaryChips key={question.id} words={question.glossary} /> : null}
           {question.basis && <p className="basis">{question.basis}</p>}
@@ -1185,8 +1212,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           )}
 
           {phase === 'pondering' && (
-            <div className="ponder">
-              <p className="muted small">생각할 시간</p>
+            <div className={`ponder ${aiMode ? 'ponder--ai' : ''}`}>
+              <p className="muted small">{timing.thinkLabel}</p>
               <p className="ponder-num" aria-hidden>
                 {ponderLeft}
               </p>
@@ -1200,7 +1227,16 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {phase === 'recording' && (
             <>
               <div className={`timer ${over ? 'over' : ''}`}>
-                {fmt(elapsed)} <span className="muted">/ {fmt(limitMs)}</span>
+                {aiMode ? (
+                  <>
+                    <span className="muted small">남은 시간 </span>
+                    {fmt(limitMs - elapsed)}
+                  </>
+                ) : (
+                  <>
+                    {fmt(elapsed)} <span className="muted">/ {fmt(limitMs)}</span>
+                  </>
+                )}
               </div>
               <div className="timebar">
                 <div className="timebar-fill" style={{ width: `${Math.min(100, (elapsed / limitMs) * 100)}%` }} />
@@ -1268,9 +1304,11 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
                 <Mic size={42} strokeWidth={2.4} />
               </button>
               <div className="row center">
-                <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target))}>
-                  <Volume2 size={16} /> 질문 다시 듣기
-                </button>
+                {timing.replay && (
+                  <button className="btn btn--ghost btn--sm" onClick={() => speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target))}>
+                    <Volume2 size={16} /> 질문 다시 듣기
+                  </button>
+                )}
                 {index === session.answers.length && session.answers.length === 0 && settings.handsFree && (
                   <button className="btn btn--sm" onClick={() => void ask()}>
                     핸즈프리 시작
@@ -1282,7 +1320,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </>
           )}
           {/* 운전 모드는 첫 질문 전에만, 주요 버튼(마이크) 아래에 접어 둔다 */}
-          {phase === 'ready' && index === 0 && session.answers.length === 0 && !driveOn && !pt && (
+          {phase === 'ready' && index === 0 && session.answers.length === 0 && !driveOn && !pt && !aiMode && (
             <DriveStart questions={session.questions} commandsWork={supported} onStart={() => void startDriving()} />
           )}
           {error && <div className="alert">{error}</div>}
@@ -1306,9 +1344,25 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               <label className="toggle">
                 <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 (자동 진행)
               </label>
-              <label className="toggle">
-                <input type="checkbox" checked={thinkFirst} onChange={(e) => setThinkFirst(e.target.checked)} /> 답하기 전 생각할 시간 {THINK_SEC}초
-              </label>
+              {timing.thinkAlways ? (
+                <p className="muted small">{timing.thinkLabel} {timing.thinkSec}초가 지나면 녹음이 시작되고, 답 시간이 끝나면 끊겨요</p>
+              ) : (
+                <label className="toggle">
+                  <input type="checkbox" checked={thinkFirst} onChange={(e) => setThinkFirst(e.target.checked)} /> 답하기 전 생각할 시간 {timing.thinkSec}초
+                </label>
+              )}
+              {!aiMode && (
+                <div className="room-opts-row">
+                  <span className="small">꼬리질문 깊이</span>
+                  <div className="chips">
+                    {(Object.keys(FOLLOW_UP_DEPTH_LABEL) as FollowUpDepthSetting[]).map((k) => (
+                      <button key={k} className={`chip ${(settings.followUpDepth ?? 'normal') === k ? 'selected' : ''}`} onClick={() => setSettings({ ...settings, followUpDepth: k })} aria-pressed={(settings.followUpDepth ?? 'normal') === k}>
+                        {FOLLOW_UP_DEPTH_LABEL[k]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
             </div>
           </details>
         )}

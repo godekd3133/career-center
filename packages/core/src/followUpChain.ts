@@ -20,27 +20,94 @@ export interface FollowUpRules {
   rehearsal?: boolean;
   /** 운전 모드: 25분 안에 끝나게 질문 하나에 꼬리질문 하나로 시간을 잡아 둬서 하나만 */
   driving?: boolean;
-  /**
-   * 면접관 스타일. 꼬리를 무는 면접관('deep')과 압박 면접관('pressure')은 원 질문 하나에 꼬리질문을 둘까지 붙인다.
-   */
+  /** 면접관 스타일. 압박 면접관('pressure')은 한 단계 더 내려간다 */
   style?: FollowUpStyle;
+  /** 기술 질문(category=technical)이면 한 단계 더 깊이 판다 */
+  technical?: boolean;
+  /** 사용자가 고른 꼬리질문 깊이. 없으면 보통 */
+  depth?: FollowUpDepthSetting;
+  /** 면접 형식. AI 면접은 꼬리질문이 없다 */
+  format?: InterviewTarget['format'];
 }
 
 /** 꼬리질문 규칙에 쓰는 면접관 스타일 (InterviewTarget의 스타일과 압박 면접) */
 export type FollowUpStyle = NonNullable<InterviewTarget['interviewerStyle']>;
 
-/** 꼬리질문을 둘까지 붙이는 면접관 스타일 */
-const PROBING_STYLES = new Set<FollowUpStyle>(['deep', 'pressure']);
+/** 진행 방식의 "꼬리질문 깊이": 짧게(하나만), 보통, 깊게(한 단계 더) */
+export type FollowUpDepthSetting = 'short' | 'normal' | 'deep';
+export const FOLLOW_UP_DEPTH_LABEL: Record<FollowUpDepthSetting, string> = { short: '짧게', normal: '보통', deep: '깊게' };
 
 /**
- * 원 질문 하나에 붙일 꼬리질문 수.
- * 영어 연습은 자기소개 하나를 두 번 파고든다("무엇을 했나요" 다음 "거기서 배운 건요"). 실제 외국계 면접에서 막히는 게 두 번째 질문이라서.
- * 꼬리를 무는 면접관과 압박 면접관도 둘. 그 밖의 한국어 모의면접과 운전 모드는 하나, 전날 30분 연습은 없음
+ * 원 질문 하나에 붙일 수 있는 꼬리질문 수(최대 깊이). 실제로 몇 번 내려갈지는 답의 질로 정한다 (keepDigging).
+ * - 기술 질문 3, 그 밖 2, 압박 면접관 +1. 깊이 설정이 "짧게"면 1, "깊게"면 +1
+ * - 영어 연습은 자기소개 하나를 두 번 파고든다("무엇을 했나요" 다음 "거기서 배운 건요")
+ * - 운전 모드는 하나, 전날 30분 연습과 AI 면접은 없음
  */
 export function maxFollowUps(rules: FollowUpRules): number {
-  if (rules.rehearsal) return 0;
+  if (rules.rehearsal || rules.format === 'ai') return 0;
   if (rules.driving) return 1;
-  return rules.english || (rules.style && PROBING_STYLES.has(rules.style)) ? 2 : 1;
+  if (rules.english) return 2;
+  if (rules.depth === 'short') return 1;
+  return (rules.technical ? 3 : 2) + (rules.style === 'pressure' ? 1 : 0) + (rules.depth === 'deep' ? 1 : 0);
+}
+
+/** 꼬리질문 규칙을 면접 대상과 질문에서 모은다 (화면과 서버가 같은 규칙을 쓰게) */
+export function followUpRulesFor(target: Pick<InterviewTarget, 'interviewerStyle' | 'format' | 'language'>, question: { category?: string }, extra: Pick<FollowUpRules, 'rehearsal' | 'driving' | 'depth'> = {}): FollowUpRules {
+  return { english: target.language === 'en', style: target.interviewerStyle, format: target.format, technical: question.category === 'technical', ...extra };
+}
+
+/**
+ * 방금 받은 꼬리질문을 정말 물을지. 원 질문 바로 뒤 첫 꼬리질문은 늘 묻고,
+ * 그 아래로는 AI가 답의 질을 보고 정한 continue를 따른다. 답이 무너져 쉬운 확인 질문(basic)으로 내려갈 때는 묻는다.
+ * continue가 비었으면(영어 연습처럼 정하지 않는 경로) 묻는다
+ */
+export function keepDigging(questionId: string, fu: { probe?: FollowUpProbe | null; continue?: boolean | null } | null | undefined): boolean {
+  if (!fu) return false;
+  if (followUpDepth(questionId) === 0) return true;
+  if (fu.probe === 'basic') return true;
+  return fu.continue !== false;
+}
+
+/** 기술 질문에서 고르는 꼬리질문 종류 */
+export const TECH_PROBES: FollowUpProbe[] = ['why', 'alternative', 'principle', 'scale', 'failure'];
+/** 경험 질문에서 고르는 꼬리질문 종류 */
+export const STORY_PROBES: FollowUpProbe[] = ['didIt', 'myPart', 'result', 'redo', 'example'];
+
+/** 화면과 보고서에 보이는 꼬리질문 종류 이름 */
+export const PROBE_LABEL: Record<FollowUpProbe, string> = {
+  didIt: '실제로 했는지',
+  myPart: '내가 맡은 몫',
+  result: '결과',
+  redo: '다시 한다면',
+  example: '예를 들어',
+  learned: '배운 것',
+  why: '왜 그 방법',
+  alternative: '다른 선택지',
+  principle: '원리',
+  scale: '규모가 커지면',
+  failure: '장애가 나면',
+  basic: '기본 확인',
+};
+
+/** 답이 무너졌는지: 모른다고 했거나 기억이 안 난다고 했다. 이러면 한 단계 쉬운 확인 질문으로 내려간다 */
+const COLLAPSE_KO = /(잘\s*)?모르겠|모릅니다|몰라요|모르겠습니다|기억이\s*(잘\s*)?(안|나지)|생각이\s*(잘\s*)?안\s*나|들어\s*본\s*적(은|이)?\s*(있|없)|공부(를)?\s*(안|못)\s*해|확실하지\s*않|자신이\s*없/;
+const COLLAPSE_EN = /\b(i\s*(don'?t|do not)\s*know|not\s*sure|no\s*idea|can'?t\s*remember)\b/i;
+/** 이보다 길게 말한 답은 "확실하지 않지만" 같은 말이 있어도 무너진 답으로 보지 않는다 (AI가 판단한다) */
+export const COLLAPSE_MAX_SYLLABLES = 40;
+export function answerCollapsed(transcript: string): boolean {
+  const t = transcript.trim();
+  if (!t) return true;
+  if (spokenSyllables(t) >= COLLAPSE_MAX_SYLLABLES) return false;
+  return COLLAPSE_KO.test(t) || COLLAPSE_EN.test(t);
+}
+
+/** 꼬리질문 글 길이 한도(따옴표로 짚은 말은 빼고 센다). 60자를 넘으면 소리로 듣기에 길다 */
+export const FOLLOW_UP_MAX_CHARS = 60;
+/** 따옴표로 짚은 말을 뺀 꼬리질문이 한도보다 긴지 */
+export function followUpTooLong(text: string | null | undefined): boolean {
+  if (!text) return false;
+  const ask = text.replace(/['‘"“「][^'’"”」]{1,80}['’"”」]/g, '').replace(/\s+/g, ' ').trim();
+  return ask.length > FOLLOW_UP_MAX_CHARS;
 }
 
 /** 방금 답한 질문 뒤에 꼬리질문을 하나 더 붙여도 되는지 */
@@ -61,6 +128,8 @@ export function followUpKind(questionId: string, rules: FollowUpRules, transcrip
   if (!canAskFollowUp(questionId, rules)) return null;
   const n = spokenSyllables(transcript);
   if (n === 0) return null;
+  // 기술 질문은 짧은 답("모르겠습니다")도 서버가 쉬운 확인 질문으로 받친다. 경험을 예로 들어 달라고 묻지 않는다
+  if (rules.technical) return 'probe';
   return n < SHORT_ANSWER_SYLLABLES ? 'example' : 'probe';
 }
 

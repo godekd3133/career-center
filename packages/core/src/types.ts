@@ -85,8 +85,8 @@ export interface InterviewTarget {
   questionCount: number;
   /** 면접관 스타일: 다정함, 꼬리를 무는, 무표정, 압박(전제를 되묻고 숫자를 끝까지 묻는다) */
   interviewerStyle?: 'warm' | 'deep' | 'poker' | 'pressure';
-  /** 면접 형식: 1:1, PT 발표, 다대일, 임원면접(회사 사업을 묻는 다대일) */
-  format?: 'one' | 'pt' | 'panel' | 'exec';
+  /** 면접 형식: 1:1, PT 발표, 다대일, 임원면접(회사 사업을 묻는 다대일), AI 면접(화면 속 AI에게 정해진 시간 안에 답하기) */
+  format?: 'one' | 'pt' | 'panel' | 'exec' | 'ai';
   /** 답하는 언어. 'en'이면 질문과 꼬리질문, 읽어 주기, 받아쓰기가 영어다 (설명과 보고서는 한국어). 없으면 한국어 */
   language?: 'ko' | 'en';
   /** 내 코드로 기술면접이면 지원자가 고른 파일 묶음(줄 번호 붙임). 꼬리질문과 평가 때 면접관이 이 코드를 본다 (codeAsk.ts) */

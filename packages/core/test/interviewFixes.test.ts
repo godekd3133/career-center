@@ -276,10 +276,10 @@ test('오늘의 3분 면접: 말만 바꿔 다시 낸 질문도 한 카드로 �
 
 // ───────── 10. 꼬리질문 ─────────
 
-test('꼬리를 무는 면접관과 압박 면접관은 꼬리질문 둘', () => {
+test('경험 질문은 최대 둘, 압박 면접관은 한 단계 더', () => {
   assert.equal(maxFollowUps({ style: 'deep' }), 2);
-  assert.equal(maxFollowUps({ style: 'pressure' }), 2);
-  assert.equal(maxFollowUps({ style: 'warm' }), 1);
+  assert.equal(maxFollowUps({ style: 'pressure' }), 3);
+  assert.equal(maxFollowUps({ style: 'warm' }), 2);
   assert.equal(maxFollowUps({ style: 'deep', rehearsal: true }), 0);
   assert.equal(maxFollowUps({ style: 'pressure', driving: true }), 1);
   assert.ok(canAskFollowUp('q1-f', { style: 'deep' }));
@@ -290,7 +290,7 @@ test('짧은 답에는 예를 들어 달라고 묻는다', () => {
   assert.equal(followUpKind('q1', {}, '네 열심히 했습니다'), 'example');
   assert.equal(followUpKind('q1', {}, '저는 결제 시스템을 만들며 응답 시간을 절반으로 줄였습니다'), 'probe');
   assert.equal(followUpKind('q1', {}, ''), null);
-  assert.equal(followUpKind('q1-f', {}, '네 열심히 했습니다'), null, '꼬리질문 수를 다 썼으면 없음');
+  assert.equal(followUpKind('q1-f-f', {}, '네 열심히 했습니다'), null, '꼬리질문 수를 다 썼으면 없음');
 });
 
 // ───────── 11. STAR 힌트 ─────────

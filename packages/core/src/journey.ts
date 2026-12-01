@@ -1866,7 +1866,11 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
   const reasons = { format: '', style: '' };
 
   let format: MockPlan['format'] = 'one';
-  if (/토론\s?면접|집단\s?토론|그룹\s?토의/.test(text)) {
+  // 다음 면접 종류를 AI 면접으로 적어 뒀으면 그 형식 그대로 (준비 시간과 답 시간을 정확히 재는 연습)
+  if (goal.interviewFormat === 'AI 면접') {
+    format = 'ai';
+    reasons.format = '다음 면접이 AI 면접이라 준비 30초, 답 60~90초로 정확히 재며 연습해요.';
+  } else if (/토론\s?면접|집단\s?토론|그룹\s?토의/.test(text)) {
     format = 'debate';
     reasons.format = '공고에 토론 면접이 있어서 토론으로 연습해요.';
   } else if (/PT\s?면접|프레젠테이션|발표\s?면접/i.test(text)) {
@@ -1907,7 +1911,9 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
   else if (goal.interviewFormat === '기술 면접' || (/(기술|직무)\s?면접/.test(text) && !/인성\s?면접/.test(text))) type = 'technical';
   else if (done.length > 0 && TECH_ROLE.test(goal.role) && !done.some((s) => s.target.interviewType === 'technical')) type = 'technical';
 
-  const count = soon ? 7 : done.length === 0 ? 3 : 5;
+  // AI 면접은 자기소개, 상황 판단, 가치관 고르기가 다 들어가게 다섯 개부터
+  const count = format === 'ai' ? (soon ? 7 : 5) : soon ? 7 : done.length === 0 ? 3 : 5;
+  if (format === 'ai') type = 'personality';
   return { format, style, type, count, reasons };
 }
 

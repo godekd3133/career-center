@@ -1,6 +1,6 @@
 import { BookOpen, Mic, RotateCcw, Scissors, Square, Timer, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, localDay, meaningfulScoreChange, needsCut, deliveryCounts, fillersCount, markWritingHabits, retractFeedback, RETRY_WINDOW_MS, splitChecks, starSignals, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
+import { aiQuestionKind, AI_KIND_LABEL, PROBE_LABEL, answerDiff, cutSavedSec, diffWorthShowing, formatElapsed, localDay, meaningfulScoreChange, needsCut, deliveryCounts, fillersCount, markWritingHabits, retractFeedback, RETRY_WINDOW_MS, splitChecks, starSignals, updateWeaknessMap, writingHabits, type AnswerRecord, type InterviewSession, type SpeechMetrics, type AnswerDiff } from '@cc/core';
 import { SKIPPED_MESSAGE, skippedOf, type EvaluatedFeedback } from '../../lib/api.ts';
 import { attemptOf, evaluateArgs, evaluateWithRetry, forWeakness, sameAnswer, settleLateWeakness } from '../../lib/answerEval.ts';
 import { saveAnswerAudio } from '../../lib/answerAudio.ts';
@@ -196,7 +196,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
     <section className="card qreport">
       <div className="q-meta">
         Q{n}
-        {a.question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
+        {a.question.id.includes('-f') && <span className="badge badge--follow">{a.question.followUp?.probe ? `꼬리질문: ${PROBE_LABEL[a.question.followUp.probe]}` : '꼬리질문'}</span>}
+        {session.target.format === 'ai' && <span className="badge badge--rec">{AI_KIND_LABEL[aiQuestionKind(a.question)]}</span>}
         {attempts.length > 1 && <span className="badge badge--ok">{quick ? '바로 다시 답함' : `${attempts.length}번째 시도`}</span>}
       </div>
       <h3 className="q-text-sm">{a.question.text}</h3>

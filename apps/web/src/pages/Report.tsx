@@ -117,7 +117,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   const moments = growthMoments(session, j.sessions);
   const dayLabel = new Date(session.createdAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' }).replace(/\s/g, '');
   // PDF를 못 보낼 때 대신 보내는 글
-  const shareText = [`${session.target.company} ${session.target.role} ${drill ? '면접 연습' : '모의면접'} 결과예요.`, s?.overallScore != null ? `종합 ${s.overallScore}점` : '', nextOne ? `다음 연습에서 이것 하나만: ${nextOne.title}` : '', s?.headline ?? '']
+  const shareText = [`${session.target.company} ${session.target.role} ${drill ? '면접 연습' : session.target.format === 'ai' ? 'AI 면접 연습' : '모의면접'} 결과예요.`, s?.overallScore != null ? `종합 ${s.overallScore}점` : '', nextOne ? `다음 연습에서 이것 하나만: ${nextOne.title}` : '', s?.headline ?? '']
     .filter(Boolean)
     .join('\n');
 
@@ -158,7 +158,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       ) : null}
       <ReportSheet
         className="interview-report"
-        kicker={session.single ? '내 자소서 질문 리포트' : drill ? '면접 연습 리포트' : '모의면접 리포트'}
+        kicker={session.single ? '내 자소서 질문 리포트' : drill ? '면접 연습 리포트' : session.target.format === 'ai' ? 'AI 면접 리포트' : '모의면접 리포트'}
         title={`${session.target.company} ${session.target.role}`}
         subtitle={`Lv.${j.level.level} ${j.level.stageName}`}
         date={session.createdAt}

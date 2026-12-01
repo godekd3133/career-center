@@ -9,15 +9,16 @@ test('꼬리질문 깊이: q1은 0, q1-f는 1, q1-f-f는 2', () => {
   assert.equal(followUpDepth('drill-fast'), 0);
 });
 
-test('영어 연습은 원 질문 하나에 꼬리질문 둘, 한국어는 하나', () => {
+test('영어 연습은 원 질문 하나에 꼬리질문 둘, 한국어 경험 질문도 최대 둘(더 내려갈지는 답의 질로)', () => {
   const en = { english: true };
   assert.equal(maxFollowUps(en), 2);
   assert.ok(canAskFollowUp('q1', en));
   assert.ok(canAskFollowUp('q1-f', en));
   assert.ok(!canAskFollowUp('q1-f-f', en));
-  assert.equal(maxFollowUps({}), 1);
+  assert.equal(maxFollowUps({}), 2);
   assert.ok(canAskFollowUp('q1', {}));
-  assert.ok(!canAskFollowUp('q1-f', {}));
+  assert.ok(canAskFollowUp('q1-f', {}));
+  assert.ok(!canAskFollowUp('q1-f-f', {}));
 });
 
 test('운전 모드는 영어여도 하나, 전날 30분 연습은 없음', () => {

@@ -106,6 +106,8 @@ export const InterviewQuestion = z.object({
   askedBy: z.string().nullable().describe('다대일 면접이면 묻는 면접관 (예: "실무 팀장", "인사 담당"). 아니면 null'),
   // 내부 표시: 이 질문이 짚은 지원자 서류 문장. 서버가 다시 재서 단다. 화면에는 보여 주지 않는다
   docQuote: z.string().nullable().optional().describe('지원자 서류(자기소개서, 이력서, 경험)의 문장을 짚은 질문이면 그 구절을 서류에 적힌 그대로. 아니면 null'),
+  // AI 면접의 가치관 고르기: 둘 중 하나를 고르는 두 선택지. 화면에 카드로 보여 준다
+  choices: z.array(z.string()).nullable().optional().describe('AI 면접에서 둘 중 하나를 고르는 질문이면 두 선택지(각 20자 안쪽). 아니면 null'),
 });
 export type InterviewQuestion = z.infer<typeof InterviewQuestion>;
 
@@ -198,8 +200,12 @@ export const AnswerFeedback = z.object({
 });
 export type AnswerFeedback = z.infer<typeof AnswerFeedback>;
 
-/** 꼬리질문이 묻는 종류: 실제로 했는지, 내가 맡은 몫, 결과, 다시 한다면, 예를 들어 구체 끌어내기 */
-export const FollowUpProbe = z.enum(['didIt', 'myPart', 'result', 'redo', 'example', 'learned']);
+/**
+ * 꼬리질문이 묻는 종류: 실제로 했는지, 내가 맡은 몫, 결과, 다시 한다면, 예를 들어 구체 끌어내기, 배운 것.
+ * 기술 질문(category=technical)은 따로: why 왜 그 방법, alternative 다른 선택지와 비교, principle 원리, scale 규모가 커지면, failure 장애가 나면,
+ * basic 답이 무너졌을 때(모름, 틀림) 한 단계 쉬운 확인 질문
+ */
+export const FollowUpProbe = z.enum(['didIt', 'myPart', 'result', 'redo', 'example', 'learned', 'why', 'alternative', 'principle', 'scale', 'failure', 'basic']);
 export type FollowUpProbe = z.infer<typeof FollowUpProbe>;
 
 /** 답변 직후 바로 묻는 꼬리질문 (평가 전체를 기다리지 않게 따로, 빠르게) */
@@ -214,7 +220,10 @@ export const FollowUp = z.object({
   docQuote: z.string().nullable().optional().describe('답에 없는 숫자나 일을 서류에서 짚었으면 그 서류 구절을 글자 그대로. 아니면 null'),
   probe: FollowUpProbe.nullable()
     .default(null)
-    .describe('무엇을 묻는지: didIt 실제로 했는지, myPart 내가 맡은 몫, result 결과, redo 다시 한다면, example 예를 들어 구체를 끌어내기, learned 그 일에서 배운 것(영어 면접)'),
+    .describe('무엇을 묻는지: didIt 실제로 했는지, myPart 내가 맡은 몫, result 결과, redo 다시 한다면, example 예를 들어 구체를 끌어내기, learned 그 일에서 배운 것(영어 면접). 기술 질문은 why 왜 그 방법, alternative 다른 선택지와 비교, principle 원리, scale 규모가 커지면, failure 장애가 나면, basic 답이 무너졌을 때 쉬운 확인'),
+  // 이 꼬리질문 뒤로 더 내려갈지. 답이 탄탄하면 true(한 단계 더 깊이), 이미 충분히 확인했거나 더 파도 얻을 게 없으면 false
+  continue: z.boolean().nullable().optional().describe('이 꼬리질문을 할 만큼 방금 답이 더 파고들 가치가 있으면 true, 이미 충분히 확인했으면 false'),
+  continueReason: z.string().nullable().optional().describe('continue를 그렇게 정한 이유 한 줄'),
 });
 export type FollowUp = z.infer<typeof FollowUp>;
 

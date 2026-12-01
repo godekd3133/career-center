@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { PtQna, PtTopic, ptDefaults, needsCut, factBasis, AnswerFeedback, FollowUp, DebateFeedback, DebateSetup, DebateTurn, CompanyInsight, QuestionSet, SessionSummary, FollowUpProbe, probeToReplace } from '@cc/core';
+import { PtQna, PtTopic, ptDefaults, needsCut, factBasis, AnswerFeedback, FollowUp, DebateFeedback, DebateSetup, DebateTurn, CompanyInsight, QuestionSet, SessionSummary, FollowUpProbe, probeToReplace, fitAiQuestions } from '@cc/core';
 import { cleanFeedback, cleanInsight, cleanQuestions, cleanSummary, isGenericFix, noDot, rubricKindFor } from '../postprocess.ts';
 import { answerProblem, contentSyllables, gateFeedback, GENTLE_PROBE, SHORT_FOLLOW_UP, SHORT_FOLLOW_UP_ANSWER, SHORT_SYLLABLES } from '../answerGate.ts';
 import { AVOID_LEN, AVOID_MAX, avoidRepeats } from '../repeatGuard.ts';
@@ -9,6 +9,7 @@ import { fixQuestionTalk, QuestionRewrite } from '../questionStyle.ts';
 import { ENGLISH_SUMMARY_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishProbeQuestion, englishQuestionsPrompt } from '../english.ts';
 import { oneFix } from '../storyDig.ts';
 import { cleanFollowUp, isEmptyFollowUp } from '../followUp.ts';
+import { settleCollapse, tooLongRetry } from '../techFollowUp.ts';
 import { docAnchors, relatedDocLines } from '../docAnchor.ts';
 import { docMinimum, ensureDocQuestions } from '../questionDocs.ts';
 import { fixBannedTalk, TalkRewrite } from '../evalTalk.ts';
@@ -57,6 +58,8 @@ export function interviewRoutes(app: Express) {
       const rewrite = (prompt: string) => p.run({ kind: 'questions', system: SYSTEM_COACH, prompt, schema: QuestionRewrite, input: b });
       // 말투 다시 쓰기는 한국어 질문 규칙이라 영어 질문에는 쓰지 않는다
       if (en) return { questions: questions.slice(0, Math.min(2, b.target.questionCount)).map((q) => ({ ...q, basis: null, fromPastQuestion: false, docQuote: null })) };
+      // AI 면접: 자기소개, 상황 판단, 가치관 고르기 묶음이라 서류 질문과 말투 다시 쓰기(두 가지 묻기 검사)는 건너뛰고 답 시간만 맞춘다
+      if (b.target.format === 'ai') return { questions: fitAiQuestions(questions).map((q, i) => ({ ...q, id: `q${i + 1}`, docQuote: null })) };
       // 최근 연습에서 이미 물은 질문과 거의 같은 질문은 한 번 더 물어 바꾼다 (자기소개와 마무리는 그대로)
       const fresh = await avoidRepeats(questions, b.avoidQuestions, { company: b.target.company, role: b.target.role, ask: (prompt) => p.run({ kind: 'questions', system: systemFor(b.target), prompt, schema: QuestionSet, input: b }) });
       const talked = await fixQuestionTalk(fresh.map((q, i) => ({ ...q, id: `q${i + 1}` })), rewrite, { company: b.target.company, role: b.target.role, format: b.target.format });
@@ -136,22 +139,32 @@ export function interviewRoutes(app: Express) {
         upcoming: z.array(z.string().max(500)).max(30).default([]),
         // 이 면접에서 이미 꼬리질문으로 파고든 말. 같은 말을 두 번 집지 않게
         asked: z.array(z.string().max(200)).max(30).default([]),
-        // 영어 연습의 두 번째 꼬리질문이면 앞 꼬리질문의 종류. 같은 종류를 다시 묻지 않게
+        // 두 번째부터의 꼬리질문이면 앞 꼬리질문의 종류. 같은 종류를 다시 묻지 않게
         prevProbe: FollowUpProbe.nullable().optional(),
+        // 꼬리질문 사슬에서 지금 자리: 방금 답한 질문의 깊이(원 질문 0)와 붙일 수 있는 꼬리질문 수. 더 내려갈지(continue) 정할 때 쓴다
+        chain: z.object({ depth: z.number().int().min(0).max(10), max: z.number().int().min(0).max(10) }).optional(),
         // 내 서류(프로필 요약과 이 회사 자소서). 답에 숫자가 없으면 "자소서엔 ~라고 쓰셨는데"로 잇는다
         profileDigest: z.string().max(60000).default(''),
       }),
       async (b, p) => {
         const en = b.target.language === 'en';
+        // AI 면접은 꼬리질문이 없다
+        if (b.target.format === 'ai') return { followUpQuestion: null, quote: null, probe: null };
+        const tech = !en && b.question.category === 'technical';
+        // 기술 질문 답이 무너졌으면(모름) AI를 부르지 않고 쉬운 확인 질문으로 받친다. 쉬운 질문에도 무너졌으면 멈춘다
+        if (tech && contentSyllables(b.transcript) < SHORT_FOLLOW_UP) {
+          const settled = settleCollapse({ followUpQuestion: null, quote: null, probe: null }, b.transcript, b.prevProbe);
+          if (settled.probe === 'basic' || b.prevProbe === 'basic') return settled;
+        }
         // 아주 짧은 답은 건너뛰지 않고 AI 없이 장면 하나를 부드럽게 묻는다. 내 코드, 화면, 구조 면접은 짧은 답도 그 자료로 파고들게 AI에게 맡긴다
-        if (!en && !b.target.codeContext && !b.target.screenContext && !b.target.structureContext && contentSyllables(b.transcript) < SHORT_FOLLOW_UP) return GENTLE_PROBE;
+        if (!en && !tech && !b.target.codeContext && !b.target.screenContext && !b.target.structureContext && contentSyllables(b.transcript) < SHORT_FOLLOW_UP) return GENTLE_PROBE;
         const anchors = en ? null : docAnchors(b.profileDigest, `${b.target.jobPostingText ?? ''}\n${b.target.company}`);
         const related = anchors ? relatedDocLines(`${b.question.text}\n${b.transcript}`, anchors) : [];
         const ask = (retry?: string) =>
           p.run({
             kind: 'followUp',
             system: systemFor(b.target),
-            prompt: en ? englishFollowUpPrompt(b) : followUpPrompt({ ...b, docs: related, retry }),
+            prompt: en ? englishFollowUpPrompt(b) : followUpPrompt({ ...b, docs: related, retry, chain: b.chain, prevProbe: b.prevProbe }),
             schema: FollowUp,
             fast: true,
             input: b,
@@ -163,7 +176,16 @@ export function interviewRoutes(app: Express) {
           const again = await ask(`앞에서 "${(raw.followUpQuestion ?? '').slice(0, 120)}"라고 물었는데, 방금 한 답이나 서류의 말을 하나도 짚지 않아 어느 지원자에게나 할 질문이 됐어요. 답의 구절이나 숫자, 또는 위 서류 문장을 따옴표로 짚어 다시 물으세요.`).catch(() => null);
           if (again && !isEmptyFollowUp(again, b.transcript, docText)) raw = again;
         }
-        const out = cleanFollowUp(raw, b.transcript, b.asked, en ? 'en' : 'ko', anchors ? { lines: anchors.lines, related, question: b.question.text } : undefined);
+        // 소리로 듣기에 긴 꼬리질문(짚은 말 빼고 60자 넘게)은 한 번만 짧게 다시 묻는다. 그래도 길면 cleanFollowUp이 기본 질문으로 바꾼다
+        const long = en ? null : tooLongRetry(raw.followUpQuestion);
+        if (long) {
+          const again = await ask(long).catch(() => null);
+          if (again?.followUpQuestion && !tooLongRetry(again.followUpQuestion)) raw = { ...again, continue: again.continue ?? raw.continue, continueReason: again.continueReason ?? raw.continueReason };
+        }
+        const cleaned = cleanFollowUp(raw, b.transcript, b.asked, en ? 'en' : 'ko', anchors ? { lines: anchors.lines, related, question: b.question.text } : undefined);
+        // 더 내려갈지는 AI가 답의 질로 정한 값을 그대로 넘긴다 (화면이 최대 깊이 안에서 따른다)
+        const decided: FollowUp = { ...cleaned, continue: raw.continue ?? null, continueReason: raw.continueReason ?? null };
+        const out = tech ? settleCollapse(decided, b.transcript, b.prevProbe) : decided;
         // 두 번째 꼬리질문이 앞과 같은 종류로 오면 다른 종류의 기본 질문으로 바꾼다
         const swap = en && out.followUpQuestion ? probeToReplace(b.prevProbe, out.probe) : null;
         return swap ? { ...out, probe: swap, followUpQuestion: englishProbeQuestion(swap, out.quote) } : out;
