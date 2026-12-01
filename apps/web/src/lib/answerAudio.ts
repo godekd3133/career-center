@@ -117,6 +117,17 @@ export async function getAnswerAudioUrl(sessionId: string, questionId: string, a
   }
 }
 
+/** 저장된 녹음 파일 그대로. 연결이 끊긴 동안 한 답을 다시 받아 적을 때 쓴다 (pendingResume.ts). 없으면 null */
+export async function getAnswerAudioBlob(sessionId: string, questionId: string, attempt: number): Promise<Blob | null> {
+  const d = await open();
+  if (!d) return null;
+  try {
+    return (await d.answers.get(keyOf(sessionId, questionId, attempt)))?.blob ?? null;
+  } catch {
+    return null;
+  }
+}
+
 /** 이 면접 기록에 남은 답변 녹음 목록 (다시 듣기 버튼을 보일지 정할 때) */
 export async function listAnswerAudio(sessionId: string): Promise<AnswerAudioInfo[]> {
   const d = await open();

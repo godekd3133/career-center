@@ -9,3 +9,5 @@ dist-demo
 # posting-reader 배포 결과
 services/posting-reader/.azure-token
 services/posting-reader/deploy.zip
+test-results
+playwright-report

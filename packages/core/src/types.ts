@@ -145,6 +145,24 @@ export interface AnswerRecord {
   listenOnly?: boolean;
   /** 답하기 전에 질문을 다시 들은 횟수 ("다시 들려 주세요") */
   replays?: number;
+  /** 연결이 끊긴 동안 한 답이라 서버 받아쓰기나 평가를 아직 못 받았다는 표시. 다시 연결되면 저장된 녹음으로 이어서 받고 지운다 (웹 lib/pendingAnswers.ts) */
+  offlinePending?: OfflinePending;
+}
+
+/** 연결이 끊겨 못 받은 것 */
+export interface OfflinePending {
+  /** 서버 받아쓰기를 못 받았다 (녹음만 기기에 있다) */
+  stt: boolean;
+  /** 평가를 못 받았다 */
+  eval: boolean;
+  /** 표시한 시각 */
+  since: string;
+  /** 녹음이 있는 기기. 다른 기기에서는 이어서 받지 않는다 */
+  device?: string;
+  /** 다시 연결된 뒤 저절로 한 번 다시 해 봤는지. 평가 한도를 아끼려고 저절로는 한 번만 한다 */
+  autoTried?: boolean;
+  /** 이어서 받기를 그만뒀다: 녹음이 지워졌다 */
+  gaveUp?: 'audio-gone';
 }
 
 /** 믿고 쓸 평가. "이 평가 틀렸어요"를 누른 평가는 점수, 비교, 다시 묻기 어디에도 넣지 않는다 */

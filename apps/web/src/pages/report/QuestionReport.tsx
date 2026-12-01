@@ -16,6 +16,7 @@ import { VoiceCard } from '../../components/VoiceCard.tsx';
 import { RetryGoal } from '../../components/RetryGoal.tsx';
 import { answerCut, replayLabel } from '@cc/core';
 import { readAnswerPrefs } from '../../lib/answerPrefs.ts';
+import { PendingAnswerNote } from '../../components/PendingAnswer.tsx';
 import '../../answer-diff.css';
 import '../../answerCut.css';
 import '../../evalCheck.css';
@@ -239,7 +240,9 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
       )}
       {/* 목소리 높낮이, 크기, 쉼을 숫자로 바꾼 것. 3초 넘게 말로 답한 답에만 있다 */}
       {!a.typed && a.metrics.voice && <VoiceCard v={a.metrics.voice} />}
-      {a.feedbackError && !fb && (
+      {/* 연결이 끊긴 동안 한 답: 기다리는 중이면 "지금 다시 해 보기" */}
+      <PendingAnswerNote a={a} session={session} />
+      {a.feedbackError && !fb && !a.offlinePending && (
         <div className="alert">
           이 답변은 평가하지 못했어요. {reEvalError || a.feedbackError}
           <div>

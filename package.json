@@ -13,14 +13,16 @@
     "dev:web": "npm run dev -w @cc/web",
     "build": "npm run build -w @cc/web",
     "start": "npm run start -w @cc/server",
-    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web && tsc -p scripts/stt-bench",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web && tsc -p scripts/stt-bench && tsc -p apps/web/e2e",
     "test": "tsx --test packages/core/test/*.test.ts services/posting-reader/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.ts scripts/stt-bench/test/*.test.ts",
+    "test:e2e": "playwright test -c apps/web/playwright.config.ts",
     "stt-bench": "tsx scripts/stt-bench/run.ts",
     "stt-bench:corpus": "tsx scripts/stt-bench/make-corpus.ts",
     "models": "node scripts/fetch-speech-models.mjs",
     "demo:portfolio": "node scripts/build-demo.mjs"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@types/node": "^22.10.5",
     "tsx": "^4.20.6",
     "typescript": "~5.7.2"

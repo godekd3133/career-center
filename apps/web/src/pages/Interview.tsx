@@ -17,6 +17,9 @@ import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
 import { liveSpeech } from '../lib/voiceStream.ts';
 import { measureAnswer } from '../lib/measure.ts';
+import { evalFailedOffline, ownSession, pendingDevice, sttMissedOffline } from '../lib/pendingResume.ts';
+import { isPending, PENDING_EVAL_ERROR, withPending } from '../lib/pendingAnswers.ts';
+import { OfflineLine } from '../components/PendingAnswer.tsx';
 import { answerModeChosen, prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { InterviewEntrance } from '../components/InterviewEntrance.tsx';
 import { AnswerModePick } from '../components/AnswerModePick.tsx';
@@ -155,6 +158,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     saveSession(next);
     setSession(next);
   };
+  // 연결이 끊긴 동안 한 답을 다시 연결되어 이어서 받으면 이 화면이 들고 있는 기록을 고친다 (pendingResume.ts)
+  useEffect(() => ownSession(initial.id, { read: () => sessionRef.current!, write: commit }), []);
 
   // ───── 운전하면서: 시작 전에 정하면 화면을 보지 않고 끝까지. 말 명령, 멈춤과 이어 하기 ─────
   const driveOn = !!session.driving;
@@ -677,7 +682,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const driving = !!sessionRef.current?.driving;
     // 서버 받아쓰기를 기다리는 동안 기기 받아쓰기 글로 꼬리질문을 미리 묻는다
     prefetchFollowUp(question, r.transcript, index);
-    const { transcript, rawTranscript, segments, pauses, metrics, filledPauses } = await measureAnswer(r, question.timeLimitSec, typed, { driving, lang: session.target.language, keyterms, fluencyExempt: prefs.fluencyExempt });
+    const { transcript, rawTranscript, segments, pauses, metrics, filledPauses, server } = await measureAnswer(r, question.timeLimitSec, typed, { driving, lang: session.target.language, keyterms, fluencyExempt: prefs.fluencyExempt });
+    // 연결이 끊겨 서버 받아쓰기를 못 받았으면 녹음만 두고, 다시 연결되면 이어서 받는다
+    const offline = !driving && (await sttMissedOffline(r.audio, server));
     // 운전 중: 네비 안내나 말 명령만 들어왔으면 답으로 치지 않고 한 번 더 듣는다
     if (driving && !hasAnswerContent(transcript) && !relistened.current.has(question.id)) {
       relistened.current.add(question.id);
@@ -686,7 +693,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       else setPhase('ready');
       return;
     }
-    const record: AnswerRecord = {
+    const answered: AnswerRecord = {
       questionId: question.id,
       question,
       transcript,
@@ -699,6 +706,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       ...listenMark(question.id),
       answeredAt: new Date().toISOString(),
     };
+    const record = offline ? withPending(answered, { stt: true, eval: true }, pendingDevice()) : answered;
     // 다시 듣기용 녹음은 이 기기에만 둔다 (동기화와 백업에 들어가지 않는다)
     void saveAnswerAudio(sessionRef.current!.id, question.id, attemptOf(sessionRef.current!, question.id), r.audio, { durationMs: r.durationMs });
     setTyped('');
@@ -710,6 +718,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   // 평가: 실패하면 쉬었다가 두 번 더 해 본다. 그래도 안 되면 오류를 남기고 결과 화면에서 "다시 평가하기"로 받는다
   const evaluate = async (record: AnswerRecord, _atIndex?: number) => {
+    // 연결이 끊긴 동안 한 답은 다시 연결되면 pendingResume.ts가 받아쓰기부터 이어서 받는다
+    if (isPending(record)) return;
     const s0 = sessionRef.current!;
     pendingEval.current += 1;
     try {
@@ -727,7 +737,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       }
     } catch (e) {
       const s = sessionRef.current!;
-      const answers = s.answers.map((a) => (sameAnswer(a, record) ? { ...a, feedbackError: (e as Error).message } : a));
+      // 연결이 끊겨 못 받았으면 표시를 남겨 다시 연결될 때 이어서 받는다
+      const offline = evalFailedOffline(e);
+      const answers = s.answers.map((a) => (sameAnswer(a, record) ? (offline ? { ...withPending(a, { eval: true }, pendingDevice()), feedbackError: PENDING_EVAL_ERROR } : { ...a, feedbackError: (e as Error).message }) : a));
       const failed = answers.find((a) => sameAnswer(a, record));
       commit(failed ? settleLateWeakness({ ...s, answers }, failed) : { ...s, answers });
     } finally {
@@ -792,7 +804,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     let fu: FollowUp | null = null;
     // 꼬리질문은 원 질문 하나에 하나, 꼬리를 무는 면접관과 압박 면접관, 영어 연습은 둘까지.
     // 전날 30분 연습은 질문 5개로 시간을 맞춰서 붙이지 않고, 운전 중에는 25분에 맞춰 하나만
-    const plan = followUpPlan(record.question, record.transcript);
+    // 받아 적지 못한 답(연결 끊김)에는 꼬리질문을 붙이지 않는다
+    const plan = record.offlinePending?.stt ? null : followUpPlan(record.question, record.transcript);
     const pre = prefetched.current?.questionId === record.question.id ? prefetched.current : null;
     prefetched.current = null;
     // 답이 짧으면 AI를 기다리지 않고 장면 하나를 예로 들어 달라고 바로 묻는다 (영어 연습과 내 코드, 화면, 구조 면접은 AI가 자료로 파고든다)
@@ -1153,6 +1166,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         <div className="room-center">
           <h2>모든 질문에 답했어요</h2>
           <p className="muted">{session.answers.length}개 질문에 답했어요. 결과를 정리해 볼까요?</p>
+          <OfflineLine session={session} />
           <button className="btn btn--primary btn--lg" onClick={finish}>
             보고서 보기
           </button>
@@ -1215,6 +1229,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </details>
           )}
           {pt && isPtPresentation(question) && (phase === 'ready' || phase === 'recording') && <PtNotesPeek pt={pt} sessionId={session.id} />}
+          <OfflineLine session={session} />
           {session.focus && phase !== 'recording' && (
             <div className="focus-pill">
               <span className="focus-pill-tag">지난번에 정한 것</span>

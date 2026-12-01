@@ -64,7 +64,7 @@ export interface SalaryTalkArgs {
 /** 성과 숫자 털기 요청 */
 export type NumberDrillArgs = { provider: ProviderId; line: string; context: string; company: string; role: string; turns: NumberTurn[] };
 
-const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
+export const OFFLINE = '서버에 연결하지 못했어요. 잠시 후 다시 해 주세요.';
 
 /**
  * 그림처럼 fetch를 거치지 않는 /api 주소. 모바일 앱은 화면과 서버 주소가 달라서 서버 주소(VITE_API_BASE)를 앞에 붙인다.

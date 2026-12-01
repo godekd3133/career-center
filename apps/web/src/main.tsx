@@ -10,6 +10,7 @@ import { openRecords, readGoals, readInbox, readProfile, tidyGoals } from './lib
 import { bootDone, bootStep, capped, screenImages } from './lib/boot.ts';
 import { prefetchDetails, warmJobs } from './lib/jobs.ts';
 import { toast } from './lib/celebrate.ts';
+import { startPendingResume } from './lib/pendingResume.ts';
 
 // 앱(휴대폰, 데스크톱 앱 래퍼) 안에서는 앱 표시를 단다
 const mobileApp = !!(window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor?.isNativePlatform?.();
@@ -49,6 +50,8 @@ const ready = openRecords()
   tidyGoals();
   // 기기 간 동기화를 켜 둔 기기면 자동으로 맞춘다
   autoSync();
+  // 연결이 끊긴 동안 한 답은 다시 연결되면(지금 열었을 때 포함) 저장된 녹음으로 이어서 받는다
+  startPendingResume();
   if (unavailable) setTimeout(() => toast('기록을 불러오지 못했어요', '앱을 완전히 닫았다가 다시 열어 주세요. 기록은 이 기기에 그대로 있어요.'), 800);
 });
 

@@ -1839,3 +1839,6 @@ html.dark .co-stats .co-out { color: var(--pink); }
 html.kb-open .install-nudge { display: none; }
 @media (prefers-reduced-motion: no-preference) { .install-nudge { animation: install-nudge-in 0.35s ease-out; } }
 @keyframes install-nudge-in { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+/* 연결이 끊긴 동안 한 답 (PendingAnswer.tsx) */
+.offline-line { margin: 4px 0 8px; text-align: center; }
+.pending-note p { margin: 0 0 8px; }
