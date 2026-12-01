@@ -13,6 +13,10 @@ concurrency:
 permissions:
   contents: read
 
+# 앱과 테스트는 한국 시간 날짜를 쓴다 (러너 기본값 UTC면 날짜가 하루 어긋난다)
+env:
+  TZ: Asia/Seoul
+
 jobs:
   check:
     runs-on: ubuntu-latest
