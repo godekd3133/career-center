@@ -3,6 +3,7 @@ import { digestProfile, finalizeRoadmap, topWeaknesses, type Experience, type Go
 import { api } from './api.ts';
 import { readCompanyPicks, readGoals, readProfile, readSettings, readWeakness, uid, updateGoals, updateQuests } from './store.ts';
 import { serverIso, serverNow } from './serverClock.ts';
+import { prefetchMock } from './mockPrefetch.ts';
 
 /**
  * 목표 준비: 회사 알아보기 → 나와 비교하기를 화면과 따로 돌린다.
@@ -90,8 +91,8 @@ export async function runPrep(goalId: string, from?: PrepStep): Promise<void> {
       const research = await api.research(provider, targetOf(goal), digestProfile(readProfile()), ctrl.signal, { pick: readCompanyPicks()[goal.company], location: goal.posting?.location });
       updateGoals((list) => list.map((g) => (g.id === goalId ? { ...g, research } : g)));
       goal = goalOf(goalId);
-      // 다시 알아본 경우는 비교를 새로 하지 않는다 (사용자가 원할 때 다시 비교)
-      if (from === 'research') return set(goalId, IDLE);
+      // 다시 알아본 경우는 비교를 새로 하지 않는다 (사용자가 원할 때 다시 비교). 새 조사로 다음 모의면접 질문을 미리 만든다
+      if (from === 'research') return (set(goalId, IDLE), void prefetchMock(goalId, 'prepared'));
     }
     if (!goal?.research) return set(goalId, IDLE);
     if (from === 'compare' || !goal.roadmap) {
@@ -116,6 +117,8 @@ export async function runPrep(goalId: string, from?: PrepStep): Promise<void> {
       updateQuests((list) => [...list.filter((q) => !(q.goalId === goalId && q.status === 'suggested')), ...quests]);
     }
     set(goalId, IDLE);
+    // 조사와 비교가 끝났으니 다음 모의면접 질문을 뒤에서 미리 만든다 (lib/mockPrefetch.ts, 하루 한 번)
+    void prefetchMock(goalId, 'prepared');
   } catch (e) {
     if (ctrl.signal.aborted) return set(goalId, IDLE);
     set(goalId, { step: null, error: (e as Error).message });

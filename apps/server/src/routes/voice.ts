@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { ProviderError } from '../providers/types.ts';
 import { parseKeyterms, synthesize, transcribe, voiceStatus } from '../voice.ts';
 import { resolve } from 'node:path';
+import { openSpeech, sendSpeech } from '../ttsStream.ts';
 import { analyzeMorphemes, deviceKiwiDir, KIWI_DEVICE_FILES, morphAvailable } from '../local-speech.ts';
 import { admit, chargeUsage, metered, verifyPass } from '../plan.ts';
 import { TIRED } from './shared.ts';
@@ -44,9 +45,14 @@ export function voiceRoutes(app: Express) {
     try {
       const body = z.object({ text: z.string().min(1).max(1200), style: z.enum(['warm', 'deep', 'poker', 'pressure']).default('warm'), voice: z.number().int().min(0).max(3).default(0), lang: z.enum(['ko', 'en']).default('ko') }).parse(req.body);
       const m = voiceMeter(req);
-      const audio = await m.run(() => synthesize(body.text, body.style, body.voice, body.lang, m.gate));
-      // OpenRouter 목소리는 WAV, 나머지는 mp3
-      res.set('content-type', audio.subarray(0, 4).toString() === 'RIFF' ? 'audio/wav' : 'audio/mpeg').set('cache-control', 'private, max-age=86400').send(audio);
+      // 화면이 끊으면 음성 회사 요청도 멈춘다
+      const stop = new AbortController();
+      res.on('close', () => {
+        if (!res.headersSent) stop.abort();
+      });
+      // ElevenLabs와 OpenAI는 받는 대로 흘려 보낸다 (ttsStream.ts). 값은 소리가 오기 시작할 때 센다. OpenRouter 목소리는 WAV를 다 받아 보낸다
+      const src = await m.run(() => openSpeech(body.text, body.style, body.voice, body.lang, m.gate, stop.signal));
+      await sendSpeech(res, src);
     } catch (err) {
       next(err);
     }

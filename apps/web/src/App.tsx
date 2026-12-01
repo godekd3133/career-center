@@ -14,6 +14,7 @@ import { useState } from 'react';
 import { SideMenu } from './components/SideMenu.tsx';
 import { Missing } from './components/Missing.tsx';
 import { autoPickProvider } from './lib/ai.ts';
+import { prefetchOnOpen } from './lib/mockPrefetch.ts';
 import { LevelUp, Toaster } from './components/Overlays.tsx';
 import { EnergyChip, TiredSheet } from './components/Energy.tsx';
 import { useHomeWidget } from './lib/widget.ts';
@@ -156,7 +157,8 @@ export function App() {
   // 면접 일정이나 연습 시간이 바뀌면 앱 밖 알림 예약을 다시 맞춘다
   // AI를 아직 고르지 않았는데 연결된 구독이 있으면 대신 고른다
   useEffect(() => {
-    void autoPickProvider();
+    // 고른 뒤, 앞으로 면접 날짜가 있는 목표의 다음 모의면접 질문을 뒤에서 미리 만든다 (첫 화면을 그린 뒤 조금 있다가)
+    void autoPickProvider().then(() => window.setTimeout(() => void prefetchOnOpen(), 5000));
   }, []);
   // 저장한 공고의 마감 알림도 함께 맞추니, 저장한 공고나 그 알림 설정이 바뀌어도 다시 맞춘다
   const [savedJobs] = useSavedJobs();

@@ -3,6 +3,7 @@ import { ensurePass, PLAN_EVENT } from './plan.ts';
 import { encodeKeyterms, wordTimesMs } from './speechTiming.ts';
 import { isNativeApp } from './download.ts';
 import { analyzeOnDevice, canAutoDownload, deviceEnv, downloadModel, modelReady, pickMorphs, readMorphPref } from './morph.ts';
+import { canStreamAudio, streamToAudio, within } from './voiceStream.ts';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
@@ -145,16 +146,36 @@ function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko', rate = 
  * 구글 목소리는 만드는 데 10초 안팎 걸려서, 지금 질문에 답하는 동안 다음 질문을 준비한다.
  */
 const prefetched = new Set<string>();
+/**
+ * 미리 받아 둔 소리. speak()가 같은 문장을 읽을 때 서버에 다시 묻지 않고 바로 튼다 (받는 중이면 그것을 기다린다).
+ * 문장 하나에 100KB 안팎이라 최근 6개만 둔다
+ */
+const savedAudio = new Map<string, Promise<Blob | null>>();
+const SAVED_MAX = 6;
+const speechKey = (text: string, style: string, voice: number, lang: string) => `${style}|${voice}|${lang}|${text}`;
+function keepAudio(key: string, blob: Promise<Blob | null>) {
+  savedAudio.delete(key);
+  savedAudio.set(key, blob);
+  while (savedAudio.size > SAVED_MAX) savedAudio.delete(savedAudio.keys().next().value!);
+}
 export async function prefetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko'): Promise<void> {
-  const key = `${style}|${voice}|${lang}|${text}`;
+  const key = speechKey(text, style, voice, lang);
   if (!text || prefetched.has(key)) return;
   prefetched.add(key);
   const status = await voiceStatus();
   if (status.tts === 'browser') return;
   const headers = await voiceHeaders('application/json');
-  fetch('/api/voice/tts', { method: 'POST', headers, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) })
-    .then((r) => (r.ok ? usedVoice() : prefetched.delete(key)))
-    .catch(() => prefetched.delete(key));
+  const forget = () => {
+    prefetched.delete(key);
+    savedAudio.delete(key);
+    return null;
+  };
+  keepAudio(
+    key,
+    fetch('/api/voice/tts', { method: 'POST', headers, body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) })
+      .then((r) => (r.ok ? r.blob().then((b) => (usedVoice(), b)) : forget()))
+      .catch(forget),
+  );
 }
 
 /** 다대일 면접에서 질문한 면접관마다 다른 목소리 번호. 처음 나온 면접관이 0번, 꼬리질문은 앞 질문의 면접관 목소리 */
@@ -168,30 +189,63 @@ export function askerVoice(questions: { askedBy: string | null }[], index: numbe
   return 0;
 }
 
+export interface SpeakOptions {
+  /**
+   * 서버 목소리를 기다리는 시간(ms). 이 안에 소리가 오지 않으면 기기 목소리로 읽는다 (꼬리질문처럼 그때 만든 문장).
+   * 주지 않으면 끝까지 기다린다. 늦게 온 서버 목소리는 버리지 않고 두어 다시 듣기에 쓴다
+   */
+  waitMs?: number;
+}
+
 /**
  * lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습).
- * rate는 읽는 빠르기(1이 보통, 0.8이 천천히). 외국인 지원자 질문 연습에서만 1이 아닌 값을 넘긴다
+ * rate는 읽는 빠르기(1이 보통, 0.8이 천천히). 외국인 지원자 질문 연습에서만 1이 아닌 값을 넘긴다.
+ * 서버가 소리를 조각으로 흘려 보내면 MediaSource가 되는 브라우저는 첫 조각부터 틀고, 아니면 다 받고 튼다 (voiceStream.ts)
  */
-export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
+export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1, opts: SpeakOptions = {}): Promise<void> {
   stopSpeaking();
   const mine = generation;
   const stale = () => mine !== generation;
   const status = await voiceStatus();
   if (stale()) return;
   if (status.tts === 'browser') return speakBrowser(text, voice, lang, rate);
-  let blob: Blob;
-  try {
+  const key = speechKey(text, style, voice, lang);
+  type Got = { blob: Blob } | { res: Response };
+  const load: Promise<Got> = (async () => {
+    // 미리 받아 둔(받는 중인) 소리가 있으면 그것을
+    const saved = await (savedAudio.get(key) ?? Promise.resolve(null));
+    if (saved) return { blob: saved };
     const res = await fetch('/api/voice/tts', { method: 'POST', headers: await voiceHeaders('application/json'), body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
     if (!res.ok) throw new Error(String(res.status));
-    blob = await res.blob();
     usedVoice();
+    return canStreamAudio(res.headers.get('content-type')) ? { res } : { blob: await res.blob() };
+  })();
+  let got: Got | 'late' | null;
+  try {
+    got = await within(load, opts.waitMs);
   } catch {
-    // 서버 음성이 실패하면 브라우저 음성으로라도 읽는다
-    if (!stale()) await speakBrowser(text, voice, lang, rate);
-    return;
+    got = null;
+  }
+  if (got === 'late' || (got && stale())) {
+    // 늦게 온 소리는 끝까지 받아 두었다가 다시 듣기에 쓴다 (서버도 다 받아야 캐시에 넣는다)
+    keepAudio(key, load.then((g) => ('blob' in g ? g.blob : g.res.blob())).catch(() => null));
   }
   if (stale()) return;
-  const url = URL.createObjectURL(blob);
+  if (got === 'late' || !got) {
+    // 서버 음성이 실패하거나 늦으면 브라우저 음성으로라도 읽는다
+    await speakBrowser(text, voice, lang, rate);
+    return;
+  }
+  let url: string;
+  let pumping: Promise<{ failed: boolean }> | null = null;
+  if ('blob' in got) {
+    keepAudio(key, Promise.resolve(got.blob));
+    url = URL.createObjectURL(got.blob);
+  } else {
+    const s = streamToAudio(got.res, stale);
+    url = s.url;
+    pumping = s.done;
+  }
   const audio = getPlayer() ?? new Audio();
   let rejected = false;
   await new Promise<void>((resolve) => {
@@ -211,6 +265,12 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pr
       rejected = true;
       finish();
     };
+    // 조각을 하나도 붙이지 못하고 끝났으면 기기 목소리로
+    pumping?.then((r) => {
+      if (!r.failed) return;
+      rejected = true;
+      finish();
+    });
     audio.src = url;
     audio.playbackRate = rate;
     audio.muted = false;

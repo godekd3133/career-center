@@ -29,7 +29,7 @@ const OR_KEY = () => process.env.OPENROUTER_API_KEY;
 const cacheDir = () => join(process.env.CC_DATA_HOME || join(process.cwd(), '.cache'), 'tts');
 const cacheLimit = () => Math.max(1, Number(process.env.TTS_CACHE_MB || 200)) * 1024 * 1024;
 
-type TtsEngine = 'elevenlabs' | 'openai' | 'openrouter';
+export type TtsEngine = 'elevenlabs' | 'openai' | 'openrouter';
 
 export interface VoiceStatus {
   tts: TtsEngine | 'browser';
@@ -60,7 +60,7 @@ export function voiceStatus(): VoiceStatus {
 const HAS_KEY: Record<TtsEngine, () => string | undefined> = { elevenlabs: EL_KEY, openai: OA_KEY, openrouter: OR_KEY };
 
 /** TTS_ENGINE이 있고 그 키도 있으면 그것을, 아니면 키가 있는 것 중 앞에서부터 */
-function ttsEngine(): TtsEngine | 'browser' {
+export function ttsEngine(): TtsEngine | 'browser' {
   const want = process.env.TTS_ENGINE as TtsEngine | 'browser' | undefined;
   if (want === 'browser') return 'browser';
   if (want && want in HAS_KEY && HAS_KEY[want]()) return want;
@@ -80,7 +80,8 @@ export function ttsCacheKey(parts: { provider: string; model: string; voiceId: s
 
 /** 지금 엔진에서 실제로 쓸 모델과 목소리 ID */
 export function ttsVoiceOf(engine: TtsEngine, style: TtsStyle, voice: number): { model: string; voiceId: string } {
-  if (engine === 'elevenlabs') return { model: process.env.ELEVENLABS_TTS_MODEL || 'eleven_multilingual_v2', voiceId: elevenVoice(voice) };
+  // 낮은 지연 모델(Flash v2.5, 한국어 지원)이 기본. 예전 다국어 모델로 돌리려면 ELEVENLABS_TTS_MODEL=eleven_multilingual_v2
+  if (engine === 'elevenlabs') return { model: process.env.ELEVENLABS_TTS_MODEL || 'eleven_flash_v2_5', voiceId: elevenVoice(voice) };
   if (engine === 'openai') return { model: process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts', voiceId: openaiVoice(voice) };
   const model = OR_TTS_MODEL();
   return { model, voiceId: model.startsWith('openai/') ? openrouterVoice(voice) : geminiVoice(style, voice) };
@@ -178,6 +179,27 @@ export class TtsCache {
     await this.evict();
   }
 
+  /** 캐시 폴더 안 임시 파일 경로 (스트리밍으로 받는 소리를 다 받기 전까지 여기에 쓴다) */
+  async tempFile(key: string): Promise<string> {
+    await mkdir(this.dir(), { recursive: true });
+    return `${this.file(key)}.${process.pid}.${Date.now().toString(36)}.part`;
+  }
+
+  /** 다 받은 임시 파일을 캐시에 넣는다. 상한보다 크면 지운다 */
+  async adopt(key: string, tmp: string, size: number): Promise<void> {
+    if (size > this.limit()) return void (await unlink(tmp).catch(() => undefined));
+    const index = await this.load();
+    await rename(tmp, this.file(key));
+    const old = index.get(key);
+    if (old !== undefined) {
+      index.delete(key);
+      this.total -= old;
+    }
+    index.set(key, size);
+    this.total += size;
+    await this.evict();
+  }
+
   private async evict() {
     const index = this.index;
     if (!index) return;
@@ -195,7 +217,7 @@ export class TtsCache {
   }
 }
 
-const ttsCache = new TtsCache(cacheDir, cacheLimit);
+export const ttsCache = new TtsCache(cacheDir, cacheLimit);
 
 // 토론 참가자처럼 여러 사람이 말할 때 쓰는 목소리 목록. 0번은 면접관
 function elevenVoice(index: number): string {
@@ -205,8 +227,11 @@ function elevenVoice(index: number): string {
   return (list.length ? list : fallback)[index % (list.length || fallback.length)];
 }
 
+/** ElevenLabs 값을 셀 가격표 이름. Flash와 Turbo 모델은 글자당 값이 반이다 */
+export const elevenMeter = (model: string) => (/flash|turbo/i.test(model) ? 'elevenlabs-flash' : 'elevenlabs');
+
 /** 말투마다 ElevenLabs 목소리 설정. 압박은 흔들림 없이 단호하게, 조금 빠르게 */
-const ELEVEN_SETTINGS: Record<TtsStyle, { stability: number; style: number; speed: number }> = {
+export const ELEVEN_SETTINGS: Record<TtsStyle, { stability: number; style: number; speed: number }> = {
   warm: { stability: 0.5, style: 0.25, speed: 0.97 },
   deep: { stability: 0.5, style: 0, speed: 1.05 },
   poker: { stability: 0.75, style: 0, speed: 0.97 },
@@ -227,11 +252,11 @@ async function elevenTts(text: string, style: TtsStyle, index = 0): Promise<Buff
     signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
-  addMicros(ttsMicros('elevenlabs', text.length));
+  addMicros(ttsMicros(elevenMeter(model), text.length));
   return Buffer.from(await res.arrayBuffer());
 }
 
-const TTS_STYLE = {
+export const TTS_STYLE = {
   warm: '편안하고 따뜻한 한국인 면접관. 표준어 억양으로 자연스럽게, 문장 끝을 부드럽게.',
   deep: '차분하지만 날카로운 한국인 면접관. 또박또박, 조금 빠르게.',
   poker: '감정 표현이 거의 없는 한국인 면접관. 건조하고 일정한 톤.',
@@ -245,7 +270,7 @@ const TTS_STYLE_EN = {
   poker: 'A neutral, matter-of-fact interviewer at a global company. Clear English, even tone.',
   pressure: 'A firm, demanding interviewer at a global company running a stress interview. Low, steady voice, brisk and clipped.',
 } as const;
-const ttsStyle = (style: keyof typeof TTS_STYLE, lang: 'ko' | 'en') => (lang === 'en' ? TTS_STYLE_EN[style] ?? TTS_STYLE_EN.warm : TTS_STYLE[style] ?? TTS_STYLE.warm);
+export const ttsStyle = (style: keyof typeof TTS_STYLE, lang: 'ko' | 'en') => (lang === 'en' ? TTS_STYLE_EN[style] ?? TTS_STYLE_EN.warm : TTS_STYLE[style] ?? TTS_STYLE.warm);
 
 const OPENAI_VOICES = ['coral', 'ash', 'sage', 'verse'];
 const openaiVoice = (index: number) => (index === 0 ? process.env.OPENAI_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length]);

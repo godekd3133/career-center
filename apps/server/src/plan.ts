@@ -45,7 +45,9 @@ export const MICROS_PER_TOKEN = 4;
  * - 받아쓰기는 1분당 달러. ElevenLabs Scribe는 1시간 $0.40, OpenAI는 1분 $0.006.
  * 기기 음성, 서버 안 받아쓰기 모델, 캐시에서 꺼낸 읽어주기는 0이다.
  */
-export const TTS_USD_PER_MCHAR = { elevenlabs: 300, openai: 50, openrouter: 170 } as const;
+// ElevenLabs Flash와 Turbo는 글자당 크레딧이 다국어 모델의 반이라 따로 센다 (2026-12-01, 스트리밍 읽어주기의 기본 모델)
+// 모의면접 몇 번(INTERVIEW_VOICE)은 엔진 이름만 보고 다국어 값으로 넉넉히 어림한다
+export const TTS_USD_PER_MCHAR = { elevenlabs: 300, 'elevenlabs-flash': 150, openai: 50, openrouter: 170 } as const;
 export const STT_USD_PER_MIN = { elevenlabs: 0.4 / 60, openai: 0.006 } as const;
 export type PaidTts = keyof typeof TTS_USD_PER_MCHAR;
 export type PaidStt = keyof typeof STT_USD_PER_MIN;

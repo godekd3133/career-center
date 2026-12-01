@@ -76,18 +76,26 @@ function businessRule(withWeb: boolean): string {
 }
 
 /** avoid: 최근 연습에서 이미 물은 질문 (repeatGuard.ts). 같은 것을 다시 묻지 않게 */
-export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = [], gaps: string[] = [], avoid: string[] = []): string {
+/**
+ * 질문 만들기 프롬프트. shared=true면 회사, 공고, 조사 결과, 지원자 정보를 빼고 앞머리(questionParts.ts questionsPrefix)를 보라고 한다.
+ * 앞머리는 질문을 고쳐 다시 묻는 호출들과 같아서 프롬프트 캐시를 탄다
+ */
+export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = [], gaps: string[] = [], avoid: string[] = [], opts: { shared?: boolean } = {}): string {
   const exec = target.format === 'exec';
   const ai = target.format === 'ai';
   // 일반 면접과 다대일 면접은 질문 수에 맞춰 칸을 나눈다 (내 서류를 짚는 질문 보장). PT, 임원면접, AI 면접은 형식 규칙을 따른다
   const slotted = target.format !== 'pt' && !exec && !ai;
   const slots = slotted ? questionSlots(count, { hasDocs: docLines(profileDigest).length > 0, pastCount: insight.pastQuestions.length, hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0, format: target.format }) : null;
   return `아래 정보로 실제 ${exec ? '임원면접' : ai ? 'AI 면접' : '1차 면접'}처럼 질문 ${count}개를 만드세요.
-${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')}${slots ? '' : ' — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.'}\n` : ''}${target.jobPostingText ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${untrusted('posting', target.jobPostingText, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')}${slots ? '' : ' — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).'}\n` : ''}
-회사: ${target.company} / 직무: ${target.role} / 면접 유형: ${target.interviewType}
+${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')}${slots ? '' : ' — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.'}\n` : ''}${target.jobPostingText && !opts.shared ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${untrusted('posting', target.jobPostingText, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')}${slots ? '' : ' — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).'}\n` : ''}
+${
+  opts.shared
+    ? '회사, 채용공고, [조사 결과], [지원자 정보]는 위 [이 면접의 배경]을 보세요.'
+    : `회사: ${target.company} / 직무: ${target.role} / 면접 유형: ${target.interviewType}
 [조사 결과]
 ${JSON.stringify(insight).slice(0, 12000)}
-${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지원자 정보] 없음 — 이력서 없이도 답할 수 있는 직무와 인성 질문 위주로, 지원자가 자신의 경험을 꺼내도록 유도하세요.'}
+${profileDigest ? `[지원자 정보]\n${profileDigest.slice(0, 20000)}` : '[지원자 정보] 없음 — 이력서 없이도 답할 수 있는 직무와 인성 질문 위주로, 지원자가 자신의 경험을 꺼내도록 유도하세요.'}`
+}
 
 규칙:
 ${slots ? slotRules(count, slots, { hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0 }) : ai ? '' : '- 첫 질문은 자기소개(category=intro, timeLimitSec 60~90).\n'}- 한 질문에는 하나만 물으세요. "~했나요? 그리고 ~는요?"처럼 두 가지를 묶지 마세요.

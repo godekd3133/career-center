@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Check, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
-import { AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, AI_PREP_SEC, PT_QNA_COUNT, ptDefaults } from '@cc/core';
+import { AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, AI_PREP_SEC, PT_QNA_COUNT, ptDefaults, questionsWaitText } from '@cc/core';
 import { ANSWER_KIND, answeredIn, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { recentAskedQuestions } from '../lib/recentQuestions.ts';
+import { mockInputs, takePrefetched } from '../lib/mockPrefetch.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -150,17 +150,18 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
       const target = english
         ? makeTarget({ interviewType: 'personality', questionCount: englishQuestionCount(enMotivation), format: 'one', interviewerStyle: style, language: 'en' })
         : makeTarget({ interviewType: type, questionCount: count, format: format === 'debate' ? 'one' : format, interviewerStyle: style });
-      const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
-      // 공고 비교에서 비어 있거나 약했던 요건을 면접관처럼 파고들게 넘긴다
-      const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-      const { questions } = await api.questions(settings.provider, target, goal.research!, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps, recentAskedQuestions(goal.id));
+      // 공고 비교에서 비어 있거나 약했던 요건, 지난 약점, 최근에 물은 질문을 함께 넘긴다 (lib/mockPrefetch.ts mockInputs)
+      const inputs = mockInputs(goal);
+      // 같은 설정으로 7일 안에 미리 만들어 둔 질문이 있으면 기다리지 않고 바로 쓴다
+      const ready = english ? null : takePrefetched(goal.id, target, inputs.profileDigest);
+      const { questions } = ready ? { questions: ready } : await api.questions(settings.provider, target, goal.research!, inputs.profileDigest, inputs.weaknesses, signal, inputs.gaps, inputs.avoid);
       // 그만뒀거나 화면을 떠났으면 면접 화면으로 넘어가지 않는다
       if (signal.aborted) return;
       startSession(goal, target, questions, settings.provider);
     });
   };
 
-  if (busy) return <Waiting text={`${goal.company} 면접관이 물어볼 질문을 고르고 있어요. 1~2분 걸려요.`} onCancel={() => cancel()} />;
+  if (busy) return <Waiting text={`${goal.company} 면접관이 물어볼 질문을 고르고 있어요. ${questionsWaitText(settings.provider)}.`} onCancel={() => cancel()} />;
   return (
     <>
       {error && <div className="alert">{error}</div>}

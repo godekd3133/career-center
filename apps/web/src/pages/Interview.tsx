@@ -15,6 +15,7 @@ import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
+import { liveSpeech } from '../lib/voiceStream.ts';
 import { measureAnswer } from '../lib/measure.ts';
 import { answerModeChosen, prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
 import { InterviewEntrance } from '../components/InterviewEntrance.tsx';
@@ -547,7 +548,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const driving = drivingNow();
     if (speakOn || driving) {
       setPhase('asking');
-      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
+      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target), liveSpeech(question));
       // 읽는 동안 화면을 떠났거나 운전 연습을 멈췄으면 녹음을 시작하지 않는다
       if (!alive.current || drivePausedNow()) return;
     }
@@ -1030,7 +1031,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
   useEffect(() => {
-    if (!auto && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
+    if (!auto && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target), liveSpeech(question));
   }, [index]);
 
   // 핸즈프리: 다음 질문 자동 진행

@@ -134,6 +134,8 @@ export interface Goal {
   retro?: Retro;
   /** 다음 연습에 넣어 둔 질문: 면접에서 받았는데 연습 안 한 질문, 다른 지원에서 가져온 질문 (practicedMatch.ts) */
   queuedQuestions?: import('./practicedMatch.ts').QueuedQuestion[];
+  /** 뒤에서 미리 만들어 둔 다음 모의면접 질문 (mockPrefetch.ts) */
+  mockPrefetch?: import('./mockPrefetch.ts').MockPrefetchState;
 }
 
 /** 이 목표의 자소서를 한 덩어리 글로 (낸 글을 붙여 넣었으면 그 글). 자소서 예상 질문이 이력서보다 먼저 읽는다 */

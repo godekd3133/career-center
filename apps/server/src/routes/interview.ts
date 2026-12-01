@@ -2,16 +2,17 @@ import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults, needsCut, factBasis, AnswerFeedback, FollowUp, DebateFeedback, DebateSetup, DebateTurn, CompanyInsight, QuestionSet, SessionSummary, FollowUpProbe, probeToReplace, fitAiQuestions } from '@cc/core';
 import { cleanFeedback, cleanInsight, cleanQuestions, cleanSummary, isGenericFix, noDot, rubricKindFor } from '../postprocess.ts';
 import { answerProblem, contentSyllables, gateFeedback, GENTLE_PROBE, SHORT_FOLLOW_UP, SHORT_FOLLOW_UP_ANSWER, SHORT_SYLLABLES } from '../answerGate.ts';
-import { AVOID_LEN, AVOID_MAX, avoidRepeats } from '../repeatGuard.ts';
+import { AVOID_LEN, AVOID_MAX } from '../repeatGuard.ts';
+import { polishQuestions, questionsPrefix } from '../questionParts.ts';
 import { sharpenTopFixNote, ptQnaPrompt, ptTopicPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, evaluateParts, followUpPrompt, reverseAnswerPrompt, questionsPrompt, researchPrompt, summaryPrompt, SYSTEM_COACH } from '../prompts.ts';
 import { researchFacts, withFactSources, withPerformance } from '../researchFacts.ts';
-import { fixQuestionTalk, QuestionRewrite } from '../questionStyle.ts';
+import { QuestionRewrite } from '../questionStyle.ts';
 import { ENGLISH_SUMMARY_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishProbeQuestion, englishQuestionsPrompt } from '../english.ts';
 import { oneFix } from '../storyDig.ts';
 import { cleanFollowUp, isEmptyFollowUp } from '../followUp.ts';
 import { settleCollapse, tooLongRetry } from '../techFollowUp.ts';
 import { docAnchors, relatedDocLines } from '../docAnchor.ts';
-import { docMinimum, ensureDocQuestions } from '../questionDocs.ts';
+import { docMinimum } from '../questionDocs.ts';
 import { fixBannedTalk, TalkRewrite } from '../evalTalk.ts';
 import type { Express } from 'express';
 import { ProviderIdSchema, Target, systemFor, route, QuestionInput, MetricsInput, SegmentsInput, PausesInput, AnswerInput } from './shared.ts';
@@ -42,11 +43,14 @@ export function interviewRoutes(app: Express) {
     '/api/questions',
     route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]), avoidQuestions: z.array(z.string().max(AVOID_LEN)).max(AVOID_MAX).default([]) }), async (b, p) => {
       const en = b.target.language === 'en';
+      // 회사, 공고, 조사 결과, 서류 요약은 앞머리로 따로 보내 뒤에 다시 묻는 호출들이 캐시를 타게 한다 (questionParts.ts)
+      const prefix = en ? undefined : questionsPrefix(b.target, b.insight, b.profileDigest);
       const out = await p.run({
         kind: 'questions',
         system: systemFor(b.target),
+        prefix,
         // 영어로 답하기는 자기소개(와 지원 동기)만 짧게
-        prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps, b.avoidQuestions),
+        prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps, b.avoidQuestions, { shared: true }),
         schema: QuestionSet,
         input: b,
       });
@@ -54,21 +58,19 @@ export function interviewRoutes(app: Express) {
       // 임원면접은 질문마다 기댄 회사 사실을 한 줄로 붙인다
       const cleaned = cleanQuestions(out.questions, b.insight);
       const questions = (b.target.format === 'exec' ? factBasis(cleaned, out.questions, b.insight.businessFacts) : cleaned).map((q, i) => ({ ...q, id: `q${i + 1}`, timeLimitSec: Math.min(240, Math.max(30, q.timeLimitSec || 90)) }));
-      // 너무 길거나 두 가지를 묻거나 딱딱한 질문만 한 번 더 다시 쓴다
-      const rewrite = (prompt: string) => p.run({ kind: 'questions', system: SYSTEM_COACH, prompt, schema: QuestionRewrite, input: b });
       // 말투 다시 쓰기는 한국어 질문 규칙이라 영어 질문에는 쓰지 않는다
       if (en) return { questions: questions.slice(0, Math.min(2, b.target.questionCount)).map((q) => ({ ...q, basis: null, fromPastQuestion: false, docQuote: null })) };
       // AI 면접: 자기소개, 상황 판단, 가치관 고르기 묶음이라 서류 질문과 말투 다시 쓰기(두 가지 묻기 검사)는 건너뛰고 답 시간만 맞춘다
       if (b.target.format === 'ai') return { questions: fitAiQuestions(questions).map((q, i) => ({ ...q, id: `q${i + 1}`, docQuote: null })) };
-      // 최근 연습에서 이미 물은 질문과 거의 같은 질문은 한 번 더 물어 바꾼다 (자기소개와 마무리는 그대로)
-      const fresh = await avoidRepeats(questions, b.avoidQuestions, { company: b.target.company, role: b.target.role, ask: (prompt) => p.run({ kind: 'questions', system: systemFor(b.target), prompt, schema: QuestionSet, input: b }) });
-      const talked = await fixQuestionTalk(fresh.map((q, i) => ({ ...q, id: `q${i + 1}` })), rewrite, { company: b.target.company, role: b.target.role, format: b.target.format });
-      // 내 서류(자소서, 이력서, 경험)를 짚는 질문을 세어 모자라면 한 번 더 묻고, 그래도 모자라면 서류 문장으로 만든다
+      // 다시 묻는 호출도 같은 시스템 프롬프트, 같은 앞머리, 같은 모델로 불러야 캐시를 탄다
+      const ask = (prompt: string) => p.run({ kind: 'questions', system: systemFor(b.target), prefix, prompt, schema: QuestionSet, input: b });
+      // 너무 길거나 두 가지를 묻거나 딱딱한 질문만 한 번 더 다시 쓴다
+      const rewrite = (prompt: string) => p.run({ kind: 'questions', system: systemFor(b.target), prefix, prompt, schema: QuestionRewrite, input: b });
+      // 겹친 질문 바꾸기, 말투 다시 쓰기, 내 서류(자소서, 이력서, 경험)를 짚는 질문 채우기를 한꺼번에 (questionParts.ts polishQuestions)
       const context = `${b.target.jobPostingText ?? ''}\n${b.target.extraNotes ?? ''}\n${JSON.stringify(b.insight)}`;
       const anchors = docAnchors(b.profileDigest, context);
-      const min = docMinimum(talked.length, anchors.lines.length > 0, b.target.format);
-      const ask = (prompt: string) => p.run({ kind: 'questions', system: systemFor(b.target), prompt, schema: QuestionSet, input: b });
-      return { questions: await ensureDocQuestions(talked, { anchors, min, source: `${b.profileDigest}\n${context}`, target: b.target, ask }) };
+      const min = docMinimum(questions.length, anchors.lines.length > 0, b.target.format);
+      return { questions: await polishQuestions(questions, { avoid: b.avoidQuestions, target: b.target, anchors, min, source: `${b.profileDigest}\n${context}`, ask, rewrite }) };
     }),
   );
 

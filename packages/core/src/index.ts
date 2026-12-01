@@ -69,6 +69,7 @@ export * from './followUpChain.ts';
 export * from './interviewTiming.ts';
 export * from './aiInterview.ts';
 export * from './companyPrefetch.ts';
+export * from './mockPrefetch.ts';
 export * from './codeAsk.ts';
 export * from './codeAsk.schema.ts';
 export * from './debriefTalk.ts';
