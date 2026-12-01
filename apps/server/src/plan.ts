@@ -11,7 +11,7 @@ import { join } from 'node:path';
  * - 플랜은 라이트, 플러스, 프로 세 가지이고 주간 한도가 다르다 (프로는 $10 = 250만 토큰).
  * - 한 주는 한국 시간 월요일 0시에 시작한다.
  * - 한도 리셋권을 쓰면 이번 주 사용량이 0으로 돌아간다. 리셋권은 구독 중에만 사고 쓰는 990원짜리 덤이다.
- *   가장 싼 구독(라이트 한 달 2,900원)보다 비싸면 아무도 사지 않으므로 늘 그보다 싸게 둔다.
+ *   가장 싼 구독(라이트 한 달 4,900원)보다 비싸면 아무도 사지 않으므로 늘 그보다 싸게 둔다.
  * - 구독은 언제든 해지(다음 결제 끄기)할 수 있고, 해지해도 만료일까지는 그대로 쓴다. 만료 전이면 결제 없이 다시 켠다.
  * - 구독하지 않아도 조금은 무료로 쓴다. 이용권을 받은 첫 주는 한 번 제대로 써 볼 만큼, 그 뒤로는 매주 조금씩.
  *   이용권은 누구나 새로 받을 수 있으므로, 구독하지 않은 기기 전체가 한 주에 쓰는 양에도 상한을 둔다.
@@ -78,12 +78,12 @@ const MAX_PASSES = () => Number(process.env.CC_MAX_PASSES || 50_000);
 export type Tier = 'lite' | 'plus' | 'pro';
 /** 월 구독 플랜. weeklyUsd는 한 주에 쓸 수 있는 AI 값(달러) */
 const PLANS: Record<Tier, { title: string; price: number; weeklyUsd: number }> = {
-  lite: { title: '라이트', price: 2900, weeklyUsd: 1 },
-  plus: { title: '플러스', price: 9900, weeklyUsd: 3.2 },
-  pro: { title: '프로', price: 29900, weeklyUsd: 10 },
+  lite: { title: '라이트', price: 4900, weeklyUsd: 1 },
+  plus: { title: '플러스', price: 19800, weeklyUsd: 3.2 },
+  pro: { title: '프로', price: 49800, weeklyUsd: 10 },
 };
 const TIERS = Object.keys(PLANS) as Tier[];
-/** 리셋권 값. 라이트 한 달(2,900원)보다 늘 싸야 한다 (테스트가 확인한다) */
+/** 리셋권 값. 라이트 한 달(4,900원)보다 늘 싸야 한다 (테스트가 확인한다) */
 const RESET_PRICE = 990;
 
 const toTokens = (usd: number) => Math.round((usd * 1e6) / MICROS_PER_TOKEN);

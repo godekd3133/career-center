@@ -85,7 +85,7 @@ test('구독하지 않으면 커리어센터 AI를 쓸 수 없고, 구독하면 
   await chargeUsage(id, 10_000_000);
   plan = (await call('GET', '/api/plan', pass)).body;
   assert.equal(plan.leftTokens, 0);
-  assert.deepEqual(plan.products.plans.map((p: { price: number }) => p.price), [2900, 9900, 29900]);
+  assert.deepEqual(plan.products.plans.map((p: { price: number }) => p.price), [4900, 19800, 49800]);
   const tired = await call('POST', '/api/reverse-questions', pass, { provider: 'anthropic-api', company: 'A', role: 'B', insight });
   assert.equal(tired.status, 402);
   assert.equal(tired.body.code, 'tired');
@@ -128,7 +128,7 @@ test('가상 결제는 결제 수단 종류만 받고, 결제 내역에 남고, 
   let { orders } = (await call('GET', '/api/plan/history', pass)).body;
   assert.deepEqual(orders.map((o: { product: string }) => o.product), ['reset', 'plus', 'lite']);
   assert.deepEqual(orders.map((o: { method: string }) => o.method), ['phone', 'card', 'easy']);
-  assert.deepEqual(orders.map((o: { price: number }) => o.price), [990, 9900, 2900]);
+  assert.deepEqual(orders.map((o: { price: number }) => o.price), [990, 19800, 4900]);
   // 가장 최근 결제만 취소할 수 있다
   assert.deepEqual(orders.map((o: { refundable: boolean }) => o.refundable), [true, false, false]);
   assert.equal((await call('POST', '/api/plan/refund', pass, { orderId: orders[1].id })).status, 409);
