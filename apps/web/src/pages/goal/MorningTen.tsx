@@ -18,6 +18,7 @@ import { Missing } from '../../components/Missing.tsx';
 import { markMorningDone } from '../../lib/morningDone.ts';
 import { RecallChip } from '../../components/RecallChip.tsx';
 import { StatTiles, type StatTile } from '../../components/StatTiles.tsx';
+import { PeerEveLine } from '../../components/PeerEveLine.tsx';
 import '../../morningTen.css';
 
 type Phase = 'intro' | 'opening' | 'asking' | 'answering' | 'line' | 'closing' | 'paused' | 'done';
@@ -388,6 +389,7 @@ function Intro({ goal, prep, questions, onStart }: { goal: Goal; prep: string[];
     <>
       <h1 className="mt-title">{goal.company} 면접 가는 길 10분</h1>
       <p className="muted">이어폰만 끼면 화면은 안 봐도 돼요. 질문 세 개에 소리 내 답하면 끝나요.</p>
+      <PeerEveLine goal={goal} className="mt-wide" when="today" />
       {prep.length > 0 && (
         <section className="mt-card">
           <span className="mt-eyebrow">이만큼 준비했어요</span>

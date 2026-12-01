@@ -38,6 +38,7 @@ import { AnswerModePick } from '../../components/AnswerModePick.tsx';
 import { ProductList, RecentNewsList } from '../../components/InsightView.tsx';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { Compare, RetryPanel } from '../report/QuestionReport.tsx';
+import { PeerEveLine } from '../../components/PeerEveLine.tsx';
 import '../../rehearsal.css';
 
 /** 단계 표시. 모의면접 화면 위에도 같은 것을 둔다 */
@@ -133,7 +134,7 @@ export function RehearsalPage({ goal }: { goal: Goal }) {
       ) : step === 'retry' ? (
         <Retry session={session} onDone={(s) => setStep(s, 'done')} />
       ) : (
-        <Done session={session} onAgain={() => setSkipId(session.id)} />
+        <Done goal={goal} session={session} onAgain={() => setSkipId(session.id)} />
       )}
     </div>
   );
@@ -178,6 +179,8 @@ function Brief({ goal, session, onGo }: { goal: Goal; session: InterviewSession 
 
   return (
     <>
+      {/* 다른 지원자와 견줘 내일 꺼낼 것 하나 (나누기를 켜고 순위가 있을 때만) */}
+      <PeerEveLine goal={goal} />
       <section className="card rh-card">
         <h2>{withJosa(goal.company, '은', '는')} 이런 곳이에요</h2>
         {cleanCompanySummary(insight.companySummary) && <p>{cleanCompanySummary(insight.companySummary)}</p>}
@@ -356,7 +359,7 @@ function Retry({ session, onDone }: { session: InterviewSession; onDone: (s: Int
 }
 
 /** 끝: 같은 질문 전후 비교 */
-function Done({ session, onAgain }: { session: InterviewSession; onAgain: () => void }) {
+function Done({ goal, session, onAgain }: { goal: Goal; session: InterviewSession; onAgain: () => void }) {
   const id = session.rehearsal?.retryQuestionId;
   const tries = session.answers.filter((a) => a.questionId === id);
   const before = tries[0];
@@ -382,6 +385,7 @@ function Done({ session, onAgain }: { session: InterviewSession; onAgain: () => 
         {before && after && before !== after && <Compare before={before} after={after} />}
         <p className="muted small">내일은 방금 바꾼 대로만 말하면 돼요. 면접 가는 길에 10분만 더 해요. 오늘 답과 견줘 한 줄씩 알려 드릴게요.</p>
       </section>
+      <PeerEveLine goal={goal} />
       <div className="row">
         {session.goalId && (
           <button className="btn btn--primary" onClick={() => go(`goal/${session.goalId}`)}>

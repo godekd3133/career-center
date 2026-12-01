@@ -1,15 +1,36 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Users } from 'lucide-react';
-import { pickStrengths, ROLE_FAMILIES, STRENGTH_COPY, strengthFamily, strengthProfile, strengthRankLine, type StrengthPick, type StrengthResult } from '@cc/core';
-import { setPeerConsent, submitStrength, usePeerConsent } from '../lib/peer.ts';
+import { TrendingUp, Users } from 'lucide-react';
+import {
+  pickStrengths,
+  risenStrengths,
+  ROLE_FAMILIES,
+  STRENGTH_COPY,
+  strengthChangeLine,
+  strengthFamily,
+  strengthProfile,
+  strengthRankLine,
+  strengthTitleNote,
+  strengthTitles,
+  type RankChange,
+  type StrengthKey,
+  type StrengthPick,
+  type StrengthResult,
+} from '@cc/core';
+import { setPeerConsent, strengthRankChanges, submitStrength, usePeerConsent } from '../lib/peer.ts';
 import { useJourney } from '../lib/journey.ts';
 import { toast } from '../lib/celebrate.ts';
+import { DEFAULT_AVATAR } from './Character.tsx';
+import { StrengthShareButton } from './StrengthShareCard.tsx';
+import { StrengthTitleBadge } from './StrengthTitle.tsx';
 import '../peer.css';
+import '../peerStrengths.css';
 
 /**
  * 나 탭: 다른 지원자와 견준 내 강점.
  * 내 연습 기록과 경험 카드에서 뽑은 숫자를 나누기를 켠 사람들과 견줘, 강점 두 개와 보강할 점 하나를 내 기록과 함께 보여 준다.
  * 나누기를 켜지 않았으면 켜는 길만 보여 준다. 견줄 숫자가 아직 없으면 카드를 그리지 않는다.
+ * 상위 10% 안에 든 항목은 햄스터 칭호로, 일주일 넘게 지난 기록보다 앞으로 온 항목은 올라온 줄로 보여 준다.
+ * 뒤로 간 항목은 말하지 않는다. 맨 아래에서 햄스터와 칭호, 강점 두 개를 그린 카드를 저장하거나 보낼 수 있다.
  */
 export function PeerStrengths() {
   const j = useJourney();
@@ -18,6 +39,7 @@ export function PeerStrengths() {
   const family = strengthFamily(j.profile.desiredRoles ?? []);
   const familyLabel = ROLE_FAMILIES.find((f) => f.id === family)?.label ?? null;
   const [result, setResult] = useState<StrengthResult | null>(null);
+  const [changes, setChanges] = useState<Partial<Record<StrengthKey, RankChange>>>({});
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const hasValues = Object.keys(profile.values).length > 0;
@@ -28,7 +50,12 @@ export function PeerStrengths() {
     let live = true;
     setFailed(false);
     void submitStrength(family, profile.values)
-      .then((r) => live && setResult(r))
+      .then((r) => {
+        if (!live) return;
+        setResult(r);
+        // 오늘 순위가 기록된 뒤에 지난 기록과 견준다
+        setChanges(strengthRankChanges());
+      })
       .catch(() => live && setFailed(true));
     return () => {
       live = false;
@@ -68,16 +95,35 @@ export function PeerStrengths() {
   if (failed || !result) return null;
   const { strengths, weak } = pickStrengths(profile.values, result.ranks);
   const ranked = Object.keys(result.ranks).length;
+  // 내 값이 있는 항목의 순위만 칭호로 본다
+  const titles = strengthTitles(Object.fromEntries(Object.entries(result.ranks).filter(([k]) => profile.values[k as StrengthKey] !== undefined)));
+  const risen = risenStrengths(changes);
+  const risenLine = (key: StrengthKey) => {
+    const r = risen.find((x) => x.key === key);
+    return r ? strengthChangeLine(key, r.change) : null;
+  };
+  const shown = new Set<StrengthKey>([...strengths.map((p) => p.key), ...(weak ? [weak.key] : [])]);
+  const otherRisen = risen.filter((r) => !shown.has(r.key)).slice(0, 2);
+  const who = (p: StrengthPick) => strengthRankLine(result.scope, familyLabel, p.rank);
+  const scopeNote = result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 익명 숫자로 견줬어요` : '나누기를 켠 지원자끼리 익명 숫자로 견줬어요';
+
   const item = (p: StrengthPick, kind: 'strong' | 'weak') => {
     const c = STRENGTH_COPY[p.key];
+    const up = risenLine(p.key);
     return (
       <li key={p.key} className={`peer-strength-item peer-strength-item--${kind}`}>
         <div className="peer-strength-head">
           <strong>{c.label}</strong>
-          {kind === 'strong' && <span className="chip static">{strengthRankLine(result.scope, familyLabel, p.rank)}</span>}
+          {kind === 'strong' && <span className="chip static">{who(p)}</span>}
         </div>
         <p className="small">{kind === 'strong' ? c.mine(p.mine, profile.basis) : c.action}</p>
         <p className="small muted">{c.compare(p.mine, p.rank.avg)}</p>
+        {up && (
+          <p className="small strength-up">
+            <TrendingUp size={14} aria-hidden />
+            {up}
+          </p>
+        )}
         {kind === 'weak' && (
           <a className="btn btn--sm" href={c.href}>
             해 보기
@@ -97,6 +143,14 @@ export function PeerStrengths() {
         <p className="small muted">아직 견줄 사람이 모이는 중이에요. 나누기를 켠 지원자가 20명 넘게 모이면 내 강점을 짚어 드릴게요.</p>
       ) : (
         <>
+          {titles.length > 0 && (
+            <div className="strength-titles">
+              {titles.slice(0, 3).map((t) => (
+                <StrengthTitleBadge key={t.key} title={t} />
+              ))}
+              <p className="small muted">{strengthTitleNote(titles[0])}</p>
+            </div>
+          )}
           {strengths.length > 0 ? (
             <ul className="peer-strength-list">{strengths.map((p) => item(p, 'strong'))}</ul>
           ) : (
@@ -108,10 +162,32 @@ export function PeerStrengths() {
               <ul className="peer-strength-list">{item(weak, 'weak')}</ul>
             </>
           )}
+          {otherRisen.length > 0 && (
+            <div className="strength-risen">
+              <h3>올라온 것</h3>
+              <ul>
+                {otherRisen.map((r) => (
+                  <li key={r.key} className="small strength-up">
+                    <TrendingUp size={14} aria-hidden />
+                    {strengthChangeLine(r.key, r.change)}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <p className="small muted">
             {result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 견줬어요.` : '나누기를 켠 지원자 전체와 견줬어요.'} 합격 여부가 아니라 답하는 습관과 준비해 둔
             경험만 견줘요.
           </p>
+          <StrengthShareButton
+            input={{
+              look: j.avatar?.look ?? DEFAULT_AVATAR.look,
+              stage: j.level.stage,
+              title: titles[0]?.title ?? null,
+              items: strengths.map((p) => ({ label: STRENGTH_COPY[p.key].label, rankLine: who(p) })),
+              scopeNote,
+            }}
+          />
         </>
       )}
     </section>

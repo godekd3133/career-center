@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Users } from 'lucide-react';
-import { docFitRankLine, docFitScore, nextDocFitRow, peerQuestionNote, prepCounts, prepRankLine, PREP_NUDGE_LINE, type DocFitRow, type Goal, type InterviewQuestion, type PeerRoundStat, type Quest } from '@cc/core';
-import { setPeerConsent, submitPrep, trackDocFit, usePeerConsent, usePeerQuestions, type PrepResult } from '../lib/peer.ts';
+import { cleanRequirement, docFitRankLine, goalSessions, docFitScore, nextDocFitRow, peerQuestionNote, peerReqRows, pickReqEdges, prepCounts, prepRankLine, reqShareNote, requirementKey, PREP_NUDGE_LINE, type DocFitRow, type Goal, type InterviewQuestion, type OverallPart, type PassedKey, type PeerRoundStat, type PeerReqShare, type Quest, type RankChange } from '@cc/core';
+import { overallRankChange, setPeerConsent, submitPrep, trackDocFit, usePeerConsent, usePeerQuestions, type PrepResult } from '../lib/peer.ts';
+import { OverallPlace, PassedCompare, ReqEdges } from './PeerPosting.tsx';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -13,7 +14,7 @@ import '../peer.css';
  * - PeerConsentAsk: 복기를 처음 저장할 때 한 번만 묻는다 (기본 꺼짐)
  * - PeerShareSettings: 설정에서 끄고 지우기
  * - PeerQuestions: 회사 알아보기와 연습에서 "이 회사 1차 면접을 본 N명 중 M명이 받은 질문"
- * - PrepStanding: 준비하기 단계의 서류 채점표와 준비한 양 순위
+ * - PrepStanding: 준비하기 단계의 서류 채점표와 준비한 양 순위, 같은 공고를 준비한 사람들과 견준 자리와 차별점 (PeerPosting.tsx)
  */
 
 const CONSENT_LINES = [
@@ -21,6 +22,7 @@ const CONSENT_LINES = [
   '같은 회사 면접을 본 사람이 5명 넘게 모이면 "몇 명 중 몇 명이 받은 질문"으로 보여 줘요.',
   '준비한 양(모의면접, 다시 답하기 횟수)과 서류가 공고 요건을 채운 점수도 숫자로만 익명으로 셈에 넣어요.',
   '연습 답변 채점 평균과 말버릇 횟수, 경험 카드 수도 반올림한 숫자로만 나눠서 다른 지원자와 견준 내 강점을 보여 드려요.',
+  '공고에서 뽑은 요건 문장을 짧게 줄인 것과 그 요건을 채웠는지, 이 공고의 마지막 전형 결과(붙었는지)도 이름 없이 나눠요. 같은 공고를 준비한 사람들과 견준 내 자리를 보여 드려요.',
   '자소서, 이력서, 내 답변 글은 보내지 않아요. 설정에서 끄면 나눈 것도 바로 지워요.',
 ];
 
@@ -164,9 +166,13 @@ export function PeerQuestions({ goal, onAddKnown }: { goal: Goal; onAddKnown?: (
 
 const STATE_LABEL: Record<DocFitRow['state'], string> = { filled: '채웠어요', weak: '조금 채웠어요', empty: '비었어요' };
 
+/** 채점표의 요건 문장을 나눈 요건과 맞추는 열쇠 (보낼 때와 같은 다듬기를 거친다) */
+const rowKey = (target: string) => requirementKey(cleanRequirement(target) ?? target);
+
 /**
- * 준비하기 단계 카드: 서류가 공고 요건을 채운 채점표와 준비한 양.
- * 순위는 같은 공고를 준비한 사람이 20명 넘고 나누기를 켰을 때만, 늘 다음에 채울 것 하나와 함께 보여 준다.
+ * 준비하기 단계 카드: 같은 공고를 준비한 사람들과 견준 내 자리, 서류의 차별점, 붙은 사람들의 준비한 양,
+ * 그 아래 서류가 공고 요건을 채운 채점표와 준비한 양.
+ * 견준 숫자는 나누기를 켰고 서버가 사람 수를 넘겼다고 보낸 것만 보여 주고, 늘 다음에 할 것 하나와 함께 둔다.
  * 그 아래면 순위 없이 내 채점표와 지난번보다 오른 점수만.
  */
 export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) {
@@ -176,34 +182,87 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const counts = useMemo(() => prepCounts(goal, j.sessions, j.quests), [goal, j.sessions, j.quests]);
   const [prev, setPrev] = useState<number | null>(null);
   const [rank, setRank] = useState<PrepResult | null>(null);
+  const [change, setChange] = useState<RankChange | null>(null);
+  const [rowsOpen, setRowsOpen] = useState(false);
   useEffect(() => {
     if (fit) setPrev(trackDocFit(goal.id, fit));
   }, [goal.id, fit?.basis]);
-  const sig = JSON.stringify([counts, fit?.score ?? null]);
+  const sig = JSON.stringify([counts, fit?.score ?? null, fit?.basis ?? null]);
   useEffect(() => {
-    if (!consent) return setRank(null);
+    if (!consent) {
+      setRank(null);
+      setChange(null);
+      return;
+    }
     let live = true;
     void submitPrep(goal, counts, fit)
-      .then((r) => live && setRank(r))
+      .then((r) => {
+        if (!live) return;
+        setRank(r);
+        // submitPrep가 오늘 자리를 기록에 남긴 뒤라 지난 기록과 견줄 수 있다
+        setChange(r?.overall ? overallRankChange(goal.id) : null);
+      })
       .catch(() => undefined);
     return () => {
       live = false;
     };
   }, [consent, goal.id, sig]);
 
-  if (!fit && !rank?.prep) return null;
+  const mine = useMemo(() => peerReqRows(fit), [fit]);
+  const reqs = useMemo(() => rank?.reqs ?? [], [rank]);
+  const { edges, gap } = useMemo(() => pickReqEdges(mine, reqs), [mine, reqs]);
+  const shareOf = useMemo(() => new Map<string, PeerReqShare>(reqs.map((r) => [r.key, r])), [reqs]);
+
+  if (!fit && !rank?.prep && !rank?.overall && !rank?.passed) return null;
   const next = fit ? nextDocFitRow(fit) : null;
-  const nextQuest = next ? quests.find((q) => q.target === next.target && (q.status === 'suggested' || q.status === 'accepted')) : undefined;
-  const fillNext = () => {
-    if (!nextQuest) return go('me/discover');
-    if (nextQuest.status === 'suggested') j.setQuests((list) => list.map((q) => (q.id === nextQuest.id ? { ...q, status: 'accepted' } : q)));
-    toast('과제로 담았어요', next!.target);
+  const openQuestFor = (target: string) => quests.find((q) => q.target === target && (q.status === 'suggested' || q.status === 'accepted'));
+  /** 요건 하나를 과제로 담는다. 이어진 과제가 없으면 경험 찾기로 */
+  const fillTarget = (target: string) => {
+    const q = openQuestFor(target);
+    if (!q) return go('me/discover');
+    if (q.status === 'suggested') j.setQuests((list) => list.map((x) => (x.id === q.id ? { ...x, status: 'accepted' } : x)));
+    toast('과제로 담았어요', target);
   };
+  const fillLabel = (target: string) => {
+    const q = openQuestFor(target);
+    return q ? (q.status === 'accepted' ? `"${target}" 과제 하는 중이에요` : `"${target}" 과제로 채우기`) : `"${target}" 경험 찾기`;
+  };
+  const nextQuest = next ? openQuestFor(next.target) : undefined;
+  const fillNext = () => (next ? fillTarget(next.target) : go('me/discover'));
+  // 다시 답하기는 이 목표의 가장 최근 모의면접 결과에서
+  const lastSession = goalSessions(j.sessions, goal.id)
+    .filter((s) => s.status === 'completed')
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+  const retry = () => go(lastSession ? `report/${lastSession.id}/retry` : `goal/${goal.id}/practice/answers`);
+  const mock = () => go(`goal/${goal.id}/practice`);
+  const letterHref = `#/goal/${goal.id}/${goal.formRewrite?.items.some((it) => it.text.trim()) || goal.tailored?.length ? 'tailor' : 'form'}`;
+  const letter = { label: letterHref.endsWith('tailor') ? '공고에 맞춰 고치러 가기' : '자소서 쓰러 가기', href: letterHref };
+  const onLag = (part: OverallPart) => (part === 'doc' ? fillNext() : part === 'prep' ? mock() : retry());
+  const onPassed = (key: PassedKey) => {
+    if (key === 'interviews') return mock();
+    if (key === 'retries') return retry();
+    if (key === 'docFit') return fillNext();
+    if (key === 'doc') return go(letterHref.slice(2));
+    // 필수 과제: 아직 담지 않은 필수 과제 하나를 담는다
+    const pick = quests.find((q) => q.tier === 'required' && q.status === 'suggested');
+    if (pick) {
+      j.setQuests((list) => list.map((q) => (q.id === pick.id ? { ...q, status: 'accepted' } : q)));
+      toast('과제로 담았어요', pick.title);
+    } else document.querySelector('.prep-summary, .prep-tabs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+  // 채점표 요건 문장과 이어진 원래 요건 (빈 요건 버튼에 쓴다)
+  const gapTarget = gap ? (fit?.rows.find((r) => rowKey(r.target) === requirementKey(gap.row.text))?.target ?? gap.row.text) : null;
   const fitLine = docFitRankLine(rank?.docFit ?? null);
   const prepLine = prepRankLine(rank?.prep ?? null);
   const up = fit && prev !== null && fit.score > prev ? fit.score - prev : 0;
+  // 견준 조각이 하나라도 있으면 요건 줄은 접어 둔다 (카드가 너무 길지 않게)
+  const compared = !!rank?.overall || edges.length > 0 || !!gap || !!rank?.passed;
+  const rowsShown = !compared || rowsOpen;
   return (
     <div className="card stack prep-standing">
+      {rank?.overall && <OverallPlace rank={rank.overall} change={change} onLag={onLag} />}
+      <ReqEdges edges={edges} gap={gap} letter={letter} gapLabel={gapTarget ? fillLabel(gapTarget) : '경험 찾기'} onGap={() => (gapTarget ? fillTarget(gapTarget) : go('me/discover'))} />
+      {rank?.passed && <PassedCompare pattern={rank.passed} counts={counts} myFit={fit?.score ?? null} onAction={onPassed} />}
       {fit && (
         <>
           <h3>서류가 공고 요건을 채운 정도</h3>
@@ -218,26 +277,37 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
               {up > 0 && <span className="chip static">+{up}</span>}
             </div>
           </div>
-          <ul className="list small fit-rows">
-            {fit.rows.map((r) => (
-              <li key={r.target} className={`fit-row fit-row--${r.state}`}>
-                {r.state === 'filled' && <Check size={14} aria-hidden />} {r.target}
-                <span className="muted">
-                  {' '}
-                  {r.tier === 'required' ? '필수' : '우대'}, {STATE_LABEL[r.state]}
-                </span>
-              </li>
-            ))}
-            {fit.numbered.total > 0 && (
-              <li className="muted">
-                요건에 이어진 경험 {fit.numbered.total}개 중 {fit.numbered.with}개에 성과 숫자가 있어요
-              </li>
-            )}
-            <li className="muted">{fit.doc ? '이 회사 서류를 마쳤어요' : '이 회사 서류는 아직이에요'}</li>
-          </ul>
+          {compared && (
+            <button className="btn btn--ghost btn--sm pp-more" aria-expanded={rowsOpen} onClick={() => setRowsOpen(!rowsOpen)}>
+              {rowsOpen ? '요건 접기' : `요건 ${fit.rows.length}개 하나씩 보기`}
+            </button>
+          )}
+          {rowsShown && (
+            <ul className="list small fit-rows">
+              {fit.rows.map((r) => {
+                const share = shareOf.get(rowKey(r.target));
+                return (
+                  <li key={r.target} className={`fit-row fit-row--${r.state}`}>
+                    {r.state === 'filled' && <Check size={14} aria-hidden />} {r.target}
+                    <span className="muted">
+                      {' '}
+                      {r.tier === 'required' ? '필수' : '우대'}, {STATE_LABEL[r.state]}
+                    </span>
+                    {share && <span className="fit-share">{reqShareNote(share)}</span>}
+                  </li>
+                );
+              })}
+              {fit.numbered.total > 0 && (
+                <li className="muted">
+                  요건에 이어진 경험 {fit.numbered.total}개 중 {fit.numbered.with}개에 성과 숫자가 있어요
+                </li>
+              )}
+              <li className="muted">{fit.doc ? '이 회사 서류를 마쳤어요' : '이 회사 서류는 아직이에요'}</li>
+            </ul>
+          )}
           {next && (
             <button className="btn btn--sm" onClick={fillNext}>
-              {nextQuest ? (nextQuest.status === 'accepted' ? `"${next.target}" 과제 하는 중이에요` : `"${next.target}" 과제로 채우기`) : `"${next.target}" 경험 찾기`}
+              {nextQuest ? fillLabel(next.target) : `"${next.target}" 경험 찾기`}
             </button>
           )}
         </>

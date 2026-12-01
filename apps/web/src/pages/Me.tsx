@@ -14,6 +14,7 @@ import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
 import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx';
 import { GrowthCard } from '../components/GrowthCard.tsx';
 import { PeerStrengths } from '../components/PeerStrengths.tsx';
+import { MeHeadTitle } from '../components/StrengthTitle.tsx';
 import '../numbers.css';
 import '../components/checkout.css';
 import '../storySplit.css';
@@ -38,8 +39,11 @@ export function MePage() {
   return (
     <div className="page">
       <section className="me-head card">
-        <div className="me-char">
-          <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={124} equip={j.equip} />
+        <div className="me-char-col">
+          <div className="me-char">
+            <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={124} equip={j.equip} />
+          </div>
+          <MeHeadTitle />
         </div>
         <div className="grow">
           <div className="eyebrow">Lv.{j.level.level} {j.level.stageName}</div>

@@ -3,7 +3,35 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express, { type Request } from 'express';
 import { z } from 'zod';
-import { clampPrep, clampStrength, rankStrength, ROLE_FAMILIES, STRENGTH_KEYS, STRENGTH_MIN_PEOPLE, type StrengthResult, type StrengthValues, PEER_MIN_PEOPLE, PEER_MIN_PER_QUESTION, PEER_ROUNDS, PREP_MIN_PEOPLE, rankDocFit, rankPrep, type DocFitRank, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
+import {
+  clampPrep,
+  clampStrength,
+  cleanRequirement,
+  PEER_MIN_PEOPLE,
+  PEER_MIN_PER_QUESTION,
+  PEER_REQ_MAX,
+  PEER_ROUNDS,
+  PREP_MIN_PEOPLE,
+  rankDocFit,
+  rankOverall,
+  rankPrep,
+  rankStrength,
+  requirementKey,
+  ROLE_FAMILIES,
+  sharePct,
+  STRENGTH_KEYS,
+  STRENGTH_MIN_PEOPLE,
+  summarizePassed,
+  type OverallInput,
+  type PeerOutcome,
+  type PeerPrepResult,
+  type PeerReqShare,
+  type PeerReqState,
+  type PeerRoundStat,
+  type PrepCounts,
+  type StrengthResult,
+  type StrengthValues,
+} from '@cc/core';
 import { normalizeCompany } from './company/match.ts';
 import { verifyPass } from './plan.ts';
 import { ProviderError } from './providers/types.ts';
@@ -15,6 +43,7 @@ import { clientIp, rateLimit } from './security.ts';
  * - 준비한 양: 회사와 직무마다 모의면접, 다시 답하기, 필수 과제, 서류 완성 횟수
  * - 서류가 요건을 채운 정도: 기기가 채점표로 계산한 0~100 숫자 하나 (이력서 원문은 받지 않는다)
  * - 강점 숫자: 답변 채점표 평균, 말하기 지표, 경험 카드 수 같은 반올림한 숫자 몇 개 (packages/core/src/peerStrength.ts)
+ * - 공고 요건 줄(공고에서 뽑은 요건 문장을 열쇠로 줄인 것과 채움 상태)과 이 공고의 마지막 결과 (packages/core/src/peerPosting.ts)
  * 원문(자소서, 이력서, 답변 글)은 받지 않는다. 기기는 서버가 서명한 이용권(x-cc-pass)으로 알아보고,
  * 이용권 id와 IP는 이 서버만 아는 값으로 해시해서 저장한다.
  *
@@ -23,6 +52,8 @@ import { clientIp, rateLimit } from './security.ts';
  * - 사람 수는 서로 다른 기기 수와 서로 다른 IP 수 중 작은 쪽으로 센다
  * - 기기 하나가 하루에 쓸 수 있는 횟수, IP 하나가 하루에 새로 쓰는 기기 수에 상한을 둔다
  * 디스크: 줄 수 상한, 오래된 줄(24달) 지우기, 본문 16KB 상한(index.ts)
+ * 시연용 가짜 줄(scripts/seed-peers.ts가 넣는 demo: true)은 줄 수 상한에 세지 않는다.
+ * 그래서 가짜 줄을 많이 넣어도 실제 사람의 나누기가 막히지 않는다. 가짜 줄은 seed-peers --remove로만 지운다.
  */
 
 const dataHome = () => process.env.CC_DATA_HOME || join(process.cwd(), '.cache');
@@ -65,6 +96,17 @@ export const PrepSubmit = z
     counts: z.object({ interviews: Count, retries: Count, quests: Count, doc: z.boolean() }).strict(),
     /** 서류가 요건을 채운 정도 0~100. 나와 비교하기 전이면 null */
     docFit: z.number().int().min(0).max(100).nullable().optional(),
+    /** 공고 요건 줄 (공고 문장, 채움 상태). 서버는 열쇠로 줄여 15줄까지만 남긴다. 빠지면 지난번 것을 그대로 둔다 */
+    reqs: z
+      .array(z.object({ text: z.string().max(200), tier: z.enum(['required', 'recommended']), state: z.enum(['filled', 'weak', 'empty']) }).strict())
+      .max(40)
+      .optional(),
+    /** 이 공고의 마지막 결과 (복기에서). 빠지면 지난번 것을 그대로 둔다 */
+    outcome: z
+      .object({ round: z.enum(['서류', ...PEER_ROUNDS]), result: z.enum(['waiting', 'pass', 'fail']) })
+      .strict()
+      .nullable()
+      .optional(),
   })
   .strict();
 export type PrepSubmit = z.infer<typeof PrepSubmit>;
@@ -130,11 +172,16 @@ export function questionKey(text: string): string {
 }
 
 export const companyKey = (name: string) => normalizeCompany(name);
-const roleKey = (role: string) => role.normalize('NFKC').replace(/\[[^\]]*\]|\([^)]*\)/g, '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
+/** 직무 묶음 열쇠: 괄호 안([신입], (경력))과 기호를 뗀다 */
+export const roleKey = (role: string) => role.normalize('NFKC').replace(/\[[^\]]*\]|\([^)]*\)/g, '').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase();
 
 // ───────── 저장 ─────────
 
-interface QuestionRow {
+/** 시연용 가짜 줄 표시 (scripts/seed-peers.ts). 실제 줄에는 없다 */
+interface Demo {
+  demo?: true;
+}
+export interface QuestionRow extends Demo {
   t: 'q';
   who: string;
   ip: string;
@@ -145,7 +192,18 @@ interface QuestionRow {
   outcome: 'waiting' | 'pass' | 'fail' | null;
   qs: { text: string; key: string }[];
 }
-interface PrepRow {
+/**
+ * 요건 한 줄: 열쇠(requirementKey)와 채움 상태만 남긴다 (요건 문장은 남기지 않는다).
+ * 줄이 많아도 메모리와 파일이 작도록 글자 하나로 줄여 "필수/우대 + 채움 상태 + 열쇠" 한 문자열로 둔다.
+ * 첫 글자 r: 필수, o: 우대. 둘째 글자 f: 채움, w: 약함, e: 비었음. 예: "rfsql" = 필수 요건 sql을 채움
+ */
+export type PrepReq = string;
+const TIER_CODE = { required: 'r', recommended: 'o' } as const;
+const STATE_CODE = { filled: 'f', weak: 'w', empty: 'e' } as const;
+export const encodeReq = (k: string, tier: 'required' | 'recommended', s: PeerReqState): PrepReq => `${TIER_CODE[tier]}${STATE_CODE[s]}${k}`;
+export const reqKeyOf = (r: PrepReq) => r.slice(2);
+export const reqFilled = (r: PrepReq) => r[1] === 'f';
+export interface PrepRow extends Demo {
   t: 'p';
   who: string;
   ip: string;
@@ -154,8 +212,10 @@ interface PrepRow {
   month: string;
   counts: PrepCounts;
   docFit: number | null;
+  reqs?: PrepReq[];
+  outcome?: PeerOutcome | null;
 }
-interface StrengthRow {
+export interface StrengthRow extends Demo {
   t: 's';
   who: string;
   ip: string;
@@ -163,7 +223,8 @@ interface StrengthRow {
   month: string;
   values: StrengthValues;
 }
-type Row = QuestionRow | PrepRow | StrengthRow;
+export type PeerRow = QuestionRow | PrepRow | StrengthRow;
+type Row = PeerRow;
 interface Store {
   rows: Row[];
 }
@@ -220,6 +281,9 @@ function peerSalt(): Promise<Buffer> {
   return salt;
 }
 const hash = async (kind: string, v: string, len: number) => createHmac('sha256', await peerSalt()).update(`${kind}:${v}`).digest('hex').slice(0, len);
+/** 기기 id와 IP를 저장할 때와 같은 방법으로 해시한다 (시드가 실제 줄과 같은 모양을 만들 때 쓴다) */
+export const peerWho = (device: string) => hash('who', device, 32);
+export const peerIp = (ip: string) => hash('ip', ipBase(ip), 16);
 
 /** IPv6는 /64까지만 본다 (한 기기가 주소 끝만 바꿔 여러 사람인 척하지 않게) */
 function ipBase(ip: string): string {
@@ -228,7 +292,7 @@ function ipBase(ip: string): string {
   return v.split(':').slice(0, 4).join(':');
 }
 
-const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7);
+export const monthOf = (now: number) => new Date(now).toISOString().slice(0, 7);
 function monthsAgo(month: string, now: number): number {
   const [y, m] = month.split('-').map(Number);
   const d = new Date(now);
@@ -287,6 +351,8 @@ export function startPeerPruner(): void {
   void load().catch(() => undefined);
 }
 
+const countReal = (s: Store) => s.rows.reduce((n, r) => n + (r.demo ? 0 : 1), 0);
+
 function upsert(s: Store, row: Row, same: (r: Row) => boolean) {
   const at = s.rows.findIndex(same);
   if (at >= 0) {
@@ -294,7 +360,8 @@ function upsert(s: Store, row: Row, same: (r: Row) => boolean) {
     return;
   }
   prune(s, Date.now());
-  if (s.rows.length >= limits().maxRows) throw new ProviderError('지금은 나누기를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
+  // 시연용 가짜 줄은 세지 않는다
+  if (countReal(s) >= limits().maxRows) throw new ProviderError('지금은 나누기를 받을 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
   s.rows.push(row);
 }
 
@@ -370,39 +437,105 @@ export async function lookupQuestions(companyName: string, now = Date.now()): Pr
   return { rounds };
 }
 
-export interface PrepResult {
-  /** 준비한 양 순위. 같은 묶음 사람이 모자라면 null */
-  prep: PrepRank | null;
-  /** 서류가 요건을 채운 정도 순위. 같은 묶음 사람이 모자라거나 내 점수가 없으면 null */
-  docFit: DocFitRank | null;
+/** POST /api/peer/prep 응답 (packages/core/src/peerPosting.ts의 PeerPrepResult) */
+export type PrepResult = PeerPrepResult;
+
+/** 보낸 요건 줄을 열쇠와 상태로 줄인다. 같은 열쇠는 한 번만, 15줄까지 */
+function prepReqs(raw: NonNullable<PrepSubmit['reqs']>): PrepReq[] {
+  const seen = new Set<string>();
+  const out: PrepReq[] = [];
+  for (const r of raw) {
+    const text = cleanRequirement(r.text);
+    if (!text) continue;
+    const k = requirementKey(text);
+    if (k.length < 2 || seen.has(k)) continue;
+    seen.add(k);
+    out.push(encodeReq(k, r.tier, r.state));
+    if (out.length >= PEER_REQ_MAX) break;
+  }
+  return out;
 }
 
-/** 준비한 양과 서류 점수를 내고 순위를 받는다. 같은 기기는 공고(회사+직무)마다 최신 값 하나. 하루 상한을 넘으면 저장하지 않고 순위만 돌려준다 */
+/** 내 요건마다 다른 사람 몇 %가 채웠는지. 그 요건을 보낸 다른 사람이 min명 넘는 것만 */
+function reqShares(mine: PrepReq[], others: PrepRow[], min: number): PeerReqShare[] {
+  const out: PeerReqShare[] = [];
+  for (const k of mine.map(reqKeyOf)) {
+    const has: PrepRow[] = [];
+    const filled: PrepRow[] = [];
+    for (const r of others) {
+      const x = r.reqs?.find((q) => reqKeyOf(q) === k);
+      if (!x) continue;
+      has.push(r);
+      if (reqFilled(x)) filled.push(r);
+    }
+    const people = peopleOf(has);
+    if (people < min) continue;
+    out.push({ key: k, people, filled: sharePct(peopleOf(filled), people) });
+  }
+  return out;
+}
+
+/**
+ * 준비한 양, 서류 점수, 요건 줄, 마지막 결과를 내고 순위를 받는다.
+ * 같은 기기는 공고(회사+직무)마다 최신 값 하나. 하루 상한을 넘으면 저장하지 않고 순위만 돌려준다.
+ */
 export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): Promise<PrepResult> {
   const company = companyKey(body.company);
   if (!company) throw new ProviderError('회사 이름을 다시 확인해 주세요.', 400);
   const role = roleKey(body.role);
   const counts = clampPrep(body.counts);
+  const sentReqs = body.reqs ? prepReqs(body.reqs) : undefined;
   const who = await hash('who', id.device, 32);
   const ip = await hash('ip', ipBase(id.ip), 16);
   return exclusive(async (s) => {
+    const same = (r: Row): r is PrepRow => r.t === 'p' && r.who === who && r.company === company && r.role === role;
     if (allowWrite(who, ip, now)) {
-      upsert(s, { t: 'p', who, ip, company, role, month: monthOf(now), counts, docFit: body.docFit ?? null }, (r) => r.t === 'p' && r.who === who && r.company === company && r.role === role);
+      const prev = s.rows.find(same);
+      // 요건 줄과 결과를 안 보낸 옛 기기면 지난번 것을 그대로 둔다
+      const reqs = sentReqs ?? prev?.reqs ?? [];
+      const outcome = body.outcome !== undefined ? body.outcome : (prev?.outcome ?? null);
+      upsert(s, { t: 'p', who, ip, company, role, month: monthOf(now), counts, docFit: body.docFit ?? null, reqs, outcome }, same);
       await save();
     }
-    const { minPrepPeople, keepMonths } = limits();
-    const group = s.rows.filter((r): r is PrepRow => r.t === 'p' && r.company === company && r.role === role && monthsAgo(r.month, now) < keepMonths);
+    const { minPeople, minPrepPeople, keepMonths } = limits();
+    const live = (r: Row) => monthsAgo(r.month, now) < keepMonths;
+    const atCompany = s.rows.filter((r): r is PrepRow => r.t === 'p' && r.company === company && live(r));
+    const group = atCompany.filter((r) => r.role === role);
     const others = group.filter((r) => r.who !== who);
     const own = group.find((r) => r.who === who);
     const people = peopleOf(group);
-    const prep = people >= minPrepPeople ? { people, ...rankPrep(own?.counts ?? counts, others.map((r) => r.counts)) } : null;
+    const myCounts = own?.counts ?? counts;
+    const prep = people >= minPrepPeople ? { people, ...rankPrep(myCounts, others.map((r) => r.counts)) } : null;
     // 서류 점수는 점수를 낸 사람끼리만 견준다
     const scored = group.filter((r) => typeof r.docFit === 'number');
     const docPeople = peopleOf(scored);
     const mineFit = own?.docFit ?? body.docFit ?? null;
     const docFit =
       mineFit !== null && docPeople >= minPrepPeople ? { people: docPeople, ...rankDocFit(mineFit, scored.filter((r) => r.who !== who).map((r) => r.docFit as number)) } : null;
-    return { prep, docFit };
+
+    // 요건별 채움
+    const myReqs = own?.reqs ?? sentReqs ?? [];
+    const reqs = myReqs.length ? reqShares(myReqs, others, minPrepPeople) : [];
+
+    // 종합 자리: 강점 줄은 기기마다 하나라 who로 잇는다
+    let overall: PrepResult['overall'] = null;
+    if (people >= minPrepPeople) {
+      const whos = new Set(group.map((r) => r.who));
+      const strength = new Map<string, StrengthValues>();
+      for (const r of s.rows) if (r.t === 's' && whos.has(r.who) && live(r)) strength.set(r.who, r.values);
+      const input = (r: Pick<PrepRow, 'who' | 'counts' | 'docFit'>): OverallInput => ({ docFit: r.docFit, counts: r.counts, strength: strength.get(r.who) ?? null });
+      overall = { people, ...rankOverall(input({ who, counts: myCounts, docFit: mineFit }), others.map(input)) };
+    }
+
+    // 붙은 사람들: 같은 직무에서 모자라면 같은 회사 전체에서
+    const passedOf = (rows: PrepRow[]) => rows.filter((r) => r.who !== who && r.outcome?.result === 'pass');
+    let passed: PrepResult['passed'] = null;
+    const inRole = passedOf(group);
+    const inCompany = passedOf(atCompany);
+    if (peopleOf(inRole) >= minPeople) passed = summarizePassed(inRole, peopleOf(inRole), 'role');
+    else if (peopleOf(inCompany) >= minPeople) passed = summarizePassed(inCompany, peopleOf(inCompany), 'company');
+
+    return { prep, docFit, reqs, overall, passed };
   });
 }
 
@@ -450,6 +583,34 @@ export async function forgetDevice(device: string): Promise<{ removed: number }>
     return { removed };
   });
 }
+
+// ───────── 시연용 가짜 줄 (scripts/seed-peers.ts) ─────────
+
+/** 시연용 가짜 줄을 모두 바꿔 넣는다. 실제 줄은 건드리지 않고 파일은 한 번만 쓴다. 넣는 줄에는 모두 demo 표시를 붙인다 */
+export function replaceDemoRows(rows: PeerRow[]): Promise<{ removed: number; added: number; total: number }> {
+  return exclusive(async (s) => {
+    const before = s.rows.length;
+    s.rows = s.rows.filter((r) => !r.demo);
+    const removed = before - s.rows.length;
+    for (const r of rows) s.rows.push({ ...r, demo: true });
+    await save();
+    return { removed, added: rows.length, total: s.rows.length };
+  });
+}
+
+/** 시연용 가짜 줄만 지운다 */
+export function removeDemoRows(): Promise<{ removed: number; total: number }> {
+  return exclusive(async (s) => {
+    const before = s.rows.length;
+    s.rows = s.rows.filter((r) => !r.demo);
+    const removed = before - s.rows.length;
+    if (removed) await save();
+    return { removed, total: s.rows.length };
+  });
+}
+
+/** 저장이 끝날 때까지 기다린다 (스크립트가 끝나기 전에) */
+export const flushPeerRows = () => saving;
 
 /** 테스트용: 메모리 상태를 비운다 */
 export function resetPeerForTest() {

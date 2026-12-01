@@ -20,3 +20,44 @@
 .peer-strength-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
 @keyframes peer-strength-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .peer-strength-item { animation: none; } }
+/* 같은 공고를 준비한 사람들과 견주기 (components/PeerPosting.tsx, PrepStanding 위쪽) */
+.pp-section { display: flex; flex-direction: column; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: 1px solid var(--line); animation: pp-in 0.45s ease both; }
+.pp-section h3 { margin: 0; }
+.pp-section p { margin: 0; }
+.pp-section .pp-action, .pp-more { align-self: flex-start; }
+.pp-lead { font-size: var(--fs-md, 1.05rem); font-weight: 800; }
+.pp-change { color: var(--primary-ink, var(--primary)); font-weight: 700; }
+.pp-track { padding: var(--space-3) var(--space-1) 0; }
+.pp-track-rail { position: relative; height: 10px; border-radius: 99px; background: var(--surface-2); }
+.pp-track-dot { position: absolute; top: 50%; width: 6px; height: 6px; margin: -3px 0 0 -3px; border-radius: 50%; background: var(--line); animation: pp-dot-in 0.4s ease both; }
+.pp-track-me { position: absolute; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft); transition: left 0.9s cubic-bezier(0.22, 1, 0.36, 1); }
+.pp-track-me b { position: absolute; bottom: 100%; left: 50%; transform: translate(-50%, -6px); font-size: var(--fs-xs, 0.75rem); color: var(--primary-ink, var(--primary)); white-space: nowrap; }
+.pp-track-ends { display: flex; justify-content: space-between; margin-top: var(--space-2); }
+.pp-items { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.pp-item { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-radius: 14px; background: var(--surface-2); }
+.pp-item--edge { background: var(--primary-soft); }
+.pp-item--gap { border: 2px dashed var(--line); background: transparent; }
+.pp-item .btn { align-self: flex-start; margin-top: var(--space-1); }
+.pp-legend { display: flex; flex-wrap: wrap; gap: var(--space-3); }
+.pp-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.pp-swatch { display: inline-block; width: 10px; height: 10px; border-radius: 3px; }
+.pp-swatch--me, .pp-bar-fill--me { background: var(--primary); }
+.pp-swatch--them, .pp-bar-fill--them { background: var(--muted); opacity: 0.45; }
+.pp-bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.pp-bar { display: grid; grid-template-columns: 84px 1fr; align-items: center; gap: var(--space-2); padding: 6px 8px; border-radius: 12px; transition: background 0.3s ease; }
+.pp-bar--next { background: var(--primary-soft); }
+.pp-bar--next .pp-bar-label { font-weight: 800; }
+.pp-bar-label { font-size: var(--fs-sm, 0.88rem); }
+.pp-bar-pair { display: flex; flex-direction: column; gap: 3px; }
+.pp-bar-track { position: relative; height: 12px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.pp-bar-fill { height: 100%; border-radius: 99px; transform-origin: left; animation: pp-grow 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.pp-bar-num { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); font-size: 0.68rem; font-weight: 800; line-height: 1; color: var(--ink); }
+.pp-more-lines { margin: 0; }
+.fit-share { flex-basis: 100%; padding-left: 18px; font-size: var(--fs-xs, 0.75rem); color: var(--muted); }
+@keyframes pp-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes pp-dot-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes pp-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .pp-section, .pp-track-dot, .pp-bar-fill { animation: none; }
+  .pp-track-me, .pp-bar { transition: none; }
+}

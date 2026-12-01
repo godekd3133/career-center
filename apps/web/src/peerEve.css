@@ -1,0 +1,9 @@
+/* 면접 전날 한 줄 (components/PeerEveLine.tsx): 다른 지원자와 견줘 내일 꺼낼 것 하나 */
+.peer-eve { display: flex; flex-direction: column; gap: 8px; background: var(--primary-soft); box-shadow: none; animation: fadeUp 0.35s backwards; }
+.peer-eve-eyebrow { display: inline-flex; align-items: center; gap: 5px; font-size: 0.8rem; font-weight: 900; color: var(--primary); }
+.peer-eve-line { display: flex; flex-direction: column; gap: 2px; }
+.peer-eve-line + .peer-eve-line { padding-top: 8px; border-top: 1px solid var(--line); }
+.peer-eve-text { margin: 0; font-weight: 800; line-height: 1.45; }
+.peer-eve-line p.small { margin: 0; }
+.peer-eve.mt-wide { width: 100%; text-align: left; }
+.day-sec .peer-eve { margin-bottom: 12px; }

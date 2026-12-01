@@ -16,6 +16,7 @@ import { DemoDebriefFill } from '../lib/demoSlots.ts';
 import { morningDoneDays } from '../lib/morningDone.ts';
 import { peerConsent, shareDebrief } from '../lib/peer.ts';
 import { PeerConsentAsk } from './PeerShare.tsx';
+import { PeerEveLine } from './PeerEveLine.tsx';
 import { PracticedMatch, QueuedPractice } from './PracticedMatch.tsx';
 import { AfterReject } from './AfterReject.tsx';
 import { kv } from '../lib/kv.ts';
@@ -47,6 +48,8 @@ export function InterviewDay({ goal, update, start, part }: { goal: Goal; update
       <DdayView goal={goal} />
     </section>,
     <section key="eve" className="day-sec">
+      {/* 면접 전이면 다른 지원자와 견줘 내일 꺼낼 것 하나 (나누기를 켜고 순위가 있을 때만) */}
+      {!after && <PeerEveLine goal={goal} when="interview" />}
       <EveCardView goal={goal} />
     </section>,
     <section key="reverse" className="day-sec">
