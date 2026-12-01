@@ -14,7 +14,7 @@ process.env.CC_FREE_WEEKLY_USD = '0.2';
 process.env.CC_FREE_POOL_WEEKLY_USD = '20';
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
-const { chargeUsage, interviewMicros, interviewVoiceMicros, planState, products, setCostModel, sttMicros, ttsMicros, verifyPass, MICROS_PER_TOKEN } = await import('../src/plan.ts');
+const { chargeUsage, grant, interviewMicros, interviewVoiceMicros, planState, products, setCostModel, sttMicros, ttsMicros, verifyPass, MICROS_PER_TOKEN } = await import('../src/plan.ts');
 const { recordedSeconds, voiceStatus } = await import('../src/voice.ts');
 
 let server: Server;
@@ -62,9 +62,12 @@ beforeEach(() => {
   setCostModel('deepseek/deepseek-v4.1-flash');
 });
 
-async function newPass() {
+/** 사람 같은 목소리는 구독자만 쓰므로, 따로 말하지 않으면 라이트를 산 이용권으로 */
+async function newPass(subscribe = true) {
   const pass = (await (await realFetch(`${base}/api/plan/pass`, { method: 'POST' })).json()).pass as string;
-  return { pass, id: (await verifyPass(pass))! };
+  const id = (await verifyPass(pass))!;
+  if (subscribe) await grant(id, 'lite', `test-${id}`);
+  return { pass, id };
 }
 async function tts(text: string, pass?: string) {
   const res = await realFetch(`${base}/api/voice/tts`, { method: 'POST', headers: { 'content-type': 'application/json', ...(pass ? { 'x-cc-pass': pass } : {}) }, body: JSON.stringify({ text }) });
@@ -173,9 +176,17 @@ test('음성도 AI와 같은 한도를 지킨다: 이용권이 없으면 403, �
   assert.equal(none.body?.code, 'need-plan');
   assert.equal(outside.length, 0, '막힌 요청은 바깥에 보내지 않는다');
 
+  // 구독하지 않은 무료 사용자도 기기 음성으로 쓴다. 바깥 음성 회사에 보내지 않는다
+  const free = await newPass(false);
+  const freeTts = await tts('무료로 읽어 주세요.', free.pass);
+  assert.equal(freeTts.status, 403);
+  assert.equal(freeTts.body?.code, 'need-plan');
+  assert.equal(outside.length, 0, '무료 사용자의 음성은 바깥에 보내지 않는다');
+  assert.equal(await usedMicros(free.id), 0);
+
   const { pass, id } = await newPass();
-  // 이번 주 몫($0.8)을 다 써도, 하던 면접은 넘겨 주는 양(모의면접 1.5번 값) 안에서 사람 목소리로 끝까지 마친다
-  await chargeUsage(id, 800_000);
+  // 이번 주 몫을 다 써도, 하던 면접은 넘겨 주는 양(모의면접 1.5번 값) 안에서 사람 목소리로 끝까지 마친다
+  await chargeUsage(id, (await planState(id)).limitTokens * MICROS_PER_TOKEN);
   assert.equal((await planState(id)).leftTokens, 0);
   assert.equal((await tts('하던 면접의 다음 질문이에요.', pass)).status, 200);
 

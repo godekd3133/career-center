@@ -241,7 +241,7 @@ test('압박 말투로 읽어 달라고 할 수 있다', async () => {
     sent = JSON.parse(String(init?.body));
     return new Response(new Uint8Array(2000));
   };
-  const pass = (await (await realFetch(`${base}/api/plan/pass`, { method: 'POST' })).json()).pass as string;
+  const pass = await paidPass();
   const res = await realFetch(`${base}/api/voice/tts`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cc-pass': pass }, body: JSON.stringify({ text: '그게 정말 최선이었나요?', style: 'pressure' }) });
   assert.equal(res.status, 200);
   assert.match(sent.instructions ?? '', /압박/);
@@ -249,7 +249,7 @@ test('압박 말투로 읽어 달라고 할 수 있다', async () => {
 
 test('받아쓰기 주소: 힌트 머리를 넘기고, 응답에 엔진과 verbatim이 있다', async () => {
   process.env.ELEVENLABS_API_KEY = 'el';
-  const pass = (await (await realFetch(`${base}/api/plan/pass`, { method: 'POST' })).json()).pass as string;
+  const pass = await paidPass();
   const res = await realFetch(`${base}/api/voice/stt?keyterms=${encodeURIComponent('Kotlin')}`, {
     method: 'POST',
     headers: { 'content-type': 'audio/ogg;codecs=opus', 'x-cc-pass': pass, 'x-cc-keyterms': encodeURIComponent('토스,백엔드') },
@@ -266,7 +266,7 @@ test('받아쓰기 주소: 힌트 머리를 넘기고, 응답에 엔진과 verba
 
 test('받아쓰기 주소: 25MB까지 받고, 넘으면 한국어로 알린다', async () => {
   process.env.ELEVENLABS_API_KEY = 'el';
-  const pass = (await (await realFetch(`${base}/api/plan/pass`, { method: 'POST' })).json()).pass as string;
+  const pass = await paidPass();
   const send = (bytes: number) => realFetch(`${base}/api/voice/stt`, { method: 'POST', headers: { 'content-type': 'audio/webm', 'x-cc-pass': pass }, body: new Uint8Array(bytes) });
   assert.equal((await send(6 * 1024 * 1024)).status, 200, '예전 5MB 상한을 넘는 긴 답도 받는다');
   const big = await send(26 * 1024 * 1024);
@@ -315,3 +315,12 @@ test('서버 안 받아쓰기용: 압축 녹음을 16kHz WAV로 푼다 (ffmpeg�
   assert.ok(Math.abs(samples.length - 16000) < 1600, `${samples.length}`);
   await assert.rejects(decodeToWav(Buffer.from('not audio at all')));
 });
+
+/** 돈이 드는 목소리와 받아쓰기는 구독자만 쓴다. 라이트를 산 이용권 */
+async function paidPass() {
+  const { grant, verifyPass } = await import('../src/plan.ts');
+  const pass = (await (await realFetch(`${base}/api/plan/pass`, { method: 'POST' })).json()).pass as string;
+  const id = (await verifyPass(pass))!;
+  await grant(id, 'lite', `test-${id}`);
+  return pass;
+}

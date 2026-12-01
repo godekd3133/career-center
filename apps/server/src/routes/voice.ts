@@ -5,7 +5,7 @@ import { parseKeyterms, synthesize, transcribe, voiceStatus } from '../voice.ts'
 import { resolve } from 'node:path';
 import { openSpeech, sendSpeech } from '../ttsStream.ts';
 import { analyzeMorphemes, deviceKiwiDir, KIWI_DEVICE_FILES, morphAvailable } from '../local-speech.ts';
-import { admit, chargeUsage, metered, verifyPass } from '../plan.ts';
+import { admit, chargeUsage, metered, planState, verifyPass } from '../plan.ts';
 import { TIRED } from './shared.ts';
 
 /** 받아쓰기로 받는 녹음 크기 상한 */
@@ -21,14 +21,15 @@ export function voiceRoutes(app: Express) {
    * 서버 음성(읽어주기, 받아쓰기)도 커리어센터 구독의 주간 한도 안에서 쓴다. 돈이 드는 엔진을 부를 때만 확인하고 센다.
    * 음성은 이미 시작한 모의면접과 연습 안에서만 쓰므로 이어 하는 요청으로 본다 (admit의 continuing).
    * 그래서 하던 면접은 몫이 떨어져도 넘겨 주는 양(모의면접 1.5번 값, 음성 값 포함) 안에서 사람 목소리로 끝까지 마친다.
-   * 넘겨 주는 양까지 다 쓰면 402, 이용권이 없으면 403을 돌려주고, 화면은 기기 음성과 기기 받아쓰기로 이어 간다.
+   * 넘겨 주는 양까지 다 쓰면 402, 이용권이 없거나 구독하지 않은 무료 사용자면 403을 돌려주고, 화면은 기기 음성과 기기 받아쓰기로 이어 간다.
+   * 무료 사용자는 돈이 드는 목소리를 쓰지 않아서, 무료 한 명의 원가가 AI 값만 남는다
    * 새 면접은 질문 만들기에서 이미 막히므로, 음성만으로 한도를 넘겨 쓸 수는 없다
    */
   function voiceMeter(req: Request) {
     const pass = verifyPass(req.get('x-cc-pass'));
     const gate = async () => {
       const id = await pass;
-      const verdict = id ? await admit(id, true) : 'need-plan';
+      const verdict = !id ? 'need-plan' : (await planState(id)).plan === 'free' ? 'need-plan' : await admit(id, true);
       if (!id || verdict === 'need-plan') throw new ProviderError('사람 같은 목소리는 구독하면 쓸 수 있어요. 기기 기본 목소리로 이어 갈게요.', 403, 'need-plan');
       if (verdict === 'tired') throw new ProviderError(TIRED, 402, 'tired');
     };

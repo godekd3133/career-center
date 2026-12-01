@@ -11,7 +11,7 @@ process.env.CC_DATA_HOME = await mkdtemp(join(tmpdir(), 'cc-tts-stream-test-'));
 for (const k of ['ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'DEEPSEEK_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'TTS_ENGINE', 'ELEVENLABS_TTS_MODEL', 'OPENROUTER_TTS_MODEL', 'CC_STT_PREFER', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_LIMIT', 'CC_TEST_PURCHASE']) process.env[k] = '';
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
-const { planState, ttsMicros, verifyPass, MICROS_PER_TOKEN } = await import('../src/plan.ts');
+const { grant, planState, ttsMicros, verifyPass, MICROS_PER_TOKEN } = await import('../src/plan.ts');
 
 let server: Server;
 let base = '';
@@ -52,9 +52,12 @@ beforeEach(() => {
   outside = [];
 });
 
+/** 사람 같은 목소리는 구독자만 쓴다. 라이트를 산 이용권 */
 async function newPass() {
   const pass = (await (await realFetch(`${base}/api/plan/pass`, { method: 'POST' })).json()).pass as string;
-  return { pass, id: (await verifyPass(pass))! };
+  const id = (await verifyPass(pass))!;
+  await grant(id, 'lite', `test-${id}`);
+  return { pass, id };
 }
 const usedMicros = async (id: string) => (await planState(id)).usedTokens * MICROS_PER_TOKEN;
 const tts = (text: string, pass: string) => realFetch(`${base}/api/voice/tts`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-cc-pass': pass }, body: JSON.stringify({ text }) });
