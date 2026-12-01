@@ -3,6 +3,7 @@ import { Check, ChevronDown, Clock, FileText, NotebookPen, Presentation } from '
 import { clock, PT_PREP_CHOICES, PT_STEPS, ptPrepLeftSec, ptReduce, type PtState, type PtStep } from '@cc/core';
 import '../rehearsal.css';
 import '../pt.css';
+import { kv } from '../lib/kv.ts';
 
 /**
  * PT 면접 화면 조각: 순서 표시, 주제 보기, 준비(타이머와 메모), 발표 중 메모 보기.
@@ -13,15 +14,15 @@ import '../pt.css';
 const notesKey = (sessionId: string) => `cc.ptNotes.${sessionId}`;
 export function readPtNotes(sessionId: string): string {
   try {
-    return localStorage.getItem(notesKey(sessionId)) ?? '';
+    return kv.getItem(notesKey(sessionId)) ?? '';
   } catch {
     return '';
   }
 }
 function writePtNotes(sessionId: string, text: string) {
   try {
-    if (text) localStorage.setItem(notesKey(sessionId), text);
-    else localStorage.removeItem(notesKey(sessionId));
+    if (text) kv.setItem(notesKey(sessionId), text);
+    else kv.removeItem(notesKey(sessionId));
   } catch {
     // 저장소를 못 쓰면 이 화면에서만 들고 있는다
   }

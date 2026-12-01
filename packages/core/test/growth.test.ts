@@ -6,7 +6,11 @@ import {
   commonTerms,
   fitTrend,
   fitTrendLine,
+  fitGainLine,
+  growthNoticeKind,
   growthQuest,
+  scheduledGoal,
+  todayTasks,
   hasTerm,
   josa,
   hiredGoal,
@@ -164,4 +168,57 @@ test('조사는 영문도 읽는 소리에 맞춘다', () => {
   assert.equal(josa('통계', '으로', '로'), '통계로');
   assert.equal(josa('운전면허', '을', '를'), '운전면허를');
   assert.equal(josa('A/B 테스트', '으로', '로'), 'A/B 테스트로');
+});
+
+test('채운 요건 수를 함께 남기고, 예전 기록은 그대로 읽는다', () => {
+  const rows = [{ state: 'filled' }, { state: 'weak' }, { state: 'filled' }, { state: 'empty' }];
+  const log = addFitPoint([{ day: '2026-10-01', score: 30, basis: 'old' }], { score: 50, basis: 'b', rows }, '2026-10-05');
+  assert.equal(log[0].filled, undefined);
+  assert.equal(log[1].filled, 2);
+  assert.equal(addFitPoint([], { score: 50, basis: 'b' }, '2026-10-05')[0].filled, undefined);
+});
+
+test('면접이나 마감이 잡힌 목표에는 지난달보다 몇 개 더 채웠는지 한 줄', () => {
+  const log: FitPoint[] = [
+    { day: '2026-10-03', score: 30, basis: 'a', filled: 1 },
+    { day: '2026-10-20', score: 45, basis: 'b', filled: 2 },
+    { day: '2026-11-06', score: 70, basis: 'c', filled: 4 },
+  ];
+  assert.equal(fitGainLine(log, { filled: 4, total: 6 }, '2026-11-07'), '이 공고 요건을 지난달보다 2개 더 채웠어요');
+  // 지난달 기록이 없으면 처음과 견준다
+  assert.equal(fitGainLine(log.slice(2).concat([]), { filled: 5, total: 6 }, '2026-11-07'), '이 공고 요건을 처음보다 1개 더 채웠어요');
+  // 늘지 않았거나 견줄 기록이 없으면 지금 수만
+  assert.equal(fitGainLine(log, { filled: 2, total: 6 }, '2026-11-07'), '이 공고 요건 6개 중 2개를 채웠어요');
+  assert.equal(fitGainLine([{ day: '2026-10-03', score: 30, basis: 'a' }], { filled: 3, total: 6 }, '2026-11-07'), '이 공고 요건 6개 중 3개를 채웠어요');
+  assert.equal(fitGainLine(log, { filled: 0, total: 0 }, '2026-11-07'), null);
+});
+
+test('당겨 쓸 목표는 면접이나 서류 마감이 남은 것 중 가장 가까운 것', () => {
+  const now = new Date(2026, 10, 7, 12);
+  const g = (id: string, extra: object) => ({ id, interviewDate: '', ...extra }) as { id: string; interviewDate: string };
+  assert.equal(scheduledGoal([], now), null);
+  assert.equal(scheduledGoal([g('past', { interviewDate: '2026-11-01' }), g('none', {})], now), null);
+  const goals = [
+    g('far', { interviewDate: '2026-11-20' }),
+    g('doc', { posting: { deadline: '2026-11-10' } }),
+    g('applied', { posting: { deadline: '2026-11-08' }, application: { status: 'applied', at: '' } }),
+    g('archived', { interviewDate: '2026-11-08', archivedAt: 'x' }),
+  ];
+  assert.equal(scheduledGoal(goals, now)?.id, 'doc');
+});
+
+test('주 1회 성장 알림은 켠 사람만, 한 주에 한 번', () => {
+  const now = new Date(2026, 10, 7, 12);
+  const base = { on: false, watching: true, working: true, logs: [] };
+  assert.equal(growthNoticeKind(base, now), null);
+  assert.equal(growthNoticeKind({ ...base, on: true }, now), 'log');
+  assert.equal(growthNoticeKind({ ...base, on: true, working: false }, now), 'pick');
+  assert.equal(growthNoticeKind({ ...base, on: true, working: false, watching: false }, now), null);
+  assert.equal(growthNoticeKind({ ...base, on: true, notedWeek: weekKey(now) }, now), null);
+});
+
+test('이번 주 하나 과제는 오늘 할 일에 끼어들지 않는다', () => {
+  const q = growthQuest({ term: 'SQL', count: 7, total: 12 }, '마케팅', 'gq', '2026-11-07T00:00:00.000Z');
+  const tasks = todayTasks({ goals: [], cards: [], quests: [q], sessions: [], weakness: {} as never, today: new Date(2026, 10, 7, 12) });
+  assert.ok(tasks.every((t) => !t.href.includes('growth') && t.title !== q.title));
 });

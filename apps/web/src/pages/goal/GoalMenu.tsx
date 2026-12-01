@@ -58,7 +58,7 @@ export function GoalMenu({ goal }: { goal: Goal }) {
               go(`goal/${goal.id}/form`);
             }}
           >
-            <FilePenLine size={17} /> 양식에 맞춰 쓰기
+            <FilePenLine size={17} /> 자소서 쓰기
           </button>
           <button
             role="menuitem"

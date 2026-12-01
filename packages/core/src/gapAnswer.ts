@@ -25,7 +25,7 @@ export interface GapSituation {
   ready: string;
 }
 
-/** 소리 내어 읽는 속도 (1초에 몇 음절). 편한 말속도(1분 280~340음절)에 문장 사이 숨 쉬는 틈을 더해 조금 느리게 잡는다 */
+/** 소리 내어 읽는 속도 (1초에 몇 음절). 듣기 편한 말속도(speech.ts TARGET_SPM, 1분 260~360음절) 아래쪽에 문장 사이 숨 쉬는 틈을 더해 조금 느리게 잡는다 */
 export const SPEAK_SYLLABLES_PER_SEC = 4.5;
 
 /** 소리 내어 읽으면 몇 초쯤 걸릴지 */

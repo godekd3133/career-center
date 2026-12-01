@@ -14,7 +14,7 @@
  * 공유 시트는 누른 직후에만 열 수 있어서, PDF를 만드는 사이 그 시간이 지나면 'ready'를 돌려주고
  * 토스트의 "보내기" 버튼으로 한 번 더 누르게 한다.
  */
-import { toast } from './celebrate.ts';
+import { isNativeApp, saveFile } from './download.ts';
 
 export type ExportOptions = {
   /** 확장자 없는 파일 이름 */
@@ -27,18 +27,7 @@ export type ExportOptions = {
 
 export type ExportResult = 'printed' | 'shared' | 'downloaded' | 'copied' | 'ready' | 'cancelled' | 'failed';
 
-// 웹은 @capacitor/core를 쓰지 않아서, 앱이 넣어 주는 브리지(window.Capacitor)로 Filesystem, Share 플러그인을 부른다
-type CapacitorBridge = {
-  isNativePlatform?: () => boolean;
-  isPluginAvailable?: (name: string) => boolean;
-  nativePromise?: (plugin: string, method: string, options?: unknown) => Promise<unknown>;
-};
-const capacitor = () => (window as unknown as { Capacitor?: CapacitorBridge }).Capacitor;
-export const isNativeApp = () => !!capacitor()?.isNativePlatform?.();
-const nativeBridge = () => {
-  const c = capacitor();
-  return c?.isNativePlatform?.() && c.nativePromise && c.isPluginAvailable?.('Share') && c.isPluginAvailable('Filesystem') ? c : null;
-};
+export { isNativeApp };
 
 // ── 인쇄 ──────────────────────────────────────────
 
@@ -283,58 +272,6 @@ async function pdfFile(el: HTMLElement, opts: ExportOptions) {
   return file;
 }
 
-const canShareFile = (file: File) => typeof navigator.share === 'function' && !!navigator.canShare?.({ files: [file] });
-
-async function shareFile(file: File, opts: ExportOptions): Promise<ExportResult> {
-  try {
-    await navigator.share({ files: [file], title: opts.title });
-    return 'shared';
-  } catch (e) {
-    const name = e instanceof Error ? e.name : '';
-    if (name === 'AbortError') return 'cancelled';
-    if (name === 'NotAllowedError') {
-      // 만드는 사이 누른 효과가 끝났다. 토스트 버튼으로 한 번 더 누르게 한다
-      toast('PDF를 만들었어요', '보내기를 누르면 공유 창이 열려요', { ms: 12000, action: { label: '보내기', run: () => void navigator.share({ files: [file], title: opts.title }).catch(() => undefined) } });
-      return 'ready';
-    }
-    return 'failed';
-  }
-}
-
-function blobBase64(blob: Blob) {
-  return new Promise<string>((resolve, reject) => {
-    const r = new FileReader();
-    r.onload = () => resolve(String(r.result).slice(String(r.result).indexOf(',') + 1));
-    r.onerror = () => reject(r.error);
-    r.readAsDataURL(blob);
-  });
-}
-
-/** 앱에서 PDF를 캐시 폴더에 쓰고 기기 공유 시트를 연다. 플러그인이 없으면 null */
-async function shareNative(file: File, opts: ExportOptions): Promise<ExportResult | null> {
-  const cap = nativeBridge();
-  if (!cap) return null;
-  const { uri } = (await cap.nativePromise!('Filesystem', 'writeFile', { path: file.name, data: await blobBase64(file), directory: 'CACHE', recursive: true })) as { uri: string };
-  try {
-    await cap.nativePromise!('Share', 'share', { title: opts.title, dialogTitle: opts.title, files: [uri] });
-    return 'shared';
-  } catch (e) {
-    // 공유 창을 그냥 닫으면 "Share canceled"로 끝난다
-    return /cancel/i.test(e instanceof Error ? e.message : String(e)) ? 'cancelled' : 'failed';
-  }
-}
-
-function download(file: File) {
-  const url = URL.createObjectURL(file);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = file.name;
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
-
 function reportText(el: HTMLElement, opts: ExportOptions) {
   if (opts.text) return opts.text;
   const clone = el.cloneNode(true) as HTMLElement;
@@ -347,7 +284,7 @@ export async function saveReportPdf(el: HTMLElement, opts: ExportOptions): Promi
   if (!isNativeApp()) return printReport(el);
   try {
     const file = await pdfFile(el, opts);
-    return (await shareNative(file, opts)) ?? (canShareFile(file) ? await shareFile(file, opts) : 'failed');
+    return await saveFile(file, file.name, { title: opts.title, download: false });
   } catch {
     return 'failed';
   }
@@ -357,13 +294,9 @@ export async function saveReportPdf(el: HTMLElement, opts: ExportOptions): Promi
 export async function shareReport(el: HTMLElement, opts: ExportOptions): Promise<ExportResult> {
   try {
     const file = await pdfFile(el, opts);
-    const native = await shareNative(file, opts);
-    if (native && native !== 'failed') return native;
-    if (canShareFile(file)) return await shareFile(file, opts);
-    if (!isNativeApp() && !navigator.share) {
-      download(file);
-      return 'downloaded';
-    }
+    // 앱이나 파일 공유가 되는 브라우저는 공유 창으로, 공유가 아예 없는 데스크톱 브라우저는 내려받기로
+    const r = await saveFile(file, file.name, { title: opts.title, share: 'always', download: !isNativeApp() && !navigator.share });
+    if (r !== 'failed') return r;
   } catch {
     /* PDF를 못 만들면 글로 보낸다 */
   }

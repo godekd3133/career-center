@@ -7,6 +7,12 @@
 
 const BASE = `${import.meta.env.BASE_URL}vad/`;
 
+/**
+ * 프레임 하나의 길이(ms). v5 모델은 16kHz 512샘플씩 받는다.
+ * 녹음기는 알림이 온 시각 대신 "몇 번째 프레임인지"로 시각을 잡는다 (화면이 바빠 알림이 몰려 와도 시각이 밀리지 않게)
+ */
+export const VAD_FRAME_MS = (512 / 16000) * 1000;
+
 export interface VoiceDetector {
   destroy(): Promise<void>;
 }

@@ -1,4 +1,4 @@
-import { localDay } from './date.ts';
+import { daysUntil, localDay } from './date.ts';
 import { postingSectionOf, type GapItem, type Goal, type Quest, type Roadmap } from './journey.ts';
 import type { Experience, Profile } from './types.ts';
 
@@ -8,7 +8,9 @@ import type { Experience, Profile } from './types.ts';
  * - 적합도 기록: 서류가 공고 요건을 채운 점수(peer.ts docFitScore)를 날짜별로 남긴다. 입력이 바뀔 때만, 하루 한 번까지
  * - 자주 나오는 요건 중 내가 빈 것: 내 관심 직무 공고들의 자격요건과 우대사항에서 자주 나오는 말을 세고, 내 이력서와 경험 카드에 없는 것
  * - 이번 주 하나: 빈칸 하나를 과제로 담고, 끝내면 경험 카드가 되어 적합도가 오른다
- * - 일하는 중: 한 주에 한 번 "이번 주에 한 일"을 남기고 경험 카드 초안으로 바꾼다
+ * - 일하는 중: 한 주에 한 번 "이번 주에 한 일"을 남기고 경험 카드 초안으로 바꾼다 (사용자가 켰을 때만)
+ * 당겨 쓰는 앱이다. 알림으로 끌어오지 않고, 면접이나 마감이 잡혀 앱을 열었을 때 쌓인 기록을 보여 준다.
+ * 주 1회 알림함 알림은 설정에서 켠 사람만 받는다 (growthNoticeKind).
  * 측정 없는 연출은 하지 않는다. 화면에 보이는 점수와 개수는 모두 실제로 센 값이다.
  */
 
@@ -50,16 +52,23 @@ export interface FitPoint {
   score: number;
   /** docFitScore의 basis. 같은 입력이면 다시 남기지 않는다 */
   basis: string;
+  /** 다 채운 요건 수. 예전 기록에는 없다 */
+  filled?: number;
+}
+
+/** 다 채운 요건 수 */
+export function filledCount(rows: readonly { state: string }[]): number {
+  return rows.filter((r) => r.state === 'filled').length;
 }
 
 /**
  * 점수 하나를 기록에 더한다. 지난 기록과 입력이 같으면 그대로, 같은 날이면 그날 기록을 바꾼다 (하루 한 번까지).
  * 기록은 최근 120개까지 남긴다.
  */
-export function addFitPoint(log: readonly FitPoint[], fit: { score: number; basis: string }, day: string = localDay()): FitPoint[] {
+export function addFitPoint(log: readonly FitPoint[], fit: { score: number; basis: string; rows?: readonly { state: string }[] }, day: string = localDay()): FitPoint[] {
   const last = log[log.length - 1];
   if (last && last.basis === fit.basis) return log as FitPoint[];
-  const point: FitPoint = { day, score: fit.score, basis: fit.basis };
+  const point: FitPoint = { day, score: fit.score, basis: fit.basis, ...(fit.rows ? { filled: filledCount(fit.rows) } : {}) };
   const next = last && last.day === day ? [...log.slice(0, -1), point] : [...log, point];
   return next.slice(-120);
 }
@@ -100,6 +109,45 @@ export function fitTrendLine(t: FitTrend | null): string | null {
   if (t.now > t.from.score) return `${t.from.label} ${t.from.score}점에서 ${nowLabel} ${t.now}점으로 올랐어요`;
   if (t.now === t.from.score) return `${t.from.label}과 같은 ${t.now}점이에요`;
   return `${t.from.label} ${t.from.score}점, ${nowLabel} ${t.now}점이에요`;
+}
+
+/**
+ * 면접이나 마감이 잡힌 목표에서 보여 줄 한 줄: "이 공고 요건을 지난달보다 2개 더 채웠어요".
+ * 견줄 기록은 지난달 마지막 기록, 없으면 오늘 전의 첫 기록. 늘지 않았으면 "6개 중 3개를 채웠어요".
+ * 채운 수를 남긴 기록이 없으면 지금 수만 말한다. 요건이 없으면 null.
+ */
+export function fitGainLine(log: readonly FitPoint[], now: { filled: number; total: number }, today: string = localDay()): string | null {
+  if (!now.total) return null;
+  const past = log.filter((p) => p.day < today && p.filled !== undefined);
+  const lastMonth = [...past].reverse().find((p) => monthOf(p.day) === prevMonth(today));
+  const from = lastMonth ? { p: lastMonth, label: '지난달' } : past[0] ? { p: past[0], label: '처음' } : null;
+  const gain = from ? now.filled - from.p.filled! : 0;
+  if (from && gain > 0) return `이 공고 요건을 ${from.label}보다 ${gain}개 더 채웠어요`;
+  return `이 공고 요건 ${now.total}개 중 ${now.filled}개를 채웠어요`;
+}
+
+/**
+ * 당겨 쓸 때: 면접 날짜가 오늘이거나 뒤에 있는 목표, 없으면 지원 전이고 서류 마감이 오늘이거나 뒤에 있는 목표.
+ * 가장 가까운 것 하나. 보관한 목표는 뺀다.
+ */
+export function scheduledGoal<G extends Pick<Goal, 'id' | 'interviewDate' | 'archivedAt' | 'application' | 'posting'>>(goals: readonly G[], now: Date = new Date()): G | null {
+  const live = goals.filter((g) => !g.archivedAt);
+  const dated = (g: G): number | null => {
+    if (g.interviewDate) {
+      const d = daysUntil(g.interviewDate, now);
+      return d >= 0 ? d : null;
+    }
+    const deadline = g.posting?.deadline;
+    if (!deadline || g.application) return null;
+    const d = daysUntil(deadline, now);
+    return d >= 0 ? d : null;
+  };
+  return (
+    live
+      .map((g) => ({ g, d: dated(g) }))
+      .filter((x): x is { g: G; d: number } => x.d !== null)
+      .sort((a, b) => a.d - b.d)[0]?.g ?? null
+  );
 }
 
 // ───────── 자주 나오는 요건 ─────────
@@ -329,4 +377,15 @@ export interface WorkLog {
 /** 이번 주에 한 일을 남길 차례인지: 일하는 중이고 이번 주 기록이 없을 때 */
 export function workLogDue(working: boolean, logs: readonly Pick<WorkLog, 'week'>[], now: Date = new Date()): boolean {
   return working && !logs.some((l) => l.week === weekKey(now));
+}
+
+/**
+ * 주 1회 알림함에 남길 것. 설정에서 "일주일에 한 번 알려 주기"를 켠 사람만 (기본은 꺼짐).
+ * 일하는 중(사용자가 켠 것)이고 이번 주 기록이 없으면 'log', 키울 공고가 있으면 'pick', 이번 주에 이미 남겼으면 null.
+ */
+export function growthNoticeKind(args: { on: boolean; watching: boolean; working: boolean; logs: readonly Pick<WorkLog, 'week'>[]; notedWeek?: string }, now: Date = new Date()): 'log' | 'pick' | null {
+  if (!args.on) return null;
+  if (args.notedWeek === weekKey(now)) return null;
+  if (workLogDue(args.working, args.logs, now)) return 'log';
+  return args.watching ? 'pick' : null;
 }

@@ -1,13 +1,15 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ProviderError } from './providers/types.ts';
-import { localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
+import { errorSummary, ProviderError } from './providers/types.ts';
+import { canDecodeAudio, decodeToWav, localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
 import { addMicros, sttMicros, ttsMicros } from './plan.ts';
+import { ttsProvider } from './providers/openrouter-api.ts';
 
 /**
  * 음성: 질문 읽어주기(TTS)와 답변 받아쓰기(STT).
  * - 받아쓰기: ElevenLabs Scribe v2(말버릇을 지우지 않는 verbatim, 단어 시간 정보) → OpenAI GPT-Transcribe → 서버 안 한국어 모델(local-speech.ts) 순으로 사용
+ *   앞 엔진이 실패하거나 30초(CC_STT_TIMEOUT_MS) 안에 답하지 않으면 다음 엔진으로 넘어가고, 실제로 받아 적은 엔진 값만 센다
  *   CC_STT_PREFER=local이면 서버 안 모델을 먼저 쓴다 (녹음이 바깥으로 나가지 않는다)
  * - 읽어주기: ElevenLabs 다국어 음성 → OpenAI gpt-4o-mini-tts → OpenRouter 순으로 사용 (TTS_ENGINE으로 고를 수 있음)
  *   OpenRouter는 기본으로 구글 Gemini TTS를 쓴다 (질문 하나에 약 $0.015, 만드는 데 10초 안팎). 커리어센터 AI 키만 있어도 된다.
@@ -31,10 +33,12 @@ type TtsEngine = 'elevenlabs' | 'openai' | 'openrouter';
 
 export interface VoiceStatus {
   tts: TtsEngine | 'browser';
-  /** local: 이 서버 안의 한국어 모델. 16kHz WAV로 보내야 한다 */
+  /** local: 이 서버 안의 한국어 모델. 16kHz WAV가 가장 좋고, 서버에 ffmpeg가 있으면 압축 녹음도 받는다 (localCompressed) */
   stt: 'elevenlabs' | 'openai' | 'local' | 'browser';
   /** 형태소 분석(/api/speech/morphs)을 쓸 수 있는지 */
   morph: boolean;
+  /** 서버 안 받아쓰기가 압축 녹음(webm, mp4, ogg, flac)도 풀 수 있는지 (ffmpeg). false면 서버 안 받아쓰기에는 WAV로 보내야 한다 */
+  localCompressed: boolean;
 }
 
 export function voiceStatus(): VoiceStatus {
@@ -44,6 +48,7 @@ export function voiceStatus(): VoiceStatus {
     tts: ttsEngine(),
     stt: local && (process.env.CC_STT_PREFER === 'local' || !cloud) ? 'local' : (cloud ?? 'browser'),
     morph: morphAvailable(),
+    localCompressed: local && canDecodeAudio(),
   };
 }
 
@@ -59,18 +64,36 @@ function ttsEngine(): TtsEngine | 'browser' {
   return (['elevenlabs', 'openai', 'openrouter'] as const).find((e) => HAS_KEY[e]()) ?? 'browser';
 }
 
+export type TtsStyle = 'warm' | 'deep' | 'poker' | 'pressure';
+
+/**
+ * 읽어주기 캐시 열쇠. 엔진, 모델, 실제 목소리 ID, 말투, 언어, 문장을 모두 넣는다.
+ * 기본 목소리나 모델을 바꾸면 예전 소리를 다시 쓰지 않는다
+ */
+export function ttsCacheKey(parts: { provider: string; model: string; voiceId: string; style: string; lang: string; voice: number; text: string }): string {
+  const { provider, model, voiceId, style, lang, voice, text } = parts;
+  return createHash('sha1').update(JSON.stringify([provider, model, voiceId, style, lang, voice, text])).digest('hex');
+}
+
+/** 지금 엔진에서 실제로 쓸 모델과 목소리 ID */
+export function ttsVoiceOf(engine: TtsEngine, style: TtsStyle, voice: number): { model: string; voiceId: string } {
+  if (engine === 'elevenlabs') return { model: process.env.ELEVENLABS_TTS_MODEL || 'eleven_multilingual_v2', voiceId: elevenVoice(voice) };
+  if (engine === 'openai') return { model: process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts', voiceId: openaiVoice(voice) };
+  const model = OR_TTS_MODEL();
+  return { model, voiceId: model.startsWith('openai/') ? openrouterVoice(voice) : geminiVoice(style, voice) };
+}
+
 /** lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습) */
-export async function synthesize(text: string, style: 'warm' | 'deep' | 'poker' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', beforePaid?: BeforePaid): Promise<Buffer> {
+export async function synthesize(text: string, style: TtsStyle = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', beforePaid?: BeforePaid): Promise<Buffer> {
   const status = voiceStatus();
   if (status.tts === 'browser') throw new ProviderError('지금은 사람 같은 목소리를 쓸 수 없어요. 기기 기본 목소리로 들려 드릴게요.', 400);
-  // 기본 목소리를 바꾸면 예전 소리를 다시 쓰지 않도록, 실제로 쓸 모델과 목소리 이름까지 열쇠에 넣는다
-  const model = status.tts === 'openrouter' ? `${OR_TTS_MODEL()}|${OR_TTS_MODEL().startsWith('openai/') ? process.env.OPENROUTER_TTS_VOICE || '' : geminiVoice(style, voice)}` : '';
-  const key = createHash('sha1').update(`${status.tts}|${model}|${style}|${voice}|${lang === 'en' ? 'en|' : ''}${text}`).digest('hex');
+  const engine = status.tts;
+  const key = ttsCacheKey({ provider: engine, ...ttsVoiceOf(engine, style, voice), style, lang, voice, text });
   const cached = await ttsCache.get(key);
   if (cached) return cached;
 
   await beforePaid?.();
-  const audio = status.tts === 'elevenlabs' ? await elevenTts(text, style, voice) : status.tts === 'openai' ? await openaiTts(text, style, voice, lang) : await openrouterTts(text, style, voice, lang);
+  const audio = engine === 'elevenlabs' ? await elevenTts(text, style, voice) : engine === 'openai' ? await openaiTts(text, style, voice, lang) : await openrouterTts(text, style, voice, lang);
   await ttsCache.put(key, audio).catch(() => undefined);
   return audio;
 }
@@ -179,17 +202,26 @@ function elevenVoice(index: number): string {
   return (list.length ? list : fallback)[index % (list.length || fallback.length)];
 }
 
-async function elevenTts(text: string, style: string, index = 0): Promise<Buffer> {
-  const voice = elevenVoice(index);
-  const model = process.env.ELEVENLABS_TTS_MODEL || 'eleven_multilingual_v2';
+/** 말투마다 ElevenLabs 목소리 설정. 압박은 흔들림 없이 단호하게, 조금 빠르게 */
+const ELEVEN_SETTINGS: Record<TtsStyle, { stability: number; style: number; speed: number }> = {
+  warm: { stability: 0.5, style: 0.25, speed: 0.97 },
+  deep: { stability: 0.5, style: 0, speed: 1.05 },
+  poker: { stability: 0.75, style: 0, speed: 0.97 },
+  pressure: { stability: 0.65, style: 0, speed: 1.1 },
+};
+
+async function elevenTts(text: string, style: TtsStyle, index = 0): Promise<Buffer> {
+  const { model, voiceId: voice } = ttsVoiceOf('elevenlabs', style, index);
+  const set = ELEVEN_SETTINGS[style] ?? ELEVEN_SETTINGS.warm;
   const res = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${voice}?output_format=mp3_44100_128`, {
     method: 'POST',
     headers: { 'xi-api-key': EL_KEY()!, 'content-type': 'application/json' },
     body: JSON.stringify({
       text,
       model_id: model,
-      voice_settings: { stability: style === 'poker' ? 0.75 : 0.5, similarity_boost: 0.75, style: style === 'warm' ? 0.25 : 0, speed: style === 'deep' ? 1.05 : 0.97 },
+      voice_settings: { stability: set.stability, similarity_boost: 0.75, style: set.style, speed: set.speed },
     }),
+    signal: AbortSignal.timeout(60_000),
   });
   if (!res.ok) throw new ProviderError('목소리를 만들지 못했어요. 잠시 후 다시 해 주세요.');
   addMicros(ttsMicros('elevenlabs', text.length));
@@ -200,6 +232,7 @@ const TTS_STYLE = {
   warm: '편안하고 따뜻한 한국인 면접관. 표준어 억양으로 자연스럽게, 문장 끝을 부드럽게.',
   deep: '차분하지만 날카로운 한국인 면접관. 또박또박, 조금 빠르게.',
   poker: '감정 표현이 거의 없는 한국인 면접관. 건조하고 일정한 톤.',
+  pressure: '압박 면접을 하는 한국인 면접관. 단호하고 낮은 목소리로, 조금 빠르게 짧게 끊어 말한다.',
 } as const;
 
 /** 영어로 답하기 연습의 면접관 말투 */
@@ -207,18 +240,23 @@ const TTS_STYLE_EN = {
   warm: 'A friendly interviewer at a global company, speaking clear, natural American English at a moderate pace.',
   deep: 'A calm but sharp interviewer at a global company. Clear, natural English, slightly brisk.',
   poker: 'A neutral, matter-of-fact interviewer at a global company. Clear English, even tone.',
+  pressure: 'A firm, demanding interviewer at a global company running a stress interview. Low, steady voice, brisk and clipped.',
 } as const;
 const ttsStyle = (style: keyof typeof TTS_STYLE, lang: 'ko' | 'en') => (lang === 'en' ? TTS_STYLE_EN[style] ?? TTS_STYLE_EN.warm : TTS_STYLE[style] ?? TTS_STYLE.warm);
 
 const OPENAI_VOICES = ['coral', 'ash', 'sage', 'verse'];
+const openaiVoice = (index: number) => (index === 0 ? process.env.OPENAI_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length]);
+const openrouterVoice = (index: number) => (index === 0 ? process.env.OPENROUTER_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length]);
 
 async function openaiTts(text: string, style: keyof typeof TTS_STYLE, index = 0, lang: 'ko' | 'en' = 'ko'): Promise<Buffer> {
+  const { model, voiceId } = ttsVoiceOf('openai', style, index);
   const res = await fetch('https://api.openai.com/v1/audio/speech', {
     method: 'POST',
     headers: { authorization: `Bearer ${OA_KEY()}`, 'content-type': 'application/json' },
+    signal: AbortSignal.timeout(60_000),
     body: JSON.stringify({
-      model: process.env.OPENAI_TTS_MODEL || 'gpt-4o-mini-tts',
-      voice: index === 0 ? process.env.OPENAI_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length],
+      model,
+      voice: voiceId,
       input: text,
       instructions: index === 0 ? ttsStyle(style, lang) : '토론 면접에 참가한 한국인 취업 준비생. 자연스러운 구어체, 약간 긴장했지만 자신 있게.',
       response_format: 'mp3',
@@ -237,12 +275,13 @@ const OR_TTS_MODEL = () => process.env.OPENROUTER_TTS_MODEL || 'google/gemini-3.
  * 바꾸고 싶으면 OPENROUTER_TTS_VOICES(쉼표로, 다정한, 꼬리를 무는, 무표정, 그다음 다른 사람들 순서)로 덮어쓴다.
  */
 // 밝은 목소리는 면접장 같지 않아서 낮고 차분한 쪽으로 골랐다 (평균 높이 약 150Hz). 말투 지시(instructions)는 구글 쪽에서 거의 반영하지 않는다
-const GEMINI_STYLE_VOICE: Record<keyof typeof TTS_STYLE, string> = { warm: 'Gacrux', deep: 'Alnilam', poker: 'Schedar' };
+// 압박 면접관은 꼬리를 무는 면접관과 같은 단단한 목소리(Alnilam)를 쓴다. OPENROUTER_TTS_PRESSURE_VOICE로 바꿀 수 있다
+const GEMINI_STYLE_VOICE: Record<keyof typeof TTS_STYLE, string> = { warm: 'Gacrux', deep: 'Alnilam', poker: 'Schedar', pressure: 'Alnilam' };
 const GEMINI_OTHER_VOICES = ['Iapetus', 'Algieba', 'Umbriel', 'Charon'];
 
 export function geminiVoice(style: keyof typeof TTS_STYLE, index: number): string {
   const custom = (process.env.OPENROUTER_TTS_VOICES || '').split(',').map((v) => v.trim()).filter(Boolean);
-  const byStyle = { warm: custom[0], deep: custom[1], poker: custom[2] };
+  const byStyle = { warm: custom[0], deep: custom[1], poker: custom[2], pressure: process.env.OPENROUTER_TTS_PRESSURE_VOICE?.trim() || custom[1] };
   const others = custom.length > 3 ? custom.slice(3) : GEMINI_OTHER_VOICES;
   if (index === 0) return byStyle[style] || GEMINI_STYLE_VOICE[style] || GEMINI_STYLE_VOICE.warm;
   return others[(index - 1) % others.length];
@@ -260,6 +299,8 @@ async function geminiTts(text: string, style: keyof typeof TTS_STYLE, index: num
       input: text,
       voice: geminiVoice(style, index),
       response_format: 'pcm',
+      // 채팅과 같은 개인정보 설정 (데이터를 모으는 곳, 막아 둔 호스트는 쓰지 않는다)
+      provider: ttsProvider(),
       instructions: index === 0 ? ttsStyle(style, lang) : '한국인 면접관이나 면접 참가자. 표준어 억양으로 자연스럽게.',
     }),
   });
@@ -294,8 +335,9 @@ async function openrouterSpeak(text: string, style: keyof typeof TTS_STYLE, inde
     body: JSON.stringify({
       model: OR_TTS_MODEL(),
       modalities: ['text', 'audio'],
-      audio: { voice: index === 0 ? process.env.OPENROUTER_TTS_VOICE || 'coral' : OPENAI_VOICES[index % OPENAI_VOICES.length], format: 'pcm16' },
+      audio: { voice: openrouterVoice(index), format: 'pcm16' },
       stream: true,
+      provider: ttsProvider(),
       // 마지막 조각에 실제 청구액(usage.cost)을 받는다
       usage: { include: true },
       messages: [
@@ -373,33 +415,115 @@ export function wav(pcm: Buffer, rate: number): Buffer {
 
 // ───────── 받아쓰기 ─────────
 
+export type SttEngine = 'elevenlabs' | 'openai' | 'local';
+
 export interface Transcript {
   text: string;
-  /** 초 단위 단어 시간. 제공하지 않는 모델이면 빈 배열 */
+  /** 초 단위 단어 시간 (예전 모양 그대로). 제공하지 않는 모델이면 빈 배열 */
   words: { text: string; start: number; end: number }[];
-  engine: 'elevenlabs' | 'openai' | 'local';
+  /** 실제로 받아 적은 엔진 (앞 엔진이 실패하면 다음 엔진으로 넘어간다) */
+  engine: SttEngine;
+  /** "음", "어" 같은 말버릇을 지우지 않고 적는 엔진인지. ElevenLabs Scribe와 서버 안 모델만 true */
+  verbatim: boolean;
+  /** 밀리초 단위 단어 시간. 엔진과 상관없이 같은 모양 */
+  wordsMs: { text: string; startMs: number; endMs: number }[];
+  /** 밀리초 단위 말소리 구간 (서버 안 모델은 Silero VAD, Whisper는 받은 구간, ElevenLabs는 0.5초 넘게 빈 곳에서 나눈 단어 묶음) */
+  segments: { startMs: number; endMs: number }[];
 }
 
-/** lang='en'이면 영어로 받아 적는다. 서버 안 모델은 한국어만 알아서 영어는 받지 않는다 (화면이 기기 받아쓰기로 돌아간다) */
-export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' = 'ko', beforePaid?: BeforePaid): Promise<Transcript> {
-  const status = voiceStatus();
-  if (status.stt === 'browser') throw new ProviderError('지금은 꼼꼼한 받아쓰기를 쓸 수 없어요. 기기 기본 받아쓰기를 써 주세요.', 400);
-  if (status.stt === 'local' && lang === 'en') throw new ProviderError('영어는 기기 기본 받아쓰기로 받아 적어요.', 400);
-  if (status.stt === 'local') {
-    if (!mime.includes('wav')) throw new ProviderError('녹음을 WAV로 보내 주세요.', 400);
-    try {
-      return { ...(await transcribeLocal(audio)), engine: 'local' };
-    } catch (err) {
-      console.warn('기기 안 받아쓰기 실패', err);
-      throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
+export interface SttOptions {
+  /** 회사, 직무, 이력서 낱말. 받아쓰기가 이 말을 더 잘 알아듣게 넘긴다 (30개, 낱말마다 40자까지) */
+  keyterms?: string[];
+  /** 요청이 끊기면 바깥 받아쓰기도 멈춘다 */
+  signal?: AbortSignal;
+}
+
+const MAX_KEYTERMS = 30;
+const MAX_KEYTERM_CHARS = 40;
+
+/** x-cc-keyterms 머리(URL 인코딩한 쉼표 목록)나 ?keyterms= 값을 낱말 목록으로. 비거나 같은 것은 빼고 30개까지 */
+export function parseKeyterms(...raws: unknown[]): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  for (const raw of raws) {
+    for (const part of (Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === 'string')) {
+      let text = part;
+      try {
+        text = decodeURIComponent(part.replace(/\+/g, ' '));
+      } catch {
+        // 깨진 인코딩은 받은 그대로 쓴다
+      }
+      for (const t of text.split(',')) {
+        const term = t.replace(/[\p{Cc}\p{Cf}]/gu, '').replace(/\s+/g, ' ').trim().slice(0, MAX_KEYTERM_CHARS).trim();
+        if (!term || seen.has(term.toLowerCase())) continue;
+        seen.add(term.toLowerCase());
+        out.push(term);
+        if (out.length >= MAX_KEYTERMS) return out;
+      }
     }
   }
-  await beforePaid?.();
-  const ext = mime.includes('mp4') ? 'm4a' : mime.includes('ogg') ? 'ogg' : 'webm';
-  const blob = new Blob([new Uint8Array(audio)], { type: mime || 'audio/webm' });
-  const out = status.stt === 'elevenlabs' ? await elevenStt(blob, ext, lang) : await openaiStt(blob, ext, lang);
-  addMicros(sttMicros(out.engine, Math.max(out.seconds ?? 0, recordedSeconds(audio.length, mime))));
-  return { text: out.text, words: out.words, engine: out.engine };
+  return out;
+}
+
+/** 바깥 받아쓰기 한 번을 기다리는 시간. 넘으면 다음 엔진으로 */
+const sttTimeoutMs = () => Math.max(50, Number(process.env.CC_STT_TIMEOUT_MS) || 30_000);
+
+/** 받아 쓸 엔진 순서: 정한 엔진 → 키가 있는 다른 바깥 엔진 → 서버 안 모델 (CC_STT_PREFER=local이면 서버 안 모델이 맨 앞) */
+export function sttChain(mime: string, lang: 'ko' | 'en' = 'ko'): SttEngine[] {
+  const cloud: SttEngine[] = [];
+  if (EL_KEY()) cloud.push('elevenlabs');
+  if (OA_KEY()) cloud.push('openai');
+  // 서버 안 모델은 한국어만 알고, WAV가 아니면 ffmpeg로 풀 수 있을 때만 쓴다
+  const local = lang === 'ko' && localSttAvailable() && (mime.includes('wav') || canDecodeAudio());
+  if (!local) return cloud;
+  return voiceStatus().stt === 'local' ? ['local', ...cloud] : [...cloud, 'local'];
+}
+
+const STOPPED = '받아쓰기를 멈췄어요.';
+const timedOut = (err: unknown) => ['AbortError', 'TimeoutError'].includes((err as { name?: string })?.name ?? '');
+
+/** lang='en'이면 영어로 받아 적는다. 서버 안 모델은 한국어만 알아서 영어는 받지 않는다 (화면이 기기 받아쓰기로 돌아간다) */
+export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' = 'ko', beforePaid?: BeforePaid, opts: SttOptions = {}): Promise<Transcript> {
+  const status = voiceStatus();
+  if (status.stt === 'browser') throw new ProviderError('지금은 꼼꼼한 받아쓰기를 쓸 수 없어요. 기기 기본 받아쓰기를 써 주세요.', 400);
+  const chain = sttChain(mime, lang);
+  if (!chain.length) {
+    if (lang === 'en') throw new ProviderError('영어는 기기 기본 받아쓰기로 받아 적어요.', 400);
+    throw new ProviderError('이 녹음 형식은 받아 적지 못해요. WAV로 보내 주세요.', 400);
+  }
+  const keyterms = opts.keyterms ?? [];
+  let paid: 'unchecked' | 'ok' | 'blocked' = 'unchecked';
+  let blocked: unknown = null;
+  let failed: unknown = null;
+  for (const engine of chain) {
+    if (opts.signal?.aborted) throw new ProviderError(STOPPED, 400);
+    if (engine !== 'local') {
+      // 돈이 드는 엔진을 처음 부르기 전에 한 번만 한도를 본다. 막히면 서버 안 모델로만 이어 간다
+      if (paid === 'unchecked') {
+        try {
+          await beforePaid?.();
+          paid = 'ok';
+        } catch (err) {
+          paid = 'blocked';
+          blocked = err;
+        }
+      }
+      if (paid === 'blocked') continue;
+    }
+    try {
+      const out = engine === 'local' ? await localStt(audio, mime) : engine === 'elevenlabs' ? await elevenStt(audio, mime, lang, keyterms, opts.signal) : await openaiStt(audio, mime, lang, keyterms, opts.signal);
+      // 실제로 받아 적은 엔진 값만 센다 (서버 안 모델은 0)
+      if (engine !== 'local') addMicros(sttMicros(engine, Math.max(out.seconds ?? 0, recordedSeconds(audio.length, mime))));
+      const { seconds: _seconds, ...result } = out;
+      return result;
+    } catch (err) {
+      if (opts.signal?.aborted) throw new ProviderError(STOPPED, 400);
+      failed = err;
+      console.warn(`받아쓰기 실패(${engine}${timedOut(err) ? ', 시간 초과' : ''}), 다음 엔진으로`, errorSummary(err));
+    }
+  }
+  if (blocked) throw blocked;
+  throw failed instanceof ProviderError ? failed : new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
 }
 
 /**
@@ -413,37 +537,104 @@ export function recordedSeconds(bytes: number, mime: string): number {
 /** 받아 쓴 결과와, 받아쓰기 쪽이 알려 준 녹음 길이(초) */
 type Billed = Transcript & { seconds?: number };
 
-async function elevenStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Promise<Billed> {
+/** 보낼 파일 이름의 확장자 (바깥 엔진이 형식을 이름으로도 본다) */
+export function audioExt(mime: string): string {
+  if (mime.includes('wav')) return 'wav';
+  if (mime.includes('webm')) return 'webm';
+  if (mime.includes('flac')) return 'flac';
+  if (mime.includes('ogg') || mime.includes('opus')) return 'ogg';
+  if (mime.includes('mp4') || mime.includes('aac') || mime.includes('m4a')) return 'm4a';
+  if (mime.includes('mpeg') || mime.includes('mp3')) return 'mp3';
+  return 'webm';
+}
+
+const toBlob = (audio: Buffer, mime: string) => new Blob([new Uint8Array(audio)], { type: mime || 'audio/webm' });
+const sttSignal = (signal?: AbortSignal) => (signal ? AbortSignal.any([AbortSignal.timeout(sttTimeoutMs()), signal]) : AbortSignal.timeout(sttTimeoutMs()));
+const toMs = (sec: number) => Math.max(0, Math.round(sec * 1000));
+
+/** 초 단위 단어를 밀리초 단어로 */
+export function wordsToMs(words: { text: string; start: number; end: number }[]): Transcript['wordsMs'] {
+  return words.map((w) => ({ text: w.text, startMs: toMs(w.start), endMs: Math.max(toMs(w.start), toMs(w.end)) }));
+}
+
+/** 단어 사이가 gap초 넘게 비면 새 구간으로 나눠 말소리 구간을 만든다 (구간을 따로 주지 않는 엔진용) */
+export function segmentsFromWords(words: { start: number; end: number }[], gap = 0.5): Transcript['segments'] {
+  const out: Transcript['segments'] = [];
+  for (const w of words) {
+    const last = out[out.length - 1];
+    if (last && toMs(w.start) - last.endMs <= gap * 1000) last.endMs = Math.max(last.endMs, toMs(w.end));
+    else out.push({ startMs: toMs(w.start), endMs: Math.max(toMs(w.start), toMs(w.end)) });
+  }
+  return out;
+}
+
+async function localStt(audio: Buffer, mime: string): Promise<Billed> {
+  // 브라우저 압축 녹음(webm, mp4, ogg, flac)은 ffmpeg로 16kHz WAV로 풀어서 넣는다 (디스크에 쓰지 않고 파이프로)
+  const wavAudio = mime.includes('wav') ? audio : await decodeToWav(audio);
+  const r = await transcribeLocal(wavAudio);
+  return { text: r.text, words: r.words, engine: 'local', verbatim: true, wordsMs: wordsToMs(r.words), segments: r.segments.map((s) => ({ startMs: toMs(s.start), endMs: toMs(s.end) })) };
+}
+
+async function elevenStt(audio: Buffer, mime: string, lang: 'ko' | 'en', keyterms: string[], signal?: AbortSignal): Promise<Billed> {
   const form = new FormData();
-  form.set('file', blob, `answer.${ext}`);
+  form.set('file', toBlob(audio, mime), `answer.${audioExt(mime)}`);
   form.set('model_id', process.env.ELEVENLABS_STT_MODEL || 'scribe_v2');
   form.set('language_code', lang);
   form.set('timestamps_granularity', 'word');
   form.set('tag_audio_events', 'false');
   // 말버릇·말 고침을 지우지 않아야 발화 분석이 정확하다
   form.set('no_verbatim', 'false');
-  const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': EL_KEY()! }, body: form });
+  // 회사 이름, 직무 낱말을 더 잘 알아듣게 (Scribe keyterms, 낱말마다 한 칸씩)
+  for (const t of keyterms) form.append('keyterms', t);
+  const res = await fetch('https://api.elevenlabs.io/v1/speech-to-text', { method: 'POST', headers: { 'xi-api-key': EL_KEY()! }, body: form, signal: sttSignal(signal) });
   if (!res.ok) throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
-  const data = (await res.json()) as { text: string; words?: { text: string; type: string; start: number | null; end: number | null }[] };
+  const data = (await res.json()) as { text?: string; words?: { text: string; type: string; start: number | null; end: number | null }[] };
   const words = (data.words ?? []).filter((w) => w.type === 'word' && w.start !== null && w.end !== null).map((w) => ({ text: w.text, start: w.start!, end: w.end! }));
   // 마지막 단어가 끝난 때까지는 들었다 (끝의 조용한 부분은 녹음 크기로 어림한 쪽이 덮는다)
-  return { text: data.text.trim(), words, engine: 'elevenlabs', seconds: words.length ? words[words.length - 1].end : undefined };
+  return { text: (data.text ?? '').trim(), words, engine: 'elevenlabs', verbatim: true, wordsMs: wordsToMs(words), segments: segmentsFromWords(words), seconds: words.length ? words[words.length - 1].end : undefined };
 }
 
-async function openaiStt(blob: Blob, ext: string, lang: 'ko' | 'en' = 'ko'): Promise<Billed> {
-  const form = new FormData();
-  form.set('file', blob, `answer.${ext}`);
-  form.set('model', process.env.OPENAI_STT_MODEL || 'gpt-transcribe');
-  form.set('language', lang);
-  form.set(
-    'prompt',
+/** OpenAI에 넘기는 안내. 말버릇을 지우지 말라는 말 뒤에 나올 수 있는 낱말을 붙인다 */
+export function openaiPrompt(lang: 'ko' | 'en', keyterms: string[]): string {
+  const base =
     lang === 'en'
       ? 'An English job interview answer by a Korean speaker. Transcribe exactly as spoken, keeping fillers like "um", "uh", "like", "you know", repeated words, and self-corrections. Do not fix grammar.'
-      : '면접 답변입니다. "음", "어", "그" 같은 말버릇과 머뭇거림, 고쳐 말한 부분도 지우지 말고 들린 그대로 받아 적어 주세요.',
-  );
-  form.set('response_format', 'json');
-  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { authorization: `Bearer ${OA_KEY()}` }, body: form });
+      : '면접 답변입니다. "음", "어", "그" 같은 말버릇과 머뭇거림, 고쳐 말한 부분도 지우지 말고 들린 그대로 받아 적어 주세요.';
+  // 안내가 길면 앞부분만 보므로 낱말은 400자까지만 붙인다
+  let list = '';
+  for (const t of keyterms) {
+    if (list.length + t.length + 2 > 400) break;
+    list += list ? `, ${t}` : t;
+  }
+  return list ? `${base} ${lang === 'en' ? 'Terms that may appear' : '나올 수 있는 말'}: ${list}` : base;
+}
+
+async function openaiStt(audio: Buffer, mime: string, lang: 'ko' | 'en', keyterms: string[], signal?: AbortSignal): Promise<Billed> {
+  const model = process.env.OPENAI_STT_MODEL || 'gpt-transcribe';
+  // 단어 시간은 whisper 계열만 준다 (gpt-4o-transcribe 계열은 글만). 없으면 화면이 VAD로 끊김을 잰다
+  const timed = model.startsWith('whisper');
+  const form = new FormData();
+  form.set('file', toBlob(audio, mime), `answer.${audioExt(mime)}`);
+  form.set('model', model);
+  form.set('language', lang);
+  form.set('prompt', openaiPrompt(lang, keyterms));
+  form.set('response_format', timed ? 'verbose_json' : 'json');
+  if (timed) {
+    form.append('timestamp_granularities[]', 'word');
+    form.append('timestamp_granularities[]', 'segment');
+  }
+  const res = await fetch('https://api.openai.com/v1/audio/transcriptions', { method: 'POST', headers: { authorization: `Bearer ${OA_KEY()}` }, body: form, signal: sttSignal(signal) });
   if (!res.ok) throw new ProviderError('받아 적지 못했어요. 한 번 더 답해 주세요.');
-  const data = (await res.json()) as { text: string; usage?: { type?: string; seconds?: number } };
-  return { text: data.text.trim(), words: [], engine: 'openai', seconds: data.usage?.type === 'duration' ? data.usage.seconds : undefined };
+  const data = (await res.json()) as {
+    text?: string;
+    usage?: { type?: string; seconds?: number };
+    duration?: number;
+    words?: { word: string; start: number; end: number }[];
+    segments?: { start: number; end: number }[];
+  };
+  const words = (data.words ?? []).filter((w) => typeof w.start === 'number' && typeof w.end === 'number').map((w) => ({ text: String(w.word).trim(), start: w.start, end: w.end }));
+  const segments = data.segments?.length ? data.segments.map((s) => ({ startMs: toMs(s.start), endMs: toMs(s.end) })) : segmentsFromWords(words);
+  const seconds = data.usage?.type === 'duration' ? data.usage.seconds : typeof data.duration === 'number' ? data.duration : undefined;
+  // OpenAI는 말버릇을 지우는 일이 잦아 말한 그대로로 보지 않는다
+  return { text: (data.text ?? '').trim(), words, engine: 'openai', verbatim: false, wordsMs: wordsToMs(words), segments, seconds };
 }

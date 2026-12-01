@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronDown, Shuffle, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { useMemo, useState } from 'react';
-import { safeHref, habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -14,7 +14,19 @@ import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
 import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx';
 import { GrowthCard } from '../components/GrowthCard.tsx';
 import '../numbers.css';
+import '../components/checkout.css';
 import '../storySplit.css';
+import { safeHref } from '../lib/safeHref.ts';
+import { updateProfile } from '../lib/store.ts';
+import { isSubscribed, usePlan } from '../lib/plan.ts';
+
+/** 구독 중이면 플랜 이름을 보여 준다 (이용권이 없는 기기에서는 서버에 묻지 않는다) */
+function MyPlanBadge() {
+  const { plan } = usePlan({ quiet: true });
+  if (!plan || !isSubscribed(plan)) return null;
+  const title = plan.products.plans.find((p) => p.id === plan.plan)?.title;
+  return <span className="plan-badge me-plan-badge">{title} 구독 중</span>;
+}
 import '../habits.css';
 
 export function MePage() {
@@ -70,6 +82,7 @@ export function MePage() {
         <a className="card card--link" href="#/me/plan">
           <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
           <strong>AI와 구독</strong>
+          <MyPlanBadge />
           <span className="muted small">쓸 AI 고르기, 햄스터 힘, 플랜</span>
         </a>
         <a className="card card--link" href="#/me/settings">
@@ -103,8 +116,19 @@ export function CardsPage() {
     toast('경험 카드를 저장했어요');
     setEditing(null);
   };
+  // 묻고 지운 뒤 잠깐 되돌릴 수 있게 한다. 되돌릴 때는 지금 프로필을 다시 읽어 원래 자리에 넣는다
   const remove = (id: string) => {
-    if (confirm('이 경험 카드를 지울까요?')) j.setProfile({ ...j.profile, experiences: j.cards.filter((c) => c.id !== id) });
+    const index = j.cards.findIndex((c) => c.id === id);
+    if (index < 0 || !confirm('이 경험 카드를 지울까요?')) return;
+    const gone = j.cards[index];
+    j.setProfile({ ...j.profile, experiences: j.cards.filter((c) => c.id !== id) });
+    toast('경험 카드를 지웠어요', `"${gone.title}"`, {
+      ms: 6000,
+      action: {
+        label: '되돌리기',
+        run: () => updateProfile((p) => (p.experiences.some((c) => c.id === id) ? p : { ...p, experiences: [...p.experiences.slice(0, index), gone, ...p.experiences.slice(index)] })),
+      },
+    });
   };
   return (
     <div className="page">
@@ -204,7 +228,7 @@ export function CardsPage() {
               ))}
               <div className="row">
                 <button className="btn btn--primary" disabled={!editing.title.trim()} onClick={save}>
-                  저장
+                  저장하기
                 </button>
                 <button className="btn btn--ghost" onClick={() => setEditing(null)}>
                   취소
@@ -267,8 +291,8 @@ function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: bool
       </div>
       {open && (
         <div className="xcard-more">
-          {c.evidenceUrl && (
-            <a className="small" href={safeHref(c.evidenceUrl)} target="_blank" rel="noreferrer">
+          {safeHref(c.evidenceUrl) && (
+            <a className="small" href={safeHref(c.evidenceUrl)!} target="_blank" rel="noreferrer">
               내가 낸 결과물 보기 <ExternalLink size={14} />
             </a>
           )}

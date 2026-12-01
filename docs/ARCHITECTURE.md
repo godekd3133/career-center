@@ -139,8 +139,8 @@ postprocess.ts 등으로 다듬기 ──▶ 화면이 받아 기기 저장소(I
 
 ### 배포
 
-- 운영에서는 `READER_TOKEN` 없이 시작하지 않고, API 서버가 `READER_ORIGIN`, `READER_TOKEN`으로 부른다. 무료 요금제는 잠들기 때문에 API 서버가 10분마다 `/health`를 불러 깨운다.
-- 서버 안 받아쓰기와 형태소 분석(`sherpa-onnx-node`, `kiwi-nlp`)은 메모리가 커서 빼고 올린다.
+- 공고 원문 읽기 서버: 운영에서는 `READER_TOKEN` 없이 시작하지 않고, API 서버가 같은 VM 안의 `READER_ORIGIN=http://127.0.0.1:8081`과 `READER_TOKEN`으로 부른다. API 서버는 지금도 켜질 때와 10분마다 `/health`를 불러 깨운다(예전 Azure 무료 요금제가 잠들던 때의 동작).
+- API 서버와 웹 화면: 스크립트가 웹을 빌드해 서버 번들과 함께 올린다. 서버 안 받아쓰기와 형태소 분석(`sherpa-onnx-node`, `kiwi-nlp`)은 메모리가 커서 빼고 올린다.
 - 휴대폰 앱은 화면 주소와 서버 주소가 달라서, 서버가 `CC_CORS_ORIGINS`에 적은 주소(`capacitor://localhost` 등)만 받는다.
 
 

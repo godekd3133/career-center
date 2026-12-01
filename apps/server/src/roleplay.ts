@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { quoteIn, RoleplayMood, RoleplayReview, RoleplaySetup, RoleplayTurn, type RoleplayContext, type RoleplayLine, type RoleplayStats } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
 import type { AIProvider } from './providers/types.ts';
+import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 
 /**
  * 영업 롤플레이: 상황 만들기, 고객 대사, 결과 프롬프트와 응답 다듬기를 한곳에 둔다.
@@ -15,7 +16,8 @@ export const SYSTEM_ROLEPLAY_SETUP = `당신은 식품, 유통, 제약, 소비�
 원칙:
 - 회사 정보에 실제로 나온 제품, 브랜드, 사업만 씁니다. 제품 이름, 가격, 성분, 수치를 지어내지 않습니다.
 - 회사 정보에 팔 만한 제품이 없으면 볼펜, 생수, 텀블러처럼 누구나 아는 기본 물건으로 만듭니다.
-- ${PLAIN}`;
+- ${PLAIN}
+${UNTRUSTED_RULE}`;
 
 export const SYSTEM_ROLEPLAY_CUSTOMER = `당신은 영업 롤플레이에서 고객 역할을 맡은 배우입니다. 바쁘고 깐깐한 실제 점주, 구매 담당자, MD처럼 말합니다.
 원칙:
@@ -40,7 +42,7 @@ const contextText = (c: RoleplayContext | null | undefined) => {
     c.summary && `하는 일: ${c.summary}`,
     c.products.length > 0 && `제품: ${c.products.join(' / ')}`,
     c.news.length > 0 && `최근 소식: ${c.news.join(' / ')}`,
-    c.posting && `공고 일부:\n${c.posting.slice(0, 2500)}`,
+    c.posting && `공고 일부:\n${untrusted('posting', c.posting, 2500)}`,
   ]
     .filter(Boolean)
     .join('\n');

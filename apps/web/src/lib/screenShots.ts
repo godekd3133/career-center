@@ -1,3 +1,4 @@
+import { kv } from './kv.ts';
 /**
  * 내 화면으로 포트폴리오 면접의 화면 그림. 질문을 만들 때 보낼 크기와, 면접 중에 보여 줄 작은 그림을 만든다.
  * 작은 그림은 이 기기에만 두고 동기화하지 않는다 (면접 기록에는 화면 설명 글만 남는다). 최근 면접 6개까지만 둔다
@@ -21,11 +22,11 @@ export async function shrinkShot(file: File | Blob, maxW: number, quality = 0.85
 
 export function saveShots(sessionId: string, thumbs: string[]) {
   try {
-    const index = (JSON.parse(localStorage.getItem(INDEX) ?? '[]') as string[]).filter((id) => id !== sessionId);
+    const index = (JSON.parse(kv.getItem(INDEX) ?? '[]') as string[]).filter((id) => id !== sessionId);
     index.unshift(sessionId);
-    for (const old of index.splice(KEEP)) localStorage.removeItem(KEY(old));
-    localStorage.setItem(KEY(sessionId), JSON.stringify(thumbs));
-    localStorage.setItem(INDEX, JSON.stringify(index));
+    for (const old of index.splice(KEEP)) kv.removeItem(KEY(old));
+    kv.setItem(KEY(sessionId), JSON.stringify(thumbs));
+    kv.setItem(INDEX, JSON.stringify(index));
   } catch {
     /* 공간이 없으면 면접 중에 그림만 못 보여 준다. 질문 아래 "몇 번 화면의 무엇"은 그대로 보인다 */
   }
@@ -33,7 +34,7 @@ export function saveShots(sessionId: string, thumbs: string[]) {
 
 export function readShots(sessionId: string): string[] {
   try {
-    const v = JSON.parse(localStorage.getItem(KEY(sessionId)) ?? '[]');
+    const v = JSON.parse(kv.getItem(KEY(sessionId)) ?? '[]');
     return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
   } catch {
     return [];

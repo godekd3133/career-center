@@ -52,6 +52,7 @@ export function TypedAnswer({
       {DemoAnswerFill && <DemoAnswerFill question={demoQuestion} retry={demoRetry} onFill={setText} />}
       <textarea
         ref={ref}
+        aria-label="답변 쓰기"
         rows={compact ? 4 : 6}
         value={text}
         placeholder={placeholder}

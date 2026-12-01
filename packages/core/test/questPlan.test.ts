@@ -41,6 +41,35 @@ test('planEnd: 면접일, 없으면 지원 전 서류 마감일', () => {
   assert.equal(planEnd({ ...goal, interviewDate: '2026-10-20' }, today), null);
 });
 
+test('planEnd: 마감일이 없는 공고는 과제 시간으로 지원 목표일을 잡는다', () => {
+  const open = { ...goal, interviewDate: '', posting: { source: '', url: '', deadline: null } };
+  // 과제 시간을 모르면 잡지 않는다
+  assert.equal(planEnd(open, today), null);
+  // 2시간 + 10분을 하루 60분이면 사흘, 마무리 하루 더해 나흘이지만 최소 7일
+  const small = [items[2], items[3]];
+  assert.deepEqual(planEnd(open, today, { items: small, dailyMinutes: 60 }), { date: '2026-10-31', label: '지원 목표일', ideal: true });
+  // 1주(420분) + 2시간 + 10분을 하루 30분이면 19일, 마무리 하루 더해 20일
+  const mid = items.slice(1);
+  assert.equal(planEnd(open, today, { items: mid, dailyMinutes: 30 })?.date, '2026-11-13');
+  // 아무리 길어도 28일
+  assert.equal(planEnd(open, today, { items, dailyMinutes: 30 })?.date, '2026-11-21');
+  // 뺀 과제는 셈하지 않는다
+  assert.equal(planEnd(open, today, { items, dailyMinutes: 30, skip: ['cert'] })?.date, '2026-11-13');
+  // 저장한 계획이 있으면 마지막 과제 날에 마무리 하루를 더한 날
+  assert.equal(planEnd(open, today, { items: [{ ...items[3], plannedFor: '2026-10-25', plannedUntil: '2026-11-03' }], dailyMinutes: 60 })?.date, '2026-11-05');
+  // 이미 지원했으면 잡지 않는다
+  assert.equal(planEnd({ ...open, application: { status: 'applied', at: '' } }, today, { items, dailyMinutes: 60 }), null);
+});
+
+test('planQuests: 마감일이 없으면 지원 목표일까지 과제를 놓는다', () => {
+  const open = { ...goal, interviewDate: '', posting: { source: '', url: '', deadline: null } };
+  const plan = planQuests({ goal: open, items: items.slice(1), dailyMinutes: 30, today })!;
+  assert.deepEqual(plan.end, { date: '2026-11-13', label: '지원 목표일', ideal: true });
+  assert.equal(plan.days, 19);
+  assert.deepEqual(plan.later, []);
+  assert.ok(plan.slots.every((s) => !s.trimmed && s.end < '2026-11-12'));
+});
+
 test('planQuests: 필수부터 넣고, 안 들어가는 것은 줄이거나 시간 나면으로', () => {
   const plan = planQuests({ goal, items, dailyMinutes: 60, today })!;
   assert.equal(plan.days, 5);

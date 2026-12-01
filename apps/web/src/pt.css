@@ -41,12 +41,12 @@
 .seat { display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; flex: 0 1 120px; opacity: 0.55; transform: scale(0.92); transition: opacity 0.35s, transform 0.35s cubic-bezier(0.2, 0.8, 0.2, 1.2); }
 .seat.on { opacity: 1; transform: scale(1.08); }
 .seat-face { width: 58px; height: 58px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); border: 3px solid var(--line); transition: background 0.3s, color 0.3s, border-color 0.3s, box-shadow 0.3s; }
-.seat.on .seat-face { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); box-shadow: 0 0 0 6px var(--primary-soft); }
+.seat.on .seat-face { background: var(--primary-soft); color: var(--primary); border-color: var(--primary); }
 .seat.talking .seat-face { animation: seatTalk 1.4s ease-in-out infinite; }
 .seat-name { font-size: 0.86rem; font-weight: 850; background: var(--surface); border: 2px solid var(--line); border-radius: 999px; padding: 3px 12px; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .seat.on .seat-name { border-color: var(--primary); color: var(--primary); font-size: 0.95rem; }
 .seat-now { font-size: 0.74rem; font-weight: 800; color: var(--primary); }
-@keyframes seatTalk { 50% { box-shadow: 0 0 0 11px var(--primary-soft); } }
+@keyframes seatTalk { 50% { transform: scale(1.04); } }
 .panel-intro { margin: 0; font-weight: 800; color: var(--primary); background: var(--primary-soft); border-radius: 999px; padding: 6px 16px; }
 
 @media (max-width: 480px) {

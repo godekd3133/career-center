@@ -107,7 +107,7 @@ export function TiredSheet() {
               setOpen(null);
               toast('햄스터 힘이 가득 찼어요', '방금 하던 걸 다시 해 보세요');
             })
-            .catch((e: Error) => toast('리셋권은 받았는데 쓰지 못했어요', e.message))
+            .catch(() => toast('리셋권은 받았는데 쓰지 못했어요', '리셋권은 남아 있어요. 잠시 뒤 다시 눌러 주세요.'))
             .finally(() => setBuying(false));
         }}
       />
@@ -123,8 +123,8 @@ export function TiredSheet() {
       await spendResetTicket();
       toast('햄스터 힘이 가득 찼어요', '방금 하던 걸 다시 해 보세요');
       close();
-    } catch (e) {
-      toast('리셋하지 못했어요', (e as Error).message);
+    } catch {
+      toast('리셋하지 못했어요', '인터넷 연결을 확인하고 다시 눌러 주세요.');
     } finally {
       setBusy(false);
     }

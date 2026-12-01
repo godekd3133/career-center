@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ArrowLeft, Check, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
-import { countSyllables, dailyDoneToday, dailyQuestion, dailyStreak, retryDue, retryHref, GENERIC_INSIGHT, PACE_RANGE, PACE_SENTENCES, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { dailyDoneToday, dailyQuestion, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -18,6 +18,7 @@ import { ForeignAskEntry } from './ForeignAsk.tsx';
 import { StoryDigEntry } from './StoryDig.tsx';
 import { GroupInterviewEntry } from './GroupInterview.tsx';
 import { isPublicOrg } from '@cc/core';
+import { MockHero } from '../components/MockHero.tsx';
 import { LOOP_LABEL, useFirstWeek, type CoreLoop, type FirstWeek, type LoopStepKey } from '../lib/firstWeek.ts';
 import '../todayFocus.css';
 
@@ -162,14 +163,6 @@ export function PracticeHub() {
           </span>
           <ChevronRight size={20} />
         </a>
-        <a className="card card--link drill" href={j.goals.length ? '#/goals' : '#/goal/new'}>
-          <img className="sticker" src={itemSrc('badge')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <span className="task-body">
-            <strong>회사에 맞춘 모의면접</strong>
-            <span className="muted small">{j.goals.length ? '목표 회사 질문으로 처음부터 끝까지 연습해요.' : '목표 회사를 정하면 그 회사 질문으로 연습해요.'}</span>
-          </span>
-          <ChevronRight size={20} />
-        </a>
       </div>
     </>
   );
@@ -210,6 +203,7 @@ export function PracticeHub() {
       <div className="page">
         <h1>면접 연습</h1>
         <p className="lead">처음 일주일은 한 회사로 한 바퀴만 돌아 봐요. 그 회사에 낼 서류를 쓰고, 그 서류로 면접을 보고, 아쉬운 질문에 다시 답해요.</p>
+        <MockHero place="practice" />
         {retryCard}
         <LoopCard loop={week.loop} hidePrimary={!!due} />
         <NeededNow week={week} aptitude={aptitude} />
@@ -239,7 +233,9 @@ export function PracticeHub() {
   return (
     <div className="page">
       <h1>면접 연습</h1>
-      <p className="lead">소리 내어 답하면 말버릇과 속도를 바로 재 드려요. 하루 3분이면 충분해요.</p>
+      <p className="lead">면접관 햄스터와 실제처럼 모의면접을 보고, 짧은 연습으로 말버릇을 다져요.</p>
+
+      <MockHero place="practice" />
 
       {retryCard}
 
@@ -357,8 +353,9 @@ function NeededNow({ week, aptitude }: { week: FirstWeek; aptitude: ReactNode })
   );
 }
 
-const PACE_MIN = PACE_RANGE.min;
-const PACE_MAX = PACE_RANGE.max;
+// 듣기 편한 속도 칸. 느림, 빠름 판정은 모의면접과 같은 paceStatusOf로 한다
+const PACE_MIN = TARGET_SPM.low;
+const PACE_MAX = TARGET_SPM.high;
 
 export function PacePage() {
   const [i, setI] = useState(0);
@@ -405,7 +402,8 @@ export function PacePage() {
     const startMs = server?.segments[0]?.startMs ?? r.speechStartMs;
     const endMs = server?.segments.at(-1)?.endMs ?? r.speechEndMs;
     const speakingMs = Math.max(800, endMs - startMs);
-    const spm = Math.round(countSyllables(sentence) / (speakingMs / 60000));
+    // 숫자는 읽는 소리로 센다 ("30%"는 "삼십 퍼센트" 다섯 음절)
+    const spm = Math.round(spokenSyllables(sentence) / (speakingMs / 60000));
     setResults([...results, spm]);
     // 잰 속도는 약점 지도에 쌓는다. 편한 속도로 읽으면 "말이 너무 빠르거나 느림"이 줄어든다
     writeWeakness(updateWeaknessFromPace(readWeakness(), spm));
@@ -415,7 +413,19 @@ export function PacePage() {
   const last = results.at(-1);
   // 이 화면에 오기 전 마지막으로 잰 속도
   const before = log[results.length];
-  const verdict = last === undefined ? '' : last > PACE_MAX ? '조금 빨라요. 쉼표에서 한 박자 쉬어 보세요.' : last < PACE_MIN ? '조금 느려요. 한 문장을 한 호흡에 말해 보세요.' : '딱 듣기 좋은 속도예요!';
+  const status = last === undefined ? 'ok' : paceStatusOf(last);
+  const verdict =
+    last === undefined
+      ? ''
+      : status === 'fast'
+        ? '조금 빨라요. 쉼표에서 한 박자 쉬어 보세요.'
+        : status === 'slow'
+          ? '조금 느려요. 한 문장을 한 호흡에 말해 보세요.'
+          : inTargetPace(last)
+            ? '딱 듣기 좋은 속도예요!'
+            : last > PACE_MAX
+              ? '괜찮아요. 조금만 늦추면 더 듣기 편해요.'
+              : '괜찮아요. 조금만 빠르게 말하면 더 힘 있게 들려요.';
 
   return (
     <div className="page narrow center">
@@ -430,7 +440,7 @@ export function PacePage() {
         </div>
         <p className="pace-sentence">{sentence}</p>
         {last !== undefined && state === 'done' && (
-          <div className={`pace-result ${last > PACE_MAX ? 'fast' : last < PACE_MIN ? 'slow' : 'ok'}`}>
+          <div className={`pace-result ${status}`}>
             <strong>1분에 {last}음절</strong>
             <span>{verdict}</span>
             {before && results.length === 1 && <span className="muted small">지난번에는 1분에 {before.spm}음절이었어요. 결과는 약점 지도에 남겨 둘게요.</span>}

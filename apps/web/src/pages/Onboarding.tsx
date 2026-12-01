@@ -1,12 +1,14 @@
 import { ArrowLeft, MessagesSquare } from 'lucide-react';
 import { useState } from 'react';
-import { safeHref, applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
+import { applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
 import { extractText } from '../lib/pdf.ts';
 import { saveFile } from '../lib/download.ts';
 import { toast } from '../lib/celebrate.ts';
 import '../resumeBuilder.css';
+import { safeHref } from '../lib/safeHref.ts';
+import { savedNote } from '../lib/sync.ts';
 
 type Tab = 'quick' | 'docs' | 'resume';
 
@@ -23,7 +25,7 @@ export function OnboardingPage({ tab: start }: { tab?: string }) {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>내 정보와 서류</h1>
-      <p className="lead">공고마다 이력서와 자소서를 맞추고, 면접 질문을 나에게 맞추는 데 써요. 모든 내용은 이 기기에만 저장돼요.</p>
+      <p className="lead">공고마다 이력서와 자소서를 맞추고, 면접 질문을 나에게 맞추는 데 써요. {savedNote()}</p>
       <div className="meter">
         <div className="meter-fill" style={{ width: `${comp.percent}%` }} />
       </div>
@@ -109,7 +111,7 @@ export function StepInput({ step, profile, setProfile, onPicked }: { step: Onboa
                 }}
               />
               <button className="btn" onClick={addTag} disabled={!draft.trim()}>
-                추가
+                추가하기
               </button>
             </div>
           )}
@@ -194,7 +196,7 @@ function RolePicker({ profile, setProfile, onPicked }: { profile: Profile; setPr
           }}
         />
         <button className="btn" onClick={add} disabled={!draft.trim()}>
-          추가
+          추가하기
         </button>
       </div>
       {onPicked && !roles.length && (
@@ -246,11 +248,15 @@ function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
     setNote('');
     try {
       const { text, note } = await extractText(file);
-      if (!text) throw new Error('글자를 읽지 못했어요. 사진으로 된 PDF라면 내용을 복사해 붙여 넣어 주세요.');
+      if (!text) {
+        setErr('글자를 읽지 못했어요. 사진으로 된 PDF라면 내용을 복사해 붙여 넣어 주세요.');
+        return;
+      }
       setProfile({ ...profile, [field]: text, updatedAt: new Date().toISOString() });
       if (note) setNote(note);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : String(e));
+      console.warn('서류 읽기 실패', e);
+      setErr('파일을 읽지 못했어요. PDF나 Word 파일인지 확인하거나, 내용을 복사해 붙여 넣어 주세요.');
     } finally {
       setBusy(null);
     }
@@ -358,9 +364,13 @@ function ResumeDraft({ profile }: { profile: Profile }) {
                 ))}
                 {e.link && (
                   <li>
-                    <a href={safeHref(e.link)} target="_blank" rel="noreferrer">
-                      {e.link}
-                    </a>
+                    {safeHref(e.link) ? (
+                      <a href={safeHref(e.link)!} target="_blank" rel="noreferrer">
+                        {e.link}
+                      </a>
+                    ) : (
+                      e.link
+                    )}
                   </li>
                 )}
               </ul>

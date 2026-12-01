@@ -3,12 +3,12 @@ import { z } from 'zod';
 import { JobInterest, PostingFromImage } from '@cc/core';
 import { companyChecked, homepageFor, learnHomepage, logoFor } from '../logos.ts';
 import { ProviderError } from '../providers/types.ts';
-import { safeFetch } from '../safeFetch.ts';
 import { lookupCompany } from '../company/index.ts';
 import { warmFromJobs } from '../warm/index.ts';
 import { cleanCompanyReport, CompanyReport, companyReportPrompt, SYSTEM_COMPANY_REPORT, unknownCompanyPrompt } from '../company/report.ts';
 import { careerBoardJobs, companyJobs, jobDetail, learnLogo, originalOf, recommendJobs, searchJobs, yioStatus } from '../yio.ts';
 import { SYSTEM_COACH } from '../prompts.ts';
+import { safeFetch } from '../safeFetch.ts';
 import type { Express } from 'express';
 import { ProviderIdSchema, route, sliceTall } from './shared.ts';
 
@@ -50,15 +50,15 @@ export function jobsRoutes(app: Express) {
   // ───────── 그림으로 올린 채용공고 읽기 ─────────
   // 채용 사이트의 공고 그림만 받는다 (아무 주소나 서버가 대신 받지 않게)
   const POSTING_IMAGE_HOST = /(^|\.)(jobkorea\.co\.kr|saramin\.co\.kr|saraminimage\.co\.kr|wanted\.co\.kr|jumpit\.co\.kr|incruit\.com|jobplanet\.co\.kr)$/;
+  // 리다이렉트로 가는 곳마다 같은 목록과 내부 주소를 다시 확인하고, 받는 도중 5MB를 넘으면 끊는다 (safeFetch)
   async function downloadPostingImage(url: string): Promise<{ data: Buffer; mediaType: string } | null> {
     try {
       const u = new URL(url);
       if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-      if (!POSTING_IMAGE_HOST.test(u.hostname)) return null;
-      // http로 적힌 주소도 https로 받는다 (위 채용 사이트는 모두 https를 받는다)
+      // 채용 사이트 그림은 https로도 열리므로 https로 받는다
       u.protocol = 'https:';
-      // 채용 사이트가 다른 곳으로 넘기더라도(리다이렉트) 내부 주소로는 가지 않고, 5MB를 넘으면 받다가 끊는다 (safeFetch)
-      const res = await safeFetch(u.toString(), { accept: 'image/*', userAgent: 'CareerCenterBot/0.1', maxBytes: 5_000_000, timeoutMs: 15000 });
+      if (!POSTING_IMAGE_HOST.test(u.hostname)) return null;
+      const res = await safeFetch(u.toString(), { userAgent: 'CareerCenterBot/0.1', accept: 'image/*', maxBytes: 5_000_000, timeoutMs: 15000, allowHost: (h) => POSTING_IMAGE_HOST.test(h) });
       const type = res.type.split(';')[0].trim().toLowerCase();
       if (res.status < 200 || res.status >= 300 || !/^image\/(jpeg|png|gif|webp)$/.test(type)) return null;
       return res.body.length > 0 ? { data: res.body, mediaType: type } : null;

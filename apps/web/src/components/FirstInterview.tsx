@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { CalendarClock, ChevronRight } from 'lucide-react';
 import { digestProfile, withCoverLetter, firstMockTarget, firstScreenFor, topWeaknesses, type Goal } from '@cc/core';
 import { api } from '../lib/api.ts';
+import { recentAskedQuestions } from '../lib/recentQuestions.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { useBusy } from '../lib/useBusy.ts';
-import { targetOf, usePrep } from '../lib/goalPrep.ts';
+import { prepRunningElsewhere, targetOf, usePrep } from '../lib/goalPrep.ts';
 import { AnswerModePick } from './AnswerModePick.tsx';
 import { InlineWaiting } from './Waiting.tsx';
 import '../firstInterview.css';
@@ -25,13 +26,14 @@ export function FirstInterviewCard({ goal }: { goal: Goal }) {
   const first = firstScreenFor(goal, j.sessions);
   if (!first) return null;
   const kind = first.tech ? '기술 면접' : '모의면접';
+  const noAi = settings.provider === 'demo' && !goal.research;
 
   const start = () =>
     run(async (signal) => {
       if (!goal.research) return;
       const target = targetOf(goal, firstMockTarget(first));
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
-      const { questions } = await api.questions(settings.provider, target, goal.research, withCoverLetter(digestProfile(j.profile), goal), weak, signal);
+      const { questions } = await api.questions(settings.provider, target, goal.research, withCoverLetter(digestProfile(j.profile), goal), weak, signal, [], recentAskedQuestions(goal.id));
       if (signal.aborted) return;
       const id = uid();
       saveSession({ id, createdAt: new Date().toISOString(), provider: settings.provider, target, insight: goal.research, questions, answers: [], status: 'in-progress', goalId: goal.id, kind: 'goal', startTyped: typed });
@@ -58,17 +60,30 @@ export function FirstInterviewCard({ goal }: { goal: Goal }) {
           </ul>
         </div>
       )}
-      {!busy && <AnswerModePick compact typed={typed} onChange={setTyped} />}
-      {busy ? (
-        <InlineWaiting text={`${goal.company} 면접관이 첫 질문을 고르고 있어요.`} onCancel={() => cancel('기다리지 않고 멈췄어요.')} />
+      {/* AI가 없으면 회사 알아보기가 시작되지 않아 버튼이 계속 막힌다. 막힌 버튼 대신 AI 연결로 보낸다 */}
+      {noAi ? (
+        <>
+          <p className="small first-iv-note">{goal.company} 질문을 고르려면 AI가 필요해요. 연결하면 바로 첫 질문을 받을 수 있어요.</p>
+          <a className="btn btn--primary btn--lg first-iv-go" href="#/me/plan">
+            AI 연결하기 <ChevronRight size={18} aria-hidden />
+          </a>
+        </>
       ) : (
-        <button className="btn btn--primary btn--lg first-iv-go" disabled={!goal.research} onClick={() => void start()}>
-          {goal.research ? `${kind} 첫 질문 받기` : prep.step === 'research' ? '회사 알아보는 중이에요' : '회사부터 알아볼게요'}
-          {goal.research && <ChevronRight size={18} aria-hidden />}
-        </button>
+        <>
+          {!busy && <AnswerModePick compact typed={typed} onChange={setTyped} />}
+          {busy ? (
+            <InlineWaiting text={`${goal.company} 면접관이 첫 질문을 고르고 있어요.`} onCancel={() => cancel('기다리지 않고 멈췄어요.')} />
+          ) : (
+            <button className="btn btn--primary btn--lg first-iv-go" disabled={!goal.research} onClick={() => void start()}>
+              {goal.research ? `${kind} 첫 질문 받기` : prep.step === 'research' ? '회사 알아보는 중이에요' : '회사부터 알아볼게요'}
+              {goal.research && <ChevronRight size={18} aria-hidden />}
+            </button>
+          )}
+          {error && !busy && <div className="alert">{error}</div>}
+          {!goal.research && prep.error && <p className="small first-iv-note">회사 알아보기가 멈췄어요. 아래 1단계에서 다시 알아보면 바로 시작할 수 있어요.</p>}
+          {!goal.research && !prep.step && !prep.error && prepRunningElsewhere(goal) && <p className="small first-iv-note">다른 기기에서 회사를 알아보고 있어요. 끝나면 여기에도 바로 보여요.</p>}
+        </>
       )}
-      {error && !busy && <div className="alert">{error}</div>}
-      {!goal.research && prep.error && <p className="small first-iv-note">회사 알아보기가 멈췄어요. 아래 1단계에서 다시 알아보면 바로 시작할 수 있어요.</p>}
       <p className="muted small first-iv-note">질문 3개로 짧게 해요. 회사 알아보기와 자소서 고칠 곳은 내일 봐도 돼요.</p>
     </section>
   );

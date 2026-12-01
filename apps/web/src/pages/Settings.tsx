@@ -1,26 +1,30 @@
 import { readTheme, setTheme, type Theme } from '../lib/theme.ts';
-import { deleteEverything, joinSync, STALL_AFTER, startSync, stopSync, syncNow, syncState } from '../lib/sync.ts';
+import { deleteEverything, joinSync, startSync, stopSync, syncNow, syncStalled, syncState } from '../lib/sync.ts';
+import { reloadAfterSave } from '../lib/chunkReload.ts';
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronRight, Zap } from 'lucide-react';
-import { exportAll, importAll, readSessions, useGoals, useProfile, useSettings } from '../lib/store.ts';
-import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_DEFAULT, voiceCsv, voiceRows, type AnswerKind } from '@cc/core';
+import { exportAll, importAll, useGoals, useProfile, useSettings } from '../lib/store.ts';
+import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_DEFAULT, type AnswerKind } from '@cc/core';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
+import { prefersTyped, setPrefersTyped } from '../lib/answerMode.ts';
+import { AnswerModePick } from '../components/AnswerModePick.tsx';
 import { useEffect, useRef, useState } from 'react';
 import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
 import { PeerShareSettings } from '../components/PeerShare.tsx';
 import { WorkingSetting } from '../components/GrowthCard.tsx';
 import { RecallSeenStats } from '../components/RecallChip.tsx';
-import { forgetPeer } from '../lib/peer.ts';
+import { forgetPeer, hasPeerShared } from '../lib/peer.ts';
 import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 
 const SAMPLE_LINE = '안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.';
 
 /** 면접관마다 목소리가 달라요. 하나씩 눌러 들어 본다 */
-const INTERVIEWERS: { label: string; style: 'warm' | 'deep' | 'poker'; voice: number; line: string }[] = [
+const INTERVIEWERS: { label: string; style: 'warm' | 'deep' | 'poker' | 'pressure'; voice: number; line: string }[] = [
   { label: '다정한 면접관', style: 'warm', voice: 0, line: SAMPLE_LINE },
   { label: '꼬리를 무는 면접관', style: 'deep', voice: 0, line: '방금 말씀하신 부분에서 직접 하신 일은 정확히 어디까지인가요?' },
   { label: '무표정한 면접관', style: 'poker', voice: 0, line: '네. 다음 질문입니다. 본인의 약점을 하나만 말씀해 주세요.' },
+  { label: '압박 면접관', style: 'pressure', voice: 0, line: '그건 팀 성과 아닌가요? 본인이 직접 줄인 시간은 몇 분이었죠?' },
   { label: '다대일 면접 두 번째 면접관', style: 'warm', voice: 1, line: '저도 하나 여쭤볼게요. 팀에서 의견이 갈렸을 때 어떻게 정리하셨나요?' },
   { label: '다대일 면접 세 번째 면접관', style: 'warm', voice: 2, line: '마지막으로, 입사하면 처음 석 달 동안 무엇을 해 보고 싶으세요?' },
 ];
@@ -74,13 +78,6 @@ export function SettingsPage() {
     }
     downloadText(`내-경험-카드-${localDay()}.md`, lines.join('\n'), 'text/markdown');
   };
-  // 말로 답한 답마다 잰 목소리 높낮이, 크기, 쉼을 표(CSV)로 받는다. 엑셀이나 분석 도구에서 여러 답을 견줄 때 쓴다
-  const exportVoice = () => {
-    const rows = voiceRows(readSessions());
-    if (!rows.length) return toast('아직 목소리 데이터가 없어요', '모의면접에서 말로 답하면 쌓여요');
-    downloadText(`목소리-데이터-${localDay()}.csv`, voiceCsv(rows), 'text/csv;charset=utf-8');
-    toast('목소리 데이터를 받았어요', `말로 답한 답 ${rows.length}개`);
-  };
   const [voice, setVoice] = useState<VoiceStatus | null>(null);
   const [notifyOn, setNotifyOn] = useState(notifyEnabled());
   const [notifyMsg, setNotifyMsg] = useState('');
@@ -127,7 +124,7 @@ export function SettingsPage() {
         ? '백업 파일의 내용으로 바꿀까요? 지금 기록은 백업 내용으로 바뀌고, 동기화한 다른 기기에도 그대로 퍼져요.'
         : '백업 파일의 내용으로 바꿀까요? 지금 이 기기의 기록은 백업 내용으로 바뀌어요.';
       if (!confirm(ask)) return;
-      const { labels } = importAll(text);
+      const { labels } = await importAll(text);
       toast('백업 파일로 되돌렸어요', labels.join(', '));
     } catch (e) {
       setRestoreMsg((e as Error).message);
@@ -198,6 +195,7 @@ export function SettingsPage() {
             ))}
           </div>
         </div>
+        <AnswerModeSetting />
         <label className="toggle">
           <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 면접관이 질문을 소리 내어 읽어 주기
         </label>
@@ -266,13 +264,12 @@ export function SettingsPage() {
       <PeerShareSettings />
       <section className="card stack">
         <h2>내 데이터</h2>
-        <p className="muted small">내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에만 저장돼요. 녹음은 저장하지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.</p>
+        <p className="muted small">
+          {syncState() ? '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장되고, 동기화를 켜 두어서 잠근 채로 저희 서버에도 올라가요.' : '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장돼요.'} 녹음은 저장하지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.
+        </p>
         <div className="row">
           <button className="btn" onClick={exportDoc}>
             경험 카드와 답변 문서로 받기
-          </button>
-          <button className="btn btn--ghost" onClick={exportVoice}>
-            목소리 데이터 표로 받기
           </button>
           <button className="btn btn--ghost" onClick={download}>
             전체 백업 파일 받기
@@ -289,12 +286,22 @@ export function SettingsPage() {
                 ? '내 정보와 기록을 모두 지울까요? 동기화한 다른 기기와 금고에서도 지워져요. 되돌릴 수 없어요.'
                 : '이 기기에 저장된 내 정보와 기록을 모두 지울까요? 되돌릴 수 없어요.';
               if (!confirm(ask)) return;
-              // 다른 지원자와 나눈 것도 서버에서 지운다 (이용권이 지워지기 전에)
-              await forgetPeer().catch(() => undefined);
+              // 다른 지원자와 나눈 것도 서버에서 지운다. 이용권이 지워지면 다시는 지울 수 없어서, 실패하면 여기서 멈추고 묻는다
+              while (hasPeerShared()) {
+                const ok = await forgetPeer().then(
+                  () => true,
+                  () => false,
+                );
+                if (ok) break;
+                if (confirm('다른 지원자와 나눈 내용을 서버에서 지우지 못했어요. 다시 해 볼까요?')) continue;
+                if (!confirm('이대로 지우면 나눈 받은 질문은 서버에 남고, 나중에 이 앱에서 지울 수 없어요. 그래도 이 기기의 기록을 모두 지울까요?')) return;
+                break;
+              }
               const { vaultCleared } = await deleteEverything();
               if (synced && !vaultCleared) alert('이 기기의 기록은 지웠어요. 금고는 서버에 연결하지 못해 지우지 못했어요. 다른 기기에서 동기화를 끄고 모두 삭제해 주세요.');
               location.hash = '#/';
-              location.reload();
+              // 지우기를 디스크에 다 쓴 뒤에 새로 불러온다 (먼저 불러오면 지운 기록이 되살아난다)
+              reloadAfterSave();
             }}
           >
             모두 삭제
@@ -329,6 +336,8 @@ function SyncSection() {
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState('');
   const [reveal, setReveal] = useState(false);
+  // 끄기 전에 코드를 보여 주고 한 번 더 묻는다 (코드를 잃으면 다시 이을 수 없다)
+  const [askOff, setAskOff] = useState(false);
   useEffect(() => {
     const on = () => setState(syncState());
     window.addEventListener('cc-sync', on);
@@ -361,7 +370,7 @@ function SyncSection() {
   return (
     <section ref={sectionRef} id="sync" className="card stack">
       <h2>기기 간 동기화</h2>
-      <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 켜면 기록을 이 기기에서 동기화 코드로 잠근 뒤 저희 서버(한국에 있는 Microsoft Azure)에 올려요. 코드는 서버로 보내지 않아서 저희도 열어 볼 수 없어요. 180일 동안 쓰지 않으면 지워져요.</p>
+      <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 켜면 기록을 이 기기에서 동기화 코드로 잠근 뒤 저희 서버(일본 오사카에 있는 Oracle Cloud)에 올려요. 코드는 서버로 보내지 않아서 저희도 열어 볼 수 없어요. 180일 동안 쓰지 않으면 지워져요.</p>
       {state ? (
         <>
           <div className="sync-code">
@@ -382,11 +391,11 @@ function SyncSection() {
               </button>
             </div>
           </div>
-          {(state.failures ?? 0) >= STALL_AFTER && (
+          {syncStalled(state) && (
             <div className="alert" role="alert">
               <strong>동기화가 멈췄어요</strong>
               <br />
-              {state.failures}번 연속으로 맞추지 못했어요. {state.lastError} 지금 맞추기로 다시 해 볼 수 있어요.
+              {state.tooLarge ? `${state.lastError} 기록을 지우면 저절로 다시 맞춰요.` : `${state.failures}번 연속으로 맞추지 못했어요. ${state.lastError ?? ''} 지금 맞추기로 다시 해 볼 수 있어요.`}
             </div>
           )}
           <p className="small">{state.lastSyncedAt ? `마지막으로 ${new Date(state.lastSyncedAt).toLocaleString('ko-KR')}에 맞췄어요.` : '아직 맞추지 않았어요.'}</p>
@@ -394,10 +403,25 @@ function SyncSection() {
             <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => run(async () => { const n = await syncNow(); toast('기기를 맞췄어요', n ? `${n}개 항목을 가져왔어요` : '이미 최신이에요'); })}>
               {busy ? '맞추고 있어요…' : '지금 맞추기'}
             </button>
-            <button className="btn btn--ghost btn--sm" onClick={() => { stopSync(); toast('이 기기의 동기화를 껐어요'); }}>
-              이 기기에서 끄기
-            </button>
+            {!askOff && (
+              <button className="btn btn--ghost btn--sm" onClick={() => { setReveal(true); setAskOff(true); }}>
+                이 기기에서 끄기
+              </button>
+            )}
           </div>
+          {askOff && (
+            <div className="alert stack" role="alert">
+              <p className="small">끄기 전에 위 코드를 적어 두세요. 끈 뒤에 이 기기를 다시 이으려면 이 코드가 필요해요. 다른 기기와 서버에 있는 기록은 그대로 남아요.</p>
+              <div className="row">
+                <button className="btn btn--danger btn--sm" onClick={() => { stopSync(); setAskOff(false); setReveal(false); toast('이 기기의 동기화를 껐어요'); }}>
+                  동기화 끄기
+                </button>
+                <button className="btn btn--ghost btn--sm" onClick={() => setAskOff(false)}>
+                  그대로 두기
+                </button>
+              </div>
+            </div>
+          )}
           <p className="muted small">코드는 비밀번호처럼 다뤄 주세요. 코드를 잃어버리면 다른 기기에서 기록을 다시 열 수 없어요.</p>
         </>
       ) : (
@@ -406,14 +430,14 @@ function SyncSection() {
             이 기기에서 동기화 켜기
           </button>
           <div className="row">
-            <input value={input} placeholder="다른 기기의 코드 (XXXX-XXXX-...)" onChange={(e) => setInput(e.target.value)} />
+            <input value={input} aria-label="다른 기기의 동기화 코드" placeholder="다른 기기의 코드 (XXXX-XXXX-...)" onChange={(e) => setInput(e.target.value)} />
             <button className="btn btn--sm" disabled={busy || !input.trim()} onClick={() => run(async () => { const n = await joinSync(input); toast('다른 기기와 이었어요', `${n}개 항목을 가져왔어요`); })}>
               코드로 잇기
             </button>
           </div>
         </>
       )}
-      {msg && !(state && (state.failures ?? 0) >= STALL_AFTER && state.lastError === msg) && <div className="alert">{msg}</div>}
+      {msg && !(state && syncStalled(state) && state.lastError === msg) && <div className="alert">{msg}</div>}
     </section>
   );
 }
@@ -461,5 +485,24 @@ function QuietNotifySettings() {
       )}
       <p className="muted small">잠금 화면에 내용을 아예 안 보이게 하려면 휴대폰 설정에서 알림 미리보기를 "잠금 해제 시"로 바꿔 주세요.</p>
     </>
+  );
+}
+
+/** 모의면접을 말로 시작할지 글로 시작할지. 처음 면접장 앞에서 고른 값을 여기서도 바꾼다 */
+function AnswerModeSetting() {
+  const [typed, setTyped] = useState(prefersTyped);
+  return (
+    <div className="answer-mode-setting">
+      <strong>모의면접 답하는 방법</strong>
+      <p className="muted small">면접을 이 방법으로 시작해요. 면접 중에도 바꿀 수 있어요.</p>
+      <AnswerModePick
+        compact
+        typed={typed}
+        onChange={(t) => {
+          setTyped(t);
+          setPrefersTyped(t);
+        }}
+      />
+    </div>
   );
 }

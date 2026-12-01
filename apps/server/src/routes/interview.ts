@@ -1,14 +1,21 @@
 import { z } from 'zod';
 import { PtQna, PtTopic, ptDefaults, needsCut, factBasis, AnswerFeedback, FollowUp, DebateFeedback, DebateSetup, DebateTurn, CompanyInsight, QuestionSet, SessionSummary, FollowUpProbe, probeToReplace } from '@cc/core';
-import { cleanFeedback, cleanInsight, cleanQuestions, cleanSummary, isGenericFix } from '../postprocess.ts';
-import { sharpenTopFixNote, ptQnaPrompt, ptTopicPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, evaluatePrompt, followUpPrompt, questionsPrompt, researchPrompt, summaryPrompt, SYSTEM_COACH } from '../prompts.ts';
+import { cleanFeedback, cleanInsight, cleanQuestions, cleanSummary, isGenericFix, noDot, rubricKindFor } from '../postprocess.ts';
+import { answerProblem, contentSyllables, gateFeedback, GENTLE_PROBE, SHORT_FOLLOW_UP, SHORT_FOLLOW_UP_ANSWER, SHORT_SYLLABLES } from '../answerGate.ts';
+import { AVOID_LEN, AVOID_MAX, avoidRepeats } from '../repeatGuard.ts';
+import { sharpenTopFixNote, ptQnaPrompt, ptTopicPrompt, debateEvaluatePrompt, debateSetupPrompt, debateTurnPrompt, evaluateParts, followUpPrompt, reverseAnswerPrompt, questionsPrompt, researchPrompt, summaryPrompt, SYSTEM_COACH } from '../prompts.ts';
 import { researchFacts, withFactSources, withPerformance } from '../researchFacts.ts';
 import { fixQuestionTalk, QuestionRewrite } from '../questionStyle.ts';
 import { ENGLISH_SUMMARY_NOTE, englishEvaluatePrompt, englishFollowUpPrompt, englishProbeQuestion, englishQuestionsPrompt } from '../english.ts';
 import { oneFix } from '../storyDig.ts';
-import { cleanFollowUp } from '../followUp.ts';
+import { cleanFollowUp, isEmptyFollowUp } from '../followUp.ts';
+import { docAnchors, relatedDocLines } from '../docAnchor.ts';
+import { docMinimum, ensureDocQuestions } from '../questionDocs.ts';
+import { fixBannedTalk, TalkRewrite } from '../evalTalk.ts';
 import type { Express } from 'express';
 import { ProviderIdSchema, Target, systemFor, route, QuestionInput, MetricsInput, SegmentsInput, PausesInput, AnswerInput } from './shared.ts';
+
+const ReverseAnswer = z.object({ answer: z.string().describe('면접관이 지원자의 역질문에 소리 내어 답하는 말. 구어 존댓말 두세 문장') });
 
 /** 모의면접 (회사 조사, 질문, 평가, 꼬리질문, PT, 정리)와 토론 면접 */
 export function interviewRoutes(app: Express) {
@@ -32,13 +39,13 @@ export function interviewRoutes(app: Express) {
 
   app.post(
     '/api/questions',
-    route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]) }), async (b, p) => {
+    route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]), avoidQuestions: z.array(z.string().max(AVOID_LEN)).max(AVOID_MAX).default([]) }), async (b, p) => {
       const en = b.target.language === 'en';
       const out = await p.run({
         kind: 'questions',
         system: systemFor(b.target),
         // 영어로 답하기는 자기소개(와 지원 동기)만 짧게
-        prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps),
+        prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps, b.avoidQuestions),
         schema: QuestionSet,
         input: b,
       });
@@ -49,8 +56,16 @@ export function interviewRoutes(app: Express) {
       // 너무 길거나 두 가지를 묻거나 딱딱한 질문만 한 번 더 다시 쓴다
       const rewrite = (prompt: string) => p.run({ kind: 'questions', system: SYSTEM_COACH, prompt, schema: QuestionRewrite, input: b });
       // 말투 다시 쓰기는 한국어 질문 규칙이라 영어 질문에는 쓰지 않는다
-      if (en) return { questions: questions.slice(0, Math.min(2, b.target.questionCount)).map((q) => ({ ...q, basis: null, fromPastQuestion: false })) };
-      return { questions: await fixQuestionTalk(questions, rewrite, { company: b.target.company, role: b.target.role, format: b.target.format }) };
+      if (en) return { questions: questions.slice(0, Math.min(2, b.target.questionCount)).map((q) => ({ ...q, basis: null, fromPastQuestion: false, docQuote: null })) };
+      // 최근 연습에서 이미 물은 질문과 거의 같은 질문은 한 번 더 물어 바꾼다 (자기소개와 마무리는 그대로)
+      const fresh = await avoidRepeats(questions, b.avoidQuestions, { company: b.target.company, role: b.target.role, ask: (prompt) => p.run({ kind: 'questions', system: systemFor(b.target), prompt, schema: QuestionSet, input: b }) });
+      const talked = await fixQuestionTalk(fresh.map((q, i) => ({ ...q, id: `q${i + 1}` })), rewrite, { company: b.target.company, role: b.target.role, format: b.target.format });
+      // 내 서류(자소서, 이력서, 경험)를 짚는 질문을 세어 모자라면 한 번 더 묻고, 그래도 모자라면 서류 문장으로 만든다
+      const context = `${b.target.jobPostingText ?? ''}\n${b.target.extraNotes ?? ''}\n${JSON.stringify(b.insight)}`;
+      const anchors = docAnchors(b.profileDigest, context);
+      const min = docMinimum(talked.length, anchors.lines.length > 0, b.target.format);
+      const ask = (prompt: string) => p.run({ kind: 'questions', system: systemFor(b.target), prompt, schema: QuestionSet, input: b });
+      return { questions: await ensureDocQuestions(talked, { anchors, min, source: `${b.profileDigest}\n${context}`, target: b.target, ask }) };
     }),
   );
 
@@ -78,20 +93,33 @@ export function interviewRoutes(app: Express) {
         earlier: z.array(z.object({ transcript: z.string().max(20000), typed: z.boolean().optional() })).max(30).optional(),
       }),
       async (b, p) => {
+        // 너무 짧은 답과 한국어 면접에서 영어로 한 답은 AI를 부르지 않고 정해 둔 평가를 준다 (한도를 쓰지 않는다)
+        // 꼬리질문 답("네, 직접 했습니다")은 짧아도 답이 될 수 있어 기준을 낮춘다
+        const problem = answerProblem(b.transcript, b.target.language === 'en' ? 'en' : 'ko', b.followUpOf ? SHORT_FOLLOW_UP_ANSWER : SHORT_SYLLABLES);
+        if (problem) return gateFeedback(problem);
+        const en = b.target.language === 'en';
+        // 한국어 평가는 한 면접 안에서 같은 회사 정보와 서류 요약을 앞머리로 따로 보내 캐시한다
+        const parts = en ? { prefix: undefined, prompt: englishEvaluatePrompt(b) } : evaluateParts(b);
+        const kind = rubricKindFor(b.question, !!b.followUpOf);
         const fb = cleanFeedback(
           await p.run({
             kind: 'evaluate',
             system: systemFor(b.target),
-            prompt: b.target.language === 'en' ? englishEvaluatePrompt(b) : evaluatePrompt(b),
+            prefix: parts.prefix,
+            prompt: parts.prompt,
             schema: AnswerFeedback,
+            // 같은 답에 같은 점수가 나오게 낮게 (채점표와 함께 흔들림을 줄인다)
+            temperature: 0,
             input: b,
           }),
           b.transcript,
-          // 권장 시간을 넘긴 말 답에서만 자를 곳을 남긴다
-          { over: needsCut(b) },
+          // 권장 시간을 넘긴 말 답에서만 자를 곳을 남긴다. 다듬은 답은 내 답, 앞 답, 질문, 서류에 있는 사실만
+          { over: needsCut(b), question: b.question.text, earlierAnswer: b.followUpOf?.transcript, profileDigest: b.profileDigest, kind },
         );
-        // 1분 답 연습은 고칠 점을 하나만
-        return b.target.storyContext ? oneFix(fb) : fb;
+        // "근거", "증거" 같은 딱딱한 말이 남았으면 그 문장만 한 번 더 고쳐 받는다
+        const talked = await fixBannedTalk(fb, (prompt) => p.run({ kind: 'evaluate', system: SYSTEM_COACH, prompt, schema: TalkRewrite, fast: true, input: b }));
+        // 1분 답 연습은 고칠 점을 하나만. rubricKind: 어느 채점표로 매겼는지 (화면이 칸 이름을 고를 때)
+        return { ...(b.target.storyContext ? oneFix(talked) : talked), rubricKind: kind };
       },
     ),
   );
@@ -110,25 +138,53 @@ export function interviewRoutes(app: Express) {
         asked: z.array(z.string().max(200)).max(30).default([]),
         // 영어 연습의 두 번째 꼬리질문이면 앞 꼬리질문의 종류. 같은 종류를 다시 묻지 않게
         prevProbe: FollowUpProbe.nullable().optional(),
+        // 내 서류(프로필 요약과 이 회사 자소서). 답에 숫자가 없으면 "자소서엔 ~라고 쓰셨는데"로 잇는다
+        profileDigest: z.string().max(60000).default(''),
       }),
       async (b, p) => {
         const en = b.target.language === 'en';
-        const out = cleanFollowUp(
-          await p.run({
+        // 아주 짧은 답은 건너뛰지 않고 AI 없이 장면 하나를 부드럽게 묻는다. 내 코드, 화면, 구조 면접은 짧은 답도 그 자료로 파고들게 AI에게 맡긴다
+        if (!en && !b.target.codeContext && !b.target.screenContext && !b.target.structureContext && contentSyllables(b.transcript) < SHORT_FOLLOW_UP) return GENTLE_PROBE;
+        const anchors = en ? null : docAnchors(b.profileDigest, `${b.target.jobPostingText ?? ''}\n${b.target.company}`);
+        const related = anchors ? relatedDocLines(`${b.question.text}\n${b.transcript}`, anchors) : [];
+        const ask = (retry?: string) =>
+          p.run({
             kind: 'followUp',
             system: systemFor(b.target),
-            prompt: en ? englishFollowUpPrompt(b) : followUpPrompt(b),
+            prompt: en ? englishFollowUpPrompt(b) : followUpPrompt({ ...b, docs: related, retry }),
             schema: FollowUp,
             fast: true,
             input: b,
-          }),
-          b.transcript,
-          b.asked,
-          en ? 'en' : 'ko',
-        );
+          });
+        let raw = await ask();
+        // 답도 서류도 인용하지 않은 되물음("더 구체적으로 말씀해 주세요")이면 한 번만 다시 묻는다
+        const docText = anchors ? anchors.lines.map((l) => l.text).join('\n') : '';
+        if (!en && b.transcript.trim().length >= 10 && isEmptyFollowUp(raw, b.transcript, docText)) {
+          const again = await ask(`앞에서 "${(raw.followUpQuestion ?? '').slice(0, 120)}"라고 물었는데, 방금 한 답이나 서류의 말을 하나도 짚지 않아 어느 지원자에게나 할 질문이 됐어요. 답의 구절이나 숫자, 또는 위 서류 문장을 따옴표로 짚어 다시 물으세요.`).catch(() => null);
+          if (again && !isEmptyFollowUp(again, b.transcript, docText)) raw = again;
+        }
+        const out = cleanFollowUp(raw, b.transcript, b.asked, en ? 'en' : 'ko', anchors ? { lines: anchors.lines, related, question: b.question.text } : undefined);
         // 두 번째 꼬리질문이 앞과 같은 종류로 오면 다른 종류의 기본 질문으로 바꾼다
         const swap = en && out.followUpQuestion ? probeToReplace(b.prevProbe, out.probe) : null;
         return swap ? { ...out, probe: swap, followUpQuestion: englishProbeQuestion(swap, out.quote) } : out;
+      },
+    ),
+  );
+
+  // 역질문 차례: 면접 끝에 지원자가 한 질문에 면접관이 답한다
+  app.post(
+    '/api/reverse-answer',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        target: Target,
+        insight: CompanyInsight.optional(),
+        question: z.string().min(1).max(500),
+        style: Target.shape.interviewerStyle,
+      }),
+      async (b, p) => {
+        const out = await p.run({ kind: 'reverseAnswer', system: systemFor(b.target), prompt: reverseAnswerPrompt(b), schema: ReverseAnswer, fast: true, input: b });
+        return { answer: noDot(out.answer.trim()) };
       },
     ),
   );

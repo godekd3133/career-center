@@ -25,6 +25,7 @@ import { useFirstWeek } from '../lib/firstWeek.ts';
 import { pickToday, type FocusTask } from '../lib/todayFocus.ts';
 import { GrowthCard } from '../components/GrowthCard.tsx';
 import { RecallChip } from '../components/RecallChip.tsx';
+import { MockHero } from '../components/MockHero.tsx';
 import '../rehearsal.css';
 import '../todayFocus.css';
 
@@ -172,6 +173,8 @@ export function TodayPage() {
       </section>
 
       <div className="page today-body">
+        {/* 모의면접은 이 앱의 중심이라 늘 위쪽에 큰 입구를 둔다. 지금 할 일이 이미 모의면접이면 겹치지 않게 뺀다 */}
+        {!quiet && main?.kind !== 'interview' && !main?.href.includes('/practice') && <MockHero place="today" />}
         <div className="pills">
           {(Object.keys(STAT_LABEL) as (keyof GrowthStats)[]).map((k) => (
             <StatPill key={k} k={k} value={j.stats[k]} delta={delta[k]} />

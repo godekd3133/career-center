@@ -75,7 +75,7 @@ export function ProbeMapPage({ goalId, letterKey }: { goalId: string; letterKey?
           <p>{goal.company}에 낼 자소서를 쓰면 문장마다 면접관이 파고들 곳을 짚어 드려요.</p>
           <div className="row">
             <a className="btn btn--primary" href={`#/goal/${goal.id}/form`}>
-              <PenLine size={16} /> 양식에 맞춰 쓰기
+              <PenLine size={16} /> 자소서 쓰기
             </a>
             <a className="btn btn--ghost" href={`#/goal/${goal.id}/tailor`}>
               쓴 글 고치기

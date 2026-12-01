@@ -25,7 +25,17 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
     setTime('');
     setLabel('');
   };
-  const remove = (id: string) => update({ schedule: (goal.schedule ?? []).filter((e) => e.id !== id) });
+  // 지우고 잠깐 되돌릴 수 있게 한다 (목표 지우기와 같은 모양). 되돌릴 때는 지금 목표를 다시 읽어 그 사이 바뀐 일정을 덮지 않는다
+  const [, setGoals] = useGoals();
+  const remove = (id: string) => {
+    const gone = (goal.schedule ?? []).find((e) => e.id === id);
+    if (!gone) return;
+    update({ schedule: (goal.schedule ?? []).filter((e) => e.id !== id) });
+    toast('일정을 지웠어요', `${eventName(gone)} ${gone.date}`, {
+      ms: 6000,
+      action: { label: '되돌리기', run: () => setGoals((list) => list.map((g) => (g.id === goal.id && !(g.schedule ?? []).some((e) => e.id === id) ? { ...g, schedule: [...(g.schedule ?? []), gone] } : g))) },
+    });
+  };
   // 과제 기간 체크포인트를 켜고 끄거나 적은 글을 저장한다
   const setTask = (id: string, task: TaskCheck | undefined) =>
     update({ schedule: (goal.schedule ?? []).map((e) => (e.id === id ? (task ? { ...e, task } : (({ task: _t, ...rest }) => rest)(e)) : e)) });
@@ -36,7 +46,7 @@ export function GoalSchedule({ goal, update }: { goal: Goal; update: (patch: Par
     const text = calendarFile(upcoming);
     if (!text) return;
     const saved = await saveFile(new Blob([text], { type: 'text/calendar' }), `${goal.company || '커리어센터'}-일정.ics`);
-    if (saved) toast(`일정 ${upcoming.length}개를 캘린더 파일로 만들었어요`, '파일을 열면 캘린더 앱에 들어가요. 다시 넣어도 겹치지 않고 바뀐 날짜로 고쳐져요.');
+    if (saved === 'shared' || saved === 'downloaded') toast(`일정 ${upcoming.length}개를 캘린더 파일로 만들었어요`, '파일을 열면 캘린더 앱에 들어가요. 다시 넣어도 겹치지 않고 바뀐 날짜로 고쳐져요.');
   };
 
   return (

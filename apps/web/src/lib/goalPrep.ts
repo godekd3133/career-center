@@ -2,6 +2,7 @@ import { useSyncExternalStore } from 'react';
 import { digestProfile, finalizeRoadmap, topWeaknesses, type Experience, type Goal, type InterviewTarget } from '@cc/core';
 import { api } from './api.ts';
 import { readCompanyPicks, readGoals, readProfile, readSettings, readWeakness, uid, updateGoals, updateQuests } from './store.ts';
+import { serverIso, serverNow } from './serverClock.ts';
 
 /**
  * 목표 준비: 회사 알아보기 → 나와 비교하기를 화면과 따로 돌린다.
@@ -42,6 +43,33 @@ export function targetOf(goal: Goal, extra: Partial<InterviewTarget> = {}): Inte
   return { company: goal.company, role: goal.role, jobPostingText: goal.postingText, extraNotes, interviewType: 'mixed', questionCount: 6, ...extra };
 }
 
+/**
+ * 어느 기기가 언제 준비를 시작했는지. 목표에 적어 두면 동기화로 다른 기기에도 가서, 두 기기가 같은 조사를 두 번 돌리지 않는다
+ */
+type PrepMark = { at: string; by: string };
+type GoalWithPrep = Goal & { prepStarted?: PrepMark };
+/** 다른 기기가 시작한 지 이만큼 안 됐으면 기다린다 (조사와 비교가 보통 몇 분 안에 끝난다) */
+const PREP_LOCK_MS = 10 * 60_000;
+const DEVICE_KEY = 'cc.deviceId.v1';
+const deviceId = (() => {
+  let id = '';
+  try {
+    id = localStorage.getItem(DEVICE_KEY) ?? '';
+    if (!id) localStorage.setItem(DEVICE_KEY, (id = uid()));
+  } catch {
+    id ||= uid();
+  }
+  return () => id;
+})();
+
+/** 다른 기기가 방금 이 목표 준비를 시작했는지 */
+export function prepRunningElsewhere(goal: Goal): boolean {
+  const mark = (goal as GoalWithPrep).prepStarted;
+  if (!mark || mark.by === deviceId()) return false;
+  const age = serverNow() - Date.parse(mark.at);
+  return Number.isFinite(age) && age >= 0 && age < PREP_LOCK_MS;
+}
+
 const cardSummary = (c: Experience) => [c.situation, c.action, c.result].filter(Boolean).join(' / ').slice(0, 300);
 const goalOf = (id: string) => readGoals().find((g) => g.id === id);
 
@@ -54,6 +82,9 @@ export async function runPrep(goalId: string, from?: PrepStep): Promise<void> {
   try {
     let goal = goalOf(goalId);
     if (!goal) return;
+    // 시작한다고 먼저 적어 둔다. 동기화로 다른 기기가 보면 같은 조사를 다시 돌리지 않는다
+    const mark: PrepMark = { at: serverIso(), by: deviceId() };
+    updateGoals((list) => list.map((g) => (g.id === goalId ? ({ ...g, prepStarted: mark } as GoalWithPrep) : g)));
     if (from === 'research' || (!from && !goal.research)) {
       set(goalId, { step: 'research', error: '' });
       const research = await api.research(provider, targetOf(goal), digestProfile(readProfile()), ctrl.signal, { pick: readCompanyPicks()[goal.company], location: goal.posting?.location });
@@ -114,6 +145,8 @@ export function autoPrep(goal: Goal) {
   if (goal.research && goal.roadmap) return;
   if (readSettings().provider === 'demo') return;
   if (failedList().includes(goal.id)) return;
+  // 다른 기기가 10분 안에 시작했으면 그쪽 결과가 동기화로 오기를 기다린다
+  if (prepRunningElsewhere(goal)) return;
   void runPrep(goal.id).then(() => {
     if (!states.get(goal.id)?.error) return;
     try {

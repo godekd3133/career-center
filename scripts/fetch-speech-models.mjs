@@ -1,10 +1,13 @@
 // 서버 안에서 돌리는 음성 모델을 받는다 (apps/server/src/local-speech.ts).
 // - 한국어 받아쓰기: sherpa-onnx zipformer-korean (int8만 남겨 약 76MB)
+// - 말소리 구간 찾기: Silero VAD (긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다. 없으면 통째로 받아쓴다)
 // - 형태소 분석: Kiwi base 모델 (약 100MB)
 // 받는 곳: CC_MODELS_DIR, 없으면 .cache/models. 이미 있으면 건너뛴다.
+// 받은 파일은 풀기 전에 SHA-256(고정해 둔 값)과 크기를 확인한다. 다르면 지우고 멈춘다.
 // 쓰기: npm run models
 import { execFileSync } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
@@ -17,6 +20,8 @@ const MODELS = [
     name: 'sherpa-ko',
     url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2',
     file: 'sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2',
+    sha256: '24bd409318f389cd2de0e295eb1acf91f4e8dfcc0d650490dd2a01f5b50d2c77',
+    size: 329740690,
     // 압축을 푼 폴더 안에서 가져올 파일과 새 이름
     pick: {
       'sherpa-onnx-zipformer-korean-2024-06-24/encoder-epoch-99-avg-1.int8.onnx': 'encoder.int8.onnx',
@@ -26,9 +31,24 @@ const MODELS = [
     },
   },
   {
+    name: 'vad',
+    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx',
+    file: 'silero_vad.onnx',
+    // 아직 고정한 값이 없다: 이 저장소에서 한 번도 받은 적이 없어 해시를 미리 잴 수 없었다.
+    // 처음 받으면 잰 SHA-256과 크기를 출력하니, 그 값을 여기 sha256, size에 적어 고정한다.
+    // 고정하기 전까지는 크기가 너무 작거나 크지 않은지(100KB~5MB)만 본다.
+    sha256: null,
+    size: null,
+    sizeRange: [100_000, 5_000_000],
+    // 압축 파일이 아니라 그대로 쓴다
+    single: 'silero_vad.onnx',
+  },
+  {
     name: 'kiwi',
     url: 'https://github.com/bab2min/Kiwi/releases/download/v0.24.0/kiwi_model_v0.24.0_base.tgz',
     file: 'kiwi_model_v0.24.0_base.tgz',
+    sha256: '33188ba932bba4717bad5244bbec0ef8b1c9cbb47e26e68394a7976d8d779083',
+    size: 87967233,
     pickDir: 'models/cong/base',
   },
 ];
@@ -42,6 +62,26 @@ async function download(url, to) {
   renameSync(tmp, to);
 }
 
+async function sha256Of(file) {
+  const h = createHash('sha256');
+  await pipeline(createReadStream(file), h);
+  return h.digest('hex');
+}
+
+/** 받은 파일이 고정해 둔 것과 같은지. 다르면 지워서 다음에 새로 받게 한다 */
+async function verify(m, file) {
+  const size = statSync(file).size;
+  const fail = (why) => {
+    rmSync(file, { force: true });
+    throw new Error(`${m.file}: ${why}. 받은 파일을 지웠어요. 다시 실행해 주세요 (계속 이러면 받는 주소가 바뀌었는지 확인해 주세요).`);
+  };
+  if (m.size != null && size !== m.size) fail(`크기가 달라요 (${size} != ${m.size})`);
+  if (m.sizeRange && (size < m.sizeRange[0] || size > m.sizeRange[1])) fail(`크기가 예상 밖이에요 (${size})`);
+  const got = await sha256Of(file);
+  if (m.sha256 && got !== m.sha256) fail(`SHA-256이 달라요 (${got})`);
+  if (!m.sha256) console.warn(`${m.file}: 고정한 SHA-256이 없어 크기만 확인했어요. 이 값을 스크립트에 적어 두세요 → sha256: '${got}', size: ${size}`);
+}
+
 for (const m of MODELS) {
   const dir = join(root, m.name);
   if (existsSync(dir) && readdirSync(dir).length) {
@@ -51,11 +91,18 @@ for (const m of MODELS) {
   mkdirSync(downloads, { recursive: true });
   const archive = join(downloads, m.file);
   if (!existsSync(archive)) await download(m.url, archive);
+  // 예전에 받아 둔 파일도 풀기 전에 확인한다
+  await verify(m, archive);
+  mkdirSync(dir, { recursive: true });
+  if (m.single) {
+    renameSync(archive, join(dir, m.single));
+    console.log(`${m.name}: 준비됐어요 (${dir})`);
+    continue;
+  }
   const work = join(downloads, `${m.name}-x`);
   rmSync(work, { recursive: true, force: true });
   mkdirSync(work, { recursive: true });
   execFileSync('tar', ['xf', archive, '-C', work], { stdio: 'inherit' });
-  mkdirSync(dir, { recursive: true });
   if (m.pick) for (const [from, to] of Object.entries(m.pick)) renameSync(join(work, from), join(dir, to));
   else for (const f of readdirSync(join(work, m.pickDir))) renameSync(join(work, m.pickDir, f), join(dir, f));
   rmSync(work, { recursive: true, force: true });

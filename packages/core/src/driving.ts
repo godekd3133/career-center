@@ -1,4 +1,4 @@
-import type { InterviewSession, SessionQuestion } from './types.ts';
+import { trustedFeedback, type InterviewSession, type SessionQuestion } from './types.ts';
 import { countSyllables } from './speech.ts';
 import { topFixOf } from './rehearsal.ts';
 
@@ -294,7 +294,7 @@ function clip(text: string, maxSyllables: number): string {
 
 const scoreOf = (s: InterviewSession): number | null => {
   if (s.summary) return Math.round(s.summary.overallScore);
-  const fb = s.answers.map((a) => a.feedback).filter((f) => !!f);
+  const fb = s.answers.map(trustedFeedback).filter((f) => !!f);
   if (!fb.length) return null;
   return Math.round(fb.reduce((sum, f) => sum + (f!.contentScore + f!.fitScore) / 2, 0) / fb.length);
 };

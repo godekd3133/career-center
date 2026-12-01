@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, PencilLine, Shuffle } from 'lucide-react';
 import { daysUntil, roleSearch, type Goal } from '@cc/core';
 import { CompanyMark, JobBrowser, JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
-import { jobsAvailable, takeHandedJob, useRecommended } from '../lib/jobs.ts';
+import { jobsAvailable, useRecommended } from '../lib/jobs.ts';
 import { uid, useProfile } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -150,9 +150,6 @@ export function GoalNewPage() {
   // 공고를 고르면 더 묻지 않고 바로 목표를 만든다 (면접 날짜는 목표 화면에서)
   const fromJob = useGoalFromJob();
   useEffect(() => {
-    // 예전 방식으로 공고를 넘겨받아 들어온 경우도 바로 만든다
-    const handed = takeHandedJob();
-    if (handed) return fromJob(handed);
     void jobsAvailable().then(setAvailable);
   }, []);
 

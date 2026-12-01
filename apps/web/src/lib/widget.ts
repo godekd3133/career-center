@@ -4,6 +4,7 @@ import { useRecommended } from './jobs.ts';
 import { useJourney } from './journey.ts';
 import { syncJobDigest } from './notify.ts';
 import { useInbox, useSettings, type InboxItem } from './store.ts';
+import { morningDoneByGoal } from './morningDone.ts';
 
 /**
  * 휴대폰 홈 화면 위젯. 위젯은 웹 저장소를 읽을 수 없어서, 앱이 요약을 만들어 네이티브 공유 저장소에 써 준다.
@@ -95,7 +96,7 @@ export function widgetJobs(recommended: ScoredJob[] | null, inbox: InboxItem[], 
 
 /** 위젯 요약 계산 (오늘 화면과 같은 규칙) */
 export function widgetSummary(j: ReturnType<typeof useJourney>, inbox: InboxItem[], now = new Date(), recommended: ScoredJob[] | null = null): WidgetSummary {
-  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: hasInterest(jobInterest(j.profile, j.goals)), dailyMinutes: j.profile.prepMinutesPerDay });
+  const tasks = todayTasks({ goals: j.goals, cards: j.cards, quests: j.quests, sessions: j.sessions, weakness: j.weakness, hasJobInterest: hasInterest(jobInterest(j.profile, j.goals)), dailyMinutes: j.profile.prepMinutesPerDay, today: now, warmupDone: morningDoneByGoal(j.goals) });
   if (profileCompleteness(j.profile).percent === 0) tasks.unshift({ kind: 'profile', title: '나에 대해 알려주기', detail: '', href: '#/start' });
   const today = localDay(now);
   const next = j.goals

@@ -7,11 +7,13 @@
 ```bash
 cd platforms/desktop
 npm install
-npm start        # 웹을 빌드하고, API 서버를 함께 띄워 앱을 연다
+npm start        # 웹을 빌드하고 서버를 묶은 뒤(build:server), API 서버를 함께 띄워 앱을 연다
+npm run build:server   # 서버만 다시 묶는다 (server-dist/index.mjs)
 npm run dev      # 저장소 맨 위에서 npm run dev로 띄운 웹(4410번 포트)에 창만 붙인다
 ```
 
 - 앱이 API 서버(`apps/server`)를 이 컴퓨터의 `127.0.0.1:4412`에 띄우고(`CC_API_PORT`로 바꿀 수 있다) 그 주소로 창을 연다. 루프백에서만 들으니 공개 모드로 돌지 않는다.
+- 서버는 `build-server.mjs`가 esbuild로 묶은 `server-dist/index.mjs`를 Electron 안의 Node(`ELECTRON_RUN_AS_NODE`)로 돌린다. 그래서 이 컴퓨터에 Node가 없어도 된다. 묶음이 없으면 저장소 소스를 `npx tsx`로 띄운다(개발용). 네이티브 모듈(sharp, kiwi-nlp, sherpa-onnx-node)은 묶지 않고 저장소 맨 위 `node_modules`에서 읽어서, 설치 파일을 만들 때는 이 모듈들을 함께 실어야 한다.
 - 이 컴퓨터에 로그인된 Claude Code(`claude`)나 Codex(`codex login`)로 "내 구독"을 쓸 수 있다.
 - 서버가 쓰는 데이터(`CC_DATA_HOME`)는 운영체제의 앱 데이터 폴더 아래 `data`에 둔다.
 - 저장소 맨 위에서 `npm run models`로 모델을 받아 두면 서버 안 받아쓰기(sherpa-onnx)와 형태소 분석(Kiwi)도 이 컴퓨터 안에서 돈다. 자세한 건 [음성과 말하기 분석](../docs/wiki/음성과-말하기-분석.md)에 있다.
@@ -34,7 +36,8 @@ npm run android      # 웹을 빌드해 넣고 Android Studio를 연다
 | 플러그인 | 하는 일 |
 | --- | --- |
 | `@capacitor/local-notifications` | 기기 알림 예약 (`apps/web/src/lib/notify.ts`) |
-| `@capacitor/filesystem`, `@capacitor/share` | 리포트 PDF를 캐시 폴더에 쓰고 공유 창으로 넘긴다 (`apps/web/src/lib/exportReport.ts`) |
+| `@capacitor/filesystem`, `@capacitor/share` | 만든 파일(리포트 PDF, Word, 캘린더 .ics)을 캐시 폴더에 쓰고 공유 창으로 넘긴다 (`apps/web/src/lib/download.ts`의 `saveFile`) |
+| `@capacitor/haptics` | 누를 때 가벼운 떨림 (`apps/web/src/lib/motion.ts`) |
 | 로컬 `CareerWidget` (iOS, Android) | 홈 화면 위젯에 요약을 쓰고, 위젯을 눌러 연 화면을 웹에 알린다 |
 | 로컬 `DriveMode` (iOS만) | 운전 모드. 화면 꺼짐 막기, 차 블루투스로 듣고 말하는 오디오 세션, 전화나 시리로 끊기면 알리기, 화면이 잠겨도 질문 읽기와 녹음을 앱이 이어 가기(`DriveRunner`). 그래서 `Info.plist`의 `UIBackgroundModes`에 `audio`가 있다 |
 

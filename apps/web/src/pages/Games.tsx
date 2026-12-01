@@ -30,15 +30,16 @@ import {
 import { Coach } from '../components/Character.tsx';
 import { FaceSvg } from '../components/ExamVisual.tsx';
 import { confetti } from '../lib/celebrate.ts';
-import { uid, useTests } from '../lib/store.ts';
+import { addTest, uid, useTests, writeSlot } from '../lib/store.ts';
 import '../exam.css';
+import { kv } from '../lib/kv.ts';
 
 const BEST_KEY = 'cc.games.best.v1';
 
-/** 게임 최고 점수는 이 기기에서만 기억한다 */
+/** 게임 최고 점수. 동기화를 켜면 기기마다 큰 점수를 남긴다 */
 function readBest(): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(BEST_KEY) || '{}') as Record<string, number>;
+    return JSON.parse(kv.getItem(BEST_KEY) || '{}') as Record<string, number>;
   } catch {
     return {};
   }
@@ -46,11 +47,8 @@ function readBest(): Record<string, number> {
 function saveBest(id: GameId, score: number): boolean {
   const best = readBest();
   if ((best[id] ?? -1) >= score) return false;
-  try {
-    localStorage.setItem(BEST_KEY, JSON.stringify({ ...best, [id]: score }));
-  } catch {
-    // 저장이 막혀 있어도 게임은 계속한다
-  }
+  // 저장이 막혀 있어도 게임은 계속한다
+  writeSlot('gamesBest', id, score);
   return true;
 }
 
@@ -84,7 +82,7 @@ export function GamePage({ id }: { id: string }) {
     setOutcome(o);
     setNewBest(saveBest(info.id, o.score));
     // 기록으로 남겨 지난번과 비교할 수 있게 한다
-    setTests((list) => [{ id: uid(), kind: 'game' as const, createdAt: new Date().toISOString(), score: o.score, detail: { game: info.id } }, ...list].slice(0, 100));
+    setTests((list) => addTest(list, { id: uid(), kind: 'game', createdAt: new Date().toISOString(), score: o.score, detail: { game: info.id } }));
     setPhase('done');
     if (o.score >= 80) confetti();
   };

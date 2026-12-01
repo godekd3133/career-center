@@ -6,6 +6,7 @@ import { useSavedJobs } from '../lib/store.ts';
 import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { JobSheet, type AnyJob } from './Jobs.tsx';
 import '../deadline.css';
+import { kv } from '../lib/kv.ts';
 
 /** 면접이 잡혔거나 날짜를 기다리는 목표가 있는지 (오늘 이후 면접, 날짜 미정, 전형 일정의 면접) */
 function interviewAhead(goals: Goal[]): boolean {
@@ -17,7 +18,7 @@ function interviewAhead(goals: Goal[]): boolean {
 /** 이미 받아 둔 곤란한 질문(ToughQuestions가 이 기기에 둔 것)에 공백기나 계약 만료가 있는지 */
 function savedToughTopic(): WaitingPrepTopic | null {
   try {
-    const all = JSON.parse(localStorage.getItem('cc.tough.v1') || '{}') as Record<string, { questions?: { kind?: string }[] }>;
+    const all = JSON.parse(kv.getItem('cc.tough.v1') || '{}') as Record<string, { questions?: { kind?: string }[] }>;
     const kinds = new Set(Object.values(all).flatMap((s) => (s.questions ?? []).map((q) => q.kind)));
     const gap = kinds.has('gap');
     const contract = kinds.has('contract-end');

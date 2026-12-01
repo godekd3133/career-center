@@ -1,4 +1,4 @@
-import type { AnswerRecord, InterviewSession } from './types.ts';
+import { trustedFeedback, type AnswerRecord, type InterviewSession } from './types.ts';
 import { deliveryCounts, fillersCount } from './speech.ts';
 import { withJosa } from './jobs.ts';
 import { localDay } from './date.ts';
@@ -30,14 +30,17 @@ export function pickRetryAnswer(session: InterviewSession): AnswerRecord | null 
   const fixN = session.summary?.topFix?.answerNumber ?? 0;
   const byFix = fixN >= 1 ? session.answers[fixN - 1] : undefined;
   if (byFix) return firsts.find((a) => a.questionId === byFix.questionId) ?? byFix;
-  const scored = firsts.filter((a) => a.feedback);
-  if (scored.length) return [...scored].sort((a, b) => a.feedback!.contentScore + a.feedback!.fitScore - (b.feedback!.contentScore + b.feedback!.fitScore))[0];
+  // "이 평가 틀렸어요"를 누른 평가는 점수로 보지 않는다
+  const total = (a: AnswerRecord) => trustedFeedback(a)!.contentScore + trustedFeedback(a)!.fitScore;
+  const scored = firsts.filter((a) => trustedFeedback(a));
+  if (scored.length) return [...scored].sort((a, b) => total(a) - total(b))[0];
   return firsts[0];
 }
 
 /** 답 하나의 가장 낮은 점수 (내용, 적합도, 잴 수 있었으면 전달력). 잰 점수가 없으면 null */
 export function weakestScore(a: AnswerRecord): number | null {
-  const xs = [a.feedback?.contentScore, a.feedback?.fitScore, deliveryCounts(a) ? a.metrics.deliveryScore : undefined].filter((x): x is number => typeof x === 'number');
+  const fb = trustedFeedback(a);
+  const xs = [fb?.contentScore, fb?.fitScore, deliveryCounts(a) ? a.metrics.deliveryScore : undefined].filter((x): x is number => typeof x === 'number');
   return xs.length ? Math.min(...xs) : null;
 }
 
@@ -64,8 +67,9 @@ export function retryReason(a: AnswerRecord): string {
   if (top && top.count >= 3) return `"${top.word}"${withJosa(top.word, '이', '가').slice(-1)} ${top.count}번 나왔어요`;
   if (!a.typed && a.metrics.timeStatus === 'over') return `${a.metrics.timeLimitSec}초 질문에 ${a.metrics.durationSec}초 동안 답했어요`;
   if (deliveryCounts(a) && a.metrics.deliveryScore < RETRY_WEAK_BELOW) return `전달력이 ${a.metrics.deliveryScore}점이었어요`;
-  if (a.feedback && a.feedback.contentScore < RETRY_WEAK_BELOW) return `내용 점수가 ${a.feedback.contentScore}점이었어요`;
-  if (a.feedback && a.feedback.fitScore < RETRY_WEAK_BELOW) return `적합도가 ${a.feedback.fitScore}점이었어요`;
+  const fb = trustedFeedback(a);
+  if (fb && fb.contentScore < RETRY_WEAK_BELOW) return `내용 점수가 ${fb.contentScore}점이었어요`;
+  if (fb && fb.fitScore < RETRY_WEAK_BELOW) return `적합도가 ${fb.fitScore}점이었어요`;
   return '';
 }
 

@@ -1,13 +1,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { docFitScore, prepRankLine, rankPrep, topPercent, type Goal } from '@cc/core';
 
 const home = await mkdtemp(join(tmpdir(), 'cc-peer-'));
 process.env.CC_DATA_HOME = home;
-const { contributeQuestions, forgetDevice, lookupQuestions, questionKey, resetPeerForTest, scrubQuestion, submitPrep } = await import('../src/peerQuestions.ts');
+const { contributeQuestions, forgetDevice, lookupQuestions, prunePeerRows, questionKey, resetPeerForTest, scrubQuestion, submitPrep } = await import('../src/peerQuestions.ts');
 
 /** 메모리와 파일을 모두 비운다 */
 async function fresh() {
@@ -159,4 +159,22 @@ test('서류 채점표는 같은 입력에 늘 같은 점수를 낸다', () => {
   assert.deepEqual(a.rows.map((r) => r.state), ['filled', 'empty', 'weak']);
   // 카드를 지우면 이어진 요건도 빈 것으로 본다
   assert.equal(docFitScore(goal, [])!.rows[0].state, 'empty');
+});
+
+test('보관 기간이 지난 줄은 불러올 때와 정리할 때 파일에서도 지운다', async () => {
+  await fresh();
+  const row = (month: string, who: string) => ({ t: 'q', who, ip: 'ip', company: '토스', round: '1차 면접', month, outcome: null, qs: [{ text: '질문', key: '질문' }] });
+  const file = join(home, 'peer', 'rows.json');
+  const now = new Date();
+  const thisMonth = now.toISOString().slice(0, 7);
+  await mkdir(join(home, 'peer'), { recursive: true });
+  await writeFile(file, JSON.stringify({ rows: [row('2000-01', 'old'), row(thisMonth, 'new')] }));
+  resetPeerForTest();
+  await lookupQuestions('토스');
+  const saved = JSON.parse(await readFile(file, 'utf8')) as { rows: { who: string }[] };
+  assert.deepEqual(saved.rows.map((r) => r.who), ['new']);
+  // 시간이 흘러 남은 줄도 보관 기간이 지나면 정리 때 지운다
+  const later = now.getTime() + 30 * 31 * 86400_000;
+  assert.equal(await prunePeerRows(later), 1);
+  assert.deepEqual((JSON.parse(await readFile(file, 'utf8')) as { rows: unknown[] }).rows, []);
 });

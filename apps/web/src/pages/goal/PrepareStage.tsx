@@ -1,13 +1,21 @@
 import { useEffect, useState } from 'react';
 import { Check, ExternalLink } from 'lucide-react';
-import { safeHref, inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
+import { inResume, livePlan, planDayLabel, practiceQuestFor, resumeBlankFilled, resumeBlankQuests, toggleResume, topWeaknesses, QUEST_CATEGORY_LABEL, RESUME_BLANK_HREF, DEFAULT_DAILY_MINUTES, type Goal, type Quest, type ResumeBlankQuest } from '@cc/core';
 import { uid } from '../../lib/store.ts';
 import { useJourney } from '../../lib/journey.ts';
 import { CompleteQuest } from './CompleteQuest.tsx';
 import { QuestPlanCard } from './QuestPlanCard.tsx';
 import { PrepStanding } from '../../components/PeerShare.tsx';
+import { safeHref } from '../../lib/safeHref.ts';
 
 // ③ 준비하기
+
+type PrepGroup = 'active' | 'pick' | 'done';
+const PREP_GROUPS: { key: PrepGroup; label: string }[] = [
+  { key: 'active', label: '하는 중' },
+  { key: 'pick', label: '고를 것' },
+  { key: 'done', label: '끝낸 것' },
+];
 
 /** 제안 과제는 처음에 이만큼만 보여 주고 나머지는 접어 둔다 */
 const SUGGEST_SHOWN = 2;
@@ -15,6 +23,7 @@ const SUGGEST_SHOWN = 2;
 export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) {
   const j = useJourney();
   const [moreOpen, setMoreOpen] = useState(false);
+  const [group, setGroup] = useState<PrepGroup | null>(null);
   const setQuest = (id: string, patch: Partial<Quest>) => j.setQuests((list) => list.map((q) => (q.id === id ? { ...q, ...patch } : q)));
   const ROUND_ORDER = { 서류: 0, 인적성: 1, 면접: 2 } as const;
   const byRound = (a: Quest, b: Quest) => (a.tier === b.tier ? (ROUND_ORDER[a.round ?? '면접'] - ROUND_ORDER[b.round ?? '면접']) : a.tier === 'required' ? -1 : 1);
@@ -47,9 +56,12 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const standing = <PrepStanding goal={goal} quests={quests} />;
   const shownSuggested = moreOpen ? suggested : suggested.slice(0, SUGGEST_SHOWN);
   const cardTitle = (id?: string) => (id ? j.profile.experiences.find((e) => e.id === id)?.title : undefined);
+  // 하는 중, 고를 과제, 끝낸 과제를 한 번에 한 묶음씩 본다. 처음에는 할 일이 있는 묶음부터
+  const sizes: Record<PrepGroup, number> = { active: active.length, pick: suggested.length + blanks.length + weak.length, done: done.length };
+  const groups = PREP_GROUPS.filter((g) => sizes[g.key] > 0 || g.key === 'active');
+  const shownGroup: PrepGroup = group && groups.some((g) => g.key === group) ? group : (groups.find((g) => sizes[g.key] > 0)?.key ?? 'active');
   return (
     <>
-      {standing}
       {(done.length > 0 || active.length > 0) && (
         <div className="prep-summary">
           <span className="quest-dots" aria-hidden>
@@ -59,9 +71,21 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           <strong>{[done.length > 0 && `${done.length}개 끝냈어요`, active.length > 0 && `${active.length}개 하는 중이에요`].filter(Boolean).join(', ')}</strong>
         </div>
       )}
-      {active.length > 0 && (
+      {groups.length > 1 && (
+        <div className="seg seg--wide prep-tabs" role="tablist" aria-label="과제 묶음">
+          {groups.map((g) => (
+            <button key={g.key} role="tab" aria-selected={shownGroup === g.key} className={shownGroup === g.key ? 'on' : ''} onClick={() => setGroup(g.key)}>
+              {g.label}
+              <span className="prep-tab-n" key={sizes[g.key]}>{sizes[g.key]}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      <div className="prep-group" key={shownGroup}>
+      {shownGroup === 'active' && active.length === 0 && <p className="muted small prep-empty">아직 담은 과제가 없어요. 고를 과제에서 해 볼 것을 담아 주세요.</p>}
+      {shownGroup === 'active' && active.length > 0 && (
         <>
-          <h3>하는 중</h3>
+          {groups.length < 2 && <h3>하는 중</h3>}
           <div className="quests">
             {active.map((q) => (
               <QuestCard key={q.id} q={q} when={when.get(q.id)} open>
@@ -77,8 +101,8 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           </div>
         </>
       )}
-      <QuestPlanCard goal={goal} quests={quests} />
-      {suggested.length > 0 && (
+      {shownGroup === 'active' && <QuestPlanCard goal={goal} quests={quests} />}
+      {shownGroup === 'pick' && suggested.length > 0 && (
         <>
           <h3>제안하는 과제</h3>
           <p className="muted small">해 볼 과제를 담아 주세요. 필수는 공고에 적힌 요건이에요.</p>
@@ -103,7 +127,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           )}
         </>
       )}
-      {blanks.length > 0 && (
+      {shownGroup === 'pick' && blanks.length > 0 && (
         <>
           <h3>이력서에서 채울 칸</h3>
           <p className="small muted">공고에 적힌 것과 이어지는데 표준 이력서에서 비어 있어요.</p>
@@ -123,7 +147,7 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           </div>
         </>
       )}
-      {weak.length > 0 && (
+      {shownGroup === 'pick' && weak.length > 0 && (
         <>
           <h3>연습하면 좋아질 것</h3>
           <div className="quests">
@@ -145,9 +169,9 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           </div>
         </>
       )}
-      {done.length > 0 && (
+      {shownGroup === 'done' && done.length > 0 && (
         <>
-          <h3>끝낸 과제</h3>
+          {groups.length < 2 && <h3>끝낸 과제</h3>}
           <ul className="quest-done">
             {done.map((q) => (
               <li key={q.id}>
@@ -172,6 +196,9 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           </ul>
         </>
       )}
+      </div>
+      {/* 서류가 공고 요건을 채운 정도는 과제 묶음 아래에 */}
+      {standing}
     </>
   );
 }
@@ -211,11 +238,17 @@ export function QuestCard({ q, open = false, when, children }: { q: Quest; open?
       {doneWhen && <p className="small done-when">끝내려면: {doneWhen}</p>}
       {q.links.length > 0 && (
         <div className="small">
-          {q.links.map((l) => (
-            <a key={l.url} href={safeHref(l.url)} target="_blank" rel="noreferrer" className="quest-link">
-              {l.title} <ExternalLink size={13} />
-            </a>
-          ))}
+          {q.links.map((l) =>
+            safeHref(l.url) ? (
+              <a key={l.url} href={safeHref(l.url)!} target="_blank" rel="noreferrer" className="quest-link">
+                {l.title} <ExternalLink size={13} />
+              </a>
+            ) : (
+              <span key={l.url} className="quest-link">
+                {l.title}
+              </span>
+            ),
+          )}
         </div>
       )}
     </>
@@ -227,6 +260,7 @@ export function QuestCard({ q, open = false, when, children }: { q: Quest; open?
         {when && <span className="quest-when">{when}</span>}
         {q.tier === 'required' && <span className="badge badge--req">필수</span>}
         {!q.resumeBlank && <span>{QUEST_CATEGORY_LABEL[q.category]}</span>}
+        {q.from === 'fit' && <span>회사 맞추기에서 담음</span>}
         {q.round && <span>{q.round} 대비</span>}
         {q.effort && <span>예상 {q.effort}</span>}
       </div>

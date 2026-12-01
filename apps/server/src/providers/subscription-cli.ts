@@ -5,7 +5,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { z } from 'zod';
 import { jsonSchemaOf, type ProviderStatus } from '@cc/core';
-import { extractJson, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+import { errorSummary, extractJson, fullPrompt, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
 import { isPublic } from '../security.ts';
 
 /**
@@ -38,25 +38,61 @@ function findBinary(name: string, envKey: string, extra: string[]): string | nul
   return candidates.find((c) => existsSync(c)) ?? null;
 }
 
-function run(bin: string, args: string[], opts: { stdin?: string; cwd: string; env?: NodeJS.ProcessEnv }): Promise<{ stdout: string; stderr: string; code: number }> {
+/** CLI 출력을 이만큼까지만 모은다. 넘으면 멈춘다 (서버 메모리를 지킨다) */
+const MAX_OUTPUT_BYTES = 4 * 1024 * 1024;
+/** SIGTERM을 보내고 이만큼 기다려도 안 끝나면 SIGKILL */
+const KILL_GRACE_MS = 5000;
+
+export function runCli(
+  bin: string,
+  args: string[],
+  opts: { stdin?: string; cwd: string; env?: NodeJS.ProcessEnv; signal?: AbortSignal; timeoutMs?: number; maxBytes?: number; killGraceMs?: number },
+): Promise<{ stdout: string; stderr: string; code: number }> {
+  const maxBytes = opts.maxBytes ?? MAX_OUTPUT_BYTES;
   return new Promise((resolve, reject) => {
     const child = spawn(bin, args, { cwd: opts.cwd, env: opts.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe'] });
-    let stdout = '';
-    let stderr = '';
-    const timer = setTimeout(() => {
-      child.kill('SIGTERM');
-      reject(new ProviderError('AI가 너무 오래 걸려요. 다시 해 주세요.', 504));
-    }, TIMEOUT_MS);
-    child.stdout.on('data', (d) => (stdout += d));
-    child.stderr.on('data', (d) => (stderr += d));
-    child.on('error', (e) => {
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let bytes = 0;
+    let settled = false;
+    let killTimer: NodeJS.Timeout | undefined;
+    const finish = (fn: () => void) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timer);
-      console.error(`${bin} 실행 실패`, e);
-      reject(new ProviderError('AI를 열지 못했어요. 잠시 후 다시 해 주세요.'));
+      opts.signal?.removeEventListener('abort', onAbort);
+      fn();
+    };
+    // 끝내라고 해도 안 끝나면 강제로 끝낸다
+    const stop = (e: ProviderError) => {
+      finish(() => reject(e));
+      if (child.exitCode !== null || child.signalCode !== null) return;
+      child.kill('SIGTERM');
+      killTimer = setTimeout(() => {
+        if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      }, opts.killGraceMs ?? KILL_GRACE_MS);
+      killTimer.unref();
+    };
+    const timer = setTimeout(() => stop(new ProviderError('AI가 너무 오래 걸려요. 다시 해 주세요.', 504)), opts.timeoutMs ?? TIMEOUT_MS);
+    const onAbort = () => stop(new ProviderError('요청을 그만뒀어요.', 499));
+    if (opts.signal?.aborted) return onAbort();
+    opts.signal?.addEventListener('abort', onAbort, { once: true });
+    const collect = (into: Buffer[]) => (d: Buffer) => {
+      if (settled) return;
+      bytes += d.length;
+      if (bytes > maxBytes) return stop(new ProviderError('AI 답이 너무 길어요. 다시 해 주세요.'));
+      into.push(d);
+    };
+    child.stdout.on('data', collect(out));
+    child.stderr.on('data', collect(err));
+    child.stdin.on('error', () => undefined);
+    child.on('error', (e) => {
+      console.error(`${bin} 실행 실패`, errorSummary(e));
+      finish(() => reject(new ProviderError('AI를 열지 못했어요. 잠시 후 다시 해 주세요.')));
     });
     child.on('close', (code) => {
-      clearTimeout(timer);
-      resolve({ stdout, stderr, code: code ?? 1 });
+      clearTimeout(killTimer);
+      finish(() => resolve({ stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8'), code: code ?? 1 }));
     });
     child.stdin.end(opts.stdin ?? '');
   });
@@ -121,20 +157,21 @@ export class ClaudeSubscriptionProvider implements AIProvider {
     else if (process.env.CLAUDE_SUBSCRIPTION_MODEL) args.push('--model', process.env.CLAUDE_SUBSCRIPTION_MODEL);
     const res = await withTempDir(async (cwd) => {
       const files = await writeImages(cwd, task.images);
-      let prompt = files.length ? `${task.prompt}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : task.prompt;
+      let prompt = files.length ? `${fullPrompt(task)}\n\n[그림 파일 - 읽기 도구로 모두 열어 보세요]\n${files.join('\n')}` : fullPrompt(task);
       if (task.fast) prompt += `\n\n설명 없이 아래 JSON 스키마에 맞는 JSON 객체 하나만 출력하세요.\n${schema}`;
       // 짧은 일은 생각하기를 끈다. 켜 두면 50자 대사에도 생각을 수천 토큰 써서 20초 넘게 걸린다
-      return run(this.bin!, args, { stdin: prompt, cwd, env: task.fast ? { ...process.env, MAX_THINKING_TOKENS: '0' } : undefined });
+      return runCli(this.bin!, args, { stdin: prompt, cwd, env: task.fast ? { ...process.env, MAX_THINKING_TOKENS: '0' } : undefined, signal: task.signal });
     });
     let parsed: { structured_output?: unknown; result?: string; is_error?: boolean };
     try {
       parsed = JSON.parse(res.stdout);
     } catch {
-      console.error('Claude 실행 오류', (res.stderr || res.stdout).slice(0, 500));
+      // 출력에는 프롬프트나 답이 섞일 수 있어 끝난 코드와 길이만 남긴다
+      console.error('Claude 실행 오류', { code: res.code, reason: 'JSON이 아닌 출력', stdoutBytes: res.stdout.length, stderrBytes: res.stderr.length });
       throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
     }
     if (parsed.is_error) {
-      console.error('Claude 오류', String(parsed.result ?? '').slice(0, 500));
+      console.error('Claude 오류', { code: res.code, reason: 'is_error' });
       throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
     }
     const data = parsed.structured_output ?? extractJson(parsed.result ?? '');
@@ -193,10 +230,11 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
       if (task.fast) args.push('-c', 'model_reasoning_effort="low"');
       for (const f of await writeImages(cwd, task.images)) args.push('-i', f);
       args.push('-');
-      const res = await run(this.bin!, args, { stdin: `${task.system}\n\n${task.prompt}`, cwd, env: this.env() });
+      const res = await runCli(this.bin!, args, { stdin: `${task.system}\n\n${fullPrompt(task)}`, cwd, env: this.env(), signal: task.signal });
       const out = await readFile(outPath, 'utf8').catch(() => '');
       if (!out) {
-        console.error('ChatGPT 실행 오류', res.stderr.slice(-500));
+        // stderr에는 프롬프트나 답이 섞일 수 있어 끝난 코드와 짧은 이유만 남긴다
+        console.error('ChatGPT 실행 오류', { code: res.code, reason: '답 파일이 비었어요', stderrBytes: res.stderr.length });
         throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
       }
       return validate(task.schema, extractJson(out));

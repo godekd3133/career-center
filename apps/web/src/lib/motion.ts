@@ -80,7 +80,8 @@ function enhanceReveal(el: HTMLElement) {
 
 // ───────── 앱 안의 가벼운 떨림 ─────────
 
-type HapticsPlugin = { impact?: (o: { style: string }) => Promise<void>; selectionChanged?: () => Promise<void> };
+// 앱이 넣어 주는 Capacitor.Plugins.Haptics(@capacitor/haptics, platforms/mobile)를 쓴다. 웹은 @capacitor/core를 쓰지 않는다
+type HapticsPlugin = { impact?: (o: { style: string }) => Promise<void>; selectionStart?: () => Promise<void>; selectionChanged?: () => Promise<void> };
 function haptics(): HapticsPlugin | null {
   const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { Haptics?: HapticsPlugin } } }).Capacitor;
   if (!cap?.isNativePlatform?.()) return null;
@@ -91,7 +92,9 @@ function haptics(): HapticsPlugin | null {
 export function tap(kind: 'light' | 'select' = 'light') {
   const h = haptics();
   if (h) {
-    void (kind === 'select' ? h.selectionChanged?.() : h.impact?.({ style: 'LIGHT' }))?.catch(() => undefined);
+    // iOS는 selectionStart로 떨림 장치를 준비해야 selectionChanged가 떨린다
+    const run = kind === 'select' && h.selectionChanged ? Promise.resolve(h.selectionStart?.()).then(() => h.selectionChanged?.()) : h.impact?.({ style: 'LIGHT' });
+    void run?.catch(() => undefined);
     return;
   }
   // 안드로이드 앱(웹뷰)
@@ -103,7 +106,7 @@ const TAPPABLE = '.btn, .seg button, .chip, .tabbar a, .look-pick, .choice, .pic
 // ───────── 화면 방향 ─────────
 
 // 아래 탭 순서. 탭 안의 화면은 그 탭 자리로 본다
-const TAB_OF: Record<string, number> = { home: 0, today: 0, goals: 1, goal: 1, jobs: 1, inbox: 1, practice: 2, interview: 2, debate: 2, aptitude: 2, personality: 2, games: 2, me: 3, settings: 3 };
+const TAB_OF: Record<string, number> = { home: 0, today: 0, goals: 1, goal: 1, jobs: 1, inbox: 1, practice: 2, interview: 2, debate: 2, roleplay: 2, aptitude: 2, personality: 2, games: 2, me: 3, settings: 3 };
 const ROOTS = new Set(['home', 'today', 'goals', 'practice', 'me']);
 const pathOf = (url: string) => (new URL(url).hash.replace(/^#\/?/, '') || 'home').split('/').filter(Boolean);
 
@@ -115,8 +118,41 @@ export function navDirection(from: string[], to: string[]): 'tab-left' | 'tab-ri
     const d = (TAB_OF[b] ?? 0) - (TAB_OF[a] ?? 0);
     return d > 0 ? 'tab-right' : d < 0 ? 'tab-left' : 'none';
   }
+  // 다른 탭의 화면으로 넘어가면(목표에서 모의면접 방으로) 탭끼리처럼 옆으로
+  const ta = TAB_OF[a];
+  const tb = TAB_OF[b];
+  if (ta !== undefined && tb !== undefined && ta !== tb) return tb > ta ? 'tab-right' : 'tab-left';
   const depth = (p: string[]) => (ROOTS.has(p[0] ?? 'home') ? 0 : 1) + p.length;
   return depth(to) > depth(from) ? 'forward' : depth(to) < depth(from) ? 'back' : 'forward';
+}
+
+// ───────── 다른 탭의 화면으로 넘어갈 때 ─────────
+
+/** App이 듣는 이벤트. detail은 옮겨 갈 탭 키 ('practice' 같은), null이면 원래 탭으로 */
+export const TAB_SWITCH_EVENT = 'cc:tab-switch';
+/** 탭 줄의 판이 옮겨 가는 시간. 그다음에 화면을 넘긴다 */
+const TAB_SWITCH_MS = 380;
+
+/**
+ * 탭 줄을 먼저 그 탭으로 옮기고, 판이 다 미끄러진 뒤에 run을 부른다.
+ * 목표 화면에서 모의면접을 시작하면 아래 탭이 목표에서 연습으로 바뀌는 것이 보이게.
+ * 탭 줄이 안 보이거나(넓은 화면, 방 안) 이미 그 탭이거나 움직임을 줄였으면 바로 부른다
+ */
+export function switchTabThen(tab: string, run: () => void) {
+  const bar = document.querySelector<HTMLElement>('.tabbar');
+  const shown = !!bar && getComputedStyle(bar).display !== 'none' && bar.getBoundingClientRect().width > 0;
+  if (!shown || reduced() || bar!.querySelector(`a.on[href="#/${tab}"]`)) return run();
+  tap('select');
+  window.dispatchEvent(new CustomEvent(TAB_SWITCH_EVENT, { detail: tab }));
+  const html = document.documentElement;
+  html.dataset.tabSwitch = '1';
+  const before = location.hash;
+  window.setTimeout(() => {
+    delete html.dataset.tabSwitch;
+    run();
+    // 떠나지 않기로 해서(녹음 중 확인 창) 화면이 그대로면 탭 줄도 제자리로
+    window.setTimeout(() => location.hash === before && window.dispatchEvent(new CustomEvent(TAB_SWITCH_EVENT, { detail: null })), 0);
+  }, TAB_SWITCH_MS);
 }
 
 // ───────── 시작 ─────────

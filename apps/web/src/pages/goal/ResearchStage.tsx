@@ -2,11 +2,11 @@ import { ChevronDown } from 'lucide-react';
 import { PeerQuestions } from '../../components/PeerShare.tsx';
 import { useState } from 'react';
 import type { Goal } from '@cc/core';
-import { safeHref } from '@cc/core';
 import { InsightView } from '../../components/InsightView.tsx';
 import { CompanyFactsPeek } from '../../components/CompanyCard.tsx';
 import { Waiting } from '../../components/Waiting.tsx';
 import { cancelPrep, runPrep, usePrep } from '../../lib/goalPrep.ts';
+import { safeHref } from '../../lib/safeHref.ts';
 
 // ① 회사 알아보기
 
@@ -128,7 +128,7 @@ export function ResearchStage({ goal, onPosting, onNext }: { goal: Goal; onPosti
                 {goal.posting && (
                   <>
                     {' '}
-                    <a href={safeHref(goal.posting.url)} target="_blank" rel="noreferrer">
+                    <a href={safeHref(goal.posting.url) ?? undefined} target="_blank" rel="noreferrer">
                       원문 열기
                     </a>
                   </>

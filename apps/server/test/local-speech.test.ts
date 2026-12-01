@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupWords, readWav } from '../src/local-speech.ts';
+import { groupWords, readWav, splitSpeech, type SherpaVad } from '../src/local-speech.ts';
 
 function wav(samples: number[], sampleRate = 16000, channels = 1): Buffer {
   const data = Buffer.alloc(samples.length * 2 * channels);
@@ -47,4 +47,45 @@ test('조각을 낱말로 묶고, 쉼이 있으면 낱말 사이 간격으로 �
   // 앞 낱말 끝은 다음 낱말 시작을 넘지 않는다
   assert.ok(words[0].end <= words[1].start);
   assert.ok(words[3].end <= 5);
+});
+
+test('말소리 구간 찾기가 낸 조각을 녹음 위치와 함께 차례로 모은다', () => {
+  // 0이 아닌 소리가 이어진 곳을 한 조각으로 보는 가짜 VAD (sherpa-onnx Vad와 같은 모양)
+  const queue: { start: number; samples: Float32Array }[] = [];
+  let at = 0;
+  let cur: number[] | null = null;
+  let curStart = 0;
+  const close = () => {
+    if (cur) queue.push({ start: curStart, samples: Float32Array.from(cur) });
+    cur = null;
+  };
+  const vad: SherpaVad = {
+    acceptWaveform(w) {
+      for (const v of w) {
+        if (v !== 0) {
+          if (!cur) {
+            cur = [];
+            curStart = at;
+          }
+          cur.push(v);
+        } else close();
+        at++;
+      }
+    },
+    isEmpty: () => !queue.length,
+    front: () => queue[0],
+    pop: () => void queue.shift(),
+    flush: close,
+  };
+  const samples = new Float32Array(3000);
+  samples.fill(0.1, 100, 700);
+  samples.fill(0.2, 1500, 3000); // 끝까지 이어진 말은 flush로 나온다
+  const pieces = splitSpeech(vad, samples);
+  assert.deepEqual(
+    pieces.map((p) => [p.start, p.samples.length]),
+    [
+      [100, 600],
+      [1500, 1500],
+    ],
+  );
 });

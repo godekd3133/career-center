@@ -40,6 +40,23 @@ test('dday', () => {
   assert.equal(dday('2069-12-31', now), '상시');
 });
 
+test('dday: 마감 시각을 알면 그 시각이 지나면 마감, 정렬에서도 빠진다', () => {
+  const day = (h: number, m = 0) => new Date(2026, 9, 16, h, m);
+  const six = job({ id: 'six', deadline: '2026-10-16', deadlineTime: '18:00' });
+  assert.equal(dday(six, day(17, 59)), '오늘 마감');
+  assert.equal(dday(six, day(18, 1)), '마감');
+  // 원문에서 읽은 시각도 본다
+  const text = job({ id: 'text', deadline: '2026-10-16', postingText: '접수기간 : 10.13 ~ 10.16(금) 18:00' });
+  assert.equal(dday(text, day(19)), '마감');
+  // 시각을 모르면 밤 12시까지
+  assert.equal(dday(job({ id: 'night', deadline: '2026-10-16' }), day(23, 30)), '오늘 마감');
+  assert.equal(dday('2026-10-16', day(19)), '오늘 마감');
+  assert.equal(dday(six, new Date(2026, 9, 15, 20)), 'D-1');
+  const ids = sortJobs([six, job({ id: 'night', deadline: '2026-10-16' })], 'deadline', me, day(19)).map((j) => j.id);
+  assert.deepEqual(ids, ['night']);
+  assert.equal(scoreJob(six, me, day(19)).score, -100);
+});
+
 test('minYears', () => {
   assert.equal(minYears('신입'), 0);
   assert.equal(minYears('5년↑'), 5);

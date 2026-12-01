@@ -1,8 +1,12 @@
-import { ArrowLeft, Check, Quote, RotateCcw } from 'lucide-react';
+import { ArrowLeft, Check, FileText, Quote, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { decideNextOne, docMismatches, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, readWeakness, saveSession, useSettings, writeWeakness } from '../lib/store.ts';
+import { getSession, readWeakness, removeSession, restoreSession, saveSession, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
+import { exportSessionTranscript } from '../lib/transcriptExport.ts';
+import { forWeakness } from '../lib/answerEval.ts';
+import { toast } from '../lib/celebrate.ts';
+import { go } from '../lib/router.ts';
 import { useJourney } from '../lib/journey.ts';
 import { InsightView } from '../components/InsightView.tsx';
 import { InlineWaiting } from '../components/Waiting.tsx';
@@ -20,6 +24,9 @@ import { XpGauge } from '../components/XpGauge.tsx';
 import { DemoSpeechExample } from '../lib/demoSlots.ts';
 import '../rehearsal.css';
 
+/** 판정을 한 번 받아 보려 했다는 표시. 실패했어도 열 때마다 다시 부르지 않는다 (AI 한도를 쓰니까) */
+type WithVerdictTry = InterviewSession & { verdictTriedAt?: string };
+
 const VERDICT = {
   pass: { label: '합격 쪽', title: '다음 전형 갈 만해요', badge: 'lv-strong' },
   borderline: { label: '보류', title: '아슬아슬해요', badge: 'lv-partial' },
@@ -34,11 +41,21 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   const summarizing = useSummaryJob(sessionId);
   const [settings] = useSettings();
   const j = useJourney();
+  // 면접을 마친 뒤 늦게 온 평가는 저장소에 바로 들어간다. 바뀌면 다시 읽어 채운다
+  const [stored] = useSessions();
+  useEffect(() => {
+    const latest = stored.find((x) => x.id === sessionId);
+    if (latest && session && latest !== session && JSON.stringify(latest.answers) !== JSON.stringify(session.answers)) setSession(latest);
+  }, [stored]);
   const judging = useBusy();
   // 판정이 생기기 전에 정리한 결과는 열 때 판정만 받아서 붙인다. 이미 쓴 정리는 그대로 둔다
   const addVerdict = () =>
     judging.run(async (signal) => {
       if (!session) return;
+      // 받기 전에 표시부터 남긴다. 받는 도중에 화면을 나가도 다음에 열 때 다시 부르지 않게
+      const marked: WithVerdictTry = { ...(getSession(session.id) ?? session), verdictTriedAt: new Date().toISOString() };
+      saveSession(marked);
+      setSession(marked);
       const { verdict } = await api.summary(session.provider, session.target, session.insight, session.answers, settings.coachTone, signal);
       const latest = getSession(session.id) ?? session;
       if (!latest.summary) return;
@@ -47,7 +64,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       setSession(next);
     });
   useEffect(() => {
-    if (session?.summary && !session.summary.verdict && session.provider !== 'demo' && session.answers.length > 0) void addVerdict();
+    if (session?.summary && !session.summary.verdict && session.provider !== 'demo' && session.answers.length > 0 && !(session as WithVerdictTry).verdictTriedAt) void addVerdict();
     // 결과를 열 때 한 번만
   }, [session?.id]);
   // 정리가 끝나면 저장된 기록을 다시 읽어 채운다
@@ -62,6 +79,15 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
     saveSession(s);
     setSession(s);
   };
+  // 기록 지우기: 묻고 지운 뒤 잠깐 되돌릴 수 있게 한다. 약점 지도에 쌓인 것은 그대로 둔다
+  const removeThis = () => {
+    if (!confirm('이 면접 기록을 지울까요? 약점 지도에 쌓인 내용은 그대로 남아요.')) return;
+    const removed = removeSession(session.id);
+    if (!removed) return;
+    toast('면접 기록을 지웠어요', `${session.target.company} ${session.target.role}`, { ms: 6000, action: { label: '되돌리기', run: () => restoreSession(removed) } });
+    go(session.goalId ? `goal/${session.goalId}` : 'practice');
+  };
+  const verdictTried = !!(session as WithVerdictTry).verdictTriedAt;
   const groups = session.questions
     .map((q) => ({ q, attempts: session.answers.filter((a) => a.questionId === q.id) }))
     .filter((g) => g.attempts.length > 0);
@@ -101,7 +127,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
     setRetryOpen(false);
     if (!rec) return;
     // 다시 답한 결과도 약점 지도에 반영해 고친 만큼 줄어들게 한다
-    writeWeakness(updateWeaknessMap(readWeakness(), [rec]));
+    writeWeakness(updateWeaknessMap(readWeakness(), [forWeakness(rec)]));
     const latest = getSession(session.id) ?? session;
     update({ ...latest, answers: [...latest.answers, rec] });
   };
@@ -237,14 +263,14 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
         <ReportSection>
           <details className="rs-details">
             <summary>점수와 나머지 평가 보기</summary>
-            {s && !s.verdict && (judging.busy || judging.error) && (
+            {s && !s.verdict && session.provider !== 'demo' && (judging.busy || judging.error || verdictTried) && (
               <>
                 <h3>면접관이 보기엔</h3>
                 {judging.busy ? (
                   <InlineWaiting text="이번 답변으로 면접관 판정을 내리고 있어요." onCancel={() => judging.cancel()} />
                 ) : (
                   <>
-                    <div className="alert">{judging.error}</div>
+                    <div className="alert">{judging.error || '지난번에 판정을 받지 못했어요. 한 번 더 받아 볼 수 있어요.'}</div>
                     <button className="btn" onClick={addVerdict}>
                       <RotateCcw size={15} /> 판정 다시 받기
                     </button>
@@ -370,6 +396,17 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
         ))}
       </ReportSection>
 
+      {session.reverseTurn?.answer && (
+        <ReportSection tone="bare" title="마지막에 물어본 것">
+          <div className="card reverse-recap">
+            <p className="small muted">내 질문</p>
+            <p>{session.reverseTurn.question}</p>
+            <p className="small muted">면접관 답</p>
+            <p>{session.reverseTurn.answer}</p>
+          </div>
+        </ReportSection>
+      )}
+
       {!drill && (
         // 회사 정보는 길어서 화면에서만 보여 준다
         <ReportSection className="rs-screen-only">
@@ -383,6 +420,15 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
 
       <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !import.meta.env.VITE_CC_DEMO && !!target.first.typed, open: () => setRetryOpen(true) } : null} />
       {isDailySession(session) && <DailyNudge />}
+      <div className="row" style={{ justifyContent: 'center', marginTop: 24 }}>
+        {/* 질문, 내 답, 평가 요약을 글 파일로. 다른 곳에 붙여 두고 고쳐 쓸 때 */}
+        <button className="btn btn--ghost btn--sm" onClick={() => void exportSessionTranscript(session).then((r) => r === 'failed' && toast('파일을 만들지 못했어요', '잠시 후 다시 눌러 주세요'))}>
+          <FileText size={14} /> 글로 내보내기
+        </button>
+        <button className="btn btn--ghost btn--sm" onClick={removeThis}>
+          <Trash2 size={14} /> 이 기록 지우기
+        </button>
+      </div>
     </div>
   );
 }

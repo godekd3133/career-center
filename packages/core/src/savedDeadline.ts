@@ -1,73 +1,17 @@
 import { daysUntil, localDay } from './date.ts';
+import { deadlineTimeOf } from './deadlineTime.ts';
 import { companyName, dday, experienceReason, isGoalJob, withJosa, type JobPosting } from './jobs.ts';
 import { pickBy, type NotifyCopy } from './notifyCopy.ts';
 import type { Goal, ReminderPlan } from './journey.ts';
 import type { Profile } from './types.ts';
+
+export { deadlineTime, deadlineTimeOf } from './deadlineTime.ts';
 
 /**
  * 저장한 공고의 마감 시각과 마감 알림, 공고 우대 자격증, 기다리는 동안 다듬을 곤란한 질문.
  * 마감이 밤 12시가 아닌 공고(금요일 오후 6시 같은)를 놓치지 않게 하는 게 목적이다.
  * 모두 결정적인 계산이라 AI 없이 동작한다.
  */
-
-// ───────── 마감 시각 읽기 ─────────
-
-// 마감을 말하는 줄. "까지"는 날짜나 시각 바로 뒤에 붙은 것만 본다
-const DUE_KEY = /마감|접수\s*(기간|기한|일시|일정)|원서\s*접수|지원\s*(기간|기한|마감)|모집\s*(기간|마감)|제출\s*(기간|기한|마감)|채용\s*기간|(\d|시|분)\s*까지/;
-// 일하는 시간이나 다른 전형 일정을 말하는 줄은 마감 시각이 아니다
-const NOT_DUE = /근무|업무\s*시간|출근|퇴근|휴게|교대|주간|야간|면접|발표|교육|설명회|운영\s*시간|상담\s*시간|점심/;
-const TIME = /(오전|오후|낮|저녁|밤|새벽|AM|PM)?\s*(\d{1,2})\s*(?::\s*(\d{2})|시(?!간)\s*(?:(\d{1,2})\s*분|(반))?)\s*(AM|PM)?/gi;
-
-/** 한 줄에서 마지막 시각을 'HH:MM'으로 ("10.13 09:00 ~ 10.24 18:00"이면 끝 시각). 없으면 null */
-function lastTime(line: string): string | null {
-  let out: string | null = null;
-  for (const m of line.matchAll(TIME)) {
-    const ampm = (m[1] ?? m[6] ?? '').toUpperCase();
-    let h = Number(m[2]);
-    const min = m[3] ? Number(m[3]) : m[4] ? Number(m[4]) : m[5] ? 30 : 0;
-    // 날짜 "2026.10.24" 같은 숫자가 시로 읽히지 않게, 콜론이나 "시"가 붙은 것만 TIME이 잡는다
-    if (h > 24 || min > 59) continue;
-    if (/오후|저녁|밤|PM/.test(ampm) && h < 12) h += 12;
-    if (/오전|AM|새벽/.test(ampm) && h === 12) h = 0;
-    out = `${String(h).padStart(2, '0')}:${String(min).padStart(2, '0')}`;
-  }
-  if (!out) return null;
-  // 밤 12시(24:00, 00:00, 23:59)는 하루 끝으로 본다
-  return out === '24:00' || out === '00:00' ? '23:59' : out;
-}
-
-/**
- * 공고 원문에서 마감 시각을 읽는다: "접수기간 : 10.13 ~ 10.24(금) 18:00", "마감 오후 6시", "10월 24일 15시까지".
- * 근무 시간("09:00 ~ 18:00")처럼 마감이 아닌 시각은 버린다. 찾지 못하면 null.
- */
-export function deadlineTime(text: string | null | undefined): string | null {
-  const lines = (text ?? '').replace(/\r/g, '').split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (!DUE_KEY.test(line) || (NOT_DUE.test(line) && !/마감/.test(line))) continue;
-    const t = lastTime(line);
-    if (t) return t;
-    // "[접수기간]"처럼 머리말만 있는 줄이면 바로 다음 줄을 본다
-    const next = lines[i + 1] ?? '';
-    if (line.trim().length <= 16 && !NOT_DUE.test(next)) {
-      const n = lastTime(next);
-      if (n) return n;
-    }
-  }
-  return null;
-}
-
-/** 공고의 마감 시각: 공고 서버가 읽어 둔 값, 마감일에 붙은 시각, 원문 순서로. 모르면 null */
-export function deadlineTimeOf(job: { deadline: string | null; postingText?: string; deadlineTime?: string | null }): string | null {
-  if (job.deadlineTime) return job.deadlineTime;
-  const iso = job.deadline?.match(/^\d{4}-\d{2}-\d{2}[T ](\d{2}):(\d{2})/);
-  if (iso && job.deadline) {
-    const d = new Date(job.deadline);
-    const t = Number.isNaN(d.getTime()) ? `${iso[1]}:${iso[2]}` : `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
-    if (t !== '00:00' && t !== '23:59') return t;
-  }
-  return deadlineTime(job.postingText);
-}
 
 /** 밤 12시가 아닌 마감 시각인지 (밤 11시 넘어 마감은 밤 12시와 같게 본다) */
 export function earlyDeadline(time: string | null): time is string {
@@ -88,6 +32,7 @@ const WEEKDAY = ['일', '월', '화', '수', '목', '금', '토'];
  * 시각을 모르거나 밤 12시 마감, 상시, 이미 지난 날짜면 null (그때는 D-day만 보여 준다).
  */
 export function deadlineLabel(job: { deadline: string | null; postingText?: string; deadlineTime?: string | null }, now = new Date()): string | null {
+  // 시각까지 넘기면 지난 뒤 '마감'이 돼 "마감됐어요"를 못 보여 주니 날짜로만 본다
   const d = dday(job.deadline, now);
   if (!job.deadline || d === '마감' || d === '상시') return null;
   const time = deadlineTimeOf(job);
@@ -140,7 +85,7 @@ export function savedDeadlineDigest(saved: SavedJob[], goals: Pick<Goal, 'compan
   for (const j of saved) {
     if (!j.deadline || seen.has(j.id)) continue;
     seen.add(j.id);
-    const d = dday(j.deadline, now);
+    const d = dday(j, now);
     if (d === '마감' || d === '상시' || isGoalJob(j, goals)) continue;
     const day = j.deadline.slice(0, 10);
     const time = deadlineTimeOf(j);
@@ -231,7 +176,7 @@ export function mergeDeadlineReminders(base: ReminderPlan[], saved: DeadlineDige
 export function nearestSavedDeadline<T extends SavedJob>(saved: T[], goals: Pick<Goal, 'company' | 'role' | 'posting'>[], now = new Date(), within = 7): { job: T; label: string; dday: string } | null {
   const live = saved
     .filter((j) => !isGoalJob(j, goals))
-    .map((j) => ({ job: j, dday: dday(j.deadline, now), label: deadlineLabel(j, now) }))
+    .map((j) => ({ job: j, dday: dday(j, now), label: deadlineLabel(j, now) }))
     .filter((x) => x.dday !== '마감' && x.dday !== '상시' && !x.label?.includes('마감됐어요'))
     .map((x) => ({ ...x, left: daysUntil(x.job.deadline!.slice(0, 10), now), time: deadlineTimeOf(x.job) ?? '23:59' }))
     .filter((x) => x.left <= within)

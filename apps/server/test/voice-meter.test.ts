@@ -22,6 +22,8 @@ let base = '';
 const realFetch = globalThis.fetch;
 /** 바깥 음성 회사로 간 요청 */
 let outside: string[] = [];
+/** OpenRouter 읽어주기로 보낸 요청 본문 */
+const orBodies: { provider?: { data_collection?: string; ignore?: string[] } }[] = [];
 let sttWords: { text: string; type: string; start: number; end: number }[] = [];
 
 before(async () => {
@@ -33,6 +35,7 @@ before(async () => {
     const url = String(input instanceof Request ? input.url : input);
     if (url.startsWith(base)) return realFetch(input, init);
     outside.push(url);
+    if (url.includes('openrouter') && init?.body) orBodies.push(JSON.parse(String(init.body)));
     if (url.endsWith('/audio/speech')) return new Response(new Uint8Array(9600));
     if (url.endsWith('/chat/completions')) {
       const body = JSON.parse(String(init?.body)) as { messages: { content: string }[] };
@@ -120,6 +123,9 @@ test('돈이 드는 읽어주기는 이용권의 주간 사용량에 더하고, 
   assert.equal((await tts(text, pass)).status, 200);
   assert.equal(outside.length, 1, '같은 문장은 캐시에서 꺼낸다');
   assert.equal(await usedMicros(id), after1, '캐시는 0');
+  // 채팅과 같은 개인정보 설정을 붙인다
+  assert.equal(orBodies.at(-1)?.provider?.data_collection, 'deny');
+  assert.ok(orBodies.at(-1)?.provider?.ignore?.includes('deepseek'));
 });
 
 test('OpenRouter가 실제 청구액을 주면 그 값으로 센다', async () => {
@@ -128,6 +134,7 @@ test('OpenRouter가 실제 청구액을 주면 그 값으로 센다', async () =
   const { pass, id } = await newPass();
   assert.equal((await tts('지원 동기를 말씀해 주세요.', pass)).status, 200);
   assert.equal(await usedMicros(id), 4200, 'usage.cost $0.0042');
+  assert.equal(orBodies.at(-1)?.provider?.data_collection, 'deny');
 });
 
 test('받아쓰기는 녹음 길이로 센다. 받아쓰기 쪽이 알려 준 길이와 녹음 크기로 어림한 길이 중 큰 쪽', async () => {

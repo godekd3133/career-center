@@ -35,7 +35,7 @@ import type { GapAnswer, ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
-import type { CompanyFit, CompanyFitArgs } from '@cc/core';
+import type { CompanyFitPlan, CompanyFitArgs } from '@cc/core';
 import type { Probe, ProbeKind } from '@cc/core';
 import type { GroupLine, GroupQuestion, GroupReview, GroupStyle, StoryDraft, StoryGoal, StoryNext, StoryTurn } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
@@ -102,12 +102,6 @@ function timeoutMessage(ms: number): string {
 }
 
 /**
- * 목소리 데이터(SpeechMetrics.voice)는 기기에만 둔다. 답 평가나 면접 정리처럼 말하기 지표를 함께 싣는 요청이 어디서 오든, 서버로 보내기 전에 뺀다.
- * 읽어 주기 요청의 voice(면접관 목소리 번호)는 숫자라 그대로 간다
- */
-const withoutVoiceData = (key: string, value: unknown) => (key === 'voice' && !!value && typeof value === 'object' && 'contour' in value ? undefined : value);
-
-/**
  * JSON을 보내고 받는다.
  * signal로 취소하면 AbortError를 그대로 던지고, 제한 시간이 지나면 한국어 안내로 바꿔 던진다.
  */
@@ -131,7 +125,7 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
     // 커리어센터 AI는 구독하지 않아도 무료 몫이 있으니, 이용권이 없으면 먼저 받는다
     const pass = ours ? await ensurePass().catch(() => null) : provider === 'chatgpt-subscription' ? storedPass() : null;
     const headers: Record<string, string> = { 'content-type': 'application/json', ...(pass ? { 'x-cc-pass': pass } : {}) };
-    const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body, withoutVoiceData), signal: ctrl.signal });
+    const res = await send(path, { method: 'POST', headers, body: JSON.stringify(body), signal: ctrl.signal });
     const data = await res.json().catch(() => ({}));
     if (ours) window.dispatchEvent(new Event(PLAN_EVENT));
     // 본문을 읽다 끊기면 json()이 빈 값으로 끝나므로 여기서 다시 확인한다
@@ -155,6 +149,22 @@ async function post<T>(path: string, body: unknown, signal?: AbortSignal, timeou
   }
 }
 
+/**
+ * 답변 평가에 서버가 함께 주는 값.
+ * - skipped: 너무 짧거나(short) 한국어 면접에서 영어로 한 답(english)이라 AI가 보지 않고 정해 둔 평가를 줬다
+ * - rubricKind: 어느 채점표로 매겼는지
+ */
+export type EvaluatedFeedback = AnswerFeedback & { skipped?: 'short' | 'english'; rubricKind?: string };
+
+/** 살펴보지 않은 답에 보여 줄 말 (서버 answerGate.ts와 같다) */
+export const SKIPPED_MESSAGE = {
+  short: '답이 너무 짧아서 살펴볼 수 없었어요. 한 번 더 말해 볼까요?',
+  english: '한국어 면접이에요. 한국어로 다시 답해 볼까요?',
+} as const;
+
+/** 저장된 평가가 살펴보지 않은 답이면 그 까닭 */
+export const skippedOf = (fb: AnswerFeedback | undefined): 'short' | 'english' | undefined => (fb as EvaluatedFeedback | undefined)?.skipped;
+
 export const api = {
   providers: async (): Promise<ProviderStatus[]> => {
     const res = await send('/api/providers');
@@ -170,8 +180,12 @@ export const api = {
   /** company: 공고 화면에서 고른 회사와 근무 지역. 서버가 회사 정보(업종, 규모)를 찾아 조사에 넣는다 */
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal, company: { pick?: string; location?: string } = {}) =>
     post<CompanyInsight>('/api/research', { provider, target, profileDigest, company }, signal, LONG_TIMEOUT_MS),
-  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = []) =>
-    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps }, signal),
+  /** avoidQuestions: 최근 연습에서 이미 물은 질문 (거의 같은 질문은 서버가 바꿔 묻는다). 60개, 한 줄 300자까지 */
+  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = [], avoidQuestions: string[] = []) =>
+    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps, ...(avoidQuestions.length ? { avoidQuestions: avoidQuestions.slice(0, 60).map((q) => q.slice(0, 300)) } : {}) }, signal),
+  /** 면접 끝 역질문 차례: 지원자가 한 질문에 면접관이 답한다 */
+  reverseAnswer: (args: { provider: ProviderId; target: InterviewTarget; insight?: CompanyInsight; question: string; style?: InterviewTarget['interviewerStyle'] }, signal?: AbortSignal) =>
+    post<{ answer: string }>('/api/reverse-answer', args, signal),
   discovery: (
     args: {
       provider: ProviderId;
@@ -200,9 +214,9 @@ export const api = {
     post<{ items: { sentence: string; question: string; prepare: string }[]; readiness?: { complete: boolean; note: string; missing: string[] } }>('/api/doc-followups', args, signal),
   /** 붙여 넣은 양식 글이나 양식 사진(data URL)에서 문항과 글자 수를 나눈다 */
   formSplit: (args: { provider: ProviderId; text: string; images: string[] }, signal?: AbortSignal) => post<FormQuestions>('/api/form-split', args, signal),
-  /** 내 이력서, 자소서, 경험 카드로 양식 문항마다 답을 쓴다 */
+  /** 내 이력서, 자소서, 고른 경험 카드로 자소서 한 편(free)이나 양식 문항마다 답(form)을 쓴다 */
   formRewrite: (
-    args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; profileDigest: string; pastWriting: string; extraFacts: string; questions: FormQuestionInput[] },
+    args: { provider: ProviderId; mode: 'form' | 'free'; company: string; role: string; postingText: string; traits: string; profileDigest: string; pastWriting: string; extraFacts: string; questions: FormQuestionInput[] },
     signal?: AbortSignal,
   ) => post<FormRewriteDraft>('/api/form-rewrite', args, signal, LONG_TIMEOUT_MS),
   /** 내가 쓴 자소서를 공고와 인재상에 맞춰 고칠 곳을 고른다 */
@@ -228,7 +242,7 @@ export const api = {
     signal?: AbortSignal,
   ) => post<{ probes: Probe[] }>('/api/probe-map', args, signal, LONG_TIMEOUT_MS),
   /** 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄 */
-  companyFit: (args: CompanyFitArgs & { provider: ProviderId }, signal?: AbortSignal) => post<CompanyFit>('/api/company-fit', args, signal, LONG_TIMEOUT_MS),
+  companyFit: (args: CompanyFitArgs & { provider: ProviderId }, signal?: AbortSignal) => post<CompanyFitPlan>('/api/company-fit', args, signal, LONG_TIMEOUT_MS),
   /** 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 */
   docReview: (
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; letters: DocReviewLetter[]; noNews: boolean },
@@ -266,9 +280,9 @@ export const api = {
     pauses?: PauseSpan[];
     /** 이 면접의 앞 답들. 여러 답에 똑같이 되풀이된 말을 찾는다 */
     earlier?: { transcript: string; typed?: boolean }[];
-  }, signal?: AbortSignal) => post<AnswerFeedback>('/api/evaluate', args, signal),
-  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말, prevProbe는 영어 연습의 두 번째 꼬리질문일 때 앞 꼬리질문 종류 */
-  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[]; prevProbe?: FollowUpProbe | null }, signal?: AbortSignal) =>
+  }, signal?: AbortSignal) => post<EvaluatedFeedback>('/api/evaluate', args, signal),
+  /** 답변 직후 꼬리질문만 빠르게 (평가 전체는 따로). asked는 이 면접에서 이미 파고든 말, profileDigest는 내 서류(답에 없는 숫자를 서류로 잇는다), prevProbe는 영어 연습의 두 번째 꼬리질문일 때 앞 꼬리질문 종류 */
+  followUp: (args: { provider: ProviderId; target: InterviewTarget; question: InterviewQuestion; transcript: string; upcoming?: string[]; asked?: string[]; prevProbe?: FollowUpProbe | null; profileDigest?: string }, signal?: AbortSignal) =>
     post<FollowUp>('/api/follow-up', args, signal),
   /** PT 면접: 발표 주제와 상황 자료 한 묶음 */
   ptTopic: (args: { provider: ProviderId; target: InterviewTarget; insight: CompanyInsight; seed?: string; prepMin?: number }, signal?: AbortSignal) => post<PtTopic>('/api/pt/topic', args, signal),

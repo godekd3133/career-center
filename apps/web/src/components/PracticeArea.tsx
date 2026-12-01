@@ -3,6 +3,7 @@ import { Check, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide
 import { PT_QNA_COUNT, ptDefaults } from '@cc/core';
 import { ANSWER_KIND, answeredIn, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
+import { recentAskedQuestions } from '../lib/recentQuestions.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -99,6 +100,7 @@ const STYLES = [
   ['warm', '다정한 면접관'],
   ['deep', '꼬리를 무는 면접관'],
   ['poker', '무표정한 면접관'],
+  ['pressure', '압박 면접관'],
 ] as const;
 
 function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
@@ -144,7 +146,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
       // 공고 비교에서 비어 있거나 약했던 요건을 면접관처럼 파고들게 넘긴다
       const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-      const { questions } = await api.questions(settings.provider, target, goal.research!, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps);
+      const { questions } = await api.questions(settings.provider, target, goal.research!, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps, recentAskedQuestions(goal.id));
       // 그만뒀거나 화면을 떠났으면 면접 화면으로 넘어가지 않는다
       if (signal.aborted) return;
       startSession(goal, target, questions, settings.provider);
@@ -227,6 +229,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
                     </button>
                   ))}
                 </div>
+                {style === 'pressure' && <p className="muted small">숫자와 사실을 끝까지 파고들어요</p>}
               </div>
               {!english && (
               <div className="opt">
@@ -396,7 +399,7 @@ function DocQuestions({ goal, update, makeTarget }: { goal: Goal; update: (patch
       <div className="empty-mini">
         <FileText size={28} />
         <p>이력서나 자기소개서를 넣으면, 면접관이 문장마다 물어볼 질문을 미리 보여 드려요.</p>
-        <p className="small">아직 서류가 없다면 내 경험 카드로 이 공고 양식에 맞춘 자소서부터 써 봐요.</p>
+        <p className="small">아직 서류가 없다면 내 경험 카드로 자소서부터 써 봐요.</p>
         <div className="row">
           <a className="btn btn--sm btn--primary" href={`#/goal/${goal.id}/form`}>
             자소서 쓰기

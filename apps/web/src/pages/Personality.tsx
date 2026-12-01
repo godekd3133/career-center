@@ -1,7 +1,10 @@
 import { AlertCircle } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { PERSONALITY_ITEMS, scorePersonality, rng, type PersonalityResult } from '@cc/core';
-import { uid, useTests } from '../lib/store.ts';
+import { addTest, uid, useTests } from '../lib/store.ts';
+import { TestHistory } from '../components/TestHistory.tsx';
+
+const isPersonality = (t: { kind: string }) => t.kind === 'personality';
 
 const SCALE = ['전혀 아니다', '아니다', '보통', '그렇다', '매우 그렇다'];
 
@@ -24,7 +27,7 @@ export function PersonalityPage() {
     else {
       const r = scorePersonality(next, Date.now() - startedAt.current);
       setResult(r);
-      setTests((list) => [{ id: uid(), kind: 'personality' as const, createdAt: new Date().toISOString(), score: r.consistency, detail: r }, ...list].slice(0, 50));
+      setTests((list) => addTest(list, { id: uid(), kind: 'personality', createdAt: new Date().toISOString(), score: r.consistency, detail: r }));
     }
   };
 
@@ -67,6 +70,7 @@ export function PersonalityPage() {
             ))}
           </div>
         )}
+        <TestHistory match={isPersonality} />
         <a className="btn" href="#/practice">
           연습으로
         </a>
@@ -87,6 +91,7 @@ export function PersonalityPage() {
         >
           시작
         </button>
+        <TestHistory match={isPersonality} />
       </div>
     );
 

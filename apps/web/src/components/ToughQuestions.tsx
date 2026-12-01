@@ -2,31 +2,28 @@ import { useState } from 'react';
 import { ChevronDown, FileText, Hourglass, Mic, RotateCcw, ShieldQuestion } from 'lucide-react';
 import { careerGap, GENERIC_INSIGHT, localDay, OFF_LIMITS_TIP, TOUGH_KIND_LABEL, toughDigest, toughKey, toughReady, toughSessionQuestions, type Goal, type InterviewQuestion, type InterviewTarget, type ToughQuestion } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { saveSession, uid, useSettings } from '../lib/store.ts';
+import { saveSession, uid, useSettings, writeSlot } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { InlineWaiting } from './Waiting.tsx';
 import { GapAnswerCard } from './GapAnswer.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import '../tough.css';
+import { kv } from '../lib/kv.ts';
 
-/** 받아 둔 곤란한 질문. 같은 이력과 공고면 다시 묻지 않는다 (이 기기에만 둔다) */
+/** 받아 둔 곤란한 질문. 같은 이력과 공고면 다시 묻지 않는다 (동기화를 켜면 다른 기기와 칸마다 합친다) */
 const STORE_KEY = 'cc.tough.v1';
 type Saved = { key: string; questions: ToughQuestion[]; at: string };
 function readSaved(slot: string): Saved | null {
   try {
-    return (JSON.parse(localStorage.getItem(STORE_KEY) || '{}') as Record<string, Saved>)[slot] ?? null;
+    return (JSON.parse(kv.getItem(STORE_KEY) || '{}') as Record<string, Saved>)[slot] ?? null;
   } catch {
     return null;
   }
 }
 function writeSaved(slot: string, value: Saved) {
-  try {
-    const all = JSON.parse(localStorage.getItem(STORE_KEY) || '{}') as Record<string, Saved>;
-    localStorage.setItem(STORE_KEY, JSON.stringify({ ...all, [slot]: value }));
-  } catch {
-    // 저장하지 못해도 이번 화면에서는 그대로 보여 준다
-  }
+  // 저장하지 못해도 이번 화면에서는 그대로 보여 준다
+  writeSlot('tough', slot, value);
 }
 
 /**

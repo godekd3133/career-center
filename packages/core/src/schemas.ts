@@ -30,7 +30,7 @@ export const CompanyInsight = z.object({
       z.object({
         trait: z.string().describe('인재상 키워드 (예: 주도성)'),
         description: z.string(),
-        evidence: z.string().describe('근거 문장 또는 요약. 근거가 없으면 "일반적 직무 요구 기반 추정"이라고 명시'),
+        evidence: z.string().describe('공고나 회사 자료에서 옮긴 문장 또는 요약. 출처가 없으면 빈 문자열'),
         verified: z.boolean().describe('회사/공고 공식 자료로 확인된 경우 true'),
       }),
     )
@@ -84,7 +84,7 @@ export const CompanyInsight = z.object({
     .optional()
     .describe('대표 제품군 3~6개와 최근 신제품 0~3개. 확인한 것만'),
   sources: z.array(SourceRef),
-  caveats: z.string().describe('정보의 한계, 추정이 포함된 부분'),
+  caveats: z.string().describe('정보의 한계, 출처 없이 짐작한 부분'),
 });
 export type CompanyInsight = z.infer<typeof CompanyInsight>;
 
@@ -102,8 +102,10 @@ export const InterviewQuestion = z.object({
   basis: z
     .string()
     .nullable()
-    .describe('근거가 확실할 때만 "이 질문은 OO 인재상에서 나왔어요" 같은 한 문장. 근거가 약하면 null'),
+    .describe('출처가 확실할 때만 "이 질문은 OO 인재상에서 나왔어요" 같은 한 문장. 출처가 약하면 null'),
   askedBy: z.string().nullable().describe('다대일 면접이면 묻는 면접관 (예: "실무 팀장", "인사 담당"). 아니면 null'),
+  // 내부 표시: 이 질문이 짚은 지원자 서류 문장. 서버가 다시 재서 단다. 화면에는 보여 주지 않는다
+  docQuote: z.string().nullable().optional().describe('지원자 서류(자기소개서, 이력서, 경험)의 문장을 짚은 질문이면 그 구절을 서류에 적힌 그대로. 아니면 null'),
 });
 export type InterviewQuestion = z.infer<typeof InterviewQuestion>;
 
@@ -112,8 +114,20 @@ export const QuestionSet = z.object({
 });
 export type QuestionSet = z.infer<typeof QuestionSet>;
 
+/** 내용 채점표: 항목마다 0(없음), 1(약함), 2(있지만 흐림), 3(분명함). 서버가 이 합으로 내용 점수를 다시 매겨 같은 답의 점수 흔들림을 줄인다 */
+const RubricLevel = z.number().describe('0 없음, 1 약함, 2 있지만 흐림, 3 분명함');
+export const ContentRubric = z.object({
+  answered: RubricLevel.describe('질문이 물은 것에 바로 답했는지. 0~3'),
+  myPart: RubricLevel.describe('내가 직접 한 일이 분명한지. 0~3'),
+  result: RubricLevel.describe('결과와 무엇이 달라졌는지(숫자나 장면)가 있는지. 0~3'),
+  reasoning: RubricLevel.describe('무엇을 보고 왜 그렇게 판단했는지가 있는지. 0~3'),
+  order: RubricLevel.describe('결론이 앞에 오고 흐름이 따라가기 쉬운지. 0~3'),
+});
+export type ContentRubric = z.infer<typeof ContentRubric>;
+
 export const AnswerFeedback = z.object({
   contentScore: z.number().describe('내용 점수 0~100'),
+  contentRubric: ContentRubric.optional().catch(undefined).describe('내용 채점표. 항목마다 0~3'),
   deliveryScore: z.number().describe('전달력 점수 0~100 (발화 지표 반영)'),
   fitScore: z.number().describe('인재상/직무 적합도 0~100'),
   summary: z.string().describe('한두 문장 총평'),
@@ -147,7 +161,7 @@ export const AnswerFeedback = z.object({
     )
     .describe('제출 서류와 답변이 어긋나는 지점. 서류가 없거나 어긋남이 없으면 빈 배열'),
   spokenStyle: z.object({
-    soundsMemorized: z.boolean().describe('문어체·외운 글을 읽는 듯한 답변이면 true'),
+    soundsMemorized: z.boolean().describe('문어체나 외운 글을 읽는 듯한 답변이면 true'),
     comment: z.string(),
   }),
   strengths: z.array(z.string()),
@@ -188,6 +202,8 @@ export const FollowUp = z.object({
     .nullable()
     .default(null)
     .describe('꼬리질문이 집은 답변 구절. 답변에 있는 말을 글자 그대로 20자 안팎으로. 집을 말이 없으면 null'),
+  // 내부 표시: "자소서엔 ~라고 쓰셨는데"처럼 서류 문장을 짚었으면 그 구절. 화면에는 보여 주지 않는다
+  docQuote: z.string().nullable().optional().describe('답에 없는 숫자나 일을 서류에서 짚었으면 그 서류 구절을 글자 그대로. 아니면 null'),
   probe: FollowUpProbe.nullable()
     .default(null)
     .describe('무엇을 묻는지: didIt 실제로 했는지, myPart 내가 맡은 몫, result 결과, redo 다시 한다면, example 예를 들어 구체를 끌어내기, learned 그 일에서 배운 것(영어 면접)'),
@@ -220,7 +236,7 @@ export const SessionSummary = z.object({
       comment: z.string(),
     }),
   ),
-  deliveryComment: z.string().describe('말버릇·속도·시간관리 종합'),
+  deliveryComment: z.string().describe('말버릇, 속도, 시간 관리 종합'),
   nextPracticePlan: z.array(z.string()),
   verdict: z
     .object({
@@ -300,7 +316,7 @@ export const RoadmapPlan = z.object({
       z.object({
         title: z.string().describe('행동과 결과물이 드러나는 구체적인 할 일 (예: "SQLD 자격증 따기", "주문 API 미니 프로젝트를 만들어 GitHub에 올리기", "동아리에서 발표 1번 해 보기")'),
         doneWhen: z.string().describe('무엇을 내면 끝인지 (예: "합격한 자격증 이름과 날짜", "저장소 링크와 README", "발표 후기 글")'),
-        why: z.string().describe('왜 이 과제가 이 회사·직무에 도움이 되는지 한두 문장'),
+        why: z.string().describe('왜 이 과제가 이 회사와 직무에 도움이 되는지 한두 문장'),
         category: z.enum(['cert', 'study', 'portfolio', 'practice', 'experience']),
         target: z.string().describe('이 과제가 채우는 requirements[].text'),
         sourceQuote: z.string().nullable().describe('필수 요건에서 나온 과제면 공고 원문 문장 그대로, 아니면 null'),
@@ -339,14 +355,14 @@ export type AnswerVersion = z.infer<typeof AnswerVersion>;
 export const DocFollowUps = z.object({
   items: z.array(
     z.object({
-      sentence: z.string().describe('자소서·이력서에서 그대로 인용한 문장'),
+      sentence: z.string().describe('자소서나 이력서에서 그대로 인용한 문장'),
       question: z.string().describe('면접관이 이 문장을 보고 물을 꼬리질문'),
       prepare: z.string().describe('대비할 점 한두 문장 (사실 확인, 숫자 준비 등)'),
     }),
   ).describe('5~8개, 면접관이 가장 물을 만한 순서'),
   readiness: z
     .object({
-      complete: z.boolean().describe('이 회사·직무 면접을 준비할 만큼 서류 내용이 채워졌는지. 분량이 아니라 구체적인 경험, 역할, 결과가 있는지로 판단'),
+      complete: z.boolean().describe('이 회사와 직무 면접을 준비할 만큼 서류 내용이 채워졌는지. 분량이 아니라 구체적인 경험, 역할, 결과가 있는지로 판단'),
       note: z.string().describe('지원자에게 건넬 한 문장. 덜 채워졌다면 무엇이 비었는지 쉽게'),
       missing: z.array(z.string()).describe('덜 채워졌을 때 더 채우면 좋은 내용 1~3개 (예: "결제 화면 개편에서 내가 맡은 역할"). 다 채워졌으면 빈 배열'),
     })
@@ -365,7 +381,7 @@ export const DebateSetup = z.object({
       z.object({
         name: z.string().describe('참가자 이름 (예: 지원자 A)'),
         stance: z.string().describe('이 참가자의 입장 한 문장'),
-        personality: z.string().describe('말하는 성격 (예: 근거를 중시함, 남의 말을 자주 끊음, 조용히 동의함)'),
+        personality: z.string().describe('말하는 성격 (예: 이유를 따져 물음, 남의 말을 자주 끊음, 조용히 동의함)'),
       }),
     )
     .describe('AI가 맡을 다른 지원자 3명. 입장과 성격이 서로 다르게'),
@@ -380,7 +396,7 @@ export const DebateFeedback = z.object({
   score: z.number().describe('0~100'),
   summary: z.string(),
   listening: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('다른 사람 말을 받아서 이어 갔는지'),
-  logic: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('주장과 근거가 분명했는지'),
+  logic: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('주장과 이유가 분명했는지'),
   collaboration: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('갈등을 키우지 않고 합의로 이끌었는지'),
   leadership: z.object({ level: z.enum(['strong', 'partial', 'missing']), comment: z.string() }).describe('흐름을 정리하거나 방향을 제시했는지'),
   bestLine: z.string().describe('지원자 발언 중 가장 좋았던 문장 그대로 인용. 없으면 빈 문자열'),

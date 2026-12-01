@@ -14,7 +14,8 @@ import {
   type ExamResult,
   type ExamSet,
 } from '@cc/core';
-import { uid, useQuests, useTests, useWeakness } from '../lib/store.ts';
+import { addTest, uid, useQuests, useTests, useWeakness } from '../lib/store.ts';
+import { TestHistory } from '../components/TestHistory.tsx';
 import { go } from '../lib/router.ts';
 import { confetti } from '../lib/celebrate.ts';
 import { Coach } from '../components/Character.tsx';
@@ -69,7 +70,7 @@ export function ExamRunner({ formatId, kinds }: { formatId?: string; kinds?: Apt
     setResult(r);
     setPhase('result');
     const at = new Date().toISOString();
-    setTests((list) => [{ id: uid(), kind: 'aptitude' as const, createdAt: at, score: Math.round((r.correct / r.total) * 100), detail: { ...r, format: exam.formatId } }, ...list].slice(0, 50));
+    setTests((list) => addTest(list, { id: uid(), kind: 'aptitude', createdAt: at, score: Math.round((r.correct / r.total) * 100), detail: { ...r, format: exam.formatId } }));
     setWeakness((m) => updateWeaknessFromAptitude(m, r, at));
     // 약점에서 담은 과제는 그 유형을 80% 넘게 맞히면 끝난 것으로 본다
     const passed = r.byKind.filter((k) => k.total >= 3 && k.correct / k.total >= 0.8).map((k) => aptitudeWeaknessKey(k.kind));
@@ -150,6 +151,8 @@ export function ExamRunner({ formatId, kinds }: { formatId?: string; kinds?: Apt
         <button className="btn btn--primary btn--lg exam-start" onClick={begin}>
           시작하기
         </button>
+        {/* 기업형 모의검사는 같은 검사의 지난 결과를 보여 준다 (다시 풀기는 고르는 유형이 매번 달라서 뺀다) */}
+        {format && <TestHistory match={(t) => t.kind === 'aptitude' && (t.detail as { format?: string } | null)?.format === format.id} />}
       </div>
     );
   }

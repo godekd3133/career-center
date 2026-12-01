@@ -16,7 +16,6 @@ import {
   type ResumeLead,
   type SessionCard,
 } from '@cc/core';
-import { safeHref } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { uid } from '../lib/store.ts';
 import { takeOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
@@ -25,6 +24,7 @@ import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import '../cards.css';
+import { safeHref } from '../lib/safeHref.ts';
 
 interface Msg {
   role: 'coach' | 'user';
@@ -205,7 +205,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
     <div className="page narrow chat-page">
       {forDoc ? (
         <a href={fromForm ? `#/goal/${forDocGoalId}/form` : `#/goal/${forDocGoalId}`} className="back small">
-          <ArrowLeft size={16} /> {fromForm ? '양식에 맞춰 쓰기' : docGoal ? `${docGoal.company} 면접 연습` : '면접 연습'}
+          <ArrowLeft size={16} /> {fromForm ? '자소서 쓰기' : docGoal ? `${docGoal.company} 면접 연습` : '면접 연습'}
         </a>
       ) : (
         <a href="#/me/cards" className="back small">
@@ -280,7 +280,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
                       ))}
                       <div className="row">
                         <button className="btn btn--primary btn--sm" disabled={!editing.title.trim()} onClick={saveEdit}>
-                          저장
+                          저장하기
                         </button>
                         <button className="btn btn--ghost btn--sm" onClick={() => setEditing(null)}>
                           취소
@@ -294,11 +294,14 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
                       <p className="small">
                         {c.situation} {c.action} {c.result}
                       </p>
-                      {c.evidenceUrl && (
-                        <a className="small disc-link" href={safeHref(c.evidenceUrl)} target="_blank" rel="noreferrer">
-                          {c.evidenceUrl}
-                        </a>
-                      )}
+                      {c.evidenceUrl &&
+                        (safeHref(c.evidenceUrl) ? (
+                          <a className="small disc-link" href={safeHref(c.evidenceUrl)!} target="_blank" rel="noreferrer">
+                            {c.evidenceUrl}
+                          </a>
+                        ) : (
+                          <span className="small disc-link">{c.evidenceUrl}</span>
+                        ))}
                       {i === lastEventAt || e.kind === 'made' ? (
                         <div className="row disc-actions">
                           {!forDoc && (

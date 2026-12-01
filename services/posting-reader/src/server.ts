@@ -5,6 +5,7 @@ import { politeGet, ReadError, USER_AGENT } from './fetcher.ts';
 import { companyByName, companyOf } from './homepage.ts';
 import { companyCareerDetail, companyCareerJobs, groupCareerJobs, type SiteGroup } from './careers/index.ts';
 import './careers/sites.ts';
+import { ResultCache } from './cache.ts';
 
 /**
  * 공고 원문 읽기 서버 (posting-reader).
@@ -29,7 +30,7 @@ if (PRODUCTION && !TOKEN) {
 }
 const PORT = Number(process.env.PORT || 4420);
 const CACHE_MS = 24 * 3600_000;
-const cache = new Map<string, { at: number; value: unknown; status: number }>();
+const cache = new ResultCache(2000);
 
 function send(res: ServerResponse, status: number, body: unknown) {
   res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
@@ -102,19 +103,19 @@ const server = createServer(async (req, res) => {
   if (u.pathname === '/v1/company-job') {
     const id = (u.searchParams.get('id') ?? '').slice(0, 60);
     const key = `job:${id}`;
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_MS) return send(res, hit.status, hit.value);
+    const hit = cache.get(key, CACHE_MS);
+    if (hit) return send(res, hit.status, hit.value);
     try {
       const detail = await companyCareerDetail(id);
       const [status, body] = detail ? [200, { detail }] : [404, { error: '공고 본문을 찾지 못했어요.' }];
-      cache.set(key, { at: Date.now(), value: body, status });
+      cache.set(key, body, status);
       return send(res, status, body);
     } catch (e) {
       const status = e instanceof ReadError ? e.status : 500;
       const body = { error: e instanceof ReadError ? e.message : '잠깐 문제가 생겼어요.' };
       if (!(e instanceof ReadError)) console.error(e);
       // 막힌 곳은 하루 동안 다시 두드리지 않는다
-      if (status === 451 || status === 422 || status === 404) cache.set(key, { at: Date.now(), value: body, status });
+      if (status === 451 || status === 422 || status === 404) cache.set(key, body, status);
       return send(res, status, body);
     }
   }
@@ -122,11 +123,11 @@ const server = createServer(async (req, res) => {
     const byName = u.pathname === '/v1/company';
     const arg = (u.searchParams.get(byName ? 'name' : 'url') ?? '').slice(0, byName ? 80 : 600);
     const key = `${byName ? 'co' : 'home'}:${arg}`;
-    const hit = cache.get(key);
-    if (hit && Date.now() - hit.at < CACHE_MS * 7) return send(res, hit.status, hit.value);
+    const hit = cache.get(key, CACHE_MS * 7);
+    if (hit) return send(res, hit.status, hit.value);
     try {
       const body = byName ? await companyByName(arg) : await companyOf(arg);
-      cache.set(key, { at: Date.now(), value: body, status: 200 });
+      cache.set(key, body, 200);
       return send(res, 200, body);
     } catch (e) {
       const status = e instanceof ReadError ? e.status : 500;
@@ -134,21 +135,23 @@ const server = createServer(async (req, res) => {
     }
   }
   const url = (u.searchParams.get('url') ?? '').slice(0, 600);
-  const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < CACHE_MS) return send(res, hit.status, hit.value);
+  const hit = cache.get(url, CACHE_MS);
+  if (hit) return send(res, hit.status, hit.value);
   try {
     const posting = await read(url);
-    cache.set(url, { at: Date.now(), value: { posting }, status: 200 });
+    cache.set(url, { posting }, 200);
     send(res, 200, { posting });
   } catch (e) {
     const status = e instanceof ReadError ? e.status : 500;
     const body = { error: e instanceof ReadError ? e.message : '잠깐 문제가 생겼어요.' };
     if (!(e instanceof ReadError)) console.error(e);
     // 막힌 곳이나 그림 공고도 잠시 기억해서 같은 주소를 다시 두드리지 않는다
-    if (status === 451 || status === 422 || status === 404) cache.set(url, { at: Date.now(), value: body, status });
+    if (status === 451 || status === 422 || status === 404) cache.set(url, body, status);
     send(res, status, body);
   }
-  if (cache.size > 2000) cache.delete(cache.keys().next().value!);
 });
 
-server.listen(PORT, () => console.log(`posting-reader :${PORT} (${TOKEN ? '토큰 필요' : '토큰 없음, 로컬 전용'})`));
+// 토큰 없이 켜면 이 컴퓨터 안에서만 받는다 (같은 와이파이의 다른 기기가 열지 못하게).
+// 토큰이 있으면 모든 주소에서 받는다: Azure App Service는 앞단 프록시가 PORT로 넘겨 주므로 그대로 열어 둔다
+const HOST = TOKEN ? undefined : '127.0.0.1';
+server.listen(PORT, HOST, () => console.log(`posting-reader ${HOST ?? '*'}:${PORT} (${TOKEN ? '토큰 필요' : '토큰 없음, 로컬 전용'})`));

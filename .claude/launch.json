@@ -1,0 +1,102 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "career-center",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev"
+      ],
+      "port": 4410
+    },
+    {
+      "name": "web-preview",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "preview",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4420",
+        "--strictPort"
+      ],
+      "port": 4420
+    },
+    {
+      "name": "career-center-running",
+      "url": "http://127.0.0.1:4410",
+      "port": 4410
+    },
+    {
+      "name": "web-dev-4430",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4430",
+        "--strictPort"
+      ],
+      "port": 4430
+    },
+    {
+      "name": "api-server",
+      "runtimeExecutable": "npm",
+      "runtimeArgs": [
+        "run",
+        "dev:server"
+      ],
+      "port": 4411
+    },
+    {
+      "name": "api-4441",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CC_API_PORT=4441",
+        "npm",
+        "run",
+        "start",
+        "-w",
+        "@cc/server"
+      ],
+      "port": 4441
+    },
+    {
+      "name": "web-dev-4442",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CC_API_PORT=4441",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4442",
+        "--strictPort"
+      ],
+      "port": 4442
+    },
+    {
+      "name": "persona-demo",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_CC_PERSONA=1",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4450",
+        "--strictPort"
+      ],
+      "port": 4450
+    }
+  ]
+}

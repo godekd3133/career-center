@@ -1,12 +1,13 @@
-import { useState } from 'react';
-import { ArrowLeft, BatteryCharging, Check, KeyRound, PowerOff, Zap, type LucideIcon } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ArrowLeft, BatteryCharging, Check, CreditCard, KeyRound, Landmark, PowerOff, Smartphone, Wallet, Zap, type LucideIcon } from 'lucide-react';
 import type { ProviderId } from '@cc/core';
 import { EnergyGauge } from '../components/Energy.tsx';
 import { PurchaseSheet } from '../components/Purchase.tsx';
 import { useProviders } from '../components/ProviderPicker.tsx';
 import { Dialog } from '../components/Dialog.tsx';
-import { cancelPlan, isSubscribed, resumePlan, roomLabel, spendResetTicket, usePlan, won, type PlanInfo, type ProductId, type Tier } from '../lib/plan.ts';
-import { STORE_MANAGES_SUBSCRIPTION } from '../lib/payments.ts';
+import { cancelPlan, fetchOrders, isSubscribed, PLAN_EVENT, refundOrder, resumePlan, roomLabel, spendResetTicket, usePlan, won, type Order, type PlanInfo, type ProductId, type Tier } from '../lib/plan.ts';
+import { methodLabel, STORE_MANAGES_SUBSCRIPTION, STORE_NAME, type PayMethod } from '../lib/payments.ts';
+import '../components/checkout.css';
 import { useSettings } from '../lib/store.ts';
 import { toast } from '../lib/celebrate.ts';
 
@@ -24,6 +25,108 @@ const OPTION_ICON: Record<ProviderId, LucideIcon> = {
   'chatgpt-subscription': KeyRound,
   demo: PowerOff,
 };
+
+const METHOD_ICON: Record<PayMethod, LucideIcon> = { card: CreditCard, easy: Wallet, transfer: Landmark, phone: Smartphone };
+const whenLabel = (iso: string) => new Date(iso).toLocaleString('ko-KR', { month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+
+/** 결제 내역과 결제 취소(가상 환불). 가장 최근 결제만 7일 안에 취소할 수 있다 */
+function OrderHistory() {
+  const [orders, setOrders] = useState<Order[] | null>(null);
+  const [error, setError] = useState('');
+  const [asking, setAsking] = useState<Order | null>(null);
+  const [busy, setBusy] = useState(false);
+  const load = () =>
+    fetchOrders()
+      .then((o) => {
+        setOrders(o);
+        setError('');
+      })
+      .catch((e: Error) => setError(e.message));
+  useEffect(() => {
+    void load();
+    const on = () => void load();
+    window.addEventListener(PLAN_EVENT, on);
+    return () => window.removeEventListener(PLAN_EVENT, on);
+  }, []);
+
+  const refund = async () => {
+    if (!asking) return;
+    setBusy(true);
+    try {
+      const next = await refundOrder(asking.id);
+      setAsking(null);
+      toast('결제를 취소했어요', asking.product === 'reset' ? '리셋권 한 장을 돌려놨어요' : next.plan === 'free' ? '결제 전처럼 무료로 돌아갔어요' : '결제 전 플랜으로 돌아갔어요');
+    } catch (e) {
+      toast('결제를 취소하지 못했어요', (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (error) return <div className="alert">{error} <button className="btn btn--sm" onClick={() => void load()}>다시 확인</button></div>;
+  if (!orders) return null;
+  return (
+    <section className="card">
+      <div className="section-head">
+        <h3>결제 내역</h3>
+        <span className="muted small">{STORE_NAME}</span>
+      </div>
+      {orders.length === 0 ? (
+        <p className="muted small">아직 결제한 적이 없어요.</p>
+      ) : (
+        <div className="orders">
+          {orders.map((o, i) => {
+            const Icon = METHOD_ICON[o.method] ?? CreditCard;
+            return (
+              <div key={o.id} className={`order ${o.refundedAt ? 'order--refunded' : ''}`} style={{ animationDelay: `${i * 40}ms` }}>
+                <span className="order-icon" aria-hidden>
+                  <Icon size={18} />
+                </span>
+                <div className="order-body">
+                  <strong>{o.title}</strong>
+                  <span className="muted small">
+                    {whenLabel(o.at)}, {methodLabel(o.method)}
+                  </span>
+                </div>
+                <div className="order-side">
+                  <span className="order-price">{won(o.price)}</span>
+                  {o.refundedAt ? (
+                    <span className="order-tag">취소했어요</span>
+                  ) : o.refundable ? (
+                    <button className="link-btn small" onClick={() => setAsking(o)}>
+                      결제 취소
+                    </button>
+                  ) : (
+                    <span className="order-tag">결제 완료</span>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <p className="muted small">가장 최근 결제는 7일 안에 취소할 수 있어요. 리셋권은 쓰기 전에만 취소돼요.</p>
+      {asking && (
+        <Dialog backdrop="sheet-wrap" className="sheet buy-sheet" label="결제 취소" onClose={busy ? undefined : () => setAsking(null)} closeOnBackdrop={!busy}>
+          <span className="sheet-grip" aria-hidden />
+          <div className="buy-title">
+            <h2>결제를 취소할까요?</h2>
+            <p className="muted">
+              {asking.title} 결제를 되돌려요. {asking.product === 'reset' ? '리셋권 한 장이 빠져요.' : '이용권은 결제하기 전 상태로 돌아가요.'}
+            </p>
+          </div>
+          <p className="co-virtual">가상 결제라 돌려받을 돈은 없고, 이용권만 되돌아가요.</p>
+          <button className="btn btn--primary btn--lg" onClick={refund} disabled={busy}>
+            {busy ? '취소하고 있어요' : '결제 취소하기'}
+          </button>
+          <button className="btn btn--ghost" onClick={() => setAsking(null)} disabled={busy}>
+            닫기
+          </button>
+        </Dialog>
+      )}
+    </section>
+  );
+}
 
 /**
  * AI와 구독: 어떤 AI로 연습할지 고르고, 커리어센터 AI를 고르면 햄스터 힘과 플랜, 리셋권까지 한 화면에서 본다.
@@ -255,7 +358,8 @@ export function PlanPage() {
             {!isSubscribed(plan) && <p className="muted small">리셋권은 구독 중에 사고 쓸 수 있어요.</p>}
           </section>
 
-          <p className="muted small">{plan.purchaseOpen ? '지금은 테스트 결제예요. 실제로 돈이 나가지 않아요.' : '결제는 곧 열려요.'}</p>
+          <p className="muted small">{plan.purchaseOpen ? '지금은 가상 결제예요. 실제로 돈이 나가지 않아요.' : '결제는 곧 열려요.'}</p>
+          <OrderHistory />
           {buying && <PurchaseSheet plan={plan} product={buying} onClose={() => setBuying(null)} onBought={onBought} />}
         </div>
       )}

@@ -6,5 +6,5 @@
 :root.persona body .topbar { top: var(--persona-band); }
 :root.persona body .side { top: var(--persona-band); }
 :root.persona body .toaster { top: calc(var(--persona-band) + 10px); }
-:root.persona body .room { min-height: calc(100vh - var(--persona-band)); }
+:root.persona body .room { min-height: calc(100vh - var(--persona-band)); min-height: calc(100dvh - var(--persona-band)); }
 @media (max-width: 480px) { #persona-band span { display: none; } }

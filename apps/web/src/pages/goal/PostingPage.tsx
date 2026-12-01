@@ -1,11 +1,12 @@
 import { ArrowLeft, ExternalLink, MapPin } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
-import { safeHref, dday, vagueConditions, withJosa, type Goal } from '@cc/core';
+import { dday, vagueConditions, withJosa, type Goal } from '@cc/core';
 import { CompanyMark, ddayTone } from '../../components/Jobs.tsx';
 import { PostingImage } from '../../components/PostingImage.tsx';
 import { InquiryCard } from '../../components/InquiryCard.tsx';
 import { postingOriginal } from '../../lib/jobs.ts';
 import './posting.css';
+import { safeHref } from '../../lib/safeHref.ts';
 
 interface Section {
   id: string;
@@ -121,7 +122,7 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
     setActive(id);
     document.getElementById(id)?.scrollIntoView({ block: 'start', behavior: 'smooth' });
   };
-  const d = posting ? dday(posting.deadline) : '';
+  const d = posting ? dday(posting) : '';
   const tags = [posting?.location, posting?.career].filter(Boolean) as string[];
   // 근무 조건이 "협의"로 적혀 있으면 문의 문장을 위에, 아니면 원문 아래에 둔다
   const vague = vagueConditions(text).length > 0;
@@ -204,8 +205,8 @@ export function PostingPage({ goal, onPosting }: { goal: Goal; onPosting: (text:
 
       {!vague && inquiry}
 
-      {posting && (
-        <a className="btn btn--ghost posting-out" href={safeHref(posting.url)} target="_blank" rel="noreferrer">
+      {posting && safeHref(posting.url) && (
+        <a className="btn btn--ghost posting-out" href={safeHref(posting.url)!} target="_blank" rel="noreferrer">
           {posting.source}에서 열기 <ExternalLink size={16} />
         </a>
       )}

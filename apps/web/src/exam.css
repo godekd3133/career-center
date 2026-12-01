@@ -72,7 +72,7 @@
 
 /* ───── 연습 탭 ───── */
 .prep-picks { margin: 18px 0 0; }
-.card.prep-goal { display: flex; align-items: center; gap: 12px; border: 2px solid var(--primary); background: linear-gradient(135deg, var(--primary-soft), var(--surface)); }
+.card.prep-goal { display: flex; align-items: center; gap: 12px; border: 2px solid var(--primary); background: var(--primary-soft); }
 .prep-goal > svg:first-child { color: var(--primary); flex: none; }
 .prep-goal .task-body strong { margin-top: 4px; }
 .prep-weak-icon { color: var(--pink); flex: none; }
@@ -86,19 +86,15 @@
 .prep-exam.mine { border-color: var(--primary); background: var(--primary-soft); }
 .prep-group { font-size: 0.75rem; font-weight: 800; color: var(--primary); }
 .prep-games { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.prep-game { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 22px; text-decoration: none; color: #fff; background: linear-gradient(150deg, #7b5cff, #5a3de0); box-shadow: 0 6px 0 #4127b8; transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.prep-game:nth-child(2) { background: linear-gradient(150deg, #9a6bff, #6c3ff0); }
-.prep-game:nth-child(3) { background: linear-gradient(150deg, #6f6bff, #4a43e6); }
-.prep-game:nth-child(4) { background: linear-gradient(150deg, #a35cf5, #7436d6); }
+.prep-game { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 22px; text-decoration: none; color: #fff; background: var(--primary-fill); box-shadow: 0 6px 0 var(--primary-dark); transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
 .prep-game:hover { transform: translateY(-3px); }
-.prep-game:active { transform: translateY(3px); box-shadow: 0 3px 0 #4127b8; }
+.prep-game:active { transform: translateY(3px); box-shadow: 0 3px 0 var(--primary-dark); }
 .prep-game .small { opacity: 0.85; }
-.prep-game-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; border-radius: 14px; background: rgba(255, 255, 255, 0.2); margin-bottom: 6px; }
+.prep-game-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; }
 
 /* ───── AI 역량검사 게임: 보라색 학습앱 화면 ───── */
 .game-back { margin-bottom: 6px; }
-.game-stage { position: relative; border-radius: 28px; padding: 22px 18px 26px; color: #fff; background: radial-gradient(120% 80% at 50% 0%, #8d6bff 0%, #6a45f2 45%, #4b2bcf 100%); box-shadow: 0 10px 30px rgba(74, 43, 207, 0.35); overflow: hidden; display: flex; flex-direction: column; align-items: center; text-align: center; min-height: 520px; }
-.game-stage::before { content: ''; position: absolute; inset: -40% -20% auto; height: 70%; background: radial-gradient(circle, rgba(255, 255, 255, 0.16), transparent 60%); pointer-events: none; }
+.game-stage { position: relative; border-radius: 28px; padding: 22px 18px 26px; color: #fff; background: var(--primary-fill); box-shadow: 0 6px 0 var(--primary-dark); overflow: hidden; display: flex; flex-direction: column; align-items: center; text-align: center; min-height: 520px; }
 .game-stage h1 { color: #fff; margin: 8px 0 4px; font-size: 1.8rem; }
 .game-chip { display: inline-block; font-size: 0.8rem; font-weight: 800; padding: 4px 12px; border-radius: 999px; background: rgba(255, 255, 255, 0.18); color: #fff; }
 .game-how { font-size: 1.05rem; font-weight: 600; max-width: 30ch; line-height: 1.55; margin: 12px 0 4px; }
@@ -129,8 +125,8 @@
 .sw-card { width: min(100%, 260px); aspect-ratio: 4 / 5; border-radius: 28px; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; margin: 10px auto 18px; box-shadow: 0 8px 0 rgba(0, 0, 0, 0.15); transition: transform 0.15s; }
 .sw-card--parity { background: #fff; color: #5a3de0; }
 .sw-card--size { background: #ffd34d; color: #3a2a00; }
-.sw-card.ok { transform: scale(1.04); box-shadow: 0 0 0 6px #3fd39e; }
-.sw-card.ng { animation: shake 0.28s; box-shadow: 0 0 0 6px #ff7a8f; }
+.sw-card.ok { transform: scale(1.04); box-shadow: 0 0 0 3px var(--mint-dark); }
+.sw-card.ng { animation: shake 0.28s; box-shadow: 0 0 0 3px var(--red); }
 @keyframes shake { 25% { transform: translateX(-8px); } 75% { transform: translateX(8px); } }
 .sw-rule { font-weight: 900; font-size: 0.95rem; padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, 0.07); }
 .sw-digit { font-size: 5.5rem; font-weight: 900; line-height: 1; }
@@ -179,7 +175,7 @@
   .exam-hero .coach, .exam-score .coach { width: 96px; height: auto; }
   .exam-score { gap: 10px; }
   .prep-games { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .game-stage { min-height: calc(100vh - 200px); padding: 18px 14px 22px; border-radius: 24px; }
+  .game-stage { min-height: calc(100vh - 200px); min-height: calc(100dvh - 200px); padding: 18px 14px 22px; border-radius: 24px; }
 }
 @media (max-width: 380px) {
   .exam-pics { grid-template-columns: repeat(2, minmax(0, 1fr)); }

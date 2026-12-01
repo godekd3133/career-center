@@ -1,9 +1,10 @@
 import type { CompanyInsight, InterviewQuestion, RoadmapPlan } from './schemas.ts';
 import type { DebriefTold } from './debriefTalk.ts';
-import type { AnswerRecord, Experience, InterviewSession, InterviewTarget, NextOne, ProviderId } from './types.ts';
+import { trustedFeedback, type AnswerRecord, type Experience, type InterviewSession, type InterviewTarget, type NextOne, type ProviderId } from './types.ts';
 import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
-import { countSyllables, deliveryCounts, fillersCount, writingHabits } from './speech.ts';
+import { countSyllables, deliveryCounts, fillersCount, paceStatusOf, TARGET_SPM, writingHabits } from './speech.ts';
+import { askedSimilarity, normalizeQuestion } from './practicedMatch.ts';
 import { daysUntil, localDay } from './date.ts';
 import { dailyCopy, deadlineCopy, eventCopy, interviewCopy, type NotifyCopy } from './notifyCopy.ts';
 import { goalLetterText, type FormRewriteDoc } from './form.ts';
@@ -104,7 +105,7 @@ export interface Goal {
   submittedLetter?: { text: string; at: string };
   /** 내가 쓴 자소서를 이 공고에 맞춰 고친 글 */
   tailored?: TailoredLetter[];
-  /** 이 회사에 맞추기: 회사 세 줄, 고른 내 이야기, 직접 쓴 첫 문단 (companyFit.ts) */
+  /** 이 회사에 맞추기: 회사가 바라는 것과 내 스펙 견주기, 추천 할 일 (companyFit.ts). 예전 기록에는 첫 문단이 있다 */
   fit?: import('./companyFit.ts').CompanyFitDoc;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
   /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
@@ -279,6 +280,8 @@ export interface Quest {
   plannedUntil?: string;
   /** 계획에 맞춰 개수를 줄였으면 원래 제목 */
   trimmedFrom?: string;
+  /** 어디서 담았는지. fit: 이 회사에 맞추기에서 고른 할 일 (companyFit.ts) */
+  from?: 'fit';
 }
 
 export type ResumeBlank = 'skills' | 'education';
@@ -509,7 +512,11 @@ export interface WeaknessItem {
   hits: number;
   seen: number;
   lastSeen: string;
-  history: { at: string; hit: boolean }[];
+  /**
+   * 최근 관측. q는 관측한 질문(정리한 글), retry는 같은 질문을 같은 날 30분 안에 다시 답한 관측이라 심한 정도에 넣지 않았다는 표시.
+   * 예전 기록에는 q, retry가 없다
+   */
+  history: { at: string; hit: boolean; q?: string; retry?: boolean }[];
 }
 
 export type WeaknessMap = Record<string, WeaknessItem>;
@@ -519,6 +526,8 @@ interface Observation {
   kind: WeaknessItem['kind'];
   label: string;
   hit: boolean;
+  /** 관측한 질문 (같은 질문을 곧바로 다시 답했는지 볼 때) */
+  q?: string;
 }
 
 /** 답변 하나에서 약점 관측값을 뽑는다. 문제 없음(hit=false)도 기록해야 개선이 반영된다 */
@@ -550,13 +559,16 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
           { key: 'speech:hesitate', kind: 'speech', label: '말하다 자주 머뭇거림', hit: (m.shortPauses ?? 0) / Math.max(m.durationSec / 60, 1 / 6) >= 3 },
         ];
   // "이 평가 틀렸어요"를 누른 평가에서 나온 약점은 넣지 않는다 (말하기 지표처럼 앱이 잰 것은 그대로 본다)
-  const fb = a.feedbackDisputed ? undefined : a.feedback;
-  // 기술 질문(내 코드 질문 포함)은 경험 이야기가 아니라 상황, 한 일, 결과 순서와 인재상은 보지 않는다
-  const story = a.question.category !== 'technical';
+  const fb = trustedFeedback(a);
+  // 기술 질문(내 코드 질문 포함)은 경험 이야기가 아니라 인재상은 보지 않는다
+  const story = a.question?.category !== 'technical';
+  // 결과와 내가 한 행동은 경험, 상황 질문에서만 본다. 지원 동기나 자기소개, 회사 문화 질문에는 "결과"가 없어도 된다 (종류를 모르면 예전처럼 본다)
+  const cat = a.question?.category;
+  const starStory = !cat || cat === 'experience' || cat === 'situation';
   // 평가를 받지 못한 글 답변도 결과 문장이 있는지는 글에서 바로 본다 (틀렸다고 표시한 평가도 평가가 없는 것으로 본다)
-  if (!fb && written && story) obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !written.hasResult });
+  if (!fb && written && starStory) obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !written.hasResult });
   if (fb) {
-    if (story) {
+    if (starStory) {
       obs.push({ key: 'content:result', kind: 'content', label: '결과를 말하지 않음', hit: !fb.structure.hasResult });
       obs.push({ key: 'content:action', kind: 'content', label: '내가 한 행동이 드러나지 않음', hit: !fb.structure.hasAction });
     }
@@ -569,9 +581,58 @@ export function observeAnswer(a: AnswerRecord): Observation[] {
 }
 
 const WINDOW = 8;
+/** 같은 질문을 이 시간 안에(같은 날) 다시 답한 관측은 심한 정도를 바꾸지 않는다. 보고서에서 바로 다시 답하기로 약점이 줄지 않게 */
+export const RETRY_WINDOW_MS = 30 * 60 * 1000;
+
+/** 약점 지도에서 같은 질문인지 볼 때 쓰는 글 */
+function questionKeyOf(a: AnswerRecord): string | undefined {
+  const t = a.question?.text;
+  return t ? normalizeQuestion(t).replace(/\s/g, '') || undefined : undefined;
+}
 
 export function updateWeaknessMap(map: WeaknessMap, answers: AnswerRecord[], at = new Date().toISOString()): WeaknessMap {
-  return applyObservations(map, answers.flatMap(observeAnswer), at);
+  return applyObservations(
+    map,
+    answers.flatMap((a) => {
+      const q = questionKeyOf(a);
+      return observeAnswer(a).map((o) => (q ? { ...o, q } : o));
+    }),
+    at,
+  );
+}
+
+/** 최근 관측으로 매긴 심한 정도. 곧바로 다시 답한 관측(retry)은 넣지 않는다 */
+function severityOf(history: WeaknessItem['history']): number {
+  const counted = history.filter((h) => !h.retry);
+  return counted.length ? Math.round((counted.filter((h) => h.hit).length / counted.length) * 100) : 0;
+}
+
+/** 다시 답한 관측을 빼고 최근 WINDOW개를 남긴다. 다시 답한 관측은 그 사이에 있는 것만 둔다 */
+function trimHistory(history: WeaknessItem['history']): WeaknessItem['history'] {
+  let counted = 0;
+  let from = history.length;
+  while (from > 0 && counted < WINDOW) {
+    from -= 1;
+    if (!history[from].retry) counted += 1;
+  }
+  return history.slice(from).slice(-WINDOW * 2);
+}
+
+/** 같은 질문을 같은 날 30분 안에 다시 답한 관측인지 */
+function isQuickRetry(history: WeaknessItem['history'], q: string | undefined, at: string): boolean {
+  if (!q) return false;
+  const prev = [...history].reverse().find((h) => h.q === q);
+  if (!prev) return false;
+  const gap = Date.parse(at) - Date.parse(prev.at);
+  return gap >= 0 && gap <= RETRY_WINDOW_MS && localDay(prev.at) === localDay(at);
+}
+
+/** 점수 변화가 볼 만한 차이인지. |차이|가 8점 미만이면 null (화면에서 "+3점" 같은 들쭉날쭉한 차이를 숨길 때) */
+export const MEANINGFUL_SCORE_DELTA = 8;
+export function meaningfulScoreChange(prev: number | null | undefined, next: number | null | undefined): number | null {
+  if (typeof prev !== 'number' || typeof next !== 'number' || !Number.isFinite(prev) || !Number.isFinite(next)) return null;
+  const d = Math.round(next - prev);
+  return Math.abs(d) < MEANINGFUL_SCORE_DELTA ? null : d;
 }
 
 /**
@@ -591,24 +652,36 @@ export function retractFeedback(map: WeaknessMap, a: AnswerRecord): WeaknessMap 
     const i = prev.history.map((h) => h.hit).lastIndexOf(true);
     if (i < 0) continue;
     const history = prev.history.filter((_, k) => k !== i);
-    const recentHits = history.filter((h) => h.hit).length;
     next[o.key] = {
       ...prev,
       history,
       hits: Math.max(0, prev.hits - 1),
       seen: Math.max(0, prev.seen - 1),
-      severity: history.length ? Math.round((recentHits / history.length) * 100) : 0,
+      severity: severityOf(history),
     };
   }
   return next;
 }
 
-/** 편한 말속도: 1분에 280~340음절 */
-export const PACE_RANGE = { min: 280, max: 340 } as const;
+/**
+ * 평가 없이 약점 지도에 넣었던 답에 평가가 늦게 왔을 때: 평가가 있어야 생기는 관측만 더한다 (말하기 관측은 이미 들어가 있다)
+ */
+export function addFeedbackToWeakness(map: WeaknessMap, a: AnswerRecord, at = new Date().toISOString()): WeaknessMap {
+  if (!a.feedback || a.feedbackDisputed) return map;
+  const q = questionKeyOf(a);
+  const without = observeAnswer({ ...a, feedback: undefined });
+  const only = observeAnswer(a).filter((o) => !without.some((w) => w.key === o.key));
+  return only.length ? applyObservations(map, only.map((o) => (q ? { ...o, q } : o)), at) : map;
+}
 
-/** 말속도 훈련 한 번의 결과를 약점 지도에 넣는다. 편한 속도로 읽으면 줄어든다 */
+/** 듣기 편한 말속도 칸 (speech.ts TARGET_SPM과 같다: 1분에 260~360음절). 예전 이름이라 남겨 둔다 */
+export const PACE_RANGE = { min: TARGET_SPM.low, max: TARGET_SPM.high } as const;
+
+/**
+ * 말속도 훈련 한 번의 결과를 약점 지도에 넣는다. 모의면접과 같은 판정(paceStatusOf: 230 미만 느림, 400 넘으면 빠름)으로 본다
+ */
 export function updateWeaknessFromPace(map: WeaknessMap, syllablesPerMin: number, at = new Date().toISOString()): WeaknessMap {
-  const hit = syllablesPerMin > PACE_RANGE.max || syllablesPerMin < PACE_RANGE.min;
+  const hit = paceStatusOf(syllablesPerMin) !== 'ok';
   return applyObservations(map, [{ key: 'speech:pace', kind: 'speech', label: '말이 너무 빠르거나 느림', hit }], at);
 }
 
@@ -616,8 +689,10 @@ function applyObservations(map: WeaknessMap, observations: Observation[], at: st
   const next: WeaknessMap = { ...map };
   for (const o of observations) {
     const prev = next[o.key] ?? { key: o.key, kind: o.kind, label: o.label, severity: 0, hits: 0, seen: 0, lastSeen: at, history: [] };
-    const history = [...prev.history, { at, hit: o.hit }].slice(-WINDOW);
-    const recentHits = history.filter((h) => h.hit).length;
+    // 같은 질문을 곧바로 다시 답한 관측은 남기되 심한 정도에는 넣지 않는다
+    const retry = isQuickRetry(prev.history, o.q, at);
+    const entry: WeaknessItem['history'][number] = { at, hit: o.hit, ...(o.q ? { q: o.q } : {}), ...(retry ? { retry: true } : {}) };
+    const history = trimHistory([...prev.history, entry]);
     next[o.key] = {
       ...prev,
       label: o.label,
@@ -625,7 +700,7 @@ function applyObservations(map: WeaknessMap, observations: Observation[], at: st
       seen: prev.seen + 1,
       lastSeen: o.hit ? at : prev.lastSeen,
       history,
-      severity: Math.round((recentHits / history.length) * 100),
+      severity: severityOf(history),
     };
   }
   return next;
@@ -762,11 +837,12 @@ function improvedAttempts(s: InterviewSession): AnswerRecord[] {
     if (!later.length) return first;
     const gain = (base: number, xs: number[]) => (xs.length ? Math.max(0, Math.max(...xs) - base) * RETRY_GAIN_WEIGHT : 0);
     const spoken = deliveryCounts(first) ? later.filter(deliveryCounts).map((b) => b.metrics.deliveryScore) : [];
-    const fits = first.feedback ? later.filter((b) => b.feedback).map((b) => b.feedback!.fitScore) : [];
+    const firstFb = trustedFeedback(first);
+    const fits = firstFb ? later.flatMap((b) => trustedFeedback(b)?.fitScore ?? []) : [];
     return {
       ...first,
       metrics: { ...first.metrics, deliveryScore: first.metrics.deliveryScore + gain(first.metrics.deliveryScore, spoken) },
-      feedback: first.feedback && { ...first.feedback, fitScore: first.feedback.fitScore + gain(first.feedback.fitScore, fits) },
+      feedback: firstFb && { ...firstFb, fitScore: firstFb.fitScore + gain(firstFb.fitScore, fits) },
     };
   });
 }
@@ -854,8 +930,9 @@ export function computeGrowth(input: GrowthInput, asOf?: string): GrowthStats {
   const written = answers.filter(longEnough);
   const writtenSpeaking = avg(written.map(writtenHabitScore)) * volume(allAnswers.filter(longEnough).length) * WRITTEN_SPEAKING_WEIGHT;
   const speaking = Math.round(Math.max(spokenSpeaking, writtenSpeaking));
-  const rated = answers.filter((a) => a.feedback);
-  const fit = Math.round(avg(rated.map((a) => a.feedback!.fitScore)) * volume(allAnswers.filter((a) => a.feedback).length));
+  // "이 평가 틀렸어요"를 누른 평가는 평균에도, 연습량에도 넣지 않는다
+  const rated = answers.flatMap((a) => trustedFeedback(a) ?? []);
+  const fit = Math.round(avg(rated.map((f) => f.fitScore)) * volume(allAnswers.filter((a) => trustedFeedback(a)).length));
   const cards = input.cards.filter((c) => before(c.createdAt));
   const experience = Math.min(100, cards.reduce((s, c) => s + cardScore(c), 0));
   // 결과물을 낸 퀘스트만 실행력에 들어간다 ("했어요" 체크만으로는 오르지 않음)
@@ -941,7 +1018,19 @@ export function activeGoals(goals: Goal[]): Goal[] {
   return goals.filter((g) => !g.archivedAt);
 }
 
-export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Quest[]; sessions: InterviewSession[]; weakness: WeaknessMap; hasJobInterest?: boolean; provider?: ProviderId; today?: Date; dailyMinutes?: number }): TodayTask[] {
+export function todayTasks(args: {
+  goals: Goal[];
+  cards: Experience[];
+  quests: Quest[];
+  sessions: InterviewSession[];
+  weakness: WeaknessMap;
+  hasJobInterest?: boolean;
+  provider?: ProviderId;
+  today?: Date;
+  dailyMinutes?: number;
+  /** 목표마다 면접 당일 아침 10분을 끝낸 날 ('YYYY-MM-DD'나 ISO 시각). ddayPlan의 warmupDone으로 넘긴다 */
+  warmupDone?: Record<string, string[]>;
+}): TodayTask[] {
   const { cards, quests, sessions, weakness } = args;
   const goals = activeGoals(args.goals);
   const now = args.today ?? new Date();
@@ -982,7 +1071,7 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
       list.push({ kind: 'interview', title: `${g.company} 자소서에서 나올 질문 찾기`, detail: '내가 쓴 숫자와 강한 표현부터 면접관이 물어요.', href: `#/goal/${g.id}/form` });
     }
     if (g.research && !goalSessions(sessions, g.id).some((s) => s.answers.length)) {
-      list.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 실력을 재 두면 성장이 보여요.', href: `#/goal/${g.id}` });
+      list.push({ kind: 'interview', title: `${g.company} 첫 모의면접`, detail: '지금 한 번 해 두면 나아진 게 보여요.', href: `#/goal/${g.id}` });
     }
     return list;
   });
@@ -996,8 +1085,9 @@ export function todayTasks(args: { goals: Goal[]; cards: Experience[]; quests: Q
   tasks.push(...(perGoal[0] ?? []), ...practice, ...perGoal.slice(1).flat());
   // 면접이 일주일 안이면 D-day 할 일을 가장 먼저
   for (const g of goals) {
-    const plan = ddayPlan(g, sessions, now);
-    if (plan?.todayStep && plan.daysLeft <= 7) {
+    const plan = ddayPlan(g, sessions, now, { warmupDone: args.warmupDone?.[g.id] });
+    // 당일 아침 10분을 이미 끝냈으면 다시 권하지 않는다
+    if (plan?.todayStep && plan.daysLeft <= 7 && !plan.todayStep.done) {
       tasks.unshift({ kind: 'dday', title: `D-${plan.daysLeft === 0 ? 'Day' : plan.daysLeft} ${plan.todayStep.title}`, detail: `${g.company} ${plan.todayStep.detail}`, href: plan.todayStep.action === 'rehearsal' ? `#/goal/${g.id}/rehearsal` : plan.todayStep.action === 'warmup' ? `#/morning/${g.id}` : `#/goal/${g.id}`, date: g.interviewDate, step: plan.todayStep.title });
     }
   }
@@ -1272,18 +1362,19 @@ const DAILY_BANK: Record<string, string[]> = {
  * - 다시 답해서 충분히 익히면 그 질문은 그만 묻는다
  */
 export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMap, today = new Date(), goals: Goal[] = []): { question: InterviewQuestion; reason: string } {
-  const scoreOf = (a: AnswerRecord) => a.feedback?.contentScore ?? (deliveryCounts(a) ? a.metrics.deliveryScore : null);
-  const key = (q: InterviewQuestion) => q.text.replace(/\s+/g, '');
+  const scoreOf = (a: AnswerRecord) => trustedFeedback(a)?.contentScore ?? (deliveryCounts(a) ? a.metrics.deliveryScore : null);
+  // 말만 조금 바꾼 질문(AI가 다시 쓴 질문)은 같은 카드로 묶는다 (sameQuestionGroups)
+  const groups = new QuestionGroups();
   const byQuestion = new Map<string, { q: InterviewQuestion; tries: { at: string; score: number | null }[] }>();
   for (const s of [...sessions].sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     for (const a of s.answers) {
-      const k = key(a.question);
+      const k = groups.keyOf(a.question.text);
       const entry = byQuestion.get(k) ?? { q: a.question, tries: [] };
       entry.tries.push({ at: s.createdAt, score: scoreOf(a) });
       byQuestion.set(k, entry);
     }
   }
-  const asked = askedOn(sessions, today);
+  const asked = askedOn(sessions, today, groups);
   const todayDay = localDay(today);
   const dayDiff = (from: string) => Math.round((Date.parse(`${todayDay}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
   const due = [...byQuestion.values()]
@@ -1307,7 +1398,7 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
   }
   const dayMs = 86400000;
   // 다시 물을 질문이 없으면, 내가 쌓은 질문(실제 면접 복기, 내 자소서) 중 아직 답해 보지 않은 것부터
-  const own = ownQuestion(goals, byQuestion, asked, Math.floor(today.getTime() / dayMs));
+  const own = ownQuestion(goals, (t) => byQuestion.has(groups.find(t) ?? ''), asked, Math.floor(today.getTime() / dayMs));
   if (own) return own;
   const top = topWeaknesses(speakingWeakness(weakness), 1)[0];
   const pool = DAILY_BANK[top?.key ?? 'default'] ?? DAILY_BANK.default;
@@ -1323,9 +1414,8 @@ export function dailyQuestion(sessions: InterviewSession[], weakness: WeaknessMa
  * 오늘의 3분 면접에 낼 "내 질문". 실제 면접에서 받은 질문(아쉬웠던 것 먼저), 그다음 내 자소서에서 나올 질문.
  * 한 번이라도 답해 본 질문은 빼고, 보관한 목표의 질문도 뺀다. 같은 무리 안에서는 날마다 돌아가며 고른다.
  */
-function ownQuestion(goals: Goal[], answered: Map<string, unknown>, asked: Set<string>, seed: number): { question: InterviewQuestion; reason: string } | null {
-  const key = (t: string) => t.replace(/\s+/g, '');
-  const fresh = (t: string) => t.trim().length > 4 && !answered.has(key(t)) && !asked.has(t);
+function ownQuestion(goals: Goal[], answered: (text: string) => boolean, asked: Set<string>, seed: number): { question: InterviewQuestion; reason: string } | null {
+  const fresh = (t: string) => t.trim().length > 4 && !answered(t) && !asked.has(t);
   const active = goals.filter((g) => !g.archivedAt);
   const debrief = (felt: 'meh' | 'good') =>
     active.flatMap((g) => (g.debriefs ?? []).flatMap((d) => d.questions.filter((q) => q.felt === felt && fresh(q.text)).map((q) => ({ g, text: q.text }))));
@@ -1367,9 +1457,61 @@ export function weekPractice(sessions: InterviewSession[], today = new Date()): 
 }
 
 /** 그날 이미 받은 질문 */
-function askedOn(sessions: InterviewSession[], today: Date): Set<string> {
+/**
+ * 오늘 받은 질문. groups를 주면 오늘 받은 질문과 같은 묶음의 다른 말투도 받은 것으로 본다
+ * (has로 묻는 글이 받은 질문과 비슷하면 true)
+ */
+function askedOn(sessions: InterviewSession[], today: Date, groups?: QuestionGroups): Set<string> {
   const day = localDay(today);
-  return new Set(sessions.filter((s) => localDay(s.createdAt) === day).flatMap((s) => s.answers.map((a) => a.question.text)));
+  const texts = sessions.filter((s) => localDay(s.createdAt) === day).flatMap((s) => s.answers.map((a) => a.question.text));
+  const set = new Set(texts);
+  if (!groups) return set;
+  const keys = new Set(texts.map((t) => groups.keyOf(t)));
+  const has = set.has.bind(set);
+  set.has = (t: string) => has(t) || keys.has(groups.find(t) ?? '');
+  return set;
+}
+
+/** 같은 질문으로 보는 비슷함 (askedSimilarity). 미리 연습한 질문 짝(SIMILAR_AT 0.5)보다 훨씬 높게 잡아 다른 질문을 묶지 않는다 */
+export const SAME_QUESTION_AT = 0.8;
+
+/** 질문 글을 묶음 열쇠로 바꾼다. 처음 본 글이 그 묶음의 열쇠가 된다 */
+export function questionGroupKey(text: string): string {
+  return normalizeQuestion(text).replace(/\s/g, '');
+}
+
+/**
+ * 질문 묶음. 띄어쓰기, 문장부호만 다른 질문은 바로 같은 열쇠로, 말만 조금 바꾼 질문은 askedSimilarity가 SAME_QUESTION_AT 이상이면 같은 묶음으로 본다.
+ * 저장된 기록은 그대로 두고 읽을 때마다 묶어서, 예전 기록도 그대로 쓴다
+ */
+export class QuestionGroups {
+  private reps: { key: string; text: string }[] = [];
+  private exact = new Map<string, string>();
+
+  /** 이미 있는 묶음의 열쇠. 없으면 undefined */
+  find(text: string): string | undefined {
+    const k = questionGroupKey(text);
+    if (!k) return undefined;
+    const hit = this.exact.get(k);
+    if (hit) return hit;
+    let best: { key: string; score: number } | undefined;
+    for (const r of this.reps) {
+      const score = askedSimilarity(r.text, text);
+      if (score >= SAME_QUESTION_AT && (!best || score > best.score)) best = { key: r.key, score };
+    }
+    if (best) this.exact.set(k, best.key);
+    return best?.key;
+  }
+
+  /** 묶음 열쇠. 맞는 묶음이 없으면 새 묶음을 만든다 */
+  keyOf(text: string): string {
+    const found = this.find(text);
+    if (found) return found;
+    const k = questionGroupKey(text);
+    this.reps.push({ key: k, text });
+    this.exact.set(k, k);
+    return k;
+  }
 }
 
 /** 오늘 아직 안 받은 질문을 고른다. 모두 받았으면 첫 묶음에서 고른다 */
@@ -1544,15 +1686,33 @@ export interface DdayStep {
   done: boolean;
 }
 
+export interface DdayPlanOptions {
+  /**
+   * 이 목표로 당일 아침 10분을 끝낸 때. 아침 10분은 답을 기록으로 남기지 않아서 화면이 따로 넘겨 준다.
+   * 날짜('2026-10-16', localDay())나 시각(ISO) 어느 쪽이든 된다
+   */
+  warmupDone?: string[];
+}
+
+/** 당일 아침 워밍업으로 한 면접인지 (아침 10분은 m1부터, 옛 워밍업은 w1부터 묻는다) */
+export function isWarmupSession(s: Pick<InterviewSession, 'questions'>): boolean {
+  const id = s.questions[0]?.id ?? '';
+  return id === 'w1' || /^m\d/.test(id);
+}
+
 /**
  * 면접일을 거꾸로 세어 날마다 할 일 하나. 이미 해 둔 건 기록을 보고 끝난 것으로 표시한다.
  */
-export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new Date()): { daysLeft: number; steps: DdayStep[]; todayStep: DdayStep | null } | null {
+export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new Date(), opts: DdayPlanOptions = {}): { daysLeft: number; steps: DdayStep[]; todayStep: DdayStep | null } | null {
   if (!goal.interviewDate) return null;
   const day = (iso: string) => daysUntil(iso, today);
   const daysLeft = day(goal.interviewDate);
   if (daysLeft < 0) return { daysLeft, steps: [], todayStep: null };
   const mine = goalSessions(sessions, goal.id).filter((s) => s.answers.length);
+  const asDay = (x: string) => (/^\d{4}-\d{2}-\d{2}$/.test(x) ? x : localDay(x));
+  const warmedUp =
+    mine.some((s) => isWarmupSession(s) && day(localDay(s.createdAt)) === 0) ||
+    (opts.warmupDone ?? []).some((x) => !!x && !Number.isNaN(Date.parse(x)) && day(asDay(x)) === 0);
   const all: DdayStep[] = [
     { offset: 7, title: '회사가 찾는 모습 다시 보기', detail: '인재상과 공고 요건을 한 번 더 읽어요.', action: 'research', done: !!goal.research && !!goal.roadmap },
     { offset: 5, title: '내 답변 만들기', detail: '자기소개와 지원 동기를 이 회사에 맞춰요.', action: 'answers', done: !!goal.answers?.intro60 && !!goal.answers?.motivation },
@@ -1560,7 +1720,7 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
     { offset: 2, title: '자소서에서 나올 질문 대비', detail: '서류 문장마다 나올 꼬리질문을 확인해요.', action: 'doc', done: !!goal.docFollowUps?.length },
     // 전날은 30분 연습 하나 (회사 질문 다섯 개에 답하고 가장 아쉬운 하나를 다시). 핵심 카드와 역질문은 연습 뒤에 훑는다
     { offset: 1, title: '면접 연습 30분', detail: '질문 다섯 개에 답하고 가장 아쉬운 하나를 다시 답해요. 자기 전엔 핵심 카드만 훑어요.', action: 'rehearsal', done: goalSessions(sessions, goal.id).some((s) => s.rehearsal?.step === 'done') },
-    { offset: 0, title: '아침 10분 연습', detail: '가는 길에 이어폰으로 질문 세 개에 답하고, 준비한 것을 다시 들어요.', action: 'warmup', done: mine.some((s) => s.questions[0]?.id === 'w1' && day(localDay(s.createdAt)) === 0) },
+    { offset: 0, title: '아침 10분 연습', detail: '가는 길에 이어폰으로 질문 세 개에 답하고, 준비한 것을 다시 들어요.', action: 'warmup', done: warmedUp },
   ];
   const steps = all.filter((s) => s.offset <= Math.max(7, daysLeft));
   // 오늘 할 일: 남은 날보다 같거나 큰 단계 중 아직 안 한 가장 이른 것
@@ -1569,19 +1729,6 @@ export function ddayPlan(goal: Goal, sessions: InterviewSession[], today = new D
   const own = daysLeft <= 1 ? steps.find((s) => s.offset === daysLeft && (!s.done || daysLeft === 0)) : undefined;
   const todayStep = own ?? (daysLeft === 0 ? null : (steps.filter((s) => s.offset >= daysLeft && !s.done).sort((a, b) => b.offset - a.offset)[0] ?? null));
   return { daysLeft, steps, todayStep };
-}
-
-/** 면접 당일 워밍업 질문 세 개 */
-export function warmupQuestions(goal: Goal, sessions: InterviewSession[], cards: Experience[], weakness: WeaknessMap): InterviewQuestion[] {
-  const eve = buildEveCard(goal, cards, sessions, weakness);
-  // 자기소개와 지원 동기는 앞에서 묻으니, 그와 겹치지 않는 예상 질문을 고른다
-  const expected = eve.expected.find((q) => !/자기\s?소개|지원\s?(동기|이유)|왜 지원/.test(q)) ?? '우리 회사에서 가장 하고 싶은 일은 무엇인가요?';
-  const base = { traitsProbed: [], fromPastQuestion: false, askedBy: null };
-  return [
-    { ...base, id: 'w1', text: ANSWER_KIND.intro30.question, category: 'intro', intent: '첫인상 30초', timeLimitSec: 30, basis: '오늘 면접 첫 질문이 될 가능성이 커요' },
-    { ...base, id: 'w2', text: ANSWER_KIND.motivation.question, category: 'motivation', intent: '지원 동기를 결론부터', timeLimitSec: 60, basis: null },
-    { ...base, id: 'w3', text: expected, category: 'past', intent: '나올 것 같은 질문 미리 풀기', timeLimitSec: 60, basis: '핵심 카드에 넣어 둔 예상 질문이에요' },
-  ];
 }
 
 export interface MockPlan {
@@ -1602,7 +1749,7 @@ const TECH_ROLE = /개발|엔지니어|engineer|developer|데이터|분석|디�
 export function recommendMock(goal: Goal, sessions: InterviewSession[], today = new Date()): MockPlan {
   const text = `${goal.postingText}\n${goal.extraNotes}\n${(goal.schedule ?? []).map((e) => e.label ?? '').join('\n')}`;
   // 모의면접만 센다 (한 문항짜리 답변 연습과 당일 워밍업은 빼고)
-  const done = goalSessions(sessions, goal.id).filter((s) => s.answers.length > 0 && s.questions.length >= 3 && s.questions[0]?.id !== 'w1');
+  const done = goalSessions(sessions, goal.id).filter((s) => s.answers.length > 0 && s.questions.length >= 3 && !isWarmupSession(s));
   const left = goal.interviewDate ? daysUntil(goal.interviewDate, today) : null;
   const soon = left !== null && left >= 0 && left <= 3;
   const reasons = { format: '', style: '' };
@@ -1670,6 +1817,7 @@ export function outcomesByGoal(goals: Goal[], sessions: InterviewSession[], ques
     const until = last?.date || goal.interviewDate || '9999';
     const before = goalSessions(sessions, goal.id).filter((s) => s.answers.length && localDay(s.createdAt) <= until);
     const answers = before.flatMap((s) => s.answers);
+    const rated = answers.flatMap((a) => trustedFeedback(a) ?? []);
     const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : 0);
     return {
       goal,
@@ -1678,8 +1826,8 @@ export function outcomesByGoal(goals: Goal[], sessions: InterviewSession[], ques
       practice: {
         sessions: before.length,
         delivery: avg(answers.filter(deliveryCounts).map((a) => a.metrics.deliveryScore)),
-        content: avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.contentScore)),
-        fit: avg(answers.filter((a) => a.feedback).map((a) => a.feedback!.fitScore)),
+        content: avg(rated.map((f) => f.contentScore)),
+        fit: avg(rated.map((f) => f.fitScore)),
         questsDone: quests.filter((q) => q.goalId === goal.id && q.status === 'done' && (!q.doneAt || localDay(q.doneAt) <= until)).length,
       },
     };

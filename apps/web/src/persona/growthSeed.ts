@@ -1,4 +1,4 @@
-import { docFitScore, growthQuest, localDay, weekKey, type Experience, type FitPoint, type GapItem, type Goal, type Quest } from '@cc/core';
+import { docFitScore, filledCount, growthQuest, localDay, weekKey, type Experience, type FitPoint, type GapItem, type Goal, type Quest } from '@cc/core';
 import type { GrowthState } from '../lib/growth.ts';
 import { CARD } from './people.ts';
 
@@ -71,7 +71,7 @@ const roadmapAt = (gaps: typeof W1_GAPS, stage: Stage, createdAt: string) => ({ 
 function fitLog(goal: Goal, gaps: typeof W1_GAPS, stages: Stage[], days: string[], cards: Experience[]): FitPoint[] {
   return stages.map((st, i) => {
     const f = docFitScore({ ...goal, roadmap: roadmapAt(gaps, st, goal.createdAt) }, cards)!;
-    return { day: days[i], score: f.score, basis: f.basis };
+    return { day: days[i], score: f.score, basis: f.basis, filled: filledCount(f.rows) };
   });
 }
 
@@ -108,7 +108,7 @@ export function personaGrowth(args: { now: Date; at: (age: number, hh?: number, 
   // 진행 중인 목표도 지금 점수 하나씩 (성장 화면을 열 때 같은 값이라 다시 쓰지 않는다)
   for (const g of goals) {
     const f = g.archivedAt ? null : docFitScore(g, cards);
-    if (f) fit[g.id] = [{ day: day(1), score: f.score, basis: f.basis }];
+    if (f) fit[g.id] = [{ day: day(1), score: f.score, basis: f.basis, filled: filledCount(f.rows) }];
   }
 
   // 이번 주 하나: SQL (두 공고 모두 우대에 있고 내 이력서에는 써 본 일이 없음). 진행 중
@@ -119,6 +119,7 @@ export function personaGrowth(args: { now: Date; at: (age: number, hh?: number, 
     fit,
     week: { week: weekKey(now), questId: quest.id, term: 'SQL', before },
     logs: [],
+    // 주 1회 알림은 기본 꺼짐 (weekly 없음). 일하는 중도 아니라서 합격 소개도 없다
     notedWeek: weekKey(now),
   };
   return { growth, quest };

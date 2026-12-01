@@ -4,7 +4,12 @@
 const BUILD = /*__CC_BUILD__*/ null;
 const SHELL = BUILD ? `cc-shell-${BUILD.version}` : null;
 // 그림, 글꼴처럼 쓰면서 모으는 파일. 버전이 바뀌어도 남겨 두고 받을 때마다 새로 맞춘다.
-const RUNTIME = 'cc-runtime-v1';
+// v3: 예전에 .js나 그림 자리에 HTML이 저장됐을 수 있어 한 번 비운다
+const RUNTIME = 'cc-runtime-v3';
+// 쓰면서 모으는 파일은 이만큼만 두고, 넘으면 오래된 것부터 지운다
+const RUNTIME_MAX = 150;
+// 앱이 적어 두는 기기 id (서비스 워커는 localStorage를 못 읽는다). 버전이 바뀌어도 지우지 않는다
+const META = 'cc-meta';
 
 // 새 버전은 기다렸다가 앱을 모두 닫고 다음에 열 때 반영된다(skipWaiting 하지 않음).
 self.addEventListener('install', (event) => {
@@ -16,7 +21,7 @@ self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('cc-') && k !== SHELL && k !== RUNTIME).map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k.startsWith('cc-') && k !== SHELL && k !== RUNTIME && k !== META).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -48,7 +53,7 @@ self.addEventListener('fetch', (event) => {
   }
 
   // 빌드 산출물(이름에 해시가 붙어 바뀌지 않음), 그림, 글꼴, 아이콘, 목소리 감지 모델: 저장본을 먼저 쓴다
-  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/vad/') || url.pathname === '/icon.svg' || url.pathname === '/manifest.webmanifest') {
+  if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/vad/') || url.pathname.startsWith('/pdfjs/') || url.pathname === '/icon.svg' || url.pathname === '/manifest.webmanifest') {
     event.respondWith(cacheFirst(req, !/\/assets\/[^/]+-[\w-]{8}\.\w+$/.test(url.pathname)));
   }
 });
@@ -56,10 +61,18 @@ self.addEventListener('fetch', (event) => {
 /** 저장본이 있으면 바로 쓰고, 이름이 같은 채로 바뀔 수 있는 파일(revalidate)은 뒤에서 새로 받아 둔다 */
 async function cacheFirst(req, revalidate) {
   // 모듈 스크립트는 Origin 헤더가 붙어 Vary로 어긋날 수 있어 무시한다
-  const hit = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
+  let hit = await caches.match(req, { ignoreSearch: true, ignoreVary: true });
+  // 예전에 그림이나 스크립트 자리에 HTML(없는 파일 대신 돌려준 첫 화면)이 저장됐으면 버리고 새로 받는다
+  if (hit && !cacheable(req.url, hit)) {
+    hit = undefined;
+    void caches.keys().then((keys) => Promise.all(keys.filter((k) => k.startsWith('cc-')).map((k) => caches.open(k).then((c) => c.delete(req, { ignoreSearch: true, ignoreVary: true })))));
+  }
   if (hit && !revalidate) return hit;
   const update = fetch(req).then(async (res) => {
-    if (res.ok && res.type === 'basic') await (await caches.open(RUNTIME)).put(req, res.clone());
+    if (res.ok && res.type === 'basic' && cacheable(req.url, res)) {
+      await (await caches.open(RUNTIME)).put(req, res.clone());
+      void trimRuntime();
+    }
     return res;
   });
   if (hit) {
@@ -67,6 +80,33 @@ async function cacheFirst(req, revalidate) {
     return hit;
   }
   return update;
+}
+
+/** 스크립트, 스타일 주소에 HTML(없는 파일 대신 돌려준 첫 화면)이 오면 저장하지 않는다 */
+function cacheable(url, res) {
+  const type = (res.headers.get('content-type') || '').toLowerCase();
+  const path = new URL(url).pathname;
+  if (/\.m?js$/.test(path)) return /javascript|ecmascript/.test(type);
+  if (/\.css$/.test(path)) return type.includes('text/css');
+  if (/\.(webp|png|jpe?g|gif|svg|avif)$/.test(path)) return type.startsWith('image/');
+  return !type.includes('text/html');
+}
+
+/** 쓰면서 모은 파일이 너무 많아지면 먼저 넣은 것부터 지운다 (cache.keys()는 넣은 순서) */
+let trimming = null;
+function trimRuntime() {
+  if (trimming) return trimming;
+  trimming = caches
+    .open(RUNTIME)
+    .then(async (c) => {
+      const keys = await c.keys();
+      for (const k of keys.slice(0, Math.max(0, keys.length - RUNTIME_MAX))) await c.delete(k);
+    })
+    .catch(() => undefined)
+    .finally(() => {
+      trimming = null;
+    });
+  return trimming;
 }
 
 // 앱이 서비스 워커가 붙기 전에 받은 그림과 글꼴을 알려 주면 저장해 둔다
@@ -81,13 +121,15 @@ self.addEventListener('message', (event) => {
       }
     })
     .filter((u) => u && sameOrigin(u) && u.pathname.startsWith('/assets/'))
-    .slice(0, 300);
+    .slice(0, RUNTIME_MAX);
   event.waitUntil(
     caches.open(RUNTIME).then(async (c) => {
       for (const u of urls) {
         if (await caches.match(u.href, { ignoreVary: true })) continue;
-        await c.add(u.href).catch(() => undefined);
+        const res = await fetch(u.href).catch(() => null);
+        if (res && res.ok && res.type === 'basic' && cacheable(u.href, res)) await c.put(u.href, res).catch(() => undefined);
       }
+      await trimRuntime();
     }),
   );
 });
@@ -134,5 +176,44 @@ self.addEventListener('notificationclick', (event) => {
       const focused = await win.focus().catch(() => win);
       (focused || win).postMessage({ type: 'navigate', url });
     }),
+  );
+});
+
+/** 앱이 notify.ts에서 적어 둔 기기 id */
+async function storedDeviceId() {
+  try {
+    const res = await (await caches.open(META)).match('/__cc/device');
+    return res ? (await res.text()).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+function base64ToBytes(base64) {
+  const pad = '='.repeat((4 - (base64.length % 4)) % 4);
+  const raw = atob((base64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from(raw, (c) => c.charCodeAt(0));
+}
+
+// 브라우저가 구독을 바꾸거나 없앴을 때: 같은 서버 키로 다시 구독하고 서버에 새 구독을 알린다 (notify.ts의 /api/push/subscribe와 같은 모양)
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    (async () => {
+      let key = event.oldSubscription?.options?.applicationServerKey || null;
+      if (!key) {
+        const res = await fetch('/api/push/key');
+        if (!res.ok) return;
+        key = base64ToBytes((await res.json()).publicKey);
+      }
+      const sub = event.newSubscription || (await self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }));
+      const deviceId = await storedDeviceId();
+      // 기기 id가 없으면 다음에 앱을 열 때 앱이 다시 맞춘다 (ensurePushSubscription)
+      if (!deviceId) return;
+      await fetch('/api/push/subscribe', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ deviceId, subscription: sub.toJSON() }),
+      });
+    })().catch(() => undefined),
   );
 });

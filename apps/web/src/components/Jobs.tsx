@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Award, Bookmark, BookmarkCheck, Clock, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
-import { safeHref, careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
+import { careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
@@ -12,6 +12,7 @@ import { PostingImage } from './PostingImage.tsx';
 import { careerJobs, jobDetail, prefetchDetails, readyDetail, searchJobs, useRecommended, type CareerGroup, type SearchFilters } from '../lib/jobs.ts';
 import { playFlight, rememberFlight } from '../lib/flight.ts';
 import '../deadline.css';
+import { safeHref } from '../lib/safeHref.ts';
 
 type AnyJob = JobPosting & { reasons?: string[]; strong?: boolean };
 
@@ -59,8 +60,8 @@ export function ddayTone(d: string) {
   return /^D-[4-7]$/.test(d) ? 'soon' : '';
 }
 
-function DDay({ deadline }: { deadline: string | null }) {
-  const d = dday(deadline);
+function DDay({ job }: { job: Pick<JobPosting, 'deadline' | 'postingText' | 'deadlineTime'> }) {
+  const d = dday(job);
   return <span className={`dday ${ddayTone(d)}`}>{d}</span>;
 }
 
@@ -72,7 +73,7 @@ export function DueTime({ job, big = false }: { job: Pick<JobPosting, 'deadline'
   const label = deadlineLabel(job);
   if (!label) return null;
   return (
-    <span className={`due-time ${big ? 'due-time--big' : ''} ${ddayTone(dday(job.deadline))}`}>
+    <span className={`due-time ${big ? 'due-time--big' : ''} ${ddayTone(dday(job))}`}>
       <Clock size={big ? 18 : 13} aria-hidden /> {label}
     </span>
   );
@@ -135,7 +136,7 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
           </span>
         )}
       </span>
-      <DDay deadline={job.deadline} />
+      <DDay job={job} />
     </button>
   );
 }
@@ -210,7 +211,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         </div>
       </div>
       <div className="sheet-tags">
-        <DDay deadline={job.deadline} />
+        <DDay job={job} />
         {job.size && <span className="tag tag-size">{job.size}</span>}
         {meta.map((m) => (
           <span key={m} className="tag">
@@ -285,7 +286,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         <button className={`btn btn--ghost icon-btn ${isSaved ? 'is-saved' : ''}`} onClick={toggle} aria-label={isSaved ? '저장 취소' : '저장하기'}>
           {isSaved ? <BookmarkCheck size={22} /> : <Bookmark size={22} />}
         </button>
-        <a className="btn btn--ghost" href={safeHref(job.url)} target="_blank" rel="noreferrer">
+        <a className="btn btn--ghost" href={safeHref(job.url) ?? undefined} target="_blank" rel="noreferrer">
           원문 보기 <ExternalLink size={16} />
         </a>
         {action && (

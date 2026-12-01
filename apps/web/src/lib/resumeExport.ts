@@ -1,6 +1,7 @@
 import type { ResumeDoc, ResumeTemplateId } from '@cc/core';
 import { isNativeApp, saveReportPdf, type ExportResult } from './exportReport.ts';
-import { makeDocx, saveFile, type DocParagraph } from './docx.ts';
+import { makeDocx, type DocParagraph } from './docx.ts';
+import { saveFile } from './download.ts';
 
 /**
  * 이력서 내보내기.
@@ -113,6 +114,6 @@ function careerDocx(doc: ResumeDoc, leadNumbers: boolean): DocParagraph[] {
   return out;
 }
 
-export function saveResumeDocx(doc: ResumeDoc, template: ResumeTemplateId, fileName: string, leadNumbers = false) {
-  return saveFile(makeDocx(resumeDocxParagraphs(doc, template, leadNumbers)), `${fileName}.docx`);
+export async function saveResumeDocx(doc: ResumeDoc, template: ResumeTemplateId, fileName: string, leadNumbers = false) {
+  return saveFile(await makeDocx(resumeDocxParagraphs(doc, template, leadNumbers)), `${fileName}.docx`);
 }

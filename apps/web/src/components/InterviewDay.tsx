@@ -13,19 +13,30 @@ import { RetroCta } from '../pages/retro/RetroCta.tsx';
 import { FormatPick, FormatStrategyCard } from './StageCheck.tsx';
 import { DebriefTalk, ToldView } from './DebriefTalk.tsx';
 import { DemoDebriefFill } from '../lib/demoSlots.ts';
-import { morningDoneToday } from '../lib/morningDone.ts';
+import { morningDoneDays } from '../lib/morningDone.ts';
 import { peerConsent, shareDebrief } from '../lib/peer.ts';
 import { PeerConsentAsk } from './PeerShare.tsx';
 import { PracticedMatch, QueuedPractice } from './PracticedMatch.tsx';
 import { AfterReject } from './AfterReject.tsx';
+import { kv } from '../lib/kv.ts';
 
 const ROUNDS: InterviewRound[] = ['서류', '인적성', '1차 면접', '2차 면접', '임원 면접'];
 
+/** 면접 보기를 나눠 볼 때의 묶음: 날짜와 방식(D-day 표 포함), 전날 핵심 카드와 역질문, 복기 */
+export type InterviewPart = 'when' | 'prep' | 'after';
+
+/** 면접이 지났거나 복기가 있거나 저녁 알림으로 들어왔으면 복기부터 */
+export function defaultInterviewPart(goal: Goal, start?: string): InterviewPart {
+  const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
+  return start === 'debrief' || (dday !== null && dday < 0) || (goal.debriefs ?? []).length ? 'after' : 'when';
+}
+
 /**
  * 목표 ⑤ 면접 보기: 날짜, 전날 핵심 카드, 역질문, 실제 면접 복기와 결과.
- * start="debrief"면 면접 날 저녁 알림으로 들어온 것이라 받은 질문 적기를 바로 연다
+ * start="debrief"면 면접 날 저녁 알림으로 들어온 것이라 받은 질문 적기를 바로 연다.
+ * part를 주면 그 묶음만 보여 준다 (날짜 칸은 늘 위에)
  */
-export function InterviewDay({ goal, update, start }: { goal: Goal; update: (patch: Partial<Goal>) => void; start?: string }) {
+export function InterviewDay({ goal, update, start, part }: { goal: Goal; update: (patch: Partial<Goal>) => void; start?: string; part?: InterviewPart }) {
   const quick = start === 'debrief';
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const after = dday !== null && dday < 0;
@@ -48,6 +59,8 @@ export function InterviewDay({ goal, update, start }: { goal: Goal; update: (pat
   // 면접이 지났거나 복기가 있으면 복기를 먼저, D-day 표는 면접 전에만
   if (after) sections.shift();
   if (after || debriefs.length || quick) sections.unshift(sections.pop()!);
+  const PART_OF: Record<string, InterviewPart> = { dday: 'when', eve: 'prep', reverse: 'prep', debrief: 'after' };
+  const shown = part ? sections.filter((x) => PART_OF[String(x.key)] === part) : sections;
 
   return (
     <>
@@ -63,14 +76,14 @@ export function InterviewDay({ goal, update, start }: { goal: Goal; update: (pat
       </div>
       {goal.interviewTbd && !goal.interviewDate && <p className="small muted">{goal.interviewRound ?? '면접'} 날짜가 아직 안 나왔어요. 정해지면 위에 넣어 주세요. 며칠마다 여쭤볼게요.</p>}
       {/* 다음 면접의 종류: 종류마다 보는 것이 달라서 준비법을 따로 알려 준다 */}
-      {(goal.interviewDate || goal.interviewTbd) && (
+      {(goal.interviewDate || goal.interviewTbd) && (!part || part === 'when') && (
         <section className="day-sec">
           <h3>{goal.interviewRound ? `${withJosa(goal.interviewRound, '은', '는')} 어떤 방식인가요?` : '어떤 방식의 면접인가요?'}</h3>
           <FormatPick value={goal.interviewFormat} onChange={(f) => update({ interviewFormat: f })} />
           {goal.interviewFormat && <FormatStrategyCard format={goal.interviewFormat} />}
         </section>
       )}
-      {sections}
+      {shown}
     </>
   );
 }
@@ -259,7 +272,7 @@ function ReverseQuestionsView({ goal, update }: { goal: Goal; update: (patch: Pa
 
 function readDraft(key: string): { draft: Debrief; lines: string } | null {
   try {
-    return JSON.parse(localStorage.getItem(key) || 'null');
+    return JSON.parse(kv.getItem(key) || 'null');
   } catch {
     return null;
   }
@@ -294,8 +307,8 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
   const keep = (d: Debrief | null, l: string) => {
     latest.current = { draft: d, lines: l };
     try {
-      if (d) localStorage.setItem(draftKey, JSON.stringify({ draft: d, lines: l }));
-      else localStorage.removeItem(draftKey);
+      if (d) kv.setItem(draftKey, JSON.stringify({ draft: d, lines: l }));
+      else kv.removeItem(draftKey);
     } catch {
       /* 저장 공간이 없으면 초안만 못 남긴다 */
     }
@@ -604,10 +617,9 @@ const WHERE: Record<string, string> = {
 /** 면접일을 거꾸로 센 일주일 계획과 당일 워밍업 */
 function DdayView({ goal }: { goal: Goal }) {
   const j = useJourney();
-  const plan = ddayPlan(goal, j.sessions);
+  // 당일 아침 10분은 답을 기록으로 저장하지 않아서 이 기기에 남긴 끝낸 날을 넘긴다
+  const plan = ddayPlan(goal, j.sessions, new Date(), { warmupDone: morningDoneDays(goal.id) });
   if (!plan) return <p className="muted small">면접 날짜를 넣으면 남은 날에 맞춰 할 일을 하나씩 알려 드려요.</p>;
-  // 당일 아침 10분은 이 기기에 끝낸 날만 남긴다 (답을 기록으로 저장하지 않아서 ddayPlan이 모른다)
-  const morningDone = plan.daysLeft === 0 && morningDoneToday(goal.id);
   return (
     <>
       <h3>{plan.daysLeft === 0 ? '오늘이 면접이에요' : `면접까지 ${plan.daysLeft}일`}</h3>
@@ -619,8 +631,8 @@ function DdayView({ goal }: { goal: Goal }) {
               <span className="dday-badge">{s.offset === 0 ? 'D-Day' : `D-${s.offset}`}</span>
               <div>
                 <strong>
-                  {(s.done || (s.action === 'warmup' && morningDone)) && <Check size={15} strokeWidth={3} className="inline-ok" />}
-                  {s.done || (s.action === 'warmup' && morningDone) ? ' ' : ''}
+                  {s.done && <Check size={15} strokeWidth={3} className="inline-ok" />}
+                  {s.done ? ' ' : ''}
                   {s.title}
                 </strong>
                 <div className="small muted">
@@ -632,8 +644,8 @@ function DdayView({ goal }: { goal: Goal }) {
                   </a>
                 )}
                 {s.action === 'warmup' && plan.daysLeft === 0 && (
-                  <a className={`btn btn--sm ${morningDone ? '' : 'btn--primary'}`} href={morningHref(goal.id)}>
-                    {morningDone ? '한 번 더 하기' : '가는 길 10분 시작하기'}
+                  <a className={`btn btn--sm ${s.done ? '' : 'btn--primary'}`} href={morningHref(goal.id)}>
+                    {s.done ? '한 번 더 하기' : '가는 길 10분 시작하기'}
                   </a>
                 )}
               </div>

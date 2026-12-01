@@ -10,12 +10,13 @@ import { transcribeAnswer } from '../lib/voice.ts';
 import { InlineWaiting } from './Waiting.tsx';
 import { AiPrivacyNote } from './AiPrivacyNote.tsx';
 import '../debriefTalk.css';
+import { kv } from '../lib/kv.ts';
 
 type Draft = { answers: Record<string, string>; free: string };
 const draftKey = (goalId: string, debriefId: string) => `cc.draft.debriefTalk.${goalId}.${debriefId}`;
 function readDraft(key: string): Draft {
   try {
-    const v = JSON.parse(localStorage.getItem(key) ?? 'null') as Draft | null;
+    const v = JSON.parse(kv.getItem(key) ?? 'null') as Draft | null;
     return v && typeof v.free === 'string' ? v : { answers: {}, free: '' };
   } catch {
     return { answers: {}, free: '' };
@@ -23,8 +24,8 @@ function readDraft(key: string): Draft {
 }
 function writeDraft(key: string, d: Draft | null) {
   try {
-    if (d) localStorage.setItem(key, JSON.stringify(d));
-    else localStorage.removeItem(key);
+    if (d) kv.setItem(key, JSON.stringify(d));
+    else kv.removeItem(key);
   } catch {
     /* 이 기기에 못 남겨도 지금 화면에서는 이어서 쓸 수 있다 */
   }

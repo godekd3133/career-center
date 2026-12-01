@@ -7,7 +7,7 @@ export function useProviders() {
   const [error, setError] = useState('');
   const reload = () => {
     setError('');
-    api.providers().then(setList).catch((e) => setError(e.message));
+    api.providers().then(setList).catch(() => setError('AI 목록을 불러오지 못했어요. 인터넷 연결을 확인하고 다시 해 주세요.'));
   };
   useEffect(reload, []);
   return { list, error, reload };

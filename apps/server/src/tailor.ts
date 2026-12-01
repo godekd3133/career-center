@@ -1,5 +1,6 @@
 import { locateQuote, type CharUnit, type TailorReview } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
+import { untrusted } from './untrusted.ts';
 
 /**
  * 공고에 맞춰 고치기의 프롬프트와 응답 다듬기를 한곳에 둔다.
@@ -26,7 +27,7 @@ ${a.question ? `[문항] ${a.question}${a.limit ? ` (${a.unit === 'withoutSpaces
 [지원자의 글]
 ${a.text}
 
-${a.traits ? `[회사가 찾는 모습]\n${a.traits}\n\n` : ''}${a.postingText ? `[공고]\n${a.postingText.slice(0, 6000)}\n\n` : ''}[지원자의 경험 카드]
+${a.traits ? `[회사가 찾는 모습]\n${a.traits}\n\n` : ''}${a.postingText ? `[공고]\n${untrusted('posting', a.postingText, 6000)}\n\n` : ''}[지원자의 경험 카드]
 ${cards || '(없음)'}
 
 할 일:

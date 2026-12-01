@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { ProviderStatus } from '@cc/core';
-import { extractJson, ProviderError, type AIProvider, type StructuredTask } from './types.ts';
+import { abortedError, deadline, extractJson, fullPrompt, ProviderError, tooSlowError, type AIProvider, type StructuredTask } from './types.ts';
 import { addMicros, addUsage } from '../plan.ts';
 
 const BASE = () => (process.env.DEEPSEEK_BASE_URL || 'https://api.deepseek.com').replace(/\/$/, '');
@@ -12,7 +12,12 @@ const FAST_MODEL = () => process.env.DEEPSEEK_FAST_MODEL || 'deepseek-flash';
 const VISION_MODEL = () => process.env.DEEPSEEK_VISION_MODEL || 'deepseek-flash';
 /** 검색 한 번 값 (1,000번에 $0.75) */
 const SEARCH_MICROS = 750;
+/** 한 번 묻는 데 기다리는 시간. 짧은 일은 더 짧게 */
 const TIMEOUT_MS = 180_000;
+const FAST_TIMEOUT_MS = 60_000;
+const SEARCH_TIMEOUT_MS = 30_000;
+/** 검색어 만들기 답. 4개를 넘게 주면 앞의 4개만 쓴다 */
+const Queries = z.object({ queries: z.array(z.string().max(400)).max(8) });
 
 interface ChatUsage {
   prompt_tokens?: number;
@@ -41,10 +46,10 @@ export class DeepSeekProvider implements AIProvider {
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    let prompt = task.prompt;
+    let prompt = fullPrompt(task);
     if (task.web) {
-      const notes = await this.research(task.prompt);
-      if (notes) prompt = `${task.prompt}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
+      const notes = await this.research(fullPrompt(task), task.signal);
+      if (notes) prompt = `${fullPrompt(task)}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
     const model = task.images?.length ? VISION_MODEL() : task.fast ? FAST_MODEL() : MODEL();
     const system = `${task.system}\n\n답은 아래 JSON 스키마에 맞는 JSON 객체 하나로만 쓰세요. 설명이나 코드펜스를 붙이지 마세요.\n${schemaText(task.schema)}`;
@@ -57,7 +62,7 @@ export class DeepSeekProvider implements AIProvider {
     ];
     // 스키마에 맞지 않으면 무엇이 틀렸는지 알려 주고 한 번 더 묻는다
     for (let attempt = 0; ; attempt++) {
-      const text = await this.chat(model, messages, { json: true, think: !task.fast, maxTokens: task.fast ? 1000 : 32000 });
+      const text = await this.chat(model, messages, { json: true, think: !task.fast, maxTokens: task.fast ? 1000 : 32000, temperature: task.temperature, signal: task.signal, timeoutMs: task.fast ? FAST_TIMEOUT_MS : TIMEOUT_MS });
       let parsed: unknown;
       try {
         parsed = extractJson(text);
@@ -72,7 +77,7 @@ export class DeepSeekProvider implements AIProvider {
   }
 
   /** 검색어를 몇 개 만들어 찾아 보고, 제목, 요약, 출처 URL을 메모로 모은다. 검색이 안 되면 빈 메모로 넘어간다 */
-  private async research(prompt: string): Promise<string> {
+  private async research(prompt: string, signal?: AbortSignal): Promise<string> {
     let queries: string[] = [];
     try {
       const text = await this.chat(
@@ -81,17 +86,19 @@ export class DeepSeekProvider implements AIProvider {
           { role: 'system', content: '면접 준비를 위해 회사를 조사할 웹 검색어를 만듭니다. {"queries": ["..."]} 형식의 JSON 객체 하나로만 답하세요. 검색어는 4개 이하, 각각 40자 이하로, 회사 이름을 꼭 넣으세요 (인재상, 채용 공고, 면접 후기, 최근 사업 소식).' },
           { role: 'user', content: prompt.slice(0, 4000) },
         ],
-        { json: true, think: false, maxTokens: 400 },
+        { json: true, think: false, maxTokens: 400, signal, timeoutMs: FAST_TIMEOUT_MS },
       );
-      const q = (extractJson(text) as { queries?: unknown }).queries;
-      queries = Array.isArray(q) ? q.filter((x): x is string => typeof x === 'string' && !!x.trim()).map((x) => x.trim().slice(0, 128)).slice(0, 4) : [];
+      const q = Queries.safeParse(extractJson(text));
+      if (!q.success) throw new Error('검색어 형식이 맞지 않아요');
+      queries = q.data.queries.map((x) => x.trim().slice(0, 128)).filter(Boolean).slice(0, 4);
     } catch (err) {
+      if (signal?.aborted) throw abortedError();
       console.error('DeepSeek 검색어 만들기 실패', (err as Error).message);
       return '';
     }
     const seen = new Set<string>();
     const notes: string[] = [];
-    const found = await Promise.all(queries.map((query) => this.search(query)));
+    const found = await Promise.all(queries.map((query) => this.search(query, signal)));
     for (const results of found) {
       for (const r of results) {
         if (!r.url || seen.has(r.url)) continue;
@@ -102,13 +109,13 @@ export class DeepSeekProvider implements AIProvider {
     return notes.join('\n').slice(0, 20000);
   }
 
-  private async search(query: string): Promise<{ title?: string; url?: string; summary?: string; snippet?: string }[]> {
+  private async search(query: string, signal?: AbortSignal): Promise<{ title?: string; url?: string; summary?: string; snippet?: string }[]> {
     try {
       const res = await fetch(`${BASE()}/v1/tools/search`, {
         method: 'POST',
         headers: { authorization: `Bearer ${process.env.DEEPSEEK_API_KEY}`, 'content-type': 'application/json' },
         body: JSON.stringify({ query, count: 6 }),
-        signal: AbortSignal.timeout(30_000),
+        signal: deadline(SEARCH_TIMEOUT_MS, signal),
       });
       if (!res.ok) {
         console.error('DeepSeek 검색 실패', res.status);
@@ -125,7 +132,7 @@ export class DeepSeekProvider implements AIProvider {
     }
   }
 
-  private async chat(model: string, messages: { role: string; content: unknown }[], opt: { json: boolean; think: boolean; maxTokens: number }): Promise<string> {
+  private async chat(model: string, messages: { role: string; content: unknown }[], opt: { json: boolean; think: boolean; maxTokens: number; temperature?: number; signal?: AbortSignal; timeoutMs?: number }): Promise<string> {
     if (!process.env.DEEPSEEK_API_KEY) throw new ProviderError('지금은 커리어센터 AI를 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     let res: Response;
     try {
@@ -137,17 +144,21 @@ export class DeepSeekProvider implements AIProvider {
           messages,
           max_tokens: opt.maxTokens,
           thinking: { type: opt.think ? 'enabled' : 'disabled' },
+          ...(opt.temperature != null ? { temperature: opt.temperature } : {}),
           ...(opt.json ? { response_format: { type: 'json_object' } } : {}),
         }),
-        signal: AbortSignal.timeout(TIMEOUT_MS),
+        signal: deadline(opt.timeoutMs ?? TIMEOUT_MS, opt.signal),
       });
     } catch (err) {
+      if (opt.signal?.aborted) throw abortedError();
       console.error('DeepSeek 연결 실패', (err as Error).message);
+      if ((err as Error).name === 'TimeoutError') throw tooSlowError();
       throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');
     }
     const data = (await res.json().catch(() => ({}))) as ChatResponse & { error?: { message?: string } };
+    if (opt.signal?.aborted) throw abortedError();
     if (!res.ok) {
-      console.error('DeepSeek 오류', res.status, data.error?.message);
+      console.error('DeepSeek 오류', res.status, data.error?.message?.slice(0, 200));
       if (res.status === 401) throw new ProviderError('지금은 커리어센터 AI를 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 401);
       if (res.status === 429) throw new ProviderError('지금 요청이 많아요. 잠시 후 다시 해 주세요.', 429);
       throw new ProviderError('AI 답을 받지 못했어요. 잠시 후 다시 해 주세요.');

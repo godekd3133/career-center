@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { isPeerRound, type Debrief, type DocFit, type DocFitRank, type Goal, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
-import { ensurePass } from './plan.ts';
+import { isPeerRound, localDay, type Debrief, type DocFit, type DocFitRank, type Goal, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
+import { ensurePass, storedPass } from './plan.ts';
+import { kv } from './kv.ts';
 
 /**
  * 다른 지원자와 나누기 (선택 동의, 기본 꺼짐).
@@ -27,7 +28,7 @@ interface PeerState {
 
 function read(): PeerState {
   try {
-    const s = JSON.parse(localStorage.getItem(KEY) || 'null') as Partial<PeerState> | null;
+    const s = JSON.parse(kv.getItem(KEY) || 'null') as Partial<PeerState> | null;
     return { consent: s?.consent ?? null, sent: s?.sent ?? {}, prep: s?.prep ?? {}, fit: s?.fit ?? {} };
   } catch {
     return { consent: null, sent: {}, prep: {}, fit: {} };
@@ -35,7 +36,7 @@ function read(): PeerState {
 }
 function write(next: PeerState) {
   try {
-    localStorage.setItem(KEY, JSON.stringify(next));
+    kv.setItem(KEY, JSON.stringify(next));
   } catch {
     /* 저장 공간이 없으면 이번 실행 동안만 */
   }
@@ -99,10 +100,15 @@ export async function setPeerConsent(on: boolean): Promise<void> {
   write({ ...s, consent: true });
 }
 
-/** 모두 삭제할 때: 서버에 나눈 것을 지운다 (동의한 적이 없으면 묻지 않는다) */
-export async function forgetPeer(): Promise<void> {
+/** 서버에 지울 것이 있는지: 동의했거나 나눈 적이 있고, 서버가 이 기기를 알아볼 이용권이 남아 있을 때 */
+export function hasPeerShared(): boolean {
   const s = read();
-  if (s.consent || Object.keys(s.sent).length || Object.keys(s.prep).length) await call('/api/peer/forget', {});
+  return !!storedPass() && !!(s.consent || Object.keys(s.sent).length || Object.keys(s.prep).length);
+}
+
+/** 모두 삭제할 때: 서버에 나눈 것을 지운다 (나눈 적이 없으면 묻지 않는다). 실패하면 던진다 */
+export async function forgetPeer(): Promise<void> {
+  if (hasPeerShared()) await call('/api/peer/forget', {});
 }
 
 const lookups = new Map<string, Promise<PeerRoundStat[]>>();
@@ -145,7 +151,7 @@ export async function submitPrep(goal: Goal, counts: PrepCounts, fit: DocFit | n
   if (!read().consent || !goal.company.trim()) return null;
   const r = await call<PrepResult>('/api/peer/prep', { company: goal.company, role: goal.role ?? '', counts, docFit: fit?.score ?? null });
   const now = read();
-  if (!now.prep[goal.id]) write({ ...now, prep: { ...now.prep, [goal.id]: new Date().toISOString().slice(0, 10) } });
+  if (!now.prep[goal.id]) write({ ...now, prep: { ...now.prep, [goal.id]: localDay() } });
   return r;
 }
 
@@ -156,7 +162,7 @@ export function trackDocFit(goalId: string, fit: DocFit): number | null {
   if (prev?.basis === fit.basis) return prev.prev;
   const before = prev ? prev.score : null;
   try {
-    localStorage.setItem(KEY, JSON.stringify({ ...s, fit: { ...s.fit, [goalId]: { basis: fit.basis, score: fit.score, prev: before } } }));
+    kv.setItem(KEY, JSON.stringify({ ...s, fit: { ...s.fit, [goalId]: { basis: fit.basis, score: fit.score, prev: before } } }));
   } catch {
     /* 기록하지 못하면 지난번 점수를 보여 주지 않는다 */
   }

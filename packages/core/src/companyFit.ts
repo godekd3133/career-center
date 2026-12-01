@@ -1,45 +1,28 @@
-import type { Goal } from './journey.ts';
-import type { Experience } from './types.ts';
-import { type CompanyFit } from './companyFit.schema.ts';
+import type { Goal, Quest } from './journey.ts';
+import type { Experience, Profile } from './types.ts';
+import type { CompanyFitLegacy, CompanyFitPlan, FitNeed, FitTodo } from './companyFit.schema.ts';
 
 /**
- * 이 회사에 맞추기 (20분짜리 짧은 흐름).
- * 한 곳에 2~3시간은 엄두가 안 나지만 20~30분이면 한다. 대신 써 주지는 않는다.
- * 1. 회사 알아보기 결과로 세 줄: 회사가 무엇을 만드는지, 이 직무에게 무엇을 원하는지, 하나 더
- * 2. 내 경험 카드와 포트폴리오 중 이 회사에 가장 맞는 것 하나와 이유 한 줄
- * 3. 첫 문단에 어떤 이야기를 꺼낼지 한 줄. 문단은 사용자가 직접 쓴다
- * 다 쓴 글은 "공고에 맞춰 고치기"(tailor.ts)로 이어진다. 판단은 AI가, 서버(apps/server/src/companyFit.ts)는 지어낸 카드와 숫자만 거른다.
+ * 이 회사에 맞추기.
+ * 1. 회사가 바라는 것(공고, 인재상, 직무 기대)과 내 스펙(경험 카드, 기술, 자격증, 포트폴리오)을 견줘 맞는 점과 모자란 점을 본다
+ * 2. 모자란 곳을 채울 할 일을 AI가 추천한다 (자격증, 경험 정리, 면접 연습, 포트폴리오 보강)
+ * 3. 고른 할 일은 이 목표의 준비 과제(Quest)로 담겨, 목표 화면의 준비하기에서도 같이 보이고 끝낸 만큼 진행도가 오른다
+ * 판단은 AI가, 서버(apps/server/src/companyFit.ts)는 지어낸 카드, 기술, 숫자와 공고에 없는 자격증만 거른다.
  */
-
-export type FitPick = Omit<CompanyFit['pick'], 'source'> & { source: 'card' | 'portfolio' };
 
 /** 이 목표에 저장한 맞추기 */
 export interface CompanyFitDoc {
-  result: CompanyFit;
-  /** 사용자가 고른 이야기 제목 (AI가 고른 것에서 바꿀 수 있다) */
-  chosen: string;
-  /** 사용자가 직접 쓴 첫 문단 */
-  opening: string;
-  /** 끝낸 단계 */
-  done: FitStepKey[];
+  /** 견주기와 추천 할 일 */
+  plan?: CompanyFitPlan;
   updatedAt: string;
+  // 아래는 예전 흐름(첫 문단 직접 쓰기)에서 저장한 값. 지우지 않고 읽기만 한다
+  result?: CompanyFitLegacy;
+  /** 예전에 고른 이야기 제목 */
+  chosen?: string;
+  /** 예전에 직접 쓴 첫 문단 */
+  opening?: string;
+  done?: ('read' | 'pick' | 'write')[];
 }
-
-export type FitStepKey = 'read' | 'pick' | 'write';
-
-/** 단계마다 걸리는 시간(분). 모두 더한 것이 화면 위에 보이는 "약 20분" */
-export const FIT_STEPS: { key: FitStepKey; title: string; minutes: number }[] = [
-  { key: 'read', title: '회사 세 줄 읽기', minutes: 3 },
-  { key: 'pick', title: '내 이야기 하나 고르기', minutes: 5 },
-  { key: 'write', title: '첫 문단 직접 쓰기', minutes: 12 },
-];
-
-/** 남은 시간(분). 끝낸 단계는 뺀다 */
-export function fitMinutesLeft(done: readonly FitStepKey[] = []): number {
-  return FIT_STEPS.filter((s) => !done.includes(s.key)).reduce((n, s) => n + s.minutes, 0);
-}
-
-export const FIT_TOTAL_MINUTES = fitMinutesLeft();
 
 /** 경험 카드를 AI에 넘길 한 줄. 카드에 적힌 것만 */
 export function fitCardLine(c: Experience): { title: string; detail: string } {
@@ -58,6 +41,10 @@ export interface CompanyFitArgs {
   postingText: string;
   research: string;
   cards: { title: string; detail: string }[];
+  skills: string[];
+  certs: string[];
+  /** 경력 단계, 희망 직무, 스스로 꼽은 강점 (이름은 넣지 않는다) */
+  profile: string;
   portfolio: string;
 }
 
@@ -74,22 +61,101 @@ export function fitResearchText(goal: Pick<Goal, 'research'>): string {
   return lines.join('\n').slice(0, 5000);
 }
 
+const STAGE_TEXT: Record<string, string> = { student: '학생', 'new-grad': '졸업 예정 또는 신입', junior: '주니어', mid: '경력', senior: '시니어' };
+
+type FitProfile = Pick<Profile, 'skills' | 'portfolioText' | 'strengths' | 'desiredRoles' | 'careerStage' | 'certifications'>;
+
 /** 화면에서 서버로 보낼 값 */
-export function companyFitArgs(goal: Pick<Goal, 'company' | 'role' | 'postingText' | 'research'>, cards: Experience[], portfolioText: string): CompanyFitArgs {
+export function companyFitArgs(goal: Pick<Goal, 'company' | 'role' | 'postingText' | 'research'>, cards: Experience[], profile: FitProfile): CompanyFitArgs {
+  const about = [
+    profile.careerStage && `경력 단계: ${STAGE_TEXT[profile.careerStage] ?? profile.careerStage}`,
+    profile.desiredRoles.length ? `희망 직무: ${profile.desiredRoles.join(', ')}` : '',
+    profile.strengths.length ? `스스로 꼽은 강점: ${profile.strengths.join(', ')}` : '',
+  ].filter(Boolean);
+  // 경험 카드에 적힌 기술도 내 기술로 함께 본다
+  const skills = [...new Set([...profile.skills, ...cards.flatMap((c) => c.skills)].map((s) => s.trim()).filter(Boolean))];
   return {
     company: goal.company,
     role: goal.role,
     postingText: goal.postingText.slice(0, 12000),
     research: fitResearchText(goal),
     cards: cards.slice(0, 40).map(fitCardLine),
-    portfolio: portfolioText.trim().slice(0, 8000),
+    skills: skills.slice(0, 60).map((s) => s.slice(0, 80)),
+    certs: (profile.certifications ?? []).map((c) => c.name.trim()).filter(Boolean).slice(0, 20),
+    profile: about.join('\n').slice(0, 1000),
+    portfolio: profile.portfolioText.trim().slice(0, 8000),
   };
 }
 
-/** 고를 수 있는 이야기: AI가 고른 것 먼저, 그다음 다른 후보 */
-export function fitChoices(r: CompanyFit): FitPick[] {
-  const out: FitPick[] = [];
-  if (r.pick.source !== 'none' && r.pick.title) out.push({ source: r.pick.source, title: r.pick.title, why: r.pick.why });
-  for (const o of r.others) if (o.title && !out.some((x) => x.title === o.title)) out.push(o);
+/** 맞는 점과 모자란 점으로 나눈다. partial은 두 쪽 모두에 보인다 */
+export function fitNeedGroups(plan: CompanyFitPlan): { matches: FitNeed[]; gaps: FitNeed[] } {
+  return {
+    matches: plan.needs.filter((n) => n.status !== 'gap' && n.mine),
+    gaps: plan.needs.filter((n) => n.status !== 'match'),
+  };
+}
+
+const squash = (s: string) => s.replace(/[\s.,!?~"'()[\]·]/g, '').toLowerCase();
+
+/** 이 맞추기에서 담은 과제 (뺀 것은 제외) */
+export function fitQuests(goalId: string, quests: Quest[]): Quest[] {
+  return quests.filter((q) => q.goalId === goalId && q.from === 'fit' && q.status !== 'dropped');
+}
+
+/** 추천 할 일이 이미 이 목표의 과제로 있는지 (맞추기에서 담았든 다른 곳에서 담았든 같은 제목이면) */
+export function fitTodoTaken(goalId: string, todo: Pick<FitTodo, 'title'>, quests: Quest[]): Quest | undefined {
+  const t = squash(todo.title);
+  return quests.find((q) => q.goalId === goalId && q.status !== 'dropped' && squash(q.title) === t);
+}
+
+/** 고른 할 일을 이 목표의 준비 과제로. 담는 순간 하는 중(accepted)이 된다 */
+export function fitTodoQuest(todo: FitTodo, goalId: string, plan: CompanyFitPlan, id: string, now = new Date()): Quest {
+  const need = plan.needs.find((n) => n.need === todo.need);
+  return {
+    id,
+    goalId,
+    title: todo.title,
+    why: todo.why,
+    doneWhen: todo.doneWhen,
+    round: todo.round,
+    tier: 'recommended',
+    category: todo.category,
+    target: todo.need || todo.title,
+    sourceQuote: need?.quote || null,
+    links: [],
+    effort: todo.effort,
+    status: 'accepted',
+    createdAt: now.toISOString(),
+    from: 'fit',
+  };
+}
+
+/** 담은 할 일의 진행도 */
+export function fitProgress(goalId: string, quests: Quest[]): { done: number; total: number } {
+  const mine = fitQuests(goalId, quests);
+  return { done: mine.filter((q) => q.status === 'done').length, total: mine.length };
+}
+
+export type FitStepKey = 'compare' | 'pick' | 'track';
+
+export const FIT_STEPS: { key: FitStepKey; title: string }[] = [
+  { key: 'compare', title: '나와 견줘 보기' },
+  { key: 'pick', title: '할 일 고르기' },
+  { key: 'track', title: '하나씩 끝내기' },
+];
+
+/** 끝낸 단계: 견주기를 받았으면 1, 할 일을 담았으면 2, 담은 것을 다 끝냈으면 3 */
+export function fitStepsDone(doc: CompanyFitDoc | undefined, goalId: string, quests: Quest[]): FitStepKey[] {
+  const out: FitStepKey[] = [];
+  if (!doc?.plan) return out;
+  out.push('compare');
+  const p = fitProgress(goalId, quests);
+  if (p.total) out.push('pick');
+  if (p.total && p.done === p.total) out.push('track');
   return out;
+}
+
+/** 예전 흐름에서 직접 쓴 첫 문단. 새 흐름에서도 잃지 않게 보여 준다 */
+export function fitLegacyOpening(doc: CompanyFitDoc | undefined): string {
+  return doc?.opening?.trim() ?? '';
 }

@@ -4,12 +4,15 @@
 // - 앱 밖 알림은 웹 푸시 대신 기기 알림으로 바꿀 수 있다 (다음 단계).
 const { app, BrowserWindow, shell, session } = require('electron');
 const { spawn } = require('node:child_process');
+const fs = require('node:fs');
 const path = require('node:path');
 const http = require('node:http');
 
 const ROOT = path.resolve(__dirname, '../..');
 const PORT = Number(process.env.CC_API_PORT || 4412);
 const DEV = process.argv.includes('--dev');
+// npm run build:server로 만든 서버 묶음. 없으면 저장소 소스를 tsx로 띄운다 (개발용, Node가 있어야 한다)
+const SERVER_BUNDLE = path.join(__dirname, 'server-dist', 'index.mjs');
 let server;
 
 function waitForServer(url, tries = 60) {
@@ -26,11 +29,18 @@ function waitForServer(url, tries = 60) {
 }
 
 async function startServer() {
-  server = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tsx', 'apps/server/src/index.ts'], {
-    cwd: ROOT,
-    env: { ...process.env, CC_API_PORT: String(PORT), CC_DATA_HOME: path.join(app.getPath('userData'), 'data') },
-    stdio: 'inherit',
-  });
+  const env = {
+    ...process.env,
+    CC_API_PORT: String(PORT),
+    CC_DATA_HOME: path.join(app.getPath('userData'), 'data'),
+    CC_WEB_DIST: process.env.CC_WEB_DIST || path.join(ROOT, 'apps/web/dist'),
+  };
+  if (fs.existsSync(SERVER_BUNDLE)) {
+    // Electron 안의 Node로 돈다. 이 컴퓨터에 Node가 없어도 된다
+    server = spawn(process.execPath, [SERVER_BUNDLE], { cwd: ROOT, env: { ...env, ELECTRON_RUN_AS_NODE: '1' }, stdio: 'inherit' });
+  } else {
+    server = spawn(process.platform === 'win32' ? 'npx.cmd' : 'npx', ['tsx', 'apps/server/src/index.ts'], { cwd: ROOT, env, stdio: 'inherit' });
+  }
   await waitForServer(`http://127.0.0.1:${PORT}/api/health`);
 }
 

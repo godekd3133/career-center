@@ -41,12 +41,44 @@ export function effortMinutes(effort: string | undefined): number {
   return 60;
 }
 
-/** 계획이 끝나는 날: 면접일, 없으면 아직 지원하지 않은 서류 마감일 */
-export function planEnd(goal: Pick<Goal, 'interviewDate' | 'interviewTbd' | 'posting' | 'application'>, today = new Date()): { date: string; label: '면접' | '서류 마감' } | null {
+export type PlanEndLabel = '면접' | '서류 마감' | '지원 목표일';
+
+/** 마감일이 없을 때 잡는 지원 목표일의 범위 (전날 마무리 하루 포함) */
+export const IDEAL_MIN_DAYS = 7;
+export const IDEAL_MAX_DAYS = 28;
+
+/**
+ * 계획이 끝나는 날: 면접일, 없으면 아직 지원하지 않은 서류 마감일.
+ * 마감일이 없는 공고(상시)면 work로 알맞은 지원 목표일을 잡는다 (idealEnd). work가 없으면 null
+ */
+export function planEnd(
+  goal: Pick<Goal, 'interviewDate' | 'interviewTbd' | 'posting' | 'application'>,
+  today = new Date(),
+  work?: { items: PlanItem[]; dailyMinutes: number; skip?: string[] },
+): { date: string; label: PlanEndLabel; ideal?: boolean } | null {
   if (goal.interviewDate && !goal.interviewTbd && daysUntil(goal.interviewDate, today) >= 0) return { date: goal.interviewDate, label: '면접' };
   const deadline = goal.posting?.deadline;
   if (deadline && !goal.application && daysUntil(deadline, today) >= 0) return { date: deadline, label: '서류 마감' };
+  if (!deadline && !goal.application && work) return { date: idealEnd(work.items, work.dailyMinutes, today, work.skip), label: '지원 목표일', ideal: true };
   return null;
+}
+
+/**
+ * 마감일이 없을 때 알맞은 지원 목표일. 저장한 계획이 있으면 그 마지막 과제 날에 마무리 하루를 더한 날을 그대로 쓴다 (날마다 밀리지 않게).
+ * 없으면 뺀 것을 뺀 과제 시간을 하루 쓸 시간으로 나눈 날 수에 전날 마무리 하루를 더하고 7~28일로 맞춘다
+ */
+export function idealEnd(items: PlanItem[], dailyMinutes: number, today = new Date(), skip: string[] = []): string {
+  const day = localDay(today);
+  const saved = items.map((x) => x.plannedUntil ?? x.plannedFor ?? '').filter(Boolean).sort().pop();
+  if (saved) {
+    const end = addDays(saved, 2);
+    if (end > day) return end;
+  }
+  const daily = Math.max(10, dailyMinutes);
+  const out = new Set(skip);
+  const need = items.filter((x) => !out.has(x.id)).reduce((sum, x) => sum + effortMinutes(x.effort), 0);
+  const days = Math.min(IDEAL_MAX_DAYS, Math.max(IDEAL_MIN_DAYS, Math.ceil(need / daily) + 1));
+  return addDays(day, days);
 }
 
 /** 계획에 넣을 수 있는 것: 제안된 과제, 담은 과제, 아직 과제가 아닌 이력서 빈칸이나 약점 연습 */
@@ -79,7 +111,7 @@ export interface PlanSlot {
 }
 
 export interface QuestPlan {
-  end: { date: string; label: '면접' | '서류 마감' };
+  end: { date: string; label: PlanEndLabel; ideal?: boolean };
   /** 과제에 쓸 수 있는 날 수 (끝나는 날 전날은 리허설과 제출 마무리로 비운다) */
   days: number;
   dailyMinutes: number;
@@ -127,7 +159,7 @@ function remainingMinutes(item: PlanItem, need: number, daily: number, today: st
  */
 export function planQuests(args: { goal: Pick<Goal, 'interviewDate' | 'interviewTbd' | 'posting' | 'application'>; items: PlanItem[]; dailyMinutes: number; skip?: string[]; today?: Date }): QuestPlan | null {
   const now = args.today ?? new Date();
-  const end = planEnd(args.goal, now);
+  const end = planEnd(args.goal, now, { items: args.items, dailyMinutes: args.dailyMinutes, skip: args.skip });
   if (!end) return null;
   const today = localDay(now);
   const daily = Math.max(10, args.dailyMinutes);

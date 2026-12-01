@@ -1,0 +1,109 @@
+/* 목표 화면 (pages/Goal.tsx): 지금 할 일, 묶음 탭, 한 번에 한 단계씩 보는 단계 페이지 */
+
+/* ───── 지금 할 일: 햄스터와 말풍선 ───── */
+.goal-now { display: flex; align-items: flex-end; gap: var(--space-2); margin: 2px 0 14px; }
+.goal-now-ham { flex: none; display: inline-flex; margin: 0 -6px -4px -8px; transform-origin: 50% 100%; animation: goalHamIn 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 0.1s both; }
+.goal-now-bubble {
+  position: relative; flex: 1; min-width: 0; padding: 14px 16px 14px; border-radius: 22px 22px 22px 8px;
+  background: var(--surface); box-shadow: var(--shadow);
+  animation: goalBubbleIn 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) 0.2s both; transform-origin: 0% 100%;
+}
+.goal-now-bubble::before { content: ''; position: absolute; left: -7px; bottom: 14px; width: 16px; height: 16px; background: inherit; transform: rotate(45deg); border-radius: 3px; }
+.goal-now-title { display: block; font-size: 1.15rem; font-weight: 900; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); }
+.goal-now-sub { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; }
+.goal-now-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.goal-now-actions:empty { display: none; }
+.goal-now-actions .rehearsal-btn { margin: 0; width: auto; flex: none; }
+.goal-now-go { background: var(--primary-soft); color: var(--primary-ink); }
+.goal-now-go svg { transition: transform 0.2s ease; }
+.goal-now-go:hover svg { transform: translateX(3px); }
+/* 면접 전날과 당일: 말풍선을 보라로 */
+.goal-now--eve .goal-now-bubble { background: var(--primary-fill); }
+.goal-now--eve .goal-now-title, .goal-now--eve .goal-now-sub { color: var(--on-primary); }
+.goal-now--eve .rehearsal-btn.btn--primary { background: var(--surface); color: var(--primary-ink); box-shadow: 0 3px 0 rgba(0, 0, 0, 0.15); }
+
+/* ───── 묶음 탭 ───── */
+.goal-tabs { margin: 6px 0 16px; scroll-margin-top: 84px; }
+.goal-tabs button { padding: 11px 8px; font-size: 0.95rem; }
+
+/* ───── 단계 페이지 ───── */
+.goal-stage, .goal-docs { animation: goalPageIn 0.38s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.goal-stage--in-fwd { animation-name: goalPageFwd; }
+.goal-stage--in-back { animation-name: goalPageBack; }
+.goal-stage-head { display: flex; align-items: center; gap: 14px; margin: 0 0 12px; }
+.goal-stage-head h2 { margin: 2px 0 2px; font-size: 1.45rem; line-height: 1.25; }
+.goal-stage-head p { margin: 0; }
+.goal-stage-num {
+  flex: none; width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 1.35rem; font-weight: 900; background: var(--surface-2); color: var(--muted);
+  animation: popIn 0.45s cubic-bezier(0.3, 1.8, 0.5, 1) 0.08s both;
+}
+.goal-stage--now .goal-stage-num { background: var(--primary-fill); color: var(--on-primary); box-shadow: 0 3px 0 var(--primary-dark), 0 0 0 6px var(--primary-soft); }
+.goal-stage--done .goal-stage-num { background: var(--mint-fill); color: #fff; box-shadow: 0 3px 0 #065a3f; }
+.goal-stage--doing .goal-stage-num { background: var(--mint-soft); color: var(--mint-dark); box-shadow: inset 0 0 0 3px var(--mint); }
+.goal-stage-state { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 850; background: var(--surface-2); color: var(--muted); }
+.goal-stage-state--now { background: var(--primary-soft); color: var(--primary-ink); }
+.goal-stage-state--done { background: var(--mint-soft); color: var(--mint-dark); }
+.goal-stage-state--doing { background: var(--mint-soft); color: var(--mint-dark); }
+/* 예전 세로 목록의 들여쓰기 없이 화면 너비로 */
+.goal-stage .stage-body { margin: 0; animation: none; }
+.goal-stage .stage-body > .seg:first-child { margin-top: 0; }
+
+/* 이전, 다음 단계 */
+.goal-stage-nav { display: flex; justify-content: space-between; gap: 10px; margin: 16px 0 14px; }
+.goal-stage-step {
+  display: flex; align-items: center; gap: 10px; max-width: 49%; padding: 12px 14px; border: 0; border-radius: 18px;
+  background: var(--surface); color: var(--ink); box-shadow: var(--shadow); font: inherit; text-align: left; cursor: pointer;
+  transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.2s;
+}
+.goal-stage-step > span { display: flex; flex-direction: column; min-width: 0; }
+.goal-stage-step strong { font-size: 0.98rem; font-weight: 850; word-break: keep-all; }
+.goal-stage-step svg { flex: none; color: var(--primary); transition: transform 0.2s ease; }
+.goal-stage-step--next { margin-left: auto; text-align: right; }
+.goal-stage-step--next > span { align-items: flex-end; }
+.goal-stage-step:hover { transform: translateY(-2px); }
+.goal-stage-step:active { transform: scale(0.96); }
+.goal-stage-step:hover svg { transform: translateX(-3px); }
+.goal-stage-step--next:hover svg { transform: translateX(3px); }
+.goal-stage-step:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
+
+/* 안쪽 작은 탭으로 바꾼 내용도 부드럽게 */
+.goal-part, .prep-group { animation: goalPartIn 0.3s ease-out both; }
+.prep-tabs { margin: 12px 0 4px; }
+.prep-tabs button { white-space: nowrap; padding: 9px 4px; font-size: 0.88rem; }
+.prep-group > .quests:first-child, .prep-group > .quest-done:first-child { margin-top: 14px; }
+.goal-parts button { padding: 9px 4px; font-size: 0.84rem; word-break: keep-all; }
+.prep-tab-n { display: inline-block; min-width: 20px; margin-left: 5px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 0.75rem; line-height: 1.6; animation: popIn 0.3s cubic-bezier(0.3, 1.8, 0.5, 1); }
+.prep-tabs button.on .prep-tab-n, .prep-tabs button[aria-selected='true'] .prep-tab-n { background: var(--primary-soft); color: var(--primary-ink); }
+.prep-empty { margin: 12px 2px; }
+
+/* ───── 서류와 공고 ───── */
+.goal-docs > * { animation: fadeUp 0.4s backwards; }
+.goal-docs > *:nth-child(2) { animation-delay: 0.05s; }
+.goal-docs > *:nth-child(3) { animation-delay: 0.1s; }
+.goal-docs > *:nth-child(n + 4) { animation-delay: 0.15s; }
+.goal-docs .goal-posting { margin: 0 2px 10px; }
+
+/* ───── 누름 반응 ───── */
+.goal-page .btn { transition: transform 0.15s cubic-bezier(0.3, 1.6, 0.5, 1), box-shadow 0.15s, background 0.2s; }
+.goal-page .btn:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
+
+@keyframes goalHamIn { 0% { opacity: 0; transform: translateY(18px) scale(0.85); } 70% { opacity: 1; transform: translateY(-3px) scale(1.03); } 100% { transform: none; } }
+@keyframes goalBubbleIn { from { opacity: 0; transform: scale(0.88); } to { opacity: 1; transform: none; } }
+@keyframes goalPageIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
+@keyframes goalPageFwd { from { opacity: 0; transform: translateX(32px); } to { opacity: 1; transform: none; } }
+@keyframes goalPageBack { from { opacity: 0; transform: translateX(-32px); } to { opacity: 1; transform: none; } }
+@keyframes goalPartIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (max-width: 480px) {
+  .goal-now-title { font-size: 1.05rem; }
+  .goal-now-bubble { padding: 12px 14px; }
+  .goal-stage-head h2 { font-size: 1.3rem; }
+  .goal-stage-num { width: 46px; height: 46px; font-size: 1.2rem; }
+  .goal-stage-step { padding: 10px 12px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .goal-now-ham, .goal-now-bubble, .goal-stage, .goal-docs, .goal-docs > *, .goal-stage-num, .goal-part, .prep-group, .prep-tab-n { animation: none; }
+  .goal-page .btn, .goal-stage-step, .goal-stage-step svg { transition: none; }
+}

@@ -1,4 +1,6 @@
 import type { FollowUpProbe } from './schemas.ts';
+import type { InterviewTarget } from './types.ts';
+import { spokenSyllables } from './speech.ts';
 
 /**
  * 꼬리질문을 몇 번까지 이어 붙일지와, 꼬리질문이 남은 질문과 겹치는지 계산한다.
@@ -18,22 +20,48 @@ export interface FollowUpRules {
   rehearsal?: boolean;
   /** 운전 모드: 25분 안에 끝나게 질문 하나에 꼬리질문 하나로 시간을 잡아 둬서 하나만 */
   driving?: boolean;
+  /**
+   * 면접관 스타일. 꼬리를 무는 면접관('deep')과 압박 면접관('pressure')은 원 질문 하나에 꼬리질문을 둘까지 붙인다.
+   */
+  style?: FollowUpStyle;
 }
+
+/** 꼬리질문 규칙에 쓰는 면접관 스타일 (InterviewTarget의 스타일과 압박 면접) */
+export type FollowUpStyle = NonNullable<InterviewTarget['interviewerStyle']>;
+
+/** 꼬리질문을 둘까지 붙이는 면접관 스타일 */
+const PROBING_STYLES = new Set<FollowUpStyle>(['deep', 'pressure']);
 
 /**
  * 원 질문 하나에 붙일 꼬리질문 수.
  * 영어 연습은 자기소개 하나를 두 번 파고든다("무엇을 했나요" 다음 "거기서 배운 건요"). 실제 외국계 면접에서 막히는 게 두 번째 질문이라서.
- * 한국어 모의면접과 운전 모드는 하나, 전날 30분 연습은 없음
+ * 꼬리를 무는 면접관과 압박 면접관도 둘. 그 밖의 한국어 모의면접과 운전 모드는 하나, 전날 30분 연습은 없음
  */
 export function maxFollowUps(rules: FollowUpRules): number {
   if (rules.rehearsal) return 0;
   if (rules.driving) return 1;
-  return rules.english ? 2 : 1;
+  return rules.english || (rules.style && PROBING_STYLES.has(rules.style)) ? 2 : 1;
 }
 
 /** 방금 답한 질문 뒤에 꼬리질문을 하나 더 붙여도 되는지 */
 export function canAskFollowUp(questionId: string, rules: FollowUpRules): boolean {
   return followUpDepth(questionId) < maxFollowUps(rules);
+}
+
+/** 이보다 짧게 답하면 보통 꼬리질문 대신 "예를 들어 주세요"로 묻는다 (spokenSyllables) */
+export const SHORT_ANSWER_SYLLABLES = 10;
+
+/**
+ * 방금 답한 뒤 붙일 꼬리질문 종류.
+ * - null: 꼬리질문을 붙이지 않는다 (붙일 수 있는 수를 다 썼거나, 한마디도 없었다)
+ * - 'example': 답이 짧아서(SHORT_ANSWER_SYLLABLES 미만) 장면 하나를 예로 들어 달라고 묻는다. AI에 넘길 probe는 'example'
+ * - 'probe': 보통 꼬리질문 (종류는 AI가 고르고 nextProbeChoices로 다듬는다)
+ */
+export function followUpKind(questionId: string, rules: FollowUpRules, transcript: string): 'probe' | 'example' | null {
+  if (!canAskFollowUp(questionId, rules)) return null;
+  const n = spokenSyllables(transcript);
+  if (n === 0) return null;
+  return n < SHORT_ANSWER_SYLLABLES ? 'example' : 'probe';
 }
 
 /**

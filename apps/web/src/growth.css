@@ -54,6 +54,9 @@
 .growth-entry-line { display: block; color: var(--muted); }
 .growth-entry--me { margin: 0 0 var(--space-3); }
 .growth-entry--today { margin: var(--space-4) 0 0; }
+.growth-entry--goal { margin: var(--space-4) 0 0; }
+.growth-hire { align-items: flex-start; }
+.growth-hire p { margin: var(--space-1) 0 var(--space-3); }
 
 @keyframes growth-draw { to { stroke-dashoffset: 0; } }
 @keyframes growth-bar { from { transform: scaleX(0); } to { transform: scaleX(1); } }
