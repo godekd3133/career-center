@@ -82,7 +82,8 @@ export function cleanProbeMap(r: ProbeMapAi, a: Pick<ProbeMapArgs, 'text' | 'car
   const sources: ProbeSource[] = [
     ...a.cards.map((c) => ({ kind: 'card' as const, title: c.title, text: c.detail })),
     ...(a.resume ? [{ kind: 'resume' as const, title: '', text: a.resume }] : []),
-    ...a.otherLetters.filter(Boolean).map((t) => ({ kind: 'resume' as const, title: '', text: t })),
+    // 같은 회사에 쓴 다른 자소서는 자소서로 (이력서로 두면 어긋남 출처가 '표준 이력서'로 잘못 적힌다)
+    ...a.otherLetters.filter(Boolean).map((t) => ({ kind: 'letter' as const, title: '', text: t })),
   ];
   const seen = new Set<string>();
   const out: Probe[] = [];

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanTailor } from '../src/tailor.ts';
+import { cleanTailor, tailorPrompt } from '../src/tailor.ts';
 import type { TailorReview } from '@cc/core';
 
 const text = '카페에서 2년 동안 일했습니다. 손님이 많은 시간에도 주문을 정확히 받았습니다.';
@@ -29,4 +29,16 @@ test('글에 없는 인용, 목록에 없는 카드, 지어낸 숫자는 걸러 
   ]);
   assert.equal(r.targets[0].angle, '');
   assert.deepEqual(r.edits.map((e) => e.id), ['e1', 'e5']);
+});
+
+test('이력서 줄 고치기 프롬프트: 표준 이력서를 넘기고 한 줄 모양을 지키라고 한다 (자소서 프롬프트는 그대로)', () => {
+  const base = { company: '토스', role: 'PM', postingText: '', traits: '', question: '', limit: 0, unit: 'withSpaces' as const, text: '- 카페 아르바이트: 주문 응대', cards };
+  const r = tailorPrompt({ ...base, doc: 'resume' });
+  assert.match(r, /\[지원자의 표준 이력서\]\n- 카페 아르바이트: 주문 응대/);
+  assert.match(r, /한 고침은 이력서 한 줄이에요/);
+  assert.match(r, /회사 이름을 이력서 줄에 넣지 마세요/);
+  assert.doesNotMatch(r, /자소서 글/);
+  const l = tailorPrompt(base);
+  assert.match(l, /\[지원자의 글\]/);
+  assert.doesNotMatch(l, /표준 이력서/);
 });

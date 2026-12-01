@@ -80,6 +80,8 @@ export function documentsRoutes(app: Express) {
         unit: CharUnitSchema.default('withSpaces'),
         text: z.string().min(20, '고칠 글을 조금 더 넣어 주세요.').max(8000),
         cards: z.array(z.object({ title: z.string().min(1).max(200), detail: z.string().max(2000) })).max(40).default([]),
+        // resume: 표준 이력서 줄을 이 공고에 맞춰 고친다
+        doc: z.enum(['letter', 'resume']).default('letter'),
       }),
       async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
     ),

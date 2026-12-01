@@ -1,4 +1,5 @@
 import type { CharUnit } from './form.ts';
+import type { Experience, Profile } from './types.ts';
 import type { Goal } from './journey.ts';
 import type { PastLetter } from './letterImport.ts';
 import { type TailorReview, type TailorKind } from './tailor.schema.ts';
@@ -67,8 +68,9 @@ export function locateQuote(text: string, quote: string): { start: number; end: 
 /**
  * 고른 고침을 글에 넣는다. 바꾸는 고침은 원래 문장 자리에, 새 문장은 앞 문장 뒤(없으면 글 끝)에 넣는다.
  * 원래 문장을 찾지 못한 고침은 건너뛴다 (사용자가 그 사이 글을 고쳤을 수 있다).
+ * lines: 이력서처럼 한 줄씩 쓴 글. 새 줄은 앞 줄이 끝나는 곳 다음 줄에 넣는다
  */
-export function applyTailorEdits(text: string, edits: TailorEdit[], accepted: string[]): { text: string; skipped: string[] } {
+export function applyTailorEdits(text: string, edits: TailorEdit[], accepted: string[], opts: { lines?: boolean } = {}): { text: string; skipped: string[] } {
   const skipped: string[] = [];
   let out = text;
   for (const e of edits) {
@@ -89,10 +91,31 @@ export function applyTailorEdits(text: string, edits: TailorEdit[], accepted: st
       skipped.push(e.id);
       continue;
     }
+    if (opts.lines) {
+      const eol = at ? out.indexOf('\n', at.end) : -1;
+      if (at && eol >= 0) out = `${out.slice(0, eol)}\n${revised}${out.slice(eol)}`;
+      else out = `${out.trimEnd()}\n${revised}`;
+      continue;
+    }
     if (at) out = `${out.slice(0, at.end)} ${revised}${out.slice(at.end)}`;
     else out = `${out.trimEnd()} ${revised}`;
   }
   return { text: out.replace(/[ \t]{2,}/g, ' '), skipped };
+}
+
+/**
+ * 공고에 맞춰 고칠 이력서 글. 표준 이력서(붙여 넣은 이력서 원문)가 있으면 그것을, 없으면 경험 카드를 이력서 줄 모양으로.
+ * 질문에 답하며 이력서를 만들었으면 원문 없이 경험 카드만 있어서다. 카드에 적힌 것만 옮긴다
+ */
+export function resumeTailorSource(p: Pick<Profile, 'resumeText' | 'experiences'>): string {
+  const raw = p.resumeText.trim();
+  if (raw) return raw;
+  const line = (c: Experience) => {
+    const where = c.org ? ` (${c.org}${c.period ? `, ${c.period}` : ''})` : '';
+    const did = [c.action, c.result].map((x) => x.trim().replace(/\s+/g, ' ')).filter(Boolean).join(' ');
+    return did ? `- ${c.title}${where}: ${did}` : '';
+  };
+  return p.experiences.map(line).filter(Boolean).join('\n');
 }
 
 // ───────── 예전에 쓴 답 찾기 ─────────

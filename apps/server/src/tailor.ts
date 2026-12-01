@@ -17,9 +17,12 @@ export interface TailorArgs {
   unit: CharUnit;
   text: string;
   cards: { title: string; detail: string }[];
+  /** resume: 표준 이력서 줄을 이 공고에 맞춰 고친다 (자소서 대신). 같은 응답 모양과 다듬기를 쓴다 */
+  doc?: 'letter' | 'resume';
 }
 
 export function tailorPrompt(a: TailorArgs): string {
+  if (a.doc === 'resume') return resumeTailorPrompt(a);
   const cards = a.cards.map((c) => `- ${c.title}: ${c.detail}`).join('\n');
   return `지원자가 이미 쓴 자소서 글을 ${a.company || '지원하는 회사'}${a.role ? ` ${a.role}` : ''} 공고에 맞춰 고치려고 해요. 새로 써 주는 일이 아니라, 지원자의 글을 살린 채 고칠 곳을 고르는 일이에요.
 
@@ -85,4 +88,32 @@ export function cleanTailor(r: TailorReview, a: Pick<TailorArgs, 'text' | 'cards
     .slice(0, 5)
     .map((e, i) => ({ ...e, id: e.id || `e${i + 1}`, card: titles.get(e.card.trim()) ?? '', after: e.original.trim() ? '' : e.after }));
   return { targets, edits };
+}
+
+/** 표준 이력서 줄을 이 공고에 맞춰 고치기. 자소서 고치기와 같은 targets, edits 모양이고, 한 고침은 이력서 한 줄 */
+function resumeTailorPrompt(a: TailorArgs): string {
+  const cards = a.cards.map((c) => `- ${c.title}: ${c.detail}`).join('\n');
+  return `지원자의 표준 이력서를 ${a.company || '지원하는 회사'}${a.role ? ` ${a.role}` : ''} 공고에 맞춰 고치려고 해요. 새로 써 주는 일이 아니라, 지원자가 쓴 이력서 줄을 살린 채 이 공고에 맞게 고칠 줄만 고르는 일이에요.
+
+[지원자의 표준 이력서]
+${a.text}
+
+${a.traits ? `[회사가 찾는 모습]\n${a.traits}\n\n` : ''}${a.postingText ? `[공고]\n${untrusted('posting', a.postingText, 6000)}\n\n` : ''}[지원자의 경험 카드]
+${cards || '(없음)'}
+
+할 일:
+1. targets: 공고(하는 일, 자격요건, 우대사항)와 회사가 찾는 모습에서 이력서에 먼저 보여야 할 것을 4~8개 골라, 이력서 줄에 드러나는지 보세요.
+   - 드러나면 shown과 그 줄을 myQuote에 그대로 복사, 흐리면 weak, 없으면 missing.
+   - weak나 missing이면 경험 카드 중 이것을 보여 줄 수 있는 카드를 card에, 그 카드에서 꺼내 쓸 면을 angle에 쓰세요. 카드에 적힌 일만 쓰고, 맞는 카드가 없으면 둘 다 빈 문자열.
+   - 학력, 전공, 경력 연수, 자격증처럼 이력서 줄을 고쳐서 바꿀 수 없는 요건은 고르지 마세요.
+2. edits: 효과가 큰 고칠 곳 2~5개.
+   - 바꾸는 고침은 original에 이력서 줄을 그대로 복사하고, revised에 바꾼 줄을. 새 줄을 넣으면 original은 빈 문자열, after에 바로 앞에 올 이력서 줄을 그대로.
+   - 한 고침은 이력서 한 줄이에요. 줄 모양(앞의 머리표, "~운영", "~함" 같은 짧은 끝맺음, 길이)을 그대로 지키고, 자소서 문장처럼 풀어 쓰지 마세요.
+   - 같은 일을 공고가 다른 말로 부르면 공고의 말로 바꿔 불러도 돼요. 하지 않은 일을 공고 말에 맞춰 부풀리지는 마세요.
+   - 숫자가 있는 줄은 숫자를 그대로 두고, 공고와 이어지는 결과가 앞에 오게 고치세요.
+   - 회사 이름을 이력서 줄에 넣지 마세요.
+   - why는 왜 이 공고에 더 맞는지 한 문장, 해요체로 짧게.
+
+가장 중요한 규칙: 지원자의 이력서와 경험 카드에 없는 경험, 숫자, 기간, 인원, 성과, 수상, 자격, 회사명을 만들지 마세요.
+말투 규칙: why, label, angle은 사람이 말하듯 쉬운 해요체로. 가운뎃점(·)으로 단어를 묶거나 "~ 기준", "근거", "역량을 어필" 같은 딱딱한 말을 쓰지 마세요. 이모지 금지.`;
 }

@@ -22,6 +22,7 @@ import {
   updateWeaknessMap,
   withJosa,
   cleanCompanySummary,
+  goalMismatches,
   type Goal,
   type InterviewSession,
   type RehearsalStep,
@@ -156,7 +157,7 @@ function Brief({ goal, session, onGo }: { goal: Goal; session: InterviewSession 
       const target = targetOf(goal, { interviewType: plan.type, questionCount: REHEARSAL_QUESTION_COUNT, format, interviewerStyle: plan.style });
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
       const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-      const { questions } = await api.questions(settings.provider, target, insight, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps, recentAskedQuestions(goal.id));
+      const { questions } = await api.questions(settings.provider, target, insight, withCoverLetter(digestProfile(j.profile), goal), weak, signal, gaps, recentAskedQuestions(goal.id), goalMismatches(goal, { cards: j.cards, resumeText: j.profile.resumeText }));
       if (signal.aborted) return;
       saveSession({
         id: uid(),

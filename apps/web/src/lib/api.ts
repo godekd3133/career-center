@@ -38,7 +38,7 @@ import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
 import type { CompanyFitPlan, CompanyFitArgs } from '@cc/core';
-import type { Probe, ProbeKind } from '@cc/core';
+import type { MismatchNote, Probe, ProbeKind } from '@cc/core';
 import type { GroupLine, GroupQuestion, GroupReview, GroupStyle, StoryDraft, StoryGoal, StoryNext, StoryTurn } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
 import type { SalaryAsker, SalaryInterviewerLine, SalaryLine, SalaryReview, SalaryScene } from '@cc/core';
@@ -194,9 +194,25 @@ export const api = {
   /** company: 공고 화면에서 고른 회사와 근무 지역. 서버가 회사 정보(업종, 규모)를 찾아 조사에 넣는다 */
   research: (provider: ProviderId, target: InterviewTarget, profileDigest: string, signal?: AbortSignal, company: { pick?: string; location?: string } = {}) =>
     post<CompanyInsight>('/api/research', { provider, target, profileDigest, company }, signal, LONG_TIMEOUT_MS),
-  /** avoidQuestions: 최근 연습에서 이미 물은 질문 (거의 같은 질문은 서버가 바꿔 묻는다). 60개, 한 줄 300자까지 */
-  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = [], avoidQuestions: string[] = []) =>
-    post<{ questions: InterviewQuestion[] }>('/api/questions', { provider, target, insight, profileDigest, weaknesses, gaps, ...(avoidQuestions.length ? { avoidQuestions: avoidQuestions.slice(0, 60).map((q) => q.slice(0, 300)) } : {}) }, signal),
+  /**
+   * avoidQuestions: 최근 연습에서 이미 물은 질문 (거의 같은 질문은 서버가 바꿔 묻는다). 60개, 한 줄 300자까지
+   * mismatches: 서류끼리 어긋난 곳 (core goalMismatches). 있으면 서버가 그걸 묻는 질문을 하나 넣는다. 3개까지
+   */
+  questions: (provider: ProviderId, target: InterviewTarget, insight: CompanyInsight, profileDigest: string, weaknesses: string[], signal?: AbortSignal, gaps: string[] = [], avoidQuestions: string[] = [], mismatches: MismatchNote[] = []) =>
+    post<{ questions: InterviewQuestion[] }>(
+      '/api/questions',
+      {
+        provider,
+        target,
+        insight,
+        profileDigest,
+        weaknesses,
+        gaps,
+        ...(avoidQuestions.length ? { avoidQuestions: avoidQuestions.slice(0, 60).map((q) => q.slice(0, 300)) } : {}),
+        ...(mismatches.length ? { mismatches: mismatches.slice(0, 3).map((m) => ({ quote: m.quote.slice(0, 300), reason: m.reason.slice(0, 300), question: m.question.slice(0, 300) })) } : {}),
+      },
+      signal,
+    ),
   /** 면접 끝 역질문 차례: 지원자가 한 질문에 면접관이 답한다 */
   reverseAnswer: (args: { provider: ProviderId; target: InterviewTarget; insight?: CompanyInsight; question: string; style?: InterviewTarget['interviewerStyle'] }, signal?: AbortSignal) =>
     post<{ answer: string }>('/api/reverse-answer', args, signal),
@@ -233,9 +249,9 @@ export const api = {
     args: { provider: ProviderId; mode: 'form' | 'free'; company: string; role: string; postingText: string; traits: string; profileDigest: string; pastWriting: string; extraFacts: string; questions: FormQuestionInput[] },
     signal?: AbortSignal,
   ) => post<FormRewriteDraft>('/api/form-rewrite', args, signal, LONG_TIMEOUT_MS),
-  /** 내가 쓴 자소서를 공고와 인재상에 맞춰 고칠 곳을 고른다 */
+  /** 내가 쓴 자소서(doc='resume'이면 표준 이력서 줄)를 공고와 인재상에 맞춰 고칠 곳을 고른다 */
   tailor: (
-    args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; question: string; limit: number; unit: CharUnit; text: string; cards: { title: string; detail: string }[] },
+    args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; question: string; limit: number; unit: CharUnit; text: string; cards: { title: string; detail: string }[]; doc?: 'letter' | 'resume' },
     signal?: AbortSignal,
   ) => post<TailorReview>('/api/tailor', args, signal, LONG_TIMEOUT_MS),
   /** 면접관이 찌를 곳 지도: 자소서 문장마다 면접관이 파고들 곳과 꼬리질문 */

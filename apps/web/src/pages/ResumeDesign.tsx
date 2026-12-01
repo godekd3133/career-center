@@ -222,6 +222,11 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
               ? `여기서 바꾼 템플릿과 경험 순서는 ${goal.company}용에만 들어가요. PDF나 Word로 받거나 지원했다고 표시하면 그때 모습이 남아요.`
               : '회사를 고르면 그 회사 공고에 맞춰 경험 순서를 바꾸고, 어떤 버전을 냈는지 남겨 둘 수 있어요.'}
           </p>
+          {goal && (
+            <a className="link-btn small" href={`#/goal/${goal.id}/tailor/resume`}>
+              {goal.tailoredResume ? `${goal.company} 공고에 맞춰 고친 이력서 줄 보기` : `${goal.company} 공고에 맞춰 이력서 줄 고치기`}
+            </a>
+          )}
           {goal && draft && (
             <button
               className="link-btn small"

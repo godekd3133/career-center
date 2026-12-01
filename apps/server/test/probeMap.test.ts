@@ -32,3 +32,15 @@ test('프롬프트는 고친 문장을 쓰지 말라고 하고 이미 잡은 곳
   assert.match(p, /고친 문장이나 모범 답을 쓰지 마세요/);
   assert.match(p, /\[bigWord\] 학생회에서/);
 });
+
+test('다른 자소서와 숫자가 다른 어긋남은 다른 자소서에서 찾아 남긴다', () => {
+  const text = '축제 부스 방문객을 500명까지 늘렸습니다.';
+  const r = cleanProbeMap(
+    { probes: [{ quote: text, kind: 'mismatch', mark: '500명', reason: '다른 자소서에는 300명으로 적혀 있어요.', questions: ['어느 쪽이 맞나요?'] }] },
+    { text, cards: [], resume: '', otherLetters: ['축제 부스 방문객 300명을 맞았습니다.'] },
+  );
+  assert.deepEqual(
+    r.probes.map((p) => [p.kind, p.mark]),
+    [['mismatch', '500명']],
+  );
+});

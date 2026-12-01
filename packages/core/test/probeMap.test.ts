@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { letterSentences, mergeProbes, probeLetters, probeMaterial, probeSessionQuestions, probesFixed, ruleProbes, withBaseline, type Goal, type Probe, type ProbeSource } from '../src/index.ts';
+import { goalMismatches, letterSentences, mergeProbes, probeLetters, probeMaterial, probeSessionQuestions, probesFixed, ruleProbes, sourceLabel, sourceMismatches, withBaseline, type Experience, type Goal, type Probe, type ProbeSource } from '../src/index.ts';
 
 const kinds = (text: string, ctx = { requirements: [] as string[], sources: [] as ProbeSource[] }) => ruleProbes(text, ctx).map((p) => [p.kind, p.mark]);
 
@@ -112,4 +112,67 @@ test('다른 것을 센 숫자는 단위가 같아도 어긋남으로 보지 않
   assert.ok(!kindsOf('경영학회 캠페인에서 부원 9명과 인터뷰를 나눠 맡았습니다.').includes('mismatch'));
   assert.ok(!kindsOf('경영학회 캠페인으로 팔로워를 1,200명에서 3,400명으로 늘렸습니다.').includes('mismatch'));
   assert.ok(kindsOf('경영학회 캠페인에서 인터뷰 20명을 직접 했습니다.').includes('mismatch'));
+});
+
+test('다른 자소서와 숫자가 다르면 출처를 다른 자소서로 적는다 (표준 이력서라고 하지 않는다)', () => {
+  const sources: ProbeSource[] = [{ kind: 'letter', title: '성공 경험', text: '축제 부스 방문객 300명을 맞았습니다.' }];
+  const p = ruleProbes('축제 부스 방문객을 500명까지 늘렸습니다.', { requirements: [], sources });
+  assert.equal(p[0].kind, 'mismatch');
+  assert.match(p[0].reason, /^다른 자소서 '성공 경험'에는 300명으로/);
+  assert.doesNotMatch(p[0].reason, /표준 이력서/);
+  assert.equal(sourceLabel({ kind: 'letter', title: '' }), '다른 자소서');
+  assert.equal(sourceLabel({ kind: 'resume', title: '표준 이력서' }), '표준 이력서');
+  // 다른 자소서는 채울 재료로 치지 않는다
+  assert.equal(probeMaterial({ kind: 'number', quote: '축제 부스 방문객을 크게 늘렸습니다.' }, sources), null);
+});
+
+const card = (over: Partial<Experience>): Experience => ({ id: 'c1', title: '학생회 축제', org: '학생회', period: '', situation: '', action: '', result: '', skills: [], ...over });
+
+test('자소서가 없어도 경험 카드와 표준 이력서의 숫자가 다르면 짚는다', () => {
+  const sources: ProbeSource[] = [
+    { kind: 'card', title: '학생회 축제', text: '축제 부스를 운영했다. 방문객 300명이 다녀갔다.' },
+    { kind: 'resume', title: '표준 이력서', text: '학생회 축제 부스 운영: 방문객 500명 유치' },
+  ];
+  const m = sourceMismatches(sources);
+  assert.equal(m.length, 1);
+  assert.equal(m[0].quote, '방문객 300명이 다녀갔다.');
+  assert.equal(m[0].mark, '300명');
+  assert.equal(m[0].source.title, '학생회 축제');
+  assert.match(m[0].reason, /표준 이력서에는 500명으로/);
+  // 숫자가 같거나 이력서가 없으면 짚지 않는다
+  assert.deepEqual(sourceMismatches([sources[0], { ...sources[1], text: '학생회 축제 부스 운영: 방문객 300명' }]), []);
+  assert.deepEqual(sourceMismatches([sources[0]]), []);
+});
+
+test('모의면접으로 넘길 어긋남: 자소서 규칙, 저장한 AI 어긋남, 카드와 이력서를 모으고 같은 문장은 한 번만', () => {
+  const letter = '학생회 축제 부스 방문객을 500명까지 늘렸습니다. 우리 팀은 굿즈를 팔았습니다.';
+  const goal = {
+    id: 'g1',
+    formRewrite: { items: [{ id: 'f1', question: '성공 경험', text: letter, limit: 0, unit: 'withSpaces' as const, usedFacts: [], missing: '' }], updatedAt: '' },
+    tailored: [],
+    probeMap: {
+      letters: {
+        'form-f1': {
+          ai: [
+            { kind: 'mismatch' as const, quote: '학생회 축제 부스 방문객을 500명까지 늘렸습니다.', mark: '500명', reason: 'AI 이유', questions: ['AI 질문인가요?'], from: 'ai' as const },
+            { kind: 'we' as const, quote: '우리 팀은 굿즈를 팔았습니다.', mark: '', reason: 'x', questions: ['맡은 일은요?'], from: 'ai' as const },
+          ],
+        },
+      },
+    },
+  } satisfies Pick<Goal, 'id' | 'formRewrite' | 'tailored' | 'probeMap'>;
+  const cards = [card({ result: '방문객 300명이 다녀갔다.', situation: '축제 부스를 운영했다.' })];
+  const notes = goalMismatches(goal, { cards, resumeText: '' });
+  assert.equal(notes.length, 1);
+  assert.equal(notes[0].quote, '학생회 축제 부스 방문객을 500명까지 늘렸습니다.');
+  // 규칙과 AI가 같은 곳을 짚으면 질문은 AI 것을 먼저
+  assert.equal(notes[0].question, 'AI 질문인가요?');
+  // 자소서가 없으면 카드와 이력서끼리
+  const noLetter = goalMismatches({ id: 'g2' }, { cards, resumeText: '학생회 축제 부스 운영: 방문객 500명 유치' });
+  assert.deepEqual(
+    noLetter.map((n) => n.quote),
+    ['방문객 300명이 다녀갔다.'],
+  );
+  assert.match(noLetter[0].question, /300명이라고 쓰셨는데/);
+  assert.deepEqual(goalMismatches({ id: 'g3' }, { cards: [], resumeText: '' }), []);
 });

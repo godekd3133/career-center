@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CalendarClock, ChevronRight } from 'lucide-react';
-import { digestProfile, withCoverLetter, firstMockTarget, firstScreenFor, topWeaknesses, type Goal } from '@cc/core';
+import { digestProfile, goalMismatches, withCoverLetter, firstMockTarget, firstScreenFor, topWeaknesses, type Goal } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { recentAskedQuestions } from '../lib/recentQuestions.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
@@ -33,7 +33,7 @@ export function FirstInterviewCard({ goal }: { goal: Goal }) {
       if (!goal.research) return;
       const target = targetOf(goal, firstMockTarget(first));
       const weak = topWeaknesses(j.weakness, 3).map((w) => w.label);
-      const { questions } = await api.questions(settings.provider, target, goal.research, withCoverLetter(digestProfile(j.profile), goal), weak, signal, [], recentAskedQuestions(goal.id));
+      const { questions } = await api.questions(settings.provider, target, goal.research, withCoverLetter(digestProfile(j.profile), goal), weak, signal, [], recentAskedQuestions(goal.id), goalMismatches(goal, { cards: j.cards, resumeText: j.profile.resumeText }));
       if (signal.aborted) return;
       const id = uid();
       saveSession({ id, createdAt: new Date().toISOString(), provider: settings.provider, target, insight: goal.research, questions, answers: [], status: 'in-progress', goalId: goal.id, kind: 'goal', startTyped: typed });

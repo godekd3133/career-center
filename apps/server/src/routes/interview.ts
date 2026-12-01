@@ -12,10 +12,16 @@ import { oneFix } from '../storyDig.ts';
 import { cleanFollowUp, isEmptyFollowUp } from '../followUp.ts';
 import { settleCollapse, tooLongRetry } from '../techFollowUp.ts';
 import { docAnchors, relatedDocLines } from '../docAnchor.ts';
-import { docMinimum } from '../questionDocs.ts';
+import { docMinimum, ensureMismatchQuestion, inventedNumbers } from '../questionDocs.ts';
 import { fixBannedTalk, TalkRewrite } from '../evalTalk.ts';
 import type { Express } from 'express';
 import { ProviderIdSchema, Target, systemFor, route, QuestionInput, MetricsInput, SegmentsInput, PausesInput, AnswerInput } from './shared.ts';
+
+/** 서류끼리 어긋난 곳 (core MismatchNote). 앱이 많아야 3개를 잘라 보낸다 */
+const MismatchInput = z
+  .array(z.object({ quote: z.string().max(300), reason: z.string().max(300), question: z.string().max(300) }))
+  .max(3)
+  .default([]);
 
 const ReverseAnswer = z.object({ answer: z.string().describe('면접관이 지원자의 역질문에 소리 내어 답하는 말. 구어 존댓말 두세 문장') });
 
@@ -41,8 +47,10 @@ export function interviewRoutes(app: Express) {
 
   app.post(
     '/api/questions',
-    route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]), avoidQuestions: z.array(z.string().max(AVOID_LEN)).max(AVOID_MAX).default([]) }), async (b, p) => {
+    route(z.object({ provider: ProviderIdSchema, target: Target, insight: CompanyInsight, profileDigest: z.string().max(60000).default(''), weaknesses: z.array(z.string().max(200)).max(10).default([]), gaps: z.array(z.string().max(300)).max(15).default([]), avoidQuestions: z.array(z.string().max(AVOID_LEN)).max(AVOID_MAX).default([]), mismatches: MismatchInput }), async (b, p) => {
       const en = b.target.language === 'en';
+      // 서류끼리 어긋난 곳(core goalMismatches). 서류 요약에 없는 숫자가 든 것은 쓰지 않는다
+      const mismatches = b.mismatches.filter((m) => !inventedNumbers(`${m.quote}\n${m.reason}\n${m.question}`, b.profileDigest).length);
       // 회사, 공고, 조사 결과, 서류 요약은 앞머리로 따로 보내 뒤에 다시 묻는 호출들이 캐시를 타게 한다 (questionParts.ts)
       const prefix = en ? undefined : questionsPrefix(b.target, b.insight, b.profileDigest);
       const out = await p.run({
@@ -50,7 +58,7 @@ export function interviewRoutes(app: Express) {
         system: systemFor(b.target),
         prefix,
         // 영어로 답하기는 자기소개(와 지원 동기)만 짧게
-        prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps, b.avoidQuestions, { shared: true }),
+        prompt: en ? englishQuestionsPrompt(b.target, b.insight, b.profileDigest, Math.min(2, b.target.questionCount)) : questionsPrompt(b.target, b.insight, b.profileDigest, b.target.questionCount, b.weaknesses, b.gaps, b.avoidQuestions, { shared: true, mismatches }),
         schema: QuestionSet,
         input: b,
       });
@@ -70,7 +78,10 @@ export function interviewRoutes(app: Express) {
       const context = `${b.target.jobPostingText ?? ''}\n${b.target.extraNotes ?? ''}\n${JSON.stringify(b.insight)}`;
       const anchors = docAnchors(b.profileDigest, context);
       const min = docMinimum(questions.length, anchors.lines.length > 0, b.target.format);
-      return { questions: await polishQuestions(questions, { avoid: b.avoidQuestions, target: b.target, anchors, min, source: `${b.profileDigest}\n${context}`, ask, rewrite }) };
+      const polished = await polishQuestions(questions, { avoid: b.avoidQuestions, target: b.target, anchors, min, source: `${b.profileDigest}\n${context}`, ask, rewrite });
+      // 서류끼리 어긋난 곳이 있으면 그걸 묻는 질문을 하나 보장한다 (칸을 나누는 면접만. PT와 임원면접은 형식을 따른다)
+      const slotted = b.target.format !== 'pt' && b.target.format !== 'exec';
+      return { questions: slotted ? ensureMismatchQuestion(polished, mismatches) : polished };
     }),
   );
 

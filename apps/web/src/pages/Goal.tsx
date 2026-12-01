@@ -117,8 +117,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   if (stage === 'ask') return <LetterAskStart goal={goal} index={Number(tab)} />;
   // 내가 낸 자소서 붙여 넣기 (#/goal/<id>/letter)
   if (stage === 'letter') return <SubmittedLetterPage goal={goal} update={updateGoal} />;
-  // 공고에 맞춰 고치기도 따로 된 화면이다 (#/goal/<id>/tailor)
-  if (stage === 'tailor') return <TailorPage goal={goal} update={updateGoal} />;
+  // 공고에 맞춰 고치기도 따로 된 화면이다 (#/goal/<id>/tailor, 표준 이력서 줄은 #/goal/<id>/tailor/resume)
+  if (stage === 'tailor') return <TailorPage key={tab ?? ''} goal={goal} update={updateGoal} resume={tab === 'resume'} />;
   // 이 회사에 맞추기도 따로 된 화면이다 (#/goal/<id>/fit)
   if (stage === 'fit') return <CompanyFitPage goal={goal} update={updateGoal} />;
   // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)

@@ -4,6 +4,7 @@ import {
   applyTailorEdits,
   countChars,
   findPastAnswers,
+  resumeTailorSource,
   TAILOR_KIND_TEXT,
   type CharUnit,
   type Experience,
@@ -45,7 +46,12 @@ const cardLine = (c: Experience) => ({
  * 3. 고칠 곳: 고침마다 넣을지 고른다. 내 문장을 살리고 필요한 만큼만 바꾼다
  * 4. 고친 글: 직접 다듬고 복사하거나 양식 답에 넣는다. 이 목표에 저장돼 다음 지원 때 다시 찾을 수 있다
  */
-export function TailorPage({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+export function TailorPage({ goal, update, resume = false }: { goal: Goal; update: (patch: Partial<Goal>) => void; resume?: boolean }) {
+  if (resume) return <ResumeTailor goal={goal} update={update} />;
+  return <LetterTailor goal={goal} update={update} />;
+}
+
+function LetterTailor({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
   const [settings] = useSettings();
   const j = useJourney();
   const { busy, error, run, cancel } = useBusy();
@@ -103,6 +109,13 @@ export function TailorPage({ goal, update }: { goal: Goal; update: (patch: Parti
       </a>
       <h1>공고에 맞춰 고치기</h1>
       <p className="muted">내가 쓴 자소서를 {withJosa(goal.company, '이', '가')} 보는 것에 맞춰 고칠 곳만 골라 드려요. 내 문장은 최대한 그대로 두고, 내가 적지 않은 경험이나 숫자는 넣지 않아요.</p>
+      <a className="card card--link probe-entry" href={`#/goal/${goal.id}/tailor/resume`}>
+        <FileText size={20} aria-hidden />
+        <span>
+          <strong>{goal.tailoredResume ? `${goal.company}용 이력서 보기` : '이력서도 이 공고에 맞추기'}</strong>
+          <span className="small muted"> 표준 이력서 줄 중 이 공고에 맞춰 고칠 곳만 골라 드려요.</span>
+        </span>
+      </a>
       {!saved.length && (
         <p className="small muted">
           아직 쓴 글이 없다면 <a href={`#/goal/${goal.id}/form`}>자소서 쓰기</a>부터 해 보세요.
@@ -145,6 +158,101 @@ export function TailorPage({ goal, update }: { goal: Goal; update: (patch: Parti
           )}
         </>
       )}
+    </div>
+  );
+}
+
+/**
+ * 표준 이력서 줄을 이 공고에 맞춰 고치기 (#/goal/<id>/tailor/resume).
+ * 자소서 고치기와 같은 흐름(서버 /api/tailor에 doc='resume')으로 회사가 보는 것을 짚고, 이력서 줄마다 고칠 곳을 고른다.
+ * 고친 이력서는 이 목표에만 남고(goal.tailoredResume) 표준 이력서는 그대로 둔다. 표준 이력서가 없으면 경험 카드를 줄로 옮겨 쓴다
+ */
+function ResumeTailor({ goal, update }: { goal: Goal; update: (patch: Partial<Goal>) => void }) {
+  const [settings] = useSettings();
+  const j = useJourney();
+  const { busy, error, run, cancel } = useBusy();
+  const source = resumeTailorSource(j.profile);
+  const saved = goal.tailoredResume;
+  const changed = !!saved && saved.original !== source;
+  const fromCards = !j.profile.resumeText.trim();
+  const lineCount = source.split('\n').filter((l) => l.trim()).length;
+
+  const check = () =>
+    run(async (signal) => {
+      const original = source.slice(0, 8000);
+      const review = await api.tailor(
+        {
+          provider: settings.provider,
+          company: goal.company,
+          role: goal.role,
+          postingText: goal.postingText,
+          traits: goal.research?.talentTraits.map((t) => `${t.trait}: ${t.description}`).join('\n') ?? '',
+          question: '',
+          limit: 0,
+          unit: 'withSpaces',
+          text: original,
+          cards: j.cards.map(cardLine),
+          doc: 'resume',
+        },
+        signal,
+      );
+      if (signal.aborted) return;
+      const accepted = review.edits.map((e) => e.id);
+      update({
+        tailoredResume: {
+          id: saved?.id ?? uid(),
+          question: '',
+          limit: 0,
+          unit: 'withSpaces',
+          original,
+          text: applyTailorEdits(original, review.edits, accepted, { lines: true }).text,
+          review,
+          accepted,
+          updatedAt: new Date().toISOString(),
+        },
+      });
+    });
+
+  return (
+    <div className="page narrow form-rewrite tailor">
+      <a href={`#/goal/${goal.id}/tailor`} className="back small">
+        <ArrowLeft size={16} /> 공고에 맞춰 고치기
+      </a>
+      <h1>이력서를 공고에 맞추기</h1>
+      <p className="muted">표준 이력서 줄을 {withJosa(goal.company, '이', '가')} 보는 것에 맞춰 고칠 곳만 골라 드려요. 표준 이력서는 그대로 두고, 고친 이력서는 {goal.company}용으로만 남아요.</p>
+      {!source ? (
+        <p className="small muted">
+          아직 이력서가 없어요. <a href="#/me/profile/docs">이력서 넣기</a>나 <a href="#/start/resume">질문에 답하며 채우기</a>부터 해 보세요.
+        </p>
+      ) : (
+        !saved && <p className="small muted">{fromCards ? `붙여 넣은 이력서가 없어서 경험 카드를 이력서 ${lineCount}줄로 옮겨 볼게요.` : `표준 이력서 ${lineCount}줄을 볼게요.`}</p>
+      )}
+      {changed && <p className="small muted">표준 이력서가 바뀌었어요. 다시 맞춰 보면 바뀐 줄로 다시 골라 드려요.</p>}
+      {saved && (
+        <LetterView
+          key={saved.updatedAt}
+          goal={goal}
+          letter={saved}
+          resume
+          onChange={(next) => update({ tailoredResume: next })}
+          update={update}
+          onRemove={() => {
+            update({ tailoredResume: undefined });
+            toast('고친 이력서를 지웠어요', '', { ms: 6000, action: { label: '되돌리기', run: () => update({ tailoredResume: saved }) } });
+          }}
+        />
+      )}
+      {error && <div className="alert">{error}</div>}
+      {source &&
+        (busy ? (
+          <InlineWaiting text="공고와 내 이력서를 맞춰 보고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
+        ) : (
+          (!saved || changed) && (
+            <button className="btn btn--primary" disabled={source.length < 20} onClick={check}>
+              <Sparkles size={16} /> {saved ? '다시 맞춰 보기' : '공고와 맞춰 보기'}
+            </button>
+          )
+        ))}
     </div>
   );
 }
@@ -232,8 +340,8 @@ function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraf
   );
 }
 
-/** 2~4단계: 회사가 보는 것, 고칠 곳, 고친 글 */
-function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; letter: TailoredLetter; onChange: (l: TailoredLetter) => void; update: (patch: Partial<Goal>) => void; onRemove: () => void }) {
+/** 2~4단계: 회사가 보는 것, 고칠 곳, 고친 글. resume이면 이력서 줄 (새 줄은 줄을 바꿔 넣고, 찌를 곳 지도로 잇지 않는다) */
+function LetterView({ goal, letter, onChange, update, onRemove, resume = false }: { goal: Goal; letter: TailoredLetter; onChange: (l: TailoredLetter) => void; update: (patch: Partial<Goal>) => void; onRemove: () => void; resume?: boolean }) {
   const { targets, edits } = letter.review;
   const byId = new Map(targets.map((t) => [t.id, t]));
   // 안 보이는 것부터, 같은 묶음 안에서는 자격요건, 우대사항, 인재상, 하는 일 순서로 (서류에서 먼저 보는 것부터)
@@ -243,7 +351,7 @@ function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; 
 
   const toggle = (id: string) => {
     const accepted = letter.accepted.includes(id) ? letter.accepted.filter((x) => x !== id) : [...letter.accepted, id];
-    const { text, skipped } = applyTailorEdits(letter.original, edits, accepted);
+    const { text, skipped } = applyTailorEdits(letter.original, edits, accepted, { lines: resume });
     if (skipped.length) toast('넣지 못한 고침이 있어요', '다른 고침과 같은 문장을 바꿔서 그래요');
     onChange({ ...letter, accepted, text, updatedAt: new Date().toISOString() });
   };
@@ -276,12 +384,12 @@ function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; 
         <h2>3. 고칠 곳</h2>
         {edits.length === 0 && <p className="small">지금 글로도 {withJosa(goal.company, '이', '가')} 보는 것이 잘 보여서 따로 고칠 곳이 없어요.</p>}
         {edits.map((e) => (
-          <EditRow key={e.id} edit={e} target={byId.get(e.target)} on={letter.accepted.includes(e.id)} onToggle={() => toggle(e.id)} />
+          <EditRow key={e.id} edit={e} target={byId.get(e.target)} on={letter.accepted.includes(e.id)} onToggle={() => toggle(e.id)} resume={resume} />
         ))}
       </section>
 
       <section className="fr-step">
-        <h2>4. 고친 글</h2>
+        <h2>4. {resume ? '고친 이력서' : '고친 글'}</h2>
         <LetterText key={letter.updatedAt} letter={letter} onSave={(text) => onChange({ ...letter, text, updatedAt: new Date().toISOString() })} />
         <div className="row fr-actions">
           <button className="btn btn--primary btn--sm" disabled={!letter.text.trim()} onClick={() => void copy()}>
@@ -324,15 +432,17 @@ function LetterView({ goal, letter, onChange, update, onRemove }: { goal: Goal; 
             </div>
           </div>
         )}
-        <p className="muted small">이 목표에 저장돼요. 다른 회사 자소서를 쓸 때 다시 찾아 쓸 수 있어요.</p>
+        <p className="muted small">{resume ? `${goal.company}용으로만 남아요. 표준 이력서는 그대로예요.` : '이 목표에 저장돼요. 다른 회사 자소서를 쓸 때 다시 찾아 쓸 수 있어요.'}</p>
       </section>
-      <a className="card card--link probe-entry" href={`#/goal/${goal.id}/probe/tailor-${letter.id}`}>
-        <Crosshair size={20} aria-hidden />
-        <span>
-          <strong>고친 글에서 면접관이 찌를 곳 보기</strong>
-          <span className="small muted"> 면접관이 파고들 문장에 밑줄을 쳐 드려요. 고칠수록 찌를 곳이 줄어요.</span>
-        </span>
-      </a>
+      {!resume && (
+        <a className="card card--link probe-entry" href={`#/goal/${goal.id}/probe/tailor-${letter.id}`}>
+          <Crosshair size={20} aria-hidden />
+          <span>
+            <strong>고친 글에서 면접관이 찌를 곳 보기</strong>
+            <span className="small muted"> 면접관이 파고들 문장에 밑줄을 쳐 드려요. 고칠수록 찌를 곳이 줄어요.</span>
+          </span>
+        </a>
+      )}
     </div>
   );
 }
@@ -377,7 +487,7 @@ function TargetGroup({ title, tone, list, goal }: { title: string; tone: 'shown'
   );
 }
 
-function EditRow({ edit, target, on, onToggle }: { edit: TailorEdit; target?: TailorTarget; on: boolean; onToggle: () => void }) {
+function EditRow({ edit, target, on, onToggle, resume = false }: { edit: TailorEdit; target?: TailorTarget; on: boolean; onToggle: () => void; resume?: boolean }) {
   return (
     <div className={`tl-edit ${on ? 'on' : ''}`}>
       {target && (
@@ -385,7 +495,7 @@ function EditRow({ edit, target, on, onToggle }: { edit: TailorEdit; target?: Ta
           {TAILOR_KIND_TEXT[target.kind]} {target.label}
         </span>
       )}
-      {edit.original ? <del className="small muted">{edit.original}</del> : <span className="small muted">새 문장 넣기</span>}
+      {edit.original ? <del className="small muted">{edit.original}</del> : <span className="small muted">{resume ? '새 줄 넣기' : '새 문장 넣기'}</span>}
       <ins>{edit.revised}</ins>
       <span className="small">{edit.why}</span>
       {edit.card && <span className="small muted">'{edit.card}' 경험에서 꺼냈어요</span>}

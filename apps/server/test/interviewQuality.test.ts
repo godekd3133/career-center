@@ -209,8 +209,8 @@ test('짧은 답과 영어 답은 AI 없이 정해 둔 평가를 준다', () => 
 
 test('질문 칸: 3개면 자기소개, 내용 1, 마무리. 6개면 인성과 기출까지', () => {
   const ctx = { hasDocs: true, pastCount: 1, hasGaps: false, hasWeak: false };
-  assert.deepEqual(questionSlots(3, ctx), { intro: 1, docs: 1, past: 0, gap: 0, weak: 0, closing: 1, culture: 0, free: 0 });
-  assert.deepEqual(questionSlots(2, ctx), { intro: 0, docs: 1, past: 0, gap: 0, weak: 0, closing: 0, culture: 0, free: 1 });
+  assert.deepEqual(questionSlots(3, ctx), { intro: 1, docs: 1, past: 0, gap: 0, weak: 0, closing: 1, culture: 0, mismatch: 0, free: 0 });
+  assert.deepEqual(questionSlots(2, ctx), { intro: 0, docs: 1, past: 0, gap: 0, weak: 0, closing: 0, culture: 0, mismatch: 0, free: 1 });
   assert.equal(questionSlots(6, ctx).culture, 1);
 });
 

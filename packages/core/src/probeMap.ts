@@ -1,11 +1,12 @@
 import { withJosa } from './jobs.ts';
 import type { InterviewQuestion } from './schemas.ts';
 import type { Goal } from './journey.ts';
+import type { Experience } from './types.ts';
 
 /**
  * 면접관이 찌를 곳 지도: 이 회사에 쓴 자소서를 문장마다 읽고, 면접관이 파고들 만한 곳에 밑줄과 짧은 이유를 단다.
  * - 규칙으로 잡는 것(여기): 출처 없는 숫자와 흐린 양, 큰 말, 내 몫이 흐린 "우리", 공고 자격요건과 이어지는데 얇은 문장,
- *   경험 카드나 표준 이력서와 숫자가 다른 곳.
+ *   경험 카드, 표준 이력서, 같은 회사에 쓴 다른 자소서와 숫자가 다른 곳. 자소서가 없으면 경험 카드와 표준 이력서끼리 견준다(sourceMismatches).
  * - AI로 잡는 것(서버 probeMap.ts): 다른 문장이나 자료와 어긋나는 곳, 면접관 꼬리질문.
  * - 고친 문장을 대신 쓰지 않는다. 질문과 이유, 채울 재료가 있는 곳만 짚는다.
  * - AI가 짚은 문장은 문장 글을 들고 있어서, 글을 고쳐 그 문장이 사라지면 찌를 곳도 함께 사라진다(줄어든 수로 보여 준다).
@@ -35,11 +36,32 @@ export interface Probe {
   from: 'rule' | 'ai';
 }
 
-/** 빈곳을 채울 재료를 찾을 내 자료 (경험 카드, 표준 이력서) */
+/**
+ * 맞대어 볼 내 자료 (경험 카드, 표준 이력서, 같은 회사에 쓴 다른 자소서).
+ * 빈곳을 채울 재료(probeMaterial)는 경험 카드와 표준 이력서에서만 찾는다
+ */
 export interface ProbeSource {
-  kind: 'card' | 'resume';
+  /** letter: 같은 회사에 쓴 다른 자소서. title은 그 문항 */
+  kind: 'card' | 'resume' | 'letter';
   title: string;
   text: string;
+}
+
+/** 자료 이름. 어긋남 이유에 쓴다 ("경험 카드 '학생회 축제'", "표준 이력서", "다른 자소서") */
+export function sourceLabel(src: Pick<ProbeSource, 'kind' | 'title'>): string {
+  const title = src.title.trim();
+  const short = title.length > 18 ? `${title.slice(0, 18)}…` : title;
+  if (src.kind === 'card') return `경험 카드 '${short}'`;
+  if (src.kind === 'letter') return short ? `다른 자소서 '${short}'` : '다른 자소서';
+  return '표준 이력서';
+}
+
+/** 경험 카드를 맞대어 볼 글로. 카드에 적힌 것만 */
+export const cardProbeText = (c: Pick<Experience, 'role' | 'situation' | 'action' | 'result'>) => [c.role && `역할 ${c.role}`, c.situation, c.action, c.result].filter(Boolean).join('. ');
+
+/** 경험 카드와 표준 이력서를 맞대어 볼 자료로 */
+export function probeSources(cards: Experience[], resumeText: string): ProbeSource[] {
+  return [...cards.map((c) => ({ kind: 'card' as const, title: c.title, text: cardProbeText(c) })), ...(resumeText.trim() ? [{ kind: 'resume' as const, title: '표준 이력서', text: resumeText }] : [])];
 }
 
 export interface ProbeContext {
@@ -276,8 +298,11 @@ export function numberConflict(s: string, sources: ProbeSource[], minShared = 2)
 /** 내 자료에 같은 이야기가 다른 숫자로 적혀 있는 곳 */
 function mismatchProbe(s: string, sources: ProbeSource[]): Probe | null {
   const c = numberConflict(s, sources);
-  if (!c) return null;
-  const where = c.source.kind === 'card' ? `경험 카드 '${c.source.title}'` : '표준 이력서';
+  return c ? conflictProbe(s, c) : null;
+}
+
+function conflictProbe(s: string, c: NumberConflict): Probe {
+  const where = sourceLabel(c.source);
   return {
     kind: 'mismatch',
     quote: s,
@@ -297,6 +322,27 @@ export function ruleProbes(text: string, ctx: ProbeContext): Probe[] {
     // 같은 숫자를 두 번 찌르지 않는다: 어긋남이 잡히면 숫자 질문은 뺀다
     const hasMismatch = found.some((p) => p.kind === 'mismatch');
     out.push(...found.filter((p) => !(hasMismatch && p.kind === 'number')));
+  }
+  return out;
+}
+
+/** 경험 카드에서 짚은 어긋남. source는 그 문장이 적힌 카드 */
+export type SourceProbe = Probe & { source: ProbeSource };
+
+/**
+ * 자소서 없이 내 자료끼리 어긋난 곳: 경험 카드의 숫자가 표준 이력서에 다르게 적힌 곳. 카드마다 하나.
+ * 카드 문장은 짧아서(결과만 한 줄) 같은 이야기인지는 카드 제목과 글 전체의 낱말로 보고, 밑줄은 그 숫자가 든 문장에 친다
+ */
+export function sourceMismatches(sources: ProbeSource[]): SourceProbe[] {
+  const resumes = sources.filter((s) => s.kind === 'resume');
+  if (!resumes.length) return [];
+  const out: SourceProbe[] = [];
+  for (const card of sources) {
+    if (card.kind !== 'card') continue;
+    const c = numberConflict([card.title, card.text].filter(Boolean).join('. '), resumes);
+    if (!c) continue;
+    const quote = letterSentences(card.text).find((l) => l.text.includes(c.mine))?.text ?? c.mine;
+    out.push({ ...conflictProbe(quote, c), source: card });
   }
   return out;
 }
@@ -336,6 +382,7 @@ export function probeMaterial(probe: Pick<Probe, 'quote' | 'kind'>, sources: Pro
   const inLetter = squash(letter);
   let best: (ProbeMaterial & { score: number }) | null = null;
   for (const src of sources) {
+    if (src.kind === 'letter') continue;
     for (const line of letterSentences(src.text)) {
       const flat = squash(line.text);
       if (flat.length < 6 || (inLetter && inLetter.includes(flat))) continue;
@@ -343,7 +390,7 @@ export function probeMaterial(probe: Pick<Probe, 'quote' | 'kind'>, sources: Pro
       if (shared < 2) continue;
       const wantsNumber = probe.kind === 'number' || probe.kind === 'thin';
       const score = shared + (wantsNumber && /\d/.test(line.text) ? 2 : 0) + (probe.kind === 'we' && /(제가|저는|맡|담당|역할)/.test(line.text) ? 2 : 0);
-      if (!best || score > best.score) best = { kind: src.kind, title: src.title, line: line.text.slice(0, 120), score };
+      if (!best || score > best.score) best = { kind: src.kind === 'card' ? 'card' : 'resume', title: src.title, line: line.text.slice(0, 120), score };
     }
   }
   return best && { kind: best.kind, title: best.title, line: best.line };
@@ -380,6 +427,49 @@ export function probeLetters(goal: Pick<Goal, 'id' | 'formRewrite' | 'tailored'>
 export function probeRequirements(goal: Pick<Goal, 'roadmap' | 'posting'>): string[] {
   const reqs = (goal.roadmap?.gaps ?? []).filter((g) => g.kind === 'requirement').map((g) => g.target);
   return [...new Set([...reqs, ...(goal.posting?.skills ?? [])])].slice(0, 20);
+}
+
+// ───────── 모의면접으로 넘길 어긋남 ─────────
+
+/** 모의면접 질문을 만들 때 서버에 넘기는 서류끼리 어긋난 곳 한 줄 */
+export interface MismatchNote {
+  /** 어긋난 숫자가 든 내 문장 */
+  quote: string;
+  /** 어느 자료에 어떤 숫자로 적혀 있는지 */
+  reason: string;
+  /** 면접관이 물을 질문 (AI가 끝내 못 넣으면 이대로 넣는다) */
+  question: string;
+}
+
+const clipTo = (s: string, max: number) => (s.length > max ? `${s.slice(0, max - 1)}…` : s);
+
+/**
+ * 이 목표의 서류끼리 어긋난 곳. 모의면접 질문 하나가 이 중 하나를 묻게 한다.
+ * - 이 회사에 쓴 자소서마다: 규칙(경험 카드, 표준 이력서, 같은 회사에 쓴 다른 자소서와 숫자 견주기)과 찌를 곳 지도에 저장한 AI 어긋남
+ * - 경험 카드와 표준 이력서끼리 (자소서가 없어도)
+ * - 같은 문장은 한 번만, 많아야 max개. 서버로 보내는 양을 줄이려고 글을 자른다
+ */
+export function goalMismatches(goal: Pick<Goal, 'id' | 'formRewrite' | 'tailored' | 'probeMap'>, mine: { cards: Experience[]; resumeText: string }, max = 3): MismatchNote[] {
+  const base = probeSources(mine.cards, mine.resumeText);
+  const letters = probeLetters(goal);
+  const found: Probe[] = [];
+  for (const l of letters) {
+    const others: ProbeSource[] = letters.filter((o) => o.key !== l.key).map((o) => ({ kind: 'letter', title: o.question, text: o.text }));
+    const rule = ruleProbes(l.text, { requirements: [], sources: [...base, ...others] }).filter((p) => p.kind === 'mismatch');
+    const ai = (goal.probeMap?.letters[l.key]?.ai ?? []).filter((p) => p.kind === 'mismatch');
+    found.push(...mergeProbes(l.text, rule, ai).filter((p) => p.kind === 'mismatch'));
+  }
+  found.push(...sourceMismatches(base));
+  const out: MismatchNote[] = [];
+  const seen = new Set<string>();
+  for (const p of found) {
+    const k = squash(p.quote);
+    if (seen.has(k) || !p.questions[0]) continue;
+    seen.add(k);
+    out.push({ quote: clipTo(p.quote, 200), reason: clipTo(p.reason, 200), question: clipTo(p.questions[0], 200) });
+    if (out.length >= max) break;
+  }
+  return out;
 }
 
 // ───────── 저장과 줄어든 수 ─────────

@@ -13,6 +13,12 @@
 .probe-letters .chip { text-decoration: none; }
 .probe-q { display: block; margin: 16px 0 6px; font-size: 1.02rem; }
 .probe-empty p { margin-top: 0; }
+/* 자소서가 없을 때 경험 카드와 이력서끼리 숫자가 다른 곳 */
+.probe-cross { margin-top: var(--space-4); }
+.probe-cross > p { margin: 0 0 var(--space-2); }
+.probe-cross-item { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin-top: var(--space-3); }
+.probe-cross-item > p { margin: 0; line-height: 1.7; }
+.probe-cross-item .probe-card { align-self: stretch; }
 
 .probe-score { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3) var(--space-4); }
 .probe-kinds { flex: 1 0 100%; }

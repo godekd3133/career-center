@@ -105,6 +105,8 @@ export interface Goal {
   submittedLetter?: { text: string; at: string };
   /** 내가 쓴 자소서를 이 공고에 맞춰 고친 글 */
   tailored?: TailoredLetter[];
+  /** 표준 이력서 줄을 이 공고에 맞춰 고친 것 (공고에 맞춰 고치기와 같은 모양, 문항은 비워 둔다). 자소서 목록에는 넣지 않는다 */
+  tailoredResume?: TailoredLetter;
   /** 이 회사에 맞추기: 회사가 바라는 것과 내 스펙 견주기, 추천 할 일 (companyFit.ts). 예전 기록에는 첫 문단이 있다 */
   fit?: import('./companyFit.ts').CompanyFitDoc;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];

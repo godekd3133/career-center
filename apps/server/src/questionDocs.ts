@@ -1,4 +1,4 @@
-import type { InterviewQuestion, InterviewTarget } from '@cc/core';
+import type { InterviewQuestion, InterviewTarget, MismatchNote } from '@cc/core';
 import { citedDoc, docLabel, docPhrase, numbersOf, quoteTail, type DocAnchors, type DocLine } from './docAnchor.ts';
 import { questionIssues } from './questionStyle.ts';
 
@@ -17,6 +17,8 @@ export interface QuestionSlots {
   closing: number;
   /** 인성 질문 (가치관과 그걸 보여 준 장면) */
   culture: number;
+  /** 서류끼리 어긋난 곳(같은 것을 센 숫자가 서류마다 다른 곳)을 묻는 질문. 서류 질문 칸 하나를 이것으로 쓴다 */
+  mismatch: number;
   free: number;
 }
 
@@ -35,21 +37,24 @@ export function docMinimum(n: number, hasDocs: boolean, format?: InterviewTarget
  * 질문 N개를 칸으로 나눈다.
  * - 3개부터 자기소개(첫 질문)와 마무리(마지막 질문)는 고정 칸. 2개 이하면 둘 다 빼고 내용 질문만
  * - 4개부터 인성 질문 1칸
+ * - 서류끼리 어긋난 곳이 있으면 1칸 (서류 질문 칸 하나를 쓴다. 면접관이 서류를 함께 보면 가장 먼저 묻는 곳이라)
  * - 넘치면 약점, 빈 요건, 기출 칸부터 서류 질문 안으로 접는다
  */
-export function questionSlots(n: number, ctx: { hasDocs: boolean; pastCount: number; hasGaps: boolean; hasWeak: boolean; format?: InterviewTarget['format'] }): QuestionSlots {
-  const docs = docMinimum(n, ctx.hasDocs, ctx.format);
+export function questionSlots(n: number, ctx: { hasDocs: boolean; pastCount: number; hasGaps: boolean; hasWeak: boolean; hasMismatch?: boolean; format?: InterviewTarget['format'] }): QuestionSlots {
+  const mismatch = ctx.hasMismatch && n >= 1 ? 1 : 0;
+  let docs = docMinimum(n, ctx.hasDocs, ctx.format);
+  if (mismatch && docs) docs--;
   const intro = n >= 3 ? 1 : 0;
   const closing = n >= 3 ? 1 : 0;
   const culture = n >= 4 ? 1 : 0;
   let past = ctx.pastCount && n >= 3 ? Math.min(ctx.pastCount, n >= 8 ? 2 : 1) : 0;
   let gap = ctx.hasGaps ? (n >= 6 ? 1 : 0) + (n >= 9 ? 1 : 0) : 0;
   let weak = ctx.hasWeak && n >= 7 ? 1 : 0;
-  let used = docs + intro + closing + culture + past + gap + weak;
+  let used = docs + intro + closing + culture + past + gap + weak + mismatch;
   while (used > n && weak) (weak--, used--);
   while (used > n && gap) (gap--, used--);
   while (used > n && past) (past--, used--);
-  return { intro, docs, past, gap, weak, closing, culture, free: Math.max(0, n - used) };
+  return { intro, docs, past, gap, weak, closing, culture, mismatch, free: Math.max(0, n - used) };
 }
 
 /** 칸 나누기를 프롬프트 규칙으로 쓴다 (일반 면접과 다대일 면접) */
@@ -63,6 +68,10 @@ export function slotRules(n: number, s: QuestionSlots, opts: { hasGaps: boolean;
     숫자가 있는 문장이면 그 숫자를 어떻게 쟀는지, 그중 지원자 몫은 얼마인지, 무엇과 견준 숫자인지 중 하나를 물으세요. 모양 예시(가상의 지원자): "동네 서점 블로그 방문자를 두 배로 늘렸다고 쓰셨는데, 무엇과 견준 두 배였어요?"
     서류에 없는 숫자나 일을 질문에 넣지 마세요. 서로 다른 경험을 짚으세요.`,
     );
+  if (s.mismatch)
+    lines.push(
+      '  - 서류끼리 어긋난 곳 1개 (category=experience): 아래 [서류끼리 어긋난 곳]에서 하나를 골라, 지원자가 쓴 숫자와 다른 서류에 적힌 숫자를 둘 다 그대로 넣어 어느 쪽이 맞는지 물으세요. 따지는 말투 말고 확인하는 말투로. docQuote에 지원자가 쓴 문장을 서류에 적힌 그대로 옮기세요.',
+    );
   if (s.past) lines.push(`  - 기출 ${s.past}개: [조사 결과]의 기출 질문을 바탕으로 하고 fromPastQuestion=true. 다른 직무 면접의 기출은 쓰지 마세요.${s.docs ? ' 기출도 지원자 경험과 이어 물으면 더 좋아요.' : ''}`);
   if (s.gap) lines.push(`  - 빈 요건 확인 ${s.gap}개: 아래 [공고 요건 중 비어 있거나 약한 곳]을 묻기 (경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).`);
   else if (opts.hasGaps) lines.push('  - 빈 요건은 따로 칸이 없어요. 서류를 짚는 질문 하나가 그 요건을 겨누게 하세요.');
@@ -72,6 +81,12 @@ export function slotRules(n: number, s: QuestionSlots, opts: { hasGaps: boolean;
   if (s.free) lines.push(`  - 나머지 ${s.free}개: 인재상이나 직무를 확인하는 질문. 되도록 지원자 경험과 이어 물으세요.`);
   if (s.closing) lines.push('  - 마무리 1개: 마지막 질문은 지원 동기나 마지막 한마디.');
   return lines.join('\n') + '\n';
+}
+
+/** 프롬프트에 넣을 서류끼리 어긋난 곳 */
+export function mismatchBlock(list: MismatchNote[]): string {
+  if (!list.length) return '';
+  return `\n[서류끼리 어긋난 곳 - 같은 것을 센 숫자가 서류마다 달라요]\n${list.map((m) => `- "${m.quote}" (${m.reason})`).join('\n')}\n`;
 }
 
 // ───────── 후처리 ─────────
@@ -215,4 +230,50 @@ export async function ensureDocQuestions(
   }
   qs = qs.map((q) => ({ ...q }));
   return qs;
+}
+
+// ───────── 서류끼리 어긋난 곳 ─────────
+
+const flatText = (s: string) => s.replace(/[\s.,!?…~"'“”‘’]/g, '');
+
+/** 이 질문이 어긋난 곳을 묻는지: 정해 둔 질문 그대로이거나, 다른 서류에 적힌 숫자(내 문장에 없는 숫자)를 짚는다 */
+export function asksMismatch(text: string, m: MismatchNote): boolean {
+  if (flatText(m.question).length >= 8 && flatText(text).includes(flatText(m.question))) return true;
+  const mine = new Set(numbersOf(m.quote));
+  const theirs = numbersOf(m.reason).filter((n) => !mine.has(n));
+  const asked = new Set(numbersOf(text));
+  return theirs.some((n) => asked.has(n));
+}
+
+/** 어긋난 곳을 묻는 질문 (AI가 넣지 않았을 때). 찌를 곳 지도의 질문을 그대로 쓴다 */
+export function mismatchQuestion(m: MismatchNote, id: string): DocQuestion {
+  return {
+    id,
+    text: m.question,
+    category: 'experience',
+    intent: '서류마다 다르게 적힌 숫자 중 어느 쪽이 맞는지, 그 숫자를 직접 확인했는지',
+    traitsProbed: [],
+    timeLimitSec: 90,
+    fromPastQuestion: false,
+    basis: null,
+    askedBy: null,
+    docQuote: m.quote.slice(0, 200),
+  };
+}
+
+/**
+ * 서류끼리 어긋난 곳이 있으면 그걸 묻는 질문이 꼭 하나 있게 한다.
+ * 없으면 서류를 짚지 않은 일반 질문 자리(replaceableSlots)에, 그런 자리가 없으면 자기소개와 마무리를 뺀 마지막 서류 질문 자리에 넣는다
+ */
+export function ensureMismatchQuestion(qs: DocQuestion[], list: MismatchNote[]): DocQuestion[] {
+  const m = list.find((x) => x.question.trim());
+  if (!m || !qs.length || qs.some((q) => list.some((x) => asksMismatch(q.text, x)))) return qs;
+  const last = qs.length - 1;
+  const docAt = qs
+    .map((_, i) => i)
+    .filter((i) => qs[i].docQuote && !(i === 0 && qs[i].category === 'intro') && !(i === last && qs.length >= 3))
+    .reverse();
+  const at = replaceableSlots(qs)[0] ?? docAt[0];
+  if (at === undefined) return qs;
+  return qs.map((q, i) => (i === at ? { ...mismatchQuestion(m, q.id), traitsProbed: q.traitsProbed } : q));
 }

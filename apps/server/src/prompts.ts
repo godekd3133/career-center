@@ -1,4 +1,4 @@
-import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord, PauseSpan, TimedSegment } from '@cc/core';
+import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, MismatchNote, SpeechMetrics, AnswerRecord, PauseSpan, TimedSegment } from '@cc/core';
 import { cameraTrusted, isCheckItem, needsCut, writingHabits } from '@cc/core';
 
 import { PRACTICE_DONE_WHEN, RUBRIC, rubricKindFor, type RubricKind } from './postprocess.ts';
@@ -8,7 +8,7 @@ import { screenEvaluateNote, screenFollowUpNote } from './screenAsk.ts';
 import { DEBATE_EVALUATE_NOTE, debateSetupNote, debateTurnNote, publicFollowUpNote, publicQuestionsNote, publicResearchNote, rehearsedEvaluateNote, rehearsedSummaryNote } from './publicInterview.ts';
 import { foreignEvaluateNote, foreignFollowUpNote } from './foreignAsk.ts';
 import { storyEvaluateNote, storyFollowUpNote } from './storyDig.ts';
-import { questionSlots, slotRules } from './questionDocs.ts';
+import { mismatchBlock, questionSlots, slotRules } from './questionDocs.ts';
 import { docLines, type DocLine } from './docAnchor.ts';
 import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 import { avoidRule } from './repeatGuard.ts';
@@ -84,14 +84,16 @@ function businessRule(withWeb: boolean): string {
  * 질문 만들기 프롬프트. shared=true면 회사, 공고, 조사 결과, 지원자 정보를 빼고 앞머리(questionParts.ts questionsPrefix)를 보라고 한다.
  * 앞머리는 질문을 고쳐 다시 묻는 호출들과 같아서 프롬프트 캐시를 탄다
  */
-export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = [], gaps: string[] = [], avoid: string[] = [], opts: { shared?: boolean } = {}): string {
+export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight, profileDigest: string, count: number, weaknesses: string[] = [], gaps: string[] = [], avoid: string[] = [], opts: { shared?: boolean; mismatches?: MismatchNote[] } = {}): string {
   const exec = target.format === 'exec';
   const ai = target.format === 'ai';
   // 일반 면접과 다대일 면접은 질문 수에 맞춰 칸을 나눈다 (내 서류를 짚는 질문 보장). PT, 임원면접, AI 면접은 형식 규칙을 따른다
   const slotted = target.format !== 'pt' && !exec && !ai;
-  const slots = slotted ? questionSlots(count, { hasDocs: docLines(profileDigest).length > 0, pastCount: insight.pastQuestions.length, hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0, format: target.format }) : null;
+  // 서류끼리 어긋난 곳(찌를 곳 지도, core goalMismatches)은 칸을 나누는 면접에서만 1칸으로 묻는다
+  const mismatches = slotted ? (opts.mismatches ?? []) : [];
+  const slots = slotted ? questionSlots(count, { hasDocs: docLines(profileDigest).length > 0, pastCount: insight.pastQuestions.length, hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0, hasMismatch: mismatches.length > 0, format: target.format }) : null;
   return `아래 정보로 실제 ${exec ? '임원면접' : ai ? 'AI 면접' : '1차 면접'}처럼 질문 ${count}개를 만드세요.
-${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')}${slots ? '' : ' — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.'}\n` : ''}${target.jobPostingText && !opts.shared ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${untrusted('posting', target.jobPostingText, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')}${slots ? '' : ' — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).'}\n` : ''}
+${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')}${slots ? '' : ' — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.'}\n` : ''}${target.jobPostingText && !opts.shared ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${untrusted('posting', target.jobPostingText, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')}${slots ? '' : ' — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).'}\n` : ''}${slots?.mismatch ? mismatchBlock(mismatches) : ''}
 ${
   opts.shared
     ? '회사, 채용공고, [조사 결과], [지원자 정보]는 위 [이 면접의 배경]을 보세요.'

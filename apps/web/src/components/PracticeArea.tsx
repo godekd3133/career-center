@@ -153,8 +153,8 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
       // 공고 비교에서 비어 있거나 약했던 요건, 지난 약점, 최근에 물은 질문을 함께 넘긴다 (lib/mockPrefetch.ts mockInputs)
       const inputs = mockInputs(goal);
       // 같은 설정으로 7일 안에 미리 만들어 둔 질문이 있으면 기다리지 않고 바로 쓴다
-      const ready = english ? null : takePrefetched(goal.id, target, inputs.profileDigest);
-      const { questions } = ready ? { questions: ready } : await api.questions(settings.provider, target, goal.research!, inputs.profileDigest, inputs.weaknesses, signal, inputs.gaps, inputs.avoid);
+      const ready = english ? null : takePrefetched(goal.id, target, inputs);
+      const { questions } = ready ? { questions: ready } : await api.questions(settings.provider, target, goal.research!, inputs.profileDigest, inputs.weaknesses, signal, inputs.gaps, inputs.avoid, inputs.mismatches);
       // 그만뒀거나 화면을 떠났으면 면접 화면으로 넘어가지 않는다
       if (signal.aborted) return;
       startSession(goal, target, questions, settings.provider);

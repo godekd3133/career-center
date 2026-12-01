@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { InterviewQuestion, InterviewTarget } from '@cc/core';
 import { citedDoc, docAnchors, docLines, docPhrase, relatedDocLines } from '../src/docAnchor.ts';
-import { acceptDocQuestion, countDocQuestions, docMinimum, ensureDocQuestions, questionSlots, replaceableSlots, markDocQuotes } from '../src/questionDocs.ts';
+import { acceptDocQuestion, asksMismatch, countDocQuestions, docMinimum, ensureDocQuestions, ensureMismatchQuestion, questionSlots, replaceableSlots, markDocQuotes } from '../src/questionDocs.ts';
 import { cleanFollowUp, contentFollowUp, isEmptyFollowUp, numberPhrase } from '../src/followUp.ts';
 import { questionsPrompt, followUpPrompt } from '../src/prompts.ts';
 
@@ -52,8 +52,8 @@ test('서류를 짚는 질문 세기: 서류의 숫자나 고유한 말을 인�
 test('칸 나누기: 3개부터 자기소개와 마무리는 고정, 4개부터 인성 1칸, 2개 이하는 내용 질문만', () => {
   const ctx = { hasDocs: true, pastCount: 2, hasGaps: true, hasWeak: true };
   // N=5: 자기소개, 서류 2, 인성, 마무리. 넘치는 기출은 접는다
-  assert.deepEqual(questionSlots(5, ctx), { intro: 1, docs: 2, past: 0, gap: 0, weak: 0, closing: 1, culture: 1, free: 0 });
-  assert.deepEqual(questionSlots(6, ctx), { intro: 1, docs: 2, past: 1, gap: 0, weak: 0, closing: 1, culture: 1, free: 0 });
+  assert.deepEqual(questionSlots(5, ctx), { intro: 1, docs: 2, past: 0, gap: 0, weak: 0, closing: 1, culture: 1, mismatch: 0, free: 0 });
+  assert.deepEqual(questionSlots(6, ctx), { intro: 1, docs: 2, past: 1, gap: 0, weak: 0, closing: 1, culture: 1, mismatch: 0, free: 0 });
   const three = questionSlots(3, ctx);
   assert.deepEqual([three.intro, three.closing, three.docs, three.culture], [1, 1, 1, 0]);
   const four = questionSlots(4, ctx);
@@ -240,4 +240,54 @@ test('꼬리질문 프롬프트: 답의 숫자와 이어지는 서류 문장, �
   assert.match(p, /어떻게 쟀는지, 그중 지원자 몫은 얼마인지, 무엇과 견준 숫자인지/);
   assert.match(p, /\(자소서\) 저는 학회에서/);
   assert.doesNotMatch(followUpPrompt({ target, question: q('q', e2.q), transcript: e2.a }), /이 답과 이어지는 문장/);
+});
+
+// 자소서는 팔로워 3,400명, 다른 서류는 2,400명이라고 적었다고 치자 (core goalMismatches 모양)
+const mismatch = {
+  quote: '6주 만에 팔로워를 1,200명에서 3,400명으로 늘렸습니다.',
+  reason: "경험 카드 '온기제과'에는 2,400명으로 적혀 있어요. 면접관이 둘을 함께 보면 어느 쪽이 맞는지 물어요.",
+  question: '3,400명이라고 쓰셨는데, 다른 서류에는 2,400명으로 되어 있네요. 어느 쪽이 맞나요?',
+};
+
+test('칸 나누기: 서류끼리 어긋난 곳이 있으면 서류 칸 하나를 어긋남 칸으로 쓴다', () => {
+  const ctx = { hasDocs: true, pastCount: 2, hasGaps: true, hasWeak: true, hasMismatch: true };
+  assert.deepEqual(questionSlots(5, ctx), { intro: 1, docs: 1, past: 0, gap: 0, weak: 0, closing: 1, culture: 1, mismatch: 1, free: 0 });
+  assert.deepEqual([questionSlots(3, ctx).docs, questionSlots(3, ctx).mismatch], [0, 1]);
+  for (let n = 1; n <= 12; n++) {
+    const s = questionSlots(n, ctx);
+    assert.equal(s.mismatch, 1, `N=${n}`);
+    assert.equal(Object.values(s).reduce((a, b) => a + b, 0), n, `N=${n}`);
+  }
+  // 서류 요약이 비어도 어긋남 칸은 남는다
+  assert.equal(questionSlots(4, { ...ctx, hasDocs: false }).mismatch, 1);
+});
+
+test('질문 프롬프트: 어긋난 곳이 있으면 칸 규칙과 목록이 들어가고, PT와 임원면접에는 넣지 않는다', () => {
+  const insight = { pastQuestions: [], talentTraits: [], businessFacts: [] } as never;
+  const p = questionsPrompt(target, insight, digest, 5, [], [], [], { shared: true, mismatches: [mismatch] });
+  assert.match(p, /서류끼리 어긋난 곳 1개 \(category=experience\)/);
+  assert.match(p, /\[서류끼리 어긋난 곳 - 같은 것을 센 숫자가 서류마다 달라요\]\n- "6주 만에 팔로워를/);
+  assert.match(p, /내 서류를 짚는 질문 1개 이상/);
+  assert.doesNotMatch(questionsPrompt(target, insight, digest, 5), /서류끼리 어긋난 곳/);
+  assert.doesNotMatch(questionsPrompt({ ...target, format: 'pt' } as InterviewTarget, insight, digest, 5, [], [], [], { mismatches: [mismatch] }), /서류끼리 어긋난 곳/);
+});
+
+test('어긋난 곳 질문 보장: AI가 묻지 않았으면 일반 질문 자리에 넣고, 이미 물었으면 그대로 둔다', () => {
+  const marked = markDocQuotes(audited, anchors);
+  const out = ensureMismatchQuestion(marked, [mismatch]);
+  assert.equal(out.length, audited.length);
+  // 바꿀 자리 첫째(서류를 짚지 않은 일반 질문, q4)
+  assert.equal(out[3].text, mismatch.question);
+  assert.equal(out[3].id, 'q4');
+  assert.equal(out[3].docQuote, mismatch.quote);
+  assert.equal(out[0].text, audited[0].text);
+  assert.equal(out[4].text, audited[4].text);
+  // 다른 서류의 숫자를 짚은 질문이 있으면 어긋남을 물은 것으로 본다
+  const asked = q('q3', '경험 카드에는 팔로워가 2,400명으로 적혀 있던데, 어느 숫자가 맞아요?');
+  assert.ok(asksMismatch(asked.text, mismatch));
+  assert.ok(!asksMismatch('팔로워를 3,400명으로 늘렸다고 하셨는데, 어떻게 재셨어요?', mismatch));
+  const withAsked = markDocQuotes([audited[0], audited[1], asked, audited[3], audited[4]], anchors);
+  assert.deepEqual(ensureMismatchQuestion(withAsked, [mismatch]), withAsked);
+  // 어긋난 곳이 없으면 그대로
+  assert.deepEqual(ensureMismatchQuestion(marked, []), marked);
 });

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { ArrowLeft, Mic, PenLine, RotateCcw, Sparkles } from 'lucide-react';
 import {
+  cardProbeText,
   GENERIC_INSIGHT,
   letterSentences,
   mergeProbes,
@@ -9,9 +10,12 @@ import {
   probeMaterial,
   probeRequirements,
   probeSessionQuestions,
+  probeSources,
   recallFromMaterial,
   probesFixed,
   ruleProbes,
+  sourceLabel,
+  sourceMismatches,
   withBaseline,
   type Experience,
   type Goal,
@@ -19,6 +23,7 @@ import {
   type ProbeLetter,
   type ProbeLetterState,
   type ProbeSource,
+  type ProviderId,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { saveSession, uid, useProfile, useSettings } from '../lib/store.ts';
@@ -32,9 +37,8 @@ import { RecallChip } from './RecallChip.tsx';
 import { StatTiles } from './StatTiles.tsx';
 import '../probeMap.css';
 
-/** 경험 카드를 재료 찾기와 AI에 넘길 글로. 카드에 적힌 것만 넘긴다 */
-const cardText = (c: Experience) => [c.role && `역할 ${c.role}`, c.situation, c.action, c.result].filter(Boolean).join('. ');
-const cardLine = (c: Experience) => ({ title: c.title, detail: [c.org && `${c.org}${c.period ? `, ${c.period}` : ''}`, cardText(c)].filter(Boolean).join(' / ').slice(0, 2000) });
+/** 경험 카드를 AI에 넘길 글로. 카드에 적힌 것만 넘긴다 */
+const cardLine = (c: Experience) => ({ title: c.title, detail: [c.org && `${c.org}${c.period ? `, ${c.period}` : ''}`, cardProbeText(c)].filter(Boolean).join(' / ').slice(0, 2000) });
 
 /**
  * 면접관이 찌를 곳 지도 (#/goal/<id>/probe/<자소서 key>).
@@ -71,17 +75,20 @@ export function ProbeMapPage({ goalId, letterKey }: { goalId: string; letterKey?
         </div>
       </div>
       {!letter ? (
-        <div className="card probe-empty">
-          <p>{goal.company}에 낼 자소서를 쓰면 문장마다 면접관이 파고들 곳을 짚어 드려요.</p>
-          <div className="row">
-            <a className="btn btn--primary" href={`#/goal/${goal.id}/form`}>
-              <PenLine size={16} /> 자소서 쓰기
-            </a>
-            <a className="btn btn--ghost" href={`#/goal/${goal.id}/tailor`}>
-              쓴 글 고치기
-            </a>
+        <>
+          <div className="card probe-empty">
+            <p>{goal.company}에 낼 자소서를 쓰면 문장마다 면접관이 파고들 곳을 짚어 드려요.</p>
+            <div className="row">
+              <a className="btn btn--primary" href={`#/goal/${goal.id}/form`}>
+                <PenLine size={16} /> 자소서 쓰기
+              </a>
+              <a className="btn btn--ghost" href={`#/goal/${goal.id}/tailor`}>
+                쓴 글 고치기
+              </a>
+            </div>
           </div>
-        </div>
+          <SourceMismatches goal={goal} />
+        </>
       ) : (
         <>
           {letters.length > 1 && (
@@ -107,12 +114,12 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
   const [open, setOpen] = useState<number | null>(null);
   const state: ProbeLetterState | undefined = goal.probeMap?.letters[letter.key];
 
-  const sources: ProbeSource[] = useMemo(
-    () => [...j.cards.map((c) => ({ kind: 'card' as const, title: c.title, text: cardText(c) })), ...(j.profile.resumeText.trim() ? [{ kind: 'resume' as const, title: '표준 이력서', text: j.profile.resumeText }] : [])],
-    [j.cards, j.profile.resumeText],
-  );
+  // 채울 재료는 경험 카드와 표준 이력서에서, 숫자 어긋남은 같은 회사에 쓴 다른 자소서까지 견준다
+  const sources: ProbeSource[] = useMemo(() => probeSources(j.cards, j.profile.resumeText), [j.cards, j.profile.resumeText]);
+  const othersKey = others.map((o) => `${o.question}\n${o.text}`).join('\n\n');
+  const compared: ProbeSource[] = useMemo(() => [...sources, ...others.map((o) => ({ kind: 'letter' as const, title: o.question, text: o.text }))], [sources, othersKey]);
   const requirements = useMemo(() => probeRequirements(goal), [goal.roadmap, goal.posting]);
-  const rule = useMemo(() => ruleProbes(letter.text, { requirements, sources }), [letter.text, requirements, sources]);
+  const rule = useMemo(() => ruleProbes(letter.text, { requirements, sources: compared }), [letter.text, requirements, compared]);
   const probes = useMemo(() => mergeProbes(letter.text, rule, state?.ai ?? []), [letter.text, rule, state?.ai]);
   const sentences = useMemo(() => letterSentences(letter.text), [letter.text]);
 
@@ -149,13 +156,7 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
       save(withBaseline({ ...(state ?? { ai: [] }), ai: r.probes, aiAt: new Date().toISOString() }, merged.length, true));
     });
 
-  const practice = (list: Probe[]) => {
-    const questions = probeSessionQuestions(list);
-    if (!questions.length) return;
-    const id = uid();
-    saveSession({ id, createdAt: new Date().toISOString(), provider: settings.provider, target: targetOf(goal, { questionCount: questions.length }), insight: goal.research ?? GENERIC_INSIGHT, questions, answers: [], status: 'in-progress', goalId: goal.id, kind: 'goal' });
-    go(`interview/${id}`);
-  };
+  const practice = (list: Probe[]) => practiceProbes(goal, list, settings.provider);
 
   const fixed = probesFixed(state, probes.length);
   const bySentence = (i: number) => probes.filter((p) => p.quote === sentences[i].text);
@@ -260,6 +261,44 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
         </a>
       </div>
     </>
+  );
+}
+
+/** 찌를 곳 질문으로 모의면접을 연다 */
+function practiceProbes(goal: Goal, list: Probe[], provider: ProviderId) {
+  const questions = probeSessionQuestions(list);
+  if (!questions.length) return;
+  const id = uid();
+  saveSession({ id, createdAt: new Date().toISOString(), provider, target: targetOf(goal, { questionCount: questions.length }), insight: goal.research ?? GENERIC_INSIGHT, questions, answers: [], status: 'in-progress', goalId: goal.id, kind: 'goal' });
+  go(`interview/${id}`);
+}
+
+/**
+ * 자소서가 없을 때: 경험 카드와 표준 이력서끼리 숫자가 다른 곳 (core sourceMismatches).
+ * 면접관은 이력서와 내 경험 이야기를 함께 들으니, 자소서를 쓰기 전에도 맞춰 둘 곳이다. 없으면 아무것도 보이지 않는다
+ */
+function SourceMismatches({ goal }: { goal: Goal }) {
+  const [settings] = useSettings();
+  const j = useJourney();
+  const found = useMemo(() => sourceMismatches(probeSources(j.cards, j.profile.resumeText)), [j.cards, j.profile.resumeText]);
+  if (!found.length) return null;
+  return (
+    <section className="probe-cross">
+      <strong className="probe-q">경험 카드와 이력서에서 숫자가 다른 곳 {found.length}곳</strong>
+      <p className="small muted">면접관이 둘을 함께 보면 어느 쪽이 맞는지 물어요. 맞는 숫자로 한쪽을 고쳐 두세요.</p>
+      {found.map((p) => (
+        <div key={`${p.source.title}|${p.quote}`} className="card probe-cross-item">
+          <span className="small muted">{sourceLabel(p.source)}</span>
+          <p>
+            <Marked text={p.quote} marks={[p.mark]} />
+          </p>
+          <ProbeCard probe={p} material={null} onPractice={() => practiceProbes(goal, [p], settings.provider)} />
+          <a className="btn btn--ghost btn--sm" href="#/me/cards">
+            <PenLine size={14} /> 경험 카드 고치기
+          </a>
+        </div>
+      ))}
+    </section>
   );
 }
 

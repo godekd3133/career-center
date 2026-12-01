@@ -1,4 +1,4 @@
-import { daysUntil, detachDrills, digestProfile, mockPrefetchKey, recommendMock, roomForPrefetch, shouldPrefetchMock, topWeaknesses, usablePrefetch, withCoverLetter, localDay, type Goal, type InterviewQuestion, type InterviewTarget, type MockPrefetch, type PrefetchWhy } from '@cc/core';
+import { daysUntil, detachDrills, digestProfile, goalMismatches, mockPrefetchKey, recommendMock, roomForPrefetch, shouldPrefetchMock, topWeaknesses, usablePrefetch, withCoverLetter, localDay, type Goal, type InterviewQuestion, type InterviewTarget, type MockPrefetch, type PrefetchWhy } from '@cc/core';
 import { api } from './api.ts';
 import { fetchPlan } from './plan.ts';
 import { recentAskedQuestions } from './recentQuestions.ts';
@@ -16,24 +16,30 @@ import { serverIso } from './serverClock.ts';
 
 /** 모의면접 질문을 만들 때 서버에 넘기는 재료. 모의면접 화면(PracticeArea)과 미리 만들기가 같은 것을 써야 열쇠가 맞는다 */
 export function mockInputs(goal: Goal) {
-  const profileDigest = withCoverLetter(digestProfile(readProfile()), goal);
+  const profile = readProfile();
+  const profileDigest = withCoverLetter(digestProfile(profile), goal);
   const weaknesses = topWeaknesses(readWeakness(), 3).map((w) => w.label);
   // 공고 비교에서 비어 있거나 약했던 요건을 면접관처럼 파고들게 넘긴다
   const gaps = (goal.roadmap?.gaps ?? []).filter((g) => g.coverage !== 'covered').map((g) => g.meaning || g.target).slice(0, 8);
-  return { profileDigest, weaknesses, gaps, avoid: recentAskedQuestions(goal.id) };
+  // 서류끼리 어긋난 곳 (자소서 규칙, 찌를 곳 지도의 AI 어긋남, 경험 카드와 이력서). 하나를 꼭 묻게 넘긴다
+  const mismatches = goalMismatches(goal, { cards: profile.experiences, resumeText: profile.resumeText });
+  return { profileDigest, weaknesses, gaps, avoid: recentAskedQuestions(goal.id), mismatches };
 }
 
-/** 이 목표, 이 설정으로 쓸 열쇠 */
-export const mockKeyOf = (goal: Goal, target: InterviewTarget, profileDigest: string) => mockPrefetchKey(target, { insight: goal.research ?? null, profileDigest });
+type MockInputs = ReturnType<typeof mockInputs>;
+
+/** 이 목표, 이 설정으로 쓸 열쇠. 어긋난 곳이 바뀌면(찌를 곳 지도를 AI로 다시 읽었으면) 미리 만든 질문을 쓰지 않는다 */
+export const mockKeyOf = (goal: Goal, target: InterviewTarget, inputs: Pick<MockInputs, 'profileDigest' | 'mismatches'>) =>
+  mockPrefetchKey(target, { insight: goal.research ?? null, profileDigest: [inputs.profileDigest, ...inputs.mismatches.map((m) => m.quote)].join('\n') });
 
 /**
  * 시작할 때 미리 만든 질문을 꺼낸다. 설정이 같고 7일 안이면 질문을 돌려주고 목표에서 지운다 (같은 질문으로 두 번 하지 않게).
  * 없으면 null (지금처럼 새로 만든다)
  */
-export function takePrefetched(goalId: string, target: InterviewTarget, profileDigest: string): InterviewQuestion[] | null {
+export function takePrefetched(goalId: string, target: InterviewTarget, inputs: Pick<MockInputs, 'profileDigest' | 'mismatches'>): InterviewQuestion[] | null {
   const goal = readGoals().find((g) => g.id === goalId);
   if (!goal) return null;
-  const ready = usablePrefetch(goal.mockPrefetch, mockKeyOf(goal, target, profileDigest));
+  const ready = usablePrefetch(goal.mockPrefetch, mockKeyOf(goal, target, inputs));
   if (!ready) return null;
   updateGoals((list) => list.map((g) => (g.id === goalId ? { ...g, mockPrefetch: { ...g.mockPrefetch, ready: undefined } } : g)));
   return ready.questions;
@@ -57,7 +63,7 @@ export async function prefetchMock(goalId: string, why: PrefetchWhy): Promise<vo
   const target = plannedTarget(goal);
   if (!target) return;
   const inputs = mockInputs(goal);
-  const key = mockKeyOf(goal, target, inputs.profileDigest);
+  const key = mockKeyOf(goal, target, inputs);
   if (!shouldPrefetchMock(goal, { why, aiOn: provider !== 'demo', key })) return;
   running.add(goalId);
   try {
@@ -66,7 +72,7 @@ export async function prefetchMock(goalId: string, why: PrefetchWhy): Promise<vo
     // 해 본 날을 먼저 적는다. 실패해도 그날은 다시 하지 않는다
     const today = localDay();
     updateGoals((list) => list.map((g) => (g.id === goalId ? { ...g, mockPrefetch: { ...g.mockPrefetch, triedOn: today } } : g)));
-    const { questions } = await api.questions(provider, target, goal.research!, inputs.profileDigest, inputs.weaknesses, undefined, inputs.gaps, inputs.avoid);
+    const { questions } = await api.questions(provider, target, goal.research!, inputs.profileDigest, inputs.weaknesses, undefined, inputs.gaps, inputs.avoid, inputs.mismatches);
     if (!questions?.length) return;
     const ready: MockPrefetch = {
       at: serverIso(),
