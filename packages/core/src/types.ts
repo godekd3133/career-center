@@ -141,6 +141,10 @@ export interface AnswerRecord {
   answeredAt?: string;
   /** 사용자가 "이 평가 틀렸어요"를 누른 시각. 이 평가에서 나온 약점은 약점 지도와 다음 연습에 넣지 않는다 (evalCheck.ts) */
   feedbackDisputed?: string;
+  /** 질문 글을 가리고 듣기만 하며 답했는지 (진행 방식 "질문 듣기만 하기") */
+  listenOnly?: boolean;
+  /** 답하기 전에 질문을 다시 들은 횟수 ("다시 들려 주세요") */
+  replays?: number;
 }
 
 /** 믿고 쓸 평가. "이 평가 틀렸어요"를 누른 평가는 점수, 비교, 다시 묻기 어디에도 넣지 않는다 */

@@ -171,16 +171,18 @@ export function analyzeEnglishSpeech(input: AnalyzeInput): SpeechMetrics {
   const durationSec = Math.max(0, input.durationMs / 1000);
   const minutes = Math.max(durationSec / 60, 1 / 60);
   const verbatim = !!input.verbatim;
+  // 말 막힘과 되풀이를 빼기로 했으면 말버릇, 되풀이, 끊김, 첫마디까지 걸린 시간을 세지 않는다
+  const exempt = !!input.fluencyExempt;
 
-  const finalFillers = detectEnglishFillers(transcript, verbatim);
-  const rawFillers = input.rawTranscript ? detectEnglishFillers(input.rawTranscript, verbatim) : [];
+  const finalFillers = exempt ? [] : detectEnglishFillers(transcript, verbatim);
+  const rawFillers = input.rawTranscript && !exempt ? detectEnglishFillers(input.rawTranscript, verbatim) : [];
   const fillers = sum(rawFillers) > sum(finalFillers) ? rawFillers : finalFillers;
   const fillerTotal = sum(fillers);
-  const repetitions = verbatim ? detectEnglishRepetitions(transcript) : [];
+  const repetitions = verbatim && !exempt ? detectEnglishRepetitions(transcript) : [];
   const hedgeCount = countEnglishHedges(transcript);
 
-  const pauses = input.driving ? [] : (input.pauses ?? []);
-  const startLatencyMs = input.driving ? 0 : (input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0));
+  const pauses = input.driving || exempt ? [] : (input.pauses ?? []);
+  const startLatencyMs = input.driving || exempt ? 0 : (input.segments?.[0]?.startMs ?? (pauses[0]?.startMs === 0 ? pauses[0].durationMs : 0));
   const innerPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= LONG_PAUSE_MS);
   const shortPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= SHORT_PAUSE_MS && p.durationMs < LONG_PAUSE_MS).length;
   const shortPerMin = shortPauses / minutes;
@@ -227,6 +229,7 @@ export function analyzeEnglishSpeech(input: AnalyzeInput): SpeechMetrics {
 
   return {
     lang: 'en',
+    ...(exempt ? { fluencyExempt: true } : {}),
     wordsMeasured: verbatim,
     measured,
     durationSec: Math.round(durationSec),

@@ -18,6 +18,7 @@ import { apiBase, speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { clearModel, deviceEnv, downloadModel, KIWI_APPROX_BYTES, modelState, onCellular, onModelState, readMorphPref, writeMorphPref, type ModelState, type MorphPref } from '../lib/morph.ts';
 import { isNativeApp } from '../lib/download.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
+import { AnswerTimeOptions } from '../components/AnswerTimeOptions.tsx';
 
 const SAMPLE_LINE = '안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.';
 
@@ -215,6 +216,8 @@ export function SettingsPage() {
             <span className="muted small">질문이 끝나면 바로 녹음하고, 말을 마친 뒤 3초쯤 조용하면 다음 질문으로 넘어가요. 이어폰을 끼고 연습할 때 좋아요.</span>
           </span>
         </label>
+        {/* 질문 듣기만 하기, 답 시간, 생각할 시간, 말 막힘과 되풀이 빼기 (이 기기에만) */}
+        <AnswerTimeOptions speakQuestions={settings.speakQuestions} />
         <div className="voice-box">
           <div>
             <strong>목소리와 받아쓰기</strong>

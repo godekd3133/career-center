@@ -22,6 +22,8 @@ export interface MeasureOptions {
   lang?: 'ko' | 'en';
   /** 받아쓰기 서버가 잘 알아듣게 넘길 낱말 (회사 이름, 직무 용어 등). 30개까지 */
   keyterms?: readonly string[];
+  /** 말 막힘과 되풀이를 점수와 안내에서 빼기 (답하기 설정, lib/answerPrefs.ts) */
+  fluencyExempt?: boolean;
 }
 
 /** 다 말한 뒤 이만큼만 남기고 답변 길이를 자른다. 운전 중에는 말이 멈춘 뒤 넉넉히 기다려서 1초를 둔다 */
@@ -52,7 +54,7 @@ export async function measureAnswer(r: RecorderResult, timeLimitSec: number, fal
   // 다 말하고 멈춤을 누르기까지 기다린 침묵은 뺀다. 마지막 소리와 서버가 준 마지막 단어 끝 중 늦은 쪽 기준
   const durationMs = clipSpeechEnd(r.durationMs, [r.speechEndMs, server?.segments.at(-1)?.endMs ?? -1], opts.driving ? DRIVE_TAIL_MS : TAIL_MS);
   const filledPauses =
-    !verbatim && !en && !opts.driving && r.flux
+    !verbatim && !en && !opts.driving && !opts.fluencyExempt && r.flux
       ? detectFilledPauses({ intervalMs: r.prosody.intervalMs, pitches: r.prosody.pitches, voiced: r.prosody.voiced, flux: r.flux }).filter((p) => p.startMs < durationMs)
       : undefined;
   const input: AnalyzeInputNext = {
@@ -61,6 +63,7 @@ export async function measureAnswer(r: RecorderResult, timeLimitSec: number, fal
     durationMs,
     timeLimitSec,
     driving: opts.driving,
+    ...(opts.fluencyExempt ? { fluencyExempt: true } : {}),
     lang: en ? 'en' : undefined,
     pauses,
     segments,

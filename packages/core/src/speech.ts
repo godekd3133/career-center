@@ -72,6 +72,11 @@ export interface SpeechMetrics {
   lang?: 'en';
   /** 영어 답변의 분당 단어 수 */
   wordsPerMin?: number;
+  /**
+   * "말 막힘과 되풀이를 점수와 안내에서 빼기"를 켜고 답했는지 (말더듬 같은 이유). 말버릇, 되풀이, 끊김, 머뭇거림,
+   * 첫마디까지 걸린 시간을 세지 않고 감점과 안내도 하지 않는다. 예전 기록에는 없다
+   */
+  fluencyExempt?: boolean;
   deliveryScore: number;
   notes: string[];
 }
@@ -453,6 +458,8 @@ export interface AnalyzeInput {
    * 없으면 글에서 센다 (detectFillers)
    */
   fillerMorphs?: Morph[];
+  /** 말 막힘과 되풀이를 점수와 안내에서 뺀다 (SpeechMetrics.fluencyExempt) */
+  fluencyExempt?: boolean;
 }
 
 /** 첫마디까지 걸린 시간(ms). VAD 첫 소리 → 받아쓰기 첫 조각 → 맨 앞 침묵 순서로 본다. 운전 중이면 0 */
@@ -472,17 +479,19 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
   const minutes = Math.max(durationSec / 60, 1 / 60);
 
   const wordsMeasured = !!input.verbatim;
-  const finalFillers = !wordsMeasured ? [] : input.fillerMorphs?.length ? detectFillersFromMorphs(input.fillerMorphs, transcript) : detectFillers(transcript);
-  const rawFillers = wordsMeasured && input.rawTranscript ? detectFillers(input.rawTranscript) : [];
+  // 말 막힘과 되풀이를 빼기로 했으면 말버릇, 되풀이, 끊김, 첫마디까지 걸린 시간을 세지 않는다
+  const exempt = !!input.fluencyExempt;
+  const finalFillers = !wordsMeasured || exempt ? [] : input.fillerMorphs?.length ? detectFillersFromMorphs(input.fillerMorphs, transcript) : detectFillers(transcript);
+  const rawFillers = wordsMeasured && !exempt && input.rawTranscript ? detectFillers(input.rawTranscript) : [];
   const fillers = sumOf(rawFillers) > sumOf(finalFillers) ? rawFillers : finalFillers;
   const fillerTotal = sumOf(fillers);
 
-  const repetitions = wordsMeasured ? detectRepetitions(transcript) : [];
+  const repetitions = wordsMeasured && !exempt ? detectRepetitions(transcript) : [];
   const language = input.morphs?.length ? analyzeLanguage(input.morphs) : undefined;
   const hedgeCount = language ? language.hedgeCount : countHedges(transcript);
 
-  const pauses = input.driving ? [] : input.pauses ?? [];
-  const startLatencyMs = startLatencyOf(input);
+  const pauses = input.driving || exempt ? [] : input.pauses ?? [];
+  const startLatencyMs = exempt ? 0 : startLatencyOf(input);
   // 답변 시작 전 대기는 길게 멈춤에서 제외
   const innerPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= LONG_PAUSE_MS);
   const shortPauses = pauses.filter((p) => p.startMs > 0 && p.durationMs >= SHORT_PAUSE_MS && p.durationMs < LONG_PAUSE_MS).length;
@@ -560,6 +569,7 @@ export function analyzeSpeech(input: AnalyzeInput): SpeechMetrics {
     ...(voice ? { voice } : {}),
     language,
     ...(input.driving ? { driving: true } : {}),
+    ...(exempt ? { fluencyExempt: true } : {}),
     deliveryScore: measured ? Math.max(0, Math.round(score)) : 0,
     notes,
   };
@@ -571,8 +581,9 @@ export function deliveryCounts(a: { typed?: boolean; metrics: Pick<SpeechMetrics
 }
 
 /** 말버릇 수를 비교해도 되는 답변인지 (말한 그대로 받아 적은 답변만) */
-export function fillersCount(a: { typed?: boolean; metrics: Pick<SpeechMetrics, 'measured' | 'wordsMeasured'> }): boolean {
-  return deliveryCounts(a) && a.metrics.wordsMeasured === true;
+export function fillersCount(a: { typed?: boolean; metrics: Pick<SpeechMetrics, 'measured' | 'wordsMeasured' | 'fluencyExempt'> }): boolean {
+  // 말 막힘과 되풀이를 빼고 잰 답은 말버릇을 세지 않았다
+  return deliveryCounts(a) && a.metrics.wordsMeasured === true && !a.metrics.fluencyExempt;
 }
 
 function sumOf(hits: FillerHit[]): number {

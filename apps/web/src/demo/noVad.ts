@@ -5,3 +5,5 @@ export interface VoiceDetector {
 export async function startVoiceDetector(): Promise<VoiceDetector | null> {
   return null;
 }
+/** 녹음기가 프레임 길이를 읽는다 (lib/vad.ts와 같은 값). 체험판에서는 감지기가 없어 쓰이지 않는다 */
+export const VAD_FRAME_MS = (512 / 16000) * 1000;

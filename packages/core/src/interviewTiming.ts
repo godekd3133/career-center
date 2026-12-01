@@ -79,3 +79,94 @@ export function aiAnswerSec(sec: number | undefined): number {
   const n = Number.isFinite(sec) && sec ? Math.round(sec) : AI_ANSWER_MIN_SEC;
   return Math.min(AI_ANSWER_MAX_SEC, Math.max(AI_ANSWER_MIN_SEC, n));
 }
+
+/**
+ * 모의면접 답 시간과 생각할 시간 (접근성, WCAG 2.2.1 시간 조절).
+ * 권장 시간이 지나도 말을 이어 가야 하는 사람이 있어서, 저절로 끝내는 시점을 늦추거나 끌 수 있게 한다.
+ * 화면과 녹음기는 이 값만 받아 쓴다 (설정 저장은 웹 lib/answerPrefs.ts)
+ */
+
+/** 답 시간: 보통은 권장 시간의 1.5배, 넉넉히는 2배에서 저절로 끝낸다. 끄면 사용자가 끝낼 때까지 */
+export type AnswerTimeMode = 'normal' | 'relaxed' | 'off';
+export const ANSWER_TIME_MODES: AnswerTimeMode[] = ['normal', 'relaxed', 'off'];
+export const ANSWER_TIME_RATIO: Record<Exclude<AnswerTimeMode, 'off'>, number> = { normal: 1.5, relaxed: 2 };
+export const ANSWER_TIME_LABEL: Record<AnswerTimeMode, string> = { normal: '보통 (1.5배)', relaxed: '넉넉히 (2배)', off: '끄기' };
+
+/** 답하기 전 생각할 시간 (초) */
+export const THINK_SEC_OPTIONS = [5, 15, 30] as const;
+export type ThinkSec = (typeof THINK_SEC_OPTIONS)[number];
+export const DEFAULT_THINK_SEC: ThinkSec = 5;
+
+/** 저장된 값이 깨졌거나 예전 값이면 보통으로 */
+export function answerTimeModeOf(v: unknown): AnswerTimeMode {
+  return ANSWER_TIME_MODES.includes(v as AnswerTimeMode) ? (v as AnswerTimeMode) : 'normal';
+}
+
+export function thinkSecOf(v: unknown): ThinkSec {
+  return THINK_SEC_OPTIONS.includes(v as ThinkSec) ? (v as ThinkSec) : DEFAULT_THINK_SEC;
+}
+
+export interface AnswerCut {
+  /** 이 시간이 되면 저절로 끝낸다 (ms). null이면 끝내지 않는다 */
+  maxMs: number | null;
+  /** 권장 시간의 몇 배에서 끝내는지. 끝내지 않으면 null */
+  ratio: number | null;
+  /** 형식이 정한 시간과 접근성 설정이 부딪혀 설정을 따랐을 때 알릴 한 줄 */
+  note: string | null;
+}
+
+export interface AnswerCutInput {
+  /** 이 질문의 권장 시간 (초) */
+  limitSec: number;
+  mode: AnswerTimeMode;
+  /**
+   * 실제 면접처럼 정확히 끊는 형식(AI 면접 형식)인지. 이때는 연습이라도 권장 시간에서 끊는다.
+   * 다만 접근성 설정에서 답 시간을 껐으면 그 설정을 따르고 한 줄 알린다
+   */
+  strict?: boolean;
+  /** 정확히 끊는 형식이 정한 시간 (초). 없으면 권장 시간 */
+  strictSec?: number;
+}
+
+export const STRICT_OVERRIDE_NOTE = '답 시간을 꺼 두셔서 이 형식에서도 시간이 지나도 끊지 않아요.';
+
+/** 답을 저절로 끝낼 시점 */
+export function answerCut({ limitSec, mode, strict, strictSec }: AnswerCutInput): AnswerCut {
+  const limitMs = Math.max(1, limitSec) * 1000;
+  if (strict) {
+    if (mode === 'off') return { maxMs: null, ratio: null, note: STRICT_OVERRIDE_NOTE };
+    const sec = strictSec && strictSec > 0 ? strictSec : limitSec;
+    return { maxMs: Math.round(Math.max(1, sec) * 1000), ratio: Math.round((sec / Math.max(1, limitSec)) * 100) / 100, note: null };
+  }
+  if (mode === 'off') return { maxMs: null, ratio: null, note: null };
+  const ratio = ANSWER_TIME_RATIO[mode];
+  return { maxMs: Math.round(limitMs * ratio), ratio, note: null };
+}
+
+/** 저절로 끝냈을 때 알리는 말 */
+export function cutToastBody(cut: AnswerCut): string {
+  if (cut.ratio == null) return '';
+  if (cut.ratio === 1) return '실제 면접처럼 권장 시간이 되면 끊어요';
+  return `권장 시간의 ${cut.ratio}배가 지나면 저절로 다음으로 넘어가요. 설정에서 늘리거나 끌 수 있어요`;
+}
+
+/**
+ * 말이 멈추면 저절로 끝내기(핸즈프리)를 쓸지. 답 시간을 껐을 때는 사용자가 고른 대로(keepSilenceStop),
+ * 켜 둔 동안은 늘 쓴다
+ */
+export function silenceStopOn(mode: AnswerTimeMode, keepSilenceStop: boolean): boolean {
+  return mode !== 'off' || keepSilenceStop;
+}
+
+/** 질문 듣기만 하기는 질문을 소리로 읽어 줄 때만 쓸 수 있다 */
+export function listenOnlyAvailable(speakQuestions: boolean): boolean {
+  return speakQuestions;
+}
+
+export const LISTEN_ONLY_BLOCKED = '질문 읽어주기가 꺼져 있으면 질문을 들을 수 없어서 쓸 수 없어요.';
+
+/** 보고서에 짧게 남기는 다시 들은 횟수 */
+export function replayLabel(replays: number | undefined): string | null {
+  if (!replays || replays < 1) return null;
+  return `질문을 ${replays}번 다시 들었어요`;
+}

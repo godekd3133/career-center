@@ -13,6 +13,9 @@ import { measureAnswer } from '../../lib/measure.ts';
 import { RetryCompare } from '../../components/RetryCompare.tsx';
 import { RecallChip } from '../../components/RecallChip.tsx';
 import { VoiceCard } from '../../components/VoiceCard.tsx';
+import { RetryGoal } from '../../components/RetryGoal.tsx';
+import { answerCut, replayLabel } from '@cc/core';
+import { readAnswerPrefs } from '../../lib/answerPrefs.ts';
 import '../../answer-diff.css';
 import '../../answerCut.css';
 import '../../evalCheck.css';
@@ -54,7 +57,9 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
       <span className={`chip static ${m.timeStatus !== 'ok' ? 'warn' : ''}`}>
         <Timer size={13} /> {m.durationSec}초 / {m.timeLimitSec}초{m.timeStatus === 'over' ? ` (+${m.overBySec})` : m.timeStatus === 'too-short' ? ' (짧음)' : ''}
       </span>
-      {m.wordsMeasured === false && m.lang !== 'en' ? (
+      {m.fluencyExempt ? (
+        <span className="chip static">말 막힘과 되풀이는 빼고 봤어요</span>
+      ) : m.wordsMeasured === false && m.lang !== 'en' ? (
         <span className="chip static" title="기기 받아쓰기는 '음, 어'와 더듬은 말을 지워서, 말버릇과 되풀이는 세지 않았어요">
           말버릇은 세지 않았어요
         </span>
@@ -64,7 +69,7 @@ function MetricChips({ m }: { m: SpeechMetrics }) {
           <span className={`chip static ${m.repetitions.length ? 'warn' : ''}`}>반복 {m.repetitions.length}</span>
         </>
       )}
-      <span className={`chip static ${m.longPauses ? 'warn' : ''}`}>끊김 {m.longPauses}</span>
+      {!m.fluencyExempt && <span className={`chip static ${m.longPauses ? 'warn' : ''}`}>끊김 {m.longPauses}</span>}
       <span className={`chip static ${m.paceStatus !== 'ok' ? 'warn' : ''}`}>
         속도 {m.lang === 'en' ? `${m.wordsPerMin ?? m.syllablesPerMin}단어/분` : `${m.syllablesPerMin}음절/분`}{m.paceStatus === 'fast' ? ' 빠름' : m.paceStatus === 'slow' ? ' 느림' : ''}
       </span>
@@ -199,6 +204,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
         {a.question.id.includes('-f') && <span className="badge badge--follow">{a.question.followUp?.probe ? `꼬리질문: ${PROBE_LABEL[a.question.followUp.probe]}` : '꼬리질문'}</span>}
         {session.target.format === 'ai' && <span className="badge badge--rec">{AI_KIND_LABEL[aiQuestionKind(a.question)]}</span>}
         {attempts.length > 1 && <span className="badge badge--ok">{quick ? '바로 다시 답함' : `${attempts.length}번째 시도`}</span>}
+        {/* 질문 듣기만 하기로 답했으면 다시 들은 횟수를 짧게 */}
+        {firstTry.listenOnly && <span className="muted small"> {replayLabel(firstTry.replays) ?? '질문을 듣기만 하고 답했어요'}</span>}
       </div>
       <h3 className="q-text-sm">{a.question.text}</h3>
       {a.question.basis && <p className="basis small">{a.question.basis}</p>}
@@ -206,6 +213,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
       {a.typed ? <WrittenChips text={a.transcript} story={a.question.category !== 'technical' && !isSituationAnswer(a)} /> : <MetricChips m={a.metrics} />}
       <LengthCut a={a} />
       {attempts.length > 1 && <Compare before={firstTry} after={a} caption={quick ? '바로 다시 답한 답이라 점수가 조금 오르내린 건 칠하지 않았어요' : undefined} />}
+      {/* 다시 답할 때 짚은 "이번에 넣을 것"을 넣었는지 */}
+      {attempts.length > 1 && <RetryGoal base={attempts[attempts.length - 2]} session={session} said={a.transcript} final />}
       {/* 다른 날 같은 질문에 답했으면(오늘의 3분 면접이 다시 물은 질문) 그때 답과 견준다 */}
       {attempts.length === 1 && earlier && (
         <RetryCompare before={earlier.answer} after={a} labels={['지난번', '이번']} caption={`${new Date(earlier.at).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}에 같은 질문에 답한 것과 비교했어요`} />
@@ -416,7 +425,8 @@ export function Compare({ before, after, labels = ['첫 시도', '방금'], capt
         ...(deliveryCounts(before) && deliveryCounts(after) ? [['전달력', before.metrics.deliveryScore, after.metrics.deliveryScore, true] as [string, number, number, boolean]] : []),
         // 말버릇은 둘 다 말한 그대로 받아 적었을 때만 견준다
         ...(fillersCount(before) && fillersCount(after) ? [['말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal, false] as [string, number, number, boolean]] : []),
-        ['끊김', before.metrics.longPauses, after.metrics.longPauses, false],
+        // 말 막힘과 되풀이를 빼고 잰 답은 끊김을 세지 않아 견주지 않는다
+        ...(before.metrics.fluencyExempt || after.metrics.fluencyExempt ? [] : [['끊김', before.metrics.longPauses, after.metrics.longPauses, false] as [string, number, number, boolean]]),
         // 짧다고 좋은 답은 아니라서 좋고 나쁨을 표시하지 않는다
         ['걸린 시간', before.metrics.durationSec, after.metrics.durationSec, null],
       ]
@@ -501,7 +511,9 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
 
   const start = async () => {
     unlockAudio();
-    const r = new AnswerRecorder(setLive, setErr, undefined, { maxMs: Math.round(base.question.timeLimitSec * 1000 * 1.5), onLimit: () => void stop() });
+    // 답 시간 설정(보통 1.5배, 넉넉히 2배, 끄기)을 면접 화면과 같이 따른다
+    const cut = answerCut({ limitSec: base.question.timeLimitSec, mode: readAnswerPrefs().answerTime });
+    const r = new AnswerRecorder(setLive, setErr, undefined, cut.maxMs ? { maxMs: cut.maxMs, onLimit: () => void stop() } : {});
     r.language = session.target.language ?? 'ko';
     rec.current = r;
     try {
@@ -534,7 +546,7 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
     const cur = rec.current;
     rec.current = null;
     const r = await cur.stop();
-    const { transcript, rawTranscript, segments, pauses, metrics, filledPauses } = await measureAnswer(r, base.question.timeLimitSec, '', { lang: session.target.language, keyterms: answerKeyterms(session.target, profile) });
+    const { transcript, rawTranscript, segments, pauses, metrics, filledPauses } = await measureAnswer(r, base.question.timeLimitSec, '', { lang: session.target.language, keyterms: answerKeyterms(session.target, profile), fluencyExempt: readAnswerPrefs().fluencyExempt });
     // 처음엔 글로 답했어도 이번엔 말로 답했으니 typed를 지운다
     const record: AnswerRecord = { ...base, transcript, rawTranscript, segments, pauses, durationMs: r.durationMs, metrics, typed: undefined, feedback: undefined, feedbackError: undefined, feedbackDisputed: undefined, filledPauses: filledPauses?.length ? filledPauses : undefined, answeredAt: new Date().toISOString() };
     void saveAnswerAudio(session.id, base.questionId, attemptOf(session, base.questionId), r.audio, { durationMs: r.durationMs });
@@ -545,6 +557,8 @@ export function RetryPanel({ base, session, onDone }: { base: AnswerRecord; sess
 
   return (
     <div className="retry">
+      {/* 이번에 넣을 것: 다듬은 답에서 첫 답에 없던 문장. 말하는 동안 넣은 것을 칠한다 */}
+      <RetryGoal base={base} session={session} said={state === 'rec' ? `${live?.transcript ?? ''} ${live?.interim ?? ''}` : undefined} />
       {state === 'idle' && (
         <div className="row">
           <button className="btn btn--primary btn--sm" onClick={() => void start()}>

@@ -1,0 +1,30 @@
+/* 답하기 설정 (components/AnswerTimeOptions.tsx) */
+.answer-opts { display: flex; flex-direction: column; gap: 10px; text-align: left; }
+.answer-opts-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.answer-opts-name { font-weight: 700; min-width: 5.5em; }
+.answer-opts-help { margin: -4px 0 0; }
+.answer-opts--compact { max-width: 420px; margin: 0 auto; }
+.answer-opts .toggle input:disabled + .toggle-text { opacity: 0.7; }
+
+/* 질문 듣기만 하기: 글 대신 자리만 남긴다 */
+.q-hidden { display: flex; flex-direction: column; align-items: center; gap: 10px; margin: 6px 0 4px; }
+.q-hidden-bars { display: flex; flex-direction: column; align-items: center; gap: 8px; width: min(100%, 420px); }
+.q-hidden-bar { height: 16px; border-radius: var(--radius-pill); background: var(--line); width: 100%; }
+.q-hidden-bar:nth-child(2) { width: 72%; }
+.q-hidden-note { margin: 0; }
+.q-hidden-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+.q-revealed { animation: qReveal 0.35s ease both; }
+@keyframes qReveal { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .q-revealed { animation: none; } }
+
+/* 다시 답하기: 이번에 넣을 것 (components/RetryGoal.tsx) */
+.retry-goal { border: 1px solid var(--line); border-radius: var(--radius-md); padding: 12px 14px; margin-bottom: 10px; background: var(--surface); }
+.retry-goal-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.retry-goal-head strong { font-size: 0.95rem; }
+.retry-goal-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.retry-goal-item { display: flex; gap: 8px; align-items: flex-start; font-size: 0.92rem; line-height: 1.5; }
+.retry-goal-tag { flex: none; font-size: 0.75rem; font-weight: 800; padding: 2px 8px; border-radius: var(--radius-pill); background: var(--surface-2); color: var(--muted); }
+.retry-goal-item.hit .retry-goal-tag { background: var(--mint-soft); color: var(--mint-dark); }
+.retry-goal-item.miss .retry-goal-tag { background: var(--red-soft); color: var(--red); }
+.retry-goal-note { margin: 8px 0 0; }
+.retry-goal details { margin-top: 6px; }

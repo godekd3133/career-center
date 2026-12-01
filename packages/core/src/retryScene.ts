@@ -98,7 +98,8 @@ export function retryStats(before: AnswerRecord, after: AnswerRecord): RetryStat
   if (fillersCount(before) && fillersCount(after)) out.push(countStat('fillers', '말버릇', before.metrics.fillerTotal, after.metrics.fillerTotal));
   if (deliveryCounts(before) && deliveryCounts(after)) {
     out.push(scoreStat('delivery', '전달력', before.metrics.deliveryScore, after.metrics.deliveryScore));
-    if (before.metrics.longPauses || after.metrics.longPauses) out.push(countStat('pauses', '끊김', before.metrics.longPauses, after.metrics.longPauses));
+    // 말 막힘과 되풀이를 빼고 잰 답은 끊김을 세지 않아 견주지 않는다
+    if (!before.metrics.fluencyExempt && !after.metrics.fluencyExempt && (before.metrics.longPauses || after.metrics.longPauses)) out.push(countStat('pauses', '끊김', before.metrics.longPauses, after.metrics.longPauses));
     // 짧다고 좋은 답은 아니라서, 시간을 넘겼다가 안에 끝냈을 때(또는 그 반대)만 견준다
     const overB = before.metrics.timeStatus === 'over';
     const overA = after.metrics.timeStatus === 'over';
