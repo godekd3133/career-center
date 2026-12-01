@@ -13,8 +13,10 @@
     "dev:web": "npm run dev -w @cc/web",
     "build": "npm run build -w @cc/web",
     "start": "npm run start -w @cc/server",
-    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web",
-    "test": "tsx --test packages/core/test/*.test.ts services/posting-reader/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.ts",
+    "typecheck": "tsc -p packages/core && tsc -p apps/server && tsc -p apps/web && tsc -p scripts/stt-bench",
+    "test": "tsx --test packages/core/test/*.test.ts services/posting-reader/test/*.test.ts apps/server/test/*.test.ts apps/web/test/*.test.ts scripts/stt-bench/test/*.test.ts",
+    "stt-bench": "tsx scripts/stt-bench/run.ts",
+    "stt-bench:corpus": "tsx scripts/stt-bench/make-corpus.ts",
     "models": "node scripts/fetch-speech-models.mjs",
     "demo:portfolio": "node scripts/build-demo.mjs"
   },

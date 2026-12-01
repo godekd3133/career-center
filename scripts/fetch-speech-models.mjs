@@ -2,9 +2,12 @@
 // - 한국어 받아쓰기: sherpa-onnx zipformer-korean (int8만 남겨 약 76MB)
 // - 말소리 구간 찾기: Silero VAD (긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다. 없으면 통째로 받아쓴다)
 // - 형태소 분석: Kiwi base 모델 (약 100MB)
+// - (고를 때만) 받아쓰기 SenseVoice-Small: 한국어, 영어, 일본어, 중국어를 한 모델로. 감정과 소리 사건 표시를 함께 낸다 (int8 약 230MB).
+//   CC_STT_MODEL=sensevoice로 고른다. 받아쓰기 비교 시험(scripts/stt-bench)과 docs/audits/받아쓰기-엔진-비교-2026-12-01.md 참고.
+//   모델 라이선스(FunASR Model License)가 상업적 이용을 분명히 허락하지 않아 기본으로 받지 않는다
 // 받는 곳: CC_MODELS_DIR, 없으면 .cache/models. 이미 있으면 건너뛴다.
 // 받은 파일은 풀기 전에 SHA-256(고정해 둔 값)과 크기를 확인한다. 다르면 지우고 멈춘다.
-// 쓰기: npm run models
+// 쓰기: npm run models (기본 모델만), npm run models -- sensevoice (이름을 주면 그 모델만)
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -34,12 +37,9 @@ const MODELS = [
     name: 'vad',
     url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx',
     file: 'silero_vad.onnx',
-    // 아직 고정한 값이 없다: 이 저장소에서 한 번도 받은 적이 없어 해시를 미리 잴 수 없었다.
-    // 처음 받으면 잰 SHA-256과 크기를 출력하니, 그 값을 여기 sha256, size에 적어 고정한다.
-    // 고정하기 전까지는 크기가 너무 작거나 크지 않은지(100KB~5MB)만 본다.
-    sha256: null,
-    size: null,
-    sizeRange: [100_000, 5_000_000],
+    // 2026-12-01 받아쓰기 비교 시험 때 처음 받아 잰 값으로 고정했다
+    sha256: '9e2449e1087496d8d4caba907f23e0bd3f78d91fa552479bb9c23ac09cbb1fd6',
+    size: 643854,
     // 압축 파일이 아니라 그대로 쓴다
     single: 'silero_vad.onnx',
   },
@@ -51,7 +51,30 @@ const MODELS = [
     size: 87967233,
     pickDir: 'models/cong/base',
   },
+  {
+    name: 'sensevoice',
+    // 이름을 줘서 받을 때만 받는다 (기본 묶음에 넣지 않는다)
+    optional: true,
+    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2',
+    file: 'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17.tar.bz2',
+    // 2026-12-01에 처음 받아 잰 값 (k2-fsa가 따로 해시를 내지 않아 이 값으로 고정한다)
+    sha256: '7d1efa2138a65b0b488df37f8b89e3d91a60676e416f515b952358d83dfd347e',
+    size: 163002883,
+    pick: {
+      'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/model.int8.onnx': 'model.int8.onnx',
+      'sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17/tokens.txt': 'tokens.txt',
+    },
+  },
 ];
+
+// 이름을 주면 그 모델만, 안 주면 optional이 아닌 모델만 받는다
+const wanted = process.argv.slice(2).filter((a) => !a.startsWith('-'));
+const unknown = wanted.filter((n) => !MODELS.some((m) => m.name === n));
+if (unknown.length) {
+  console.error(`모르는 모델 이름이에요: ${unknown.join(', ')} (있는 이름: ${MODELS.map((m) => m.name).join(', ')})`);
+  process.exit(1);
+}
+const selected = wanted.length ? MODELS.filter((m) => wanted.includes(m.name)) : MODELS.filter((m) => !m.optional);
 
 async function download(url, to) {
   console.log(`받는 중: ${url}`);
@@ -82,7 +105,7 @@ async function verify(m, file) {
   if (!m.sha256) console.warn(`${m.file}: 고정한 SHA-256이 없어 크기만 확인했어요. 이 값을 스크립트에 적어 두세요 → sha256: '${got}', size: ${size}`);
 }
 
-for (const m of MODELS) {
+for (const m of selected) {
   const dir = join(root, m.name);
   if (existsSync(dir) && readdirSync(dir).length) {
     console.log(`${m.name}: 이미 있어요 (${dir})`);

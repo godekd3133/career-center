@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupWords, readWav, splitSpeech, type SherpaVad } from '../src/local-speech.ts';
+import { groupWords, localSttModel, readWav, splitSpeech, stripTag, type SherpaVad } from '../src/local-speech.ts';
 
 function wav(samples: number[], sampleRate = 16000, channels = 1): Buffer {
   const data = Buffer.alloc(samples.length * 2 * channels);
@@ -87,5 +87,37 @@ test('말소리 구간 찾기가 낸 조각을 녹음 위치와 함께 차례로
       [100, 600],
       [1500, 1500],
     ],
+  );
+});
+
+test('받아쓰기 모델 고르기: CC_STT_MODEL=sensevoice만 SenseVoice, 나머지는 zipformer', () => {
+  const before = process.env.CC_STT_MODEL;
+  try {
+    delete process.env.CC_STT_MODEL;
+    assert.equal(localSttModel(), 'zipformer');
+    process.env.CC_STT_MODEL = 'sensevoice';
+    assert.equal(localSttModel(), 'sensevoice');
+    process.env.CC_STT_MODEL = 'whisper';
+    assert.equal(localSttModel(), 'zipformer');
+  } finally {
+    if (before === undefined) delete process.env.CC_STT_MODEL;
+    else process.env.CC_STT_MODEL = before;
+  }
+});
+
+test('SenseVoice 표시에서 꺾쇠를 벗긴다', () => {
+  assert.equal(stripTag('<|HAPPY|>'), 'HAPPY');
+  assert.equal(stripTag('<|ko|>'), 'ko');
+  assert.equal(stripTag(''), '');
+  assert.equal(stripTag(undefined), '');
+});
+
+test('SenseVoice 낱말 조각: 빈칸만 있는 조각 다음은 새 낱말, 숫자 조각과 문장부호는 앞에 붙는다', () => {
+  // sherpa-onnx SenseVoice가 실제로 낸 모양
+  const tokens = [' 프로젝트', ' ', '에서', ' ', '1', '2', '0', '0', ' 명', '.'];
+  const words = groupWords(tokens, [0, 0.5, 0.6, 1, 1.1, 1.2, 1.3, 1.4, 1.6, 1.8], 2);
+  assert.deepEqual(
+    words.map((w) => w.text),
+    ['프로젝트', '에서', '1200', '명.'],
   );
 });

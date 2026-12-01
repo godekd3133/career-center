@@ -1,0 +1,5 @@
+# 시험대가 만드는 소리와 결과는 올리지 않는다 (기본 위치는 .cache/stt-bench)
+*.wav
+*.aiff
+*.mp3
+results/

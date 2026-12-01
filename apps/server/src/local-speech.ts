@@ -8,6 +8,8 @@ import { isPublic } from './security.ts';
 /**
  * 이 서버 안에서 돌리는 음성 엔진. 바깥 서비스로 녹음이나 글을 보내지 않는다.
  * - 받아쓰기: sherpa-onnx 한국어 모델(zipformer). "음", "어" 같은 말버릇과 단어 시간까지 그대로 적는다
+ *   CC_STT_MODEL=sensevoice면 SenseVoice-Small을 쓴다 (시험용. 모델 라이선스가 상업적 이용을 분명히 허락하지 않아 기본은 zipformer.
+ *   docs/audits/받아쓰기-엔진-비교-2026-12-01.md). SenseVoice는 감정과 소리 사건 표시를 함께 내서 결과의 tags에 담는다
  * - 형태소 분석: Kiwi. 흐린 말끝, 이어 붙인 문장을 낱말 품사로 센다
  * 모델 파일이 있을 때만 켠다 (npm run models로 받는다). 데스크톱 앱은 서버를 기기 안에서 띄우니 완전히 기기 안에서 돈다.
  * 공개 서버(CC_PUBLIC)는 메모리가 넉넉하지 않아 CC_MODELS_DIR을 직접 정했을 때만 켠다.
@@ -19,8 +21,27 @@ const require = createRequire(import.meta.url);
 const modelsRoot = () => process.env.CC_MODELS_DIR || fileURLToPath(new URL('../../../.cache/models', import.meta.url));
 const allowed = () => !isPublic() || !!process.env.CC_MODELS_DIR;
 
-const STT_FILES = ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'];
-const sttDir = () => join(modelsRoot(), 'sherpa-ko');
+/** 서버 안 받아쓰기 모델. zipformer(기본): 한국어 전용, 말버릇을 지우지 않는다. sensevoice: 여러 언어, 감정과 소리 사건 표시 */
+export type LocalSttModel = 'zipformer' | 'sensevoice';
+
+const STT_MODELS: Record<LocalSttModel, { dir: string; files: string[] }> = {
+  zipformer: { dir: 'sherpa-ko', files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'] },
+  // npm run models -- sensevoice 로 받는다
+  sensevoice: { dir: 'sensevoice', files: ['model.int8.onnx', 'tokens.txt'] },
+};
+
+/** CC_STT_MODEL로 고른 모델. 모르는 값이면 zipformer */
+export function localSttModel(): LocalSttModel {
+  return process.env.CC_STT_MODEL === 'sensevoice' ? 'sensevoice' : 'zipformer';
+}
+
+/**
+ * SenseVoice가 숫자를 아라비아 숫자로 바꾸고 문장부호를 붙이는지 (역 텍스트 정규화). 기본은 켠다.
+ * 끄면 "3.5배"가 "35 배"처럼 점이 빠진다. CC_SENSEVOICE_ITN=0으로 끈다
+ */
+const senseVoiceItn = () => process.env.CC_SENSEVOICE_ITN !== '0';
+
+const sttDir = (model: LocalSttModel) => join(modelsRoot(), STT_MODELS[model].dir);
 /** 말소리 구간 찾기(Silero VAD). 있으면 긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다 (없으면 통째로) */
 const vadFile = () => join(modelsRoot(), 'vad', 'silero_vad.onnx');
 const kiwiDir = () => join(modelsRoot(), 'kiwi');
@@ -47,8 +68,8 @@ export function deviceKiwiBytes(): number {
   }
 }
 
-export function localSttAvailable(): boolean {
-  return allowed() && STT_FILES.every((f) => existsSync(join(sttDir(), f))) && hasModule('sherpa-onnx-node');
+export function localSttAvailable(model: LocalSttModel = localSttModel()): boolean {
+  return allowed() && STT_MODELS[model].files.every((f) => existsSync(join(sttDir(model), f))) && hasModule('sherpa-onnx-node');
 }
 
 export function morphAvailable(): boolean {
@@ -70,6 +91,10 @@ interface SherpaResult {
   text: string;
   tokens?: string[];
   timestamps?: number[];
+  /** SenseVoice만 채운다. "<|ko|>", "<|NEUTRAL|>", "<|Speech|>"처럼 꺾쇠로 감싼 값이고, 다른 모델은 빈 글자 */
+  lang?: string;
+  emotion?: string;
+  event?: string;
 }
 interface SherpaRecognizer {
   createStream(): { acceptWaveform(w: { samples: Float32Array; sampleRate: number }): void };
@@ -77,22 +102,46 @@ interface SherpaRecognizer {
   getResult(stream: unknown): SherpaResult;
 }
 
-let recognizer: SherpaRecognizer | null = null;
-function loadRecognizer(): SherpaRecognizer {
-  if (recognizer) return recognizer;
+export interface LocalSttOptions {
+  /** 없으면 CC_STT_MODEL */
+  model?: LocalSttModel;
+  /** SenseVoice 역 텍스트 정규화. 없으면 CC_SENSEVOICE_ITN (기본 켬) */
+  itn?: boolean;
+}
+
+// 모델(과 SenseVoice 정규화 여부)마다 하나씩 만들어 둔다. 비교 시험은 한 프로세스에서 둘을 함께 쓴다
+const recognizers = new Map<string, SherpaRecognizer>();
+function loadRecognizer(model: LocalSttModel, itn = senseVoiceItn()): SherpaRecognizer {
+  const key = model === 'sensevoice' ? `${model}:${itn ? 1 : 0}` : model;
+  const cached = recognizers.get(key);
+  if (cached) return cached;
   const sherpa = require('sherpa-onnx-node');
-  const dir = sttDir();
-  recognizer = new sherpa.OfflineRecognizer({
+  const dir = sttDir(model);
+  const net =
+    model === 'sensevoice'
+      ? { senseVoice: { model: join(dir, 'model.int8.onnx'), language: 'ko', useInverseTextNormalization: itn ? 1 : 0 } }
+      : { transducer: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), joiner: join(dir, 'joiner.int8.onnx') } };
+  const rec = new sherpa.OfflineRecognizer({
     featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: {
-      transducer: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), joiner: join(dir, 'joiner.int8.onnx') },
-      tokens: join(dir, 'tokens.txt'),
-      numThreads: 2,
-      provider: 'cpu',
-      debug: 0,
-    },
+    modelConfig: { ...net, tokens: join(dir, 'tokens.txt'), numThreads: 2, provider: 'cpu', debug: 0 },
   }) as SherpaRecognizer;
-  return recognizer;
+  recognizers.set(key, rec);
+  return rec;
+}
+
+/** SenseVoice가 조각마다 붙이는 표시. 꺾쇠를 벗긴 값 (예: lang 'ko', emotion 'NEUTRAL', event 'Speech') */
+export interface AudioTag {
+  /** 조각 시작과 끝 (초) */
+  start: number;
+  end: number;
+  lang: string;
+  emotion: string;
+  event: string;
+}
+
+/** "<|HAPPY|>" → "HAPPY". 비었으면 빈 글자 */
+export function stripTag(v: string | undefined): string {
+  return (v ?? '').replace(/^<\|/, '').replace(/\|>$/, '').trim();
 }
 
 /** 16비트 PCM WAV를 -1~1 실수로 읽는다. 여러 채널이면 첫 채널만 쓴다 */
@@ -145,15 +194,23 @@ const IN_SEGMENT_GAP = 0.4;
  */
 export function groupWords(tokens: string[], timestamps: number[], durationSec: number, segments: SpeechSegment[] = []): LocalWord[] {
   const words: LocalWord[] = [];
+  let gap = false;
   tokens.forEach((tok, i) => {
     const t = timestamps[i] ?? 0;
     const last = words[words.length - 1];
-    // 문장부호는 앞 낱말에 붙인다
-    if (last && (!tok.startsWith(' ') || /^[\s.,?!]+$/.test(tok))) {
-      last.text += tok.trim();
-      last.end = t;
+    // 빈칸만 있는 조각(SenseVoice가 낸다)은 다음 조각이 새 낱말이라는 뜻이다 ("1200 명"이 "1200명"으로 붙지 않게)
+    if (!tok.trim()) {
+      gap = true;
       return;
     }
+    // 문장부호는 앞 낱말에 붙인다
+    if (last && (/^[.,?!]+$/.test(tok.trim()) || (!tok.startsWith(' ') && !gap))) {
+      last.text += tok.trim();
+      last.end = t;
+      gap = false;
+      return;
+    }
+    gap = false;
     words.push({ text: tok.trim(), start: t, end: t });
   });
   const kept = words.filter((w) => w.text);
@@ -238,6 +295,13 @@ export interface SherpaVad {
   flush(): void;
 }
 
+/**
+ * VAD 구간 앞뒤로 더 넣어 받아쓰는 길이(초). Silero가 말 첫소리를 조금 늦게 잡아 조각 첫머리의 "음", "어"가 잘리는 일이 있다.
+ * 받아쓰기 비교 시험(docs/audits/받아쓰기-엔진-비교-2026-12-01.md)에서 0.25초를 넣으면 말버릇 재현율이 VAD 없이 받아쓴 것만큼 돌아왔다.
+ * 합성 음성으로만 재서 기본값은 아직 0(예전과 같음)이다. CC_VAD_PAD_SEC로 켠다 (0~0.25. 구간 사이 쉼이 0.5초 이상이라 이웃 조각과 겹치지 않는다)
+ */
+const vadPadSec = () => Math.min(0.25, Math.max(0, Number(process.env.CC_VAD_PAD_SEC) || 0));
+
 /** Silero VAD 창 크기 (16kHz에서 512 샘플) */
 const VAD_WINDOW = 512;
 /** 한 조각의 최대 길이. 이보다 길면 VAD가 알아서 끊는다 */
@@ -285,12 +349,13 @@ export function splitSpeech(vad: SherpaVad, samples: Float32Array): { start: num
 }
 
 /** 한 조각을 받아쓰고, 낱말 시각은 녹음 처음부터 센 시각으로 옮긴다 */
-async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleRate: number, offsetSec: number): Promise<{ tokens: string[]; timestamps: number[] }> {
+async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleRate: number, offsetSec: number): Promise<{ tokens: string[]; timestamps: number[]; tag: AudioTag | null }> {
   const stream = rec.createStream();
   stream.acceptWaveform({ samples, sampleRate });
   await rec.decodeAsync(stream);
   const r = rec.getResult(stream);
-  return { tokens: r.tokens ?? [], timestamps: (r.timestamps ?? []).map((t) => t + offsetSec) };
+  const tag = r.lang || r.emotion || r.event ? { start: round2(offsetSec), end: round2(offsetSec + samples.length / sampleRate), lang: stripTag(r.lang), emotion: stripTag(r.emotion), event: stripTag(r.event) } : null;
+  return { tokens: r.tokens ?? [], timestamps: (r.timestamps ?? []).map((t) => t + offsetSec), tag };
 }
 
 /**
@@ -298,23 +363,34 @@ async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleR
  * 조각 사이 쉼은 낱말 시각에 그대로 남는다 (말 사이 간격을 세는 곳이 그대로 쓴다).
  * VAD 모델이 없거나 말소리를 못 찾으면 예전처럼 통째로 받아쓴다.
  */
-export async function transcribeLocal(wav: Buffer): Promise<{ text: string; words: LocalWord[]; segments: SpeechSegment[] }> {
+export async function transcribeLocal(
+  wav: Buffer,
+  opts: LocalSttOptions = {},
+): Promise<{ text: string; words: LocalWord[]; segments: SpeechSegment[]; model: LocalSttModel; tags: AudioTag[] }> {
   const { samples, sampleRate } = readWav(wav);
-  const rec = loadRecognizer();
+  const model = opts.model ?? localSttModel();
+  const rec = loadRecognizer(model, opts.itn);
+  const tags: AudioTag[] = [];
   const vad = createVad(sampleRate);
   const pieces = vad ? splitSpeech(vad, samples) : [];
   const segments = pieces.map((p) => ({ start: round2(p.start / sampleRate), end: round2((p.start + p.samples.length) / sampleRate) }));
   const tokens: string[] = [];
   const timestamps: number[] = [];
   if (pieces.length) {
+    const pad = Math.round(vadPadSec() * sampleRate);
     for (const p of pieces) {
-      const r = await decodePiece(rec, p.samples, sampleRate, p.start / sampleRate);
+      // 앞뒤를 조금 넓혀 받아쓴다 (구간 시각 segments는 VAD 그대로 둔다)
+      const from = Math.max(0, p.start - pad);
+      const to = Math.min(samples.length, p.start + p.samples.length + pad);
+      const r = await decodePiece(rec, pad ? samples.subarray(from, to) : p.samples, sampleRate, (pad ? from : p.start) / sampleRate);
+      if (r.tag) tags.push(r.tag);
       // 조각마다 첫 조각은 새 낱말로 시작하게 한다 (앞 조각 끝 낱말에 붙지 않게)
       r.tokens.forEach((t, i) => tokens.push(i === 0 && !t.startsWith(' ') ? ` ${t}` : t));
       timestamps.push(...r.timestamps);
     }
   } else {
     const r = await decodePiece(rec, samples, sampleRate, 0);
+    if (r.tag) tags.push(r.tag);
     tokens.push(...r.tokens);
     timestamps.push(...r.timestamps);
   }
@@ -322,7 +398,7 @@ export async function transcribeLocal(wav: Buffer): Promise<{ text: string; word
   const words = groupWords(tokens, timestamps, duration, segments);
   // VAD가 없으면 낱말 시간으로 구간을 대신한다 (0.5초 넘게 비면 끊는다)
   const spans = segments.length ? segments : spansFromWords(words);
-  return { text: words.map((w) => w.text).join(' '), words, segments: spans };
+  return { text: words.map((w) => w.text).join(' '), words, segments: spans, model, tags };
 }
 
 function spansFromWords(words: LocalWord[]): SpeechSegment[] {
@@ -378,7 +454,7 @@ export function warmLocalSpeech() {
   if (morphAvailable()) loadKiwi().catch((err) => console.warn('형태소 분석 모델을 불러오지 못했어요', err));
   if (localSttAvailable()) {
     try {
-      loadRecognizer();
+      loadRecognizer(localSttModel());
     } catch (err) {
       console.warn('받아쓰기 모델을 불러오지 못했어요', err);
     }

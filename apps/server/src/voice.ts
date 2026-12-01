@@ -575,10 +575,13 @@ async function localStt(audio: Buffer, mime: string): Promise<Billed> {
   // 브라우저 압축 녹음(webm, mp4, ogg, flac)은 ffmpeg로 16kHz WAV로 풀어서 넣는다 (디스크에 쓰지 않고 파이프로)
   const wavAudio = mime.includes('wav') ? audio : await decodeToWav(audio);
   const r = await transcribeLocal(wavAudio);
+  // 서버 안 모델은 SenseVoice(CC_STT_MODEL=sensevoice)도 말버릇을 지우지 않고 적는다 (합성 음성 비교 시험에서 zipformer와 비슷하거나 더 많이 남겼다).
+  // SenseVoice의 감정, 소리 사건 표시(r.tags)는 아직 화면에 넘기지 않는다
   return { text: r.text, words: r.words, engine: 'local', verbatim: true, wordsMs: wordsToMs(r.words), segments: r.segments.map((s) => ({ startMs: toMs(s.start), endMs: toMs(s.end) })) };
 }
 
-async function elevenStt(audio: Buffer, mime: string, lang: 'ko' | 'en', keyterms: string[], signal?: AbortSignal): Promise<Billed> {
+/** 비교 시험(scripts/stt-bench)이 엔진 하나만 부를 때도 쓴다 */
+export async function elevenStt(audio: Buffer, mime: string, lang: 'ko' | 'en', keyterms: string[], signal?: AbortSignal): Promise<Billed> {
   const form = new FormData();
   form.set('file', toBlob(audio, mime), `answer.${audioExt(mime)}`);
   form.set('model_id', process.env.ELEVENLABS_STT_MODEL || 'scribe_v2');
@@ -612,7 +615,8 @@ export function openaiPrompt(lang: 'ko' | 'en', keyterms: string[]): string {
   return list ? `${base} ${lang === 'en' ? 'Terms that may appear' : '나올 수 있는 말'}: ${list}` : base;
 }
 
-async function openaiStt(audio: Buffer, mime: string, lang: 'ko' | 'en', keyterms: string[], signal?: AbortSignal): Promise<Billed> {
+/** 비교 시험(scripts/stt-bench)이 엔진 하나만 부를 때도 쓴다 */
+export async function openaiStt(audio: Buffer, mime: string, lang: 'ko' | 'en', keyterms: string[], signal?: AbortSignal): Promise<Billed> {
   const model = process.env.OPENAI_STT_MODEL || 'gpt-transcribe';
   // 단어 시간은 whisper 계열만 준다 (gpt-4o-transcribe 계열은 글만). 없으면 화면이 VAD로 끊김을 잰다
   const timed = model.startsWith('whisper');
