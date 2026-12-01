@@ -148,6 +148,9 @@ export interface Limit {
   windowMs: number;
 }
 
+/** 다른 주소(모바일 앱)에서 부를 때 허용하는 요청 머리. 화면이 보내는 머리를 새로 만들면 여기에도 넣는다 (빠지면 앱에서만 사전 확인에 막혀 조용히 실패한다) */
+export const CORS_HEADERS = 'content-type, x-cc-device, x-cc-pass, x-cc-keyterms';
+
 const MIN = 60_000;
 const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
@@ -158,6 +161,8 @@ export const LIMITS = {
   research: [{ max: 5, windowMs: MIN }, { max: 40, windowMs: DAY }],
   tts: [{ max: 30, windowMs: MIN }, { max: 500, windowMs: DAY }],
   stt: [{ max: 10, windowMs: MIN }, { max: 200, windowMs: DAY }],
+  // 기기 안 분석 모델(파일 6개, 모두 84MB)을 받는 경로. 한 번 받으면 기기에 남는다
+  models: [{ max: 12, windowMs: MIN }, { max: 60, windowMs: DAY }],
   syncRead: [{ max: 30, windowMs: MIN }, { max: 1000, windowMs: DAY }],
   syncWrite: [{ max: 10, windowMs: MIN }, { max: 300, windowMs: DAY }],
   push: [{ max: 10, windowMs: MIN }, { max: 200, windowMs: DAY }],

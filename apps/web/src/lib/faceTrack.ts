@@ -27,21 +27,26 @@ export interface FaceLive {
   delegate: 'GPU' | 'CPU';
 }
 
-async function createLandmarker(): Promise<{ landmarker: FaceLandmarker; delegate: 'GPU' | 'CPU' }> {
+const makeLandmarker = (delegate: 'GPU' | 'CPU') => {
   const fileset = { wasmLoaderPath: `${MEDIAPIPE_DIR}/vision_wasm_internal.js`, wasmBinaryPath: `${MEDIAPIPE_DIR}/vision_wasm_internal.wasm` };
-  const make = (delegate: 'GPU' | 'CPU') =>
-    FaceLandmarker.createFromOptions(fileset, {
-      baseOptions: { modelAssetPath: `${MEDIAPIPE_DIR}/face_landmarker.task`, delegate },
-      runningMode: 'VIDEO',
-      numFaces: 1,
-      outputFaceBlendshapes: true,
-      outputFacialTransformationMatrixes: true,
-    });
+  return FaceLandmarker.createFromOptions(fileset, {
+    baseOptions: { modelAssetPath: `${MEDIAPIPE_DIR}/face_landmarker.task`, delegate },
+    runningMode: 'VIDEO',
+    numFaces: 1,
+    outputFaceBlendshapes: true,
+    outputFacialTransformationMatrixes: true,
+  });
+};
+
+/** GPU로 만들어졌어도 실제 프레임에서 계속 실패하면(아이폰 웹뷰의 WebGL 제한 등) 이만큼 연달아 놓친 뒤 CPU로 바꾼다 (약 3초) */
+const GPU_FAIL_LIMIT = 15;
+
+async function createLandmarker(): Promise<{ landmarker: FaceLandmarker; delegate: 'GPU' | 'CPU' }> {
   // 휴대폰과 노트북 모두 GPU를 먼저 써 보고, 안 되면 CPU로
   try {
-    return { landmarker: await make('GPU'), delegate: 'GPU' };
+    return { landmarker: await makeLandmarker('GPU'), delegate: 'GPU' };
   } catch {
-    return { landmarker: await make('CPU'), delegate: 'CPU' };
+    return { landmarker: await makeLandmarker('CPU'), delegate: 'CPU' };
   }
 }
 
@@ -84,12 +89,14 @@ export class FaceTracker {
   private calibrated: boolean | null = null;
   private answer: FaceFrame[] | null = null;
   private lastFace = false;
+  private failures = 0;
+  private switching = false;
 
   constructor(
     private video: HTMLVideoElement,
     private stream: MediaStream,
     private landmarker: FaceLandmarker,
-    readonly delegate: 'GPU' | 'CPU',
+    public delegate: 'GPU' | 'CPU',
     private onLive: (l: FaceLive) => void,
   ) {
     document.addEventListener('visibilitychange', this.onVisibility);
@@ -99,8 +106,33 @@ export class FaceTracker {
   /** 탭이 가려지면 재지 않는다. 다시 보이면 이어서 잰다 */
   private onVisibility = () => {
     window.clearTimeout(this.timer);
-    if (!document.hidden) this.schedule();
+    if (document.hidden) return;
+    // 아이폰은 앱을 내렸다 오면 카메라 화면이 멈춰 있을 수 있어 다시 튼다
+    if (this.video.paused) void this.video.play().catch(() => undefined);
+    this.schedule();
   };
+
+  /** GPU가 계속 실패하면 CPU 모델로 바꾼다. 그동안은 재지 않는다 */
+  private async fallbackToCpu() {
+    this.switching = true;
+    try {
+      const cpu = await makeLandmarker('CPU');
+      if (this.stopped) return cpu.close();
+      try {
+        this.landmarker.close();
+      } catch {
+        /* 이미 닫힘 */
+      }
+      this.landmarker = cpu;
+      this.delegate = 'CPU';
+      this.failures = 0;
+      this.emit();
+    } catch {
+      // CPU도 안 되면 그대로 둔다 (얼굴을 못 찾은 것으로 보인다)
+    } finally {
+      this.switching = false;
+    }
+  }
 
   private schedule() {
     if (this.stopped || document.hidden) return;
@@ -111,7 +143,7 @@ export class FaceTracker {
   }
 
   private tick() {
-    if (this.stopped || document.hidden || this.video.readyState < 2 || !this.video.videoWidth) return;
+    if (this.stopped || this.switching || document.hidden || this.video.readyState < 2 || !this.video.videoWidth) return;
     // 시각은 늘 앞으로만 가야 한다
     const ts = Math.max(performance.now(), this.lastTs + 1);
     this.lastTs = ts;
@@ -125,9 +157,12 @@ export class FaceTracker {
         frame = angles ? { face: true, ...angles, ...faceSignals(scores) } : { face: false };
       }
     } catch {
-      // 한 칸을 놓쳐도 다음 칸에서 이어 간다
+      // 한 칸을 놓쳐도 다음 칸에서 이어 간다. GPU에서 연달아 놓치면 CPU로 바꾼다
+      this.failures += 1;
+      if (this.delegate === 'GPU' && this.failures >= GPU_FAIL_LIMIT) void this.fallbackToCpu();
       return;
     }
+    this.failures = 0;
     this.answer?.push(frame);
     if (this.calib) {
       this.calib.push(frame);

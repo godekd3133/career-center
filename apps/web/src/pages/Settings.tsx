@@ -15,7 +15,7 @@ import { WorkingSetting } from '../components/GrowthCard.tsx';
 import { RecallSeenStats } from '../components/RecallChip.tsx';
 import { forgetPeer, hasPeerShared } from '../lib/peer.ts';
 import { apiBase, speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
-import { clearModel, deviceEnv, downloadModel, KIWI_APPROX_BYTES, modelState, onCellular, onModelState, readMorphPref, writeMorphPref, type ModelState, type MorphPref } from '../lib/morph.ts';
+import { clearModel, deviceEnv, downloadAsk, downloadModel, KIWI_APPROX_BYTES, modelState, onModelState, readMorphPref, writeMorphPref, type ModelState, type MorphPref } from '../lib/morph.ts';
 import { isNativeApp } from '../lib/download.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 import { AnswerTimeOptions } from '../components/AnswerTimeOptions.tsx';
@@ -533,8 +533,15 @@ function DeviceMorphSetting({ bytes }: { bytes: number }) {
   useEffect(() => {
     void modelState().then((m) => {
       setModel(m);
-      // 켜 두었는데 받다가 끊겼으면(앱을 닫는 등) 이어서 받는다
-      if (readMorphPref() === 'on' && m.phase === 'none') void downloadModel(apiBase(), bytes);
+      // 켜 두었는데 받다가 끊겼으면(앱을 닫는 등) 이어서 받는다. 휴대폰이면 데이터를 쓸 수 있어 다시 묻고, 싫다고 하면 끈다
+      if (readMorphPref() === 'on' && m.phase === 'none') {
+        const ask = downloadAsk(deviceEnv(isNativeApp()), Math.round((bytes || KIWI_APPROX_BYTES) / 1_000_000));
+        if (!ask || confirm(ask)) void downloadModel(apiBase(), bytes);
+        else {
+          writeMorphPref('off');
+          setPref('off');
+        }
+      }
     });
     return onModelState(setModel);
   }, [bytes]);
@@ -543,7 +550,8 @@ function DeviceMorphSetting({ bytes }: { bytes: number }) {
   const on = model?.phase !== 'failed' && (pref === 'on' || (pref === 'auto' && (ready || model?.phase === 'downloading')));
   const toggle = async (next: boolean) => {
     if (next) {
-      if (onCellular(deviceEnv(isNativeApp())) && !confirm(`와이파이에 연결되어 있지 않아요. 데이터로 ${mb}MB를 받을까요?`)) return;
+      const ask = downloadAsk(deviceEnv(isNativeApp()), mb);
+      if (ask && !confirm(ask)) return;
       writeMorphPref('on');
       setPref('on');
       if (!ready) void downloadModel(apiBase(), bytes);

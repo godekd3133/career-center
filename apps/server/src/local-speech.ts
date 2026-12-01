@@ -107,6 +107,8 @@ export interface LocalSttOptions {
   model?: LocalSttModel;
   /** SenseVoice 역 텍스트 정규화. 없으면 CC_SENSEVOICE_ITN (기본 켬) */
   itn?: boolean;
+  /** 화면이 끊으면 다음 조각부터 멈춘다 */
+  signal?: AbortSignal;
 }
 
 // 모델(과 SenseVoice 정규화 여부)마다 하나씩 만들어 둔다. 비교 시험은 한 프로세스에서 둘을 함께 쓴다
@@ -248,20 +250,35 @@ export function canDecodeAudio(): boolean {
   return ffmpegOk;
 }
 
+/** 풀어 쓰는 녹음 길이 상한(초)과 바이트 상한 */
+const MAX_DECODE_SEC = 900;
+const MAX_DECODE_BYTES = MAX_DECODE_SEC * 32_000 + 1024;
+
 /** 압축 녹음을 16kHz 16비트 모노 WAV로 푼다. 녹음은 디스크에 쓰지 않고 파이프로만 넘긴다 */
 export function decodeToWav(audio: Buffer, timeoutMs = 30_000): Promise<Buffer> {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegPath(), ['-hide_banner', '-loglevel', 'error', '-i', 'pipe:0', '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'], { stdio: ['pipe', 'pipe', 'ignore'] });
+    // 파이프 말고 다른 파일이나 주소는 열지 않고(재생목록 형식으로 꾸민 업로드 막기), 15분까지만 푼다
+    const proc = spawn(
+      ffmpegPath(),
+      ['-hide_banner', '-loglevel', 'error', '-nostdin', '-protocol_whitelist', 'pipe', '-i', 'pipe:0', '-t', String(MAX_DECODE_SEC), '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', '-f', 'wav', 'pipe:1'],
+      { stdio: ['pipe', 'pipe', 'ignore'] },
+    );
     const out: Buffer[] = [];
+    let size = 0;
     const timer = setTimeout(() => proc.kill('SIGKILL'), timeoutMs);
-    proc.stdout.on('data', (d: Buffer) => out.push(d));
+    proc.stdout.on('data', (d: Buffer) => {
+      size += d.length;
+      // 16kHz 16비트로 15분이면 약 29MB다. 그보다 크면 멈춘다 (작은 파일이 크게 풀리는 경우)
+      if (size > MAX_DECODE_BYTES) return proc.kill('SIGKILL');
+      out.push(d);
+    });
     proc.on('error', (err) => {
       clearTimeout(timer);
       reject(err);
     });
     proc.on('close', (code) => {
       clearTimeout(timer);
-      if (code !== 0) return reject(new Error(`녹음을 풀지 못했어요 (ffmpeg ${code})`));
+      if (code !== 0 || size > MAX_DECODE_BYTES) return reject(new Error(`녹음을 풀지 못했어요 (ffmpeg ${code})`));
       const wav = Buffer.concat(out);
       // 파이프로 낸 WAV는 길이 칸이 비어 있어(0xFFFFFFFF) 실제 길이로 채운다
       if (wav.length >= 44 && wav.toString('ascii', 0, 4) === 'RIFF') fixWavSizes(wav);
@@ -378,10 +395,17 @@ export async function transcribeLocal(
   const timestamps: number[] = [];
   if (pieces.length) {
     const pad = Math.round(vadPadSec() * sampleRate);
-    for (const p of pieces) {
-      // 앞뒤를 조금 넓혀 받아쓴다 (구간 시각 segments는 VAD 그대로 둔다)
-      const from = Math.max(0, p.start - pad);
-      const to = Math.min(samples.length, p.start + p.samples.length + pad);
+    for (const [i, p] of pieces.entries()) {
+      if (opts.signal?.aborted) throw new Error('받아쓰기를 멈췄어요.');
+      // 앞뒤를 조금 넓혀 받아쓴다 (구간 시각 segments는 VAD 그대로 둔다).
+      // 20초 넘게 쉬지 않고 말해 VAD가 강제로 끊은 곳은 이웃 조각과 맞닿아 있어, 넓히면 같은 낱말을 두 번 적는다. 그래서 이웃과의 틈 절반까지만 넓힌다
+      const prev = pieces[i - 1];
+      const next = pieces[i + 1];
+      const end = p.start + p.samples.length;
+      const before = prev ? Math.min(pad, Math.max(0, Math.floor((p.start - (prev.start + prev.samples.length)) / 2))) : pad;
+      const after = next ? Math.min(pad, Math.max(0, Math.floor((next.start - end) / 2))) : pad;
+      const from = Math.max(0, p.start - before);
+      const to = Math.min(samples.length, end + after);
       const r = await decodePiece(rec, pad ? samples.subarray(from, to) : p.samples, sampleRate, (pad ? from : p.start) / sampleRate);
       if (r.tag) tags.push(r.tag);
       // 조각마다 첫 조각은 새 낱말로 시작하게 한다 (앞 조각 끝 낱말에 붙지 않게)

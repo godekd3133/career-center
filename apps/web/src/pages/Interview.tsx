@@ -605,10 +605,19 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     if (wantsThinkTime(timing, thinkFirst) && !opts.now && !drivingNow() && phaseRef.current !== 'pondering') {
       await ponder();
       if (!alive.current || drivePausedNow()) return;
+      // 준비 시간에 "다시 들려 주세요"로 읽던 질문이 녹음에 섞이지 않게 멈춘다
+      stopSpeaking();
     }
+    // 녹음을 실제로 시작하면 이 질문을 다시 저절로 물어도 된다 (글로 답하는 중에는 다시 묻지 않게 막아 둔 것을 푼다)
+    autoAsked.current = null;
     const limit = question.timeLimitSec * 1000;
     // 저절로 마치는 시점: 답 시간 설정(보통 1.5배, 넉넉히 2배, 끄기). 정확히 끊는 형식이면 strict로 넘긴다
     const cut = answerCut({ limitSec: question.timeLimitSec, mode: prefs.answerTime, strict: aiMode });
+    // AI 면접인데 답 시간을 꺼 두었으면 끊지 않는다고 처음 한 번 알린다
+    if (cut.note && !cutNoted.current) {
+      cutNoted.current = true;
+      toast('답 시간을 꺼 두셨어요', cut.note);
+    }
     setNudge('');
     window.clearTimeout(nudgeTimer.current);
     const rec: AnswerRecorder = new AnswerRecorder(setLive, setError, () => drivingNow() && pauseDriving('audio'), {
@@ -687,6 +696,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const driving = !!sessionRef.current?.driving;
     // 서버 받아쓰기를 기다리는 동안 기기 받아쓰기 글로 꼬리질문을 미리 묻는다
     prefetchFollowUp(question, r.transcript, index);
+    const skipAt = skipEpoch.current;
     const { transcript, rawTranscript, segments, pauses, metrics, filledPauses, server } = await measureAnswer(r, question.timeLimitSec, typed, { driving, lang: session.target.language, keyterms, fluencyExempt: prefs.fluencyExempt });
     // 연결이 끊겨 서버 받아쓰기를 못 받았으면 녹음만 두고, 다시 연결되면 이어서 받는다
     const offline = !driving && (await sttMissedOffline(r.audio, server));
@@ -718,6 +728,12 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setLive(null);
     const base = sessionRef.current!;
     commit({ ...base, answers: [...base.answers, record] });
+    // 받아 적는 사이 "기다리지 않고 다음 질문"을 눌렀으면 꼬리질문은 붙이지 않고 평가만 한다 (이미 시작한 다음 질문이 바뀌지 않게)
+    if (skipEpoch.current !== skipAt) {
+      prefetched.current?.ctrl.abort();
+      prefetched.current = null;
+      return void evaluate(record, index);
+    }
     await afterAnswer(record, index);
   };
 
@@ -792,14 +808,21 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     prefetched.current?.ctrl.abort();
     prefetched.current = null;
     if (isPtPresentation(q) || followUpPlan(q, deviceText) !== 'probe') return;
+    // 따로 시간 제한을 두지 않는다: 서버 받아쓰기가 길어져도(최대 2.5분) 꼬리질문이 먼저 끊기지 않게.
+    // 받아 간 쪽(afterAnswer)이 기다리는 시간을 정하고, 다음 미리 묻기와 화면을 떠날 때 멈춘다
     const ctrl = new AbortController();
-    window.setTimeout(() => ctrl.abort(), 45_000);
     prefetched.current = { questionId: q.id, promise: askFollowUp(q, deviceText, atIndex, ctrl.signal), ctrl };
   };
 
   // 답을 마치면: 평가 전체는 뒤에서 돌리고, 꼬리질문만 잠깐(최대 15초) 기다린다.
   // 늦으면 꼬리질문 없이 다음 질문으로 넘어간다 (답할 때마다 1분씩 기다리지 않게)
   const waitingFor = useRef(-1);
+  /** "기다리지 않고 다음 질문"을 누를 때마다 하나씩 오른다 */
+  const skipEpoch = useRef(0);
+  /** 핸즈프리와 AI 면접에서 저절로 물은 질문 id (같은 질문을 되풀이해 묻지 않게) */
+  const autoAsked = useRef<string | null>(null);
+  /** 답 시간 끄기 안내를 이미 띄웠는지 */
+  const cutNoted = useRef(false);
   const relistened = useRef(new Set<string>());
   const afterAnswer = async (record: AnswerRecord, atIndex: number) => {
     if (isPtPresentation(record.question)) return afterPresentation(record, atIndex);
@@ -964,6 +987,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     if (nativeOn.current) return void (nativeHold.current && nativeDrive.release(nativeHold.current));
     // PT 발표 뒤면 기다리지 않고 처음 만든 질문으로 질의응답을 시작한다
     if (ptWait.current) return ptWait.current.abort();
+    skipEpoch.current += 1;
     waitingFor.current = -1;
     setPhase('ready');
     setIndex((i) => i + 1);
@@ -1049,7 +1073,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
   useEffect(() => {
-    if (!auto && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target), liveSpeech(question));
+    if (!auto && !timing.autoFlow && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target), liveSpeech(question));
   }, [index]);
 
   // 핸즈프리: 다음 질문 자동 진행
@@ -1057,7 +1081,11 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     // 운전 연습을 멈춘 동안은 넘어가지 않는다. 아이폰 앱이 진행할 때는 앱이 넘긴다
     if (drivePaused || nativeOn.current) return;
     // AI 면접은 핸즈프리가 아니어도 다음 질문이 저절로 이어진다
-    if ((auto || timing.autoFlow) && phase === 'ready' && question && index > 0) void ask();
+    // 글로 답할 때는 ask()가 읽고 나서 다시 ready로 돌아오므로, 같은 질문은 한 번만 저절로 묻는다 (녹음을 시작하면 풀린다)
+    if ((auto || timing.autoFlow) && phase === 'ready' && question && index > 0 && autoAsked.current !== question.id) {
+      autoAsked.current = question.id;
+      void ask();
+    }
     if (auto && phase === 'ready' && !question && (session.answers.length || driveOn) && !reverseOpen) void finish();
   }, [index, phase]);
 

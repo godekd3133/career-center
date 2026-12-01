@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
 import { MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
-import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled, securityHeaders } from './security.ts';
+import { CORS_HEADERS, hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled, securityHeaders } from './security.ts';
 import { errorSummary, ProviderError } from './providers/types.ts';
 import { voiceStatus } from './voice.ts';
 import { warmLocalSpeech } from './local-speech.ts';
@@ -48,7 +48,7 @@ const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim())
 app.use((req, res, next) => {
   const origin = req.headers.origin;
   if (origin && CORS.includes(origin)) {
-    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', 'content-type, x-cc-device, x-cc-pass').set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
+    res.set('access-control-allow-origin', origin).set('vary', 'origin').set('access-control-allow-headers', CORS_HEADERS).set('access-control-allow-methods', 'GET,POST,PUT,OPTIONS');
     if (req.method === 'OPTIONS') return res.sendStatus(204);
   }
   next();
@@ -69,6 +69,7 @@ for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/fo
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));
+app.use('/api/models', rateLimit('models', LIMITS.models));
 app.use('/api/speech/morphs', rateLimit('morph', LIMITS.ai));
 app.get('/api/sync/:id', rateLimit('syncRead', LIMITS.syncRead));
 app.put('/api/sync/:id', rateLimit('syncWrite', LIMITS.syncWrite));

@@ -159,15 +159,19 @@ export async function resumeAnswer(deps: ResumeDeps, sessionId: string, key: Ans
     }
     const cur = deps.read(sessionId)!;
     const t = await deps.transcribe(audio, a0.metrics.lang === 'en' ? 'en' : 'ko', cur).catch(() => null);
-    if (!t) {
+    if (t) {
+      const morphs = a0.metrics.lang === 'en' ? null : await deps.morphs(t.text).catch(() => null);
+      patch(deps, sessionId, key, (a) => setPending({ ...a, ...remeasure(a, t, morphs) }, { stt: false, eval: true }));
+    } else {
       if (!deps.online()) {
         untry();
         return 'offline';
       }
-      return 'failed';
+      // 연결은 됐는데 서버가 받아 적지 않으면(영어 답, 서버 받아쓰기가 없는 환경, 서버 오류) 연결이 있을 때 한 답처럼 기기 받아쓰기 글로 평가한다.
+      // 기기 글도 없으면 평가할 수 없어 다음 시도를 기다린다
+      if (!a0.transcript.trim()) return 'failed';
+      patch(deps, sessionId, key, (a) => setPending(a, { stt: false, eval: true }));
     }
-    const morphs = a0.metrics.lang === 'en' ? null : await deps.morphs(t.text).catch(() => null);
-    patch(deps, sessionId, key, (a) => setPending({ ...a, ...remeasure(a, t, morphs) }, { stt: false, eval: true }));
   }
 
   const s1 = deps.read(sessionId);

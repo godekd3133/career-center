@@ -539,7 +539,7 @@ export async function transcribe(audio: Buffer, mime: string, lang: 'ko' | 'en' 
       if (paid === 'blocked') continue;
     }
     try {
-      const out = engine === 'local' ? await localStt(audio, mime) : engine === 'elevenlabs' ? await elevenStt(audio, mime, lang, keyterms, opts.signal) : await openaiStt(audio, mime, lang, keyterms, opts.signal);
+      const out = engine === 'local' ? await localStt(audio, mime, opts.signal) : engine === 'elevenlabs' ? await elevenStt(audio, mime, lang, keyterms, opts.signal) : await openaiStt(audio, mime, lang, keyterms, opts.signal);
       // 실제로 받아 적은 엔진 값만 센다 (서버 안 모델은 0)
       if (engine !== 'local') addMicros(sttMicros(engine, Math.max(out.seconds ?? 0, recordedSeconds(audio.length, mime))));
       const { seconds: _seconds, ...result } = out;
@@ -596,10 +596,51 @@ export function segmentsFromWords(words: { start: number; end: number }[], gap =
   return out;
 }
 
-async function localStt(audio: Buffer, mime: string): Promise<Billed> {
+/**
+ * 서버 안 받아쓰기는 CPU와 메모리를 많이 써서(1GB 서버) 한 번에 CC_LOCAL_STT_CONCURRENCY(기본 1)건만 돌린다.
+ * 기다리는 줄은 CC_LOCAL_STT_QUEUE(기본 4)건까지. 넘치면 503을 돌려주고, 화면은 기기 받아쓰기로 이어 간다
+ */
+const localSlots = () => Math.max(1, Number(process.env.CC_LOCAL_STT_CONCURRENCY) || 1);
+const localQueueMax = () => Math.max(0, Number(process.env.CC_LOCAL_STT_QUEUE ?? 4));
+let localRunning = 0;
+const localWaiting: (() => void)[] = [];
+export const LOCAL_STT_BUSY = '지금 받아쓰기를 기다리는 사람이 많아요. 기기 받아쓰기로 이어 갈게요.';
+
+export async function withLocalSlot<T>(fn: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  if (localRunning >= localSlots()) {
+    if (localWaiting.length >= localQueueMax()) throw new ProviderError(LOCAL_STT_BUSY, 503);
+    await new Promise<void>((resolve, reject) => {
+      const go = () => {
+        signal?.removeEventListener('abort', drop);
+        resolve();
+      };
+      const drop = () => {
+        const at = localWaiting.indexOf(go);
+        if (at >= 0) localWaiting.splice(at, 1);
+        reject(new ProviderError(STOPPED, 400));
+      };
+      localWaiting.push(go);
+      signal?.addEventListener('abort', drop, { once: true });
+    });
+  } else localRunning++;
+  try {
+    return await fn();
+  } finally {
+    // 자리를 비우지 않고 다음 사람에게 바로 넘긴다
+    const nextUp = localWaiting.shift();
+    if (nextUp) nextUp();
+    else localRunning--;
+  }
+}
+
+async function localStt(audio: Buffer, mime: string, signal?: AbortSignal): Promise<Billed> {
+  return withLocalSlot(() => localSttNow(audio, mime, signal), signal);
+}
+
+async function localSttNow(audio: Buffer, mime: string, signal?: AbortSignal): Promise<Billed> {
   // 브라우저 압축 녹음(webm, mp4, ogg, flac)은 ffmpeg로 16kHz WAV로 풀어서 넣는다 (디스크에 쓰지 않고 파이프로)
   const wavAudio = mime.includes('wav') ? audio : await decodeToWav(audio);
-  const r = await transcribeLocal(wavAudio);
+  const r = await transcribeLocal(wavAudio, { signal });
   // 서버 안 모델은 SenseVoice(CC_STT_MODEL=sensevoice)도 말버릇을 지우지 않고 적는다 (합성 음성 비교 시험에서 zipformer와 비슷하거나 더 많이 남겼다).
   // SenseVoice의 감정, 소리 사건 표시(r.tags)는 아직 화면에 넘기지 않는다
   return { text: r.text, words: r.words, engine: 'local', verbatim: true, wordsMs: wordsToMs(r.words), segments: r.segments.map((s) => ({ startMs: toMs(s.start), endMs: toMs(s.end) })) };

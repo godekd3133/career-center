@@ -86,6 +86,17 @@ export function onCellular(env: Pick<DeviceEnv, 'connectionType'>): boolean {
   return env.connectionType === 'cellular';
 }
 
+/**
+ * 큰 모델을 받기 전에 물을 말. 데이터인 게 확실하면 데이터라고, 휴대폰인데 연결 종류를 알 수 없으면(아이폰 앱과 Safari는 알려 주지 않는다) 와이파이인지 확인하고,
+ * 데스크톱처럼 물을 필요가 없으면 null
+ */
+export function downloadAsk(env: Pick<DeviceEnv, 'connectionType' | 'native' | 'mobile'>, mb: number): string | null {
+  if (onCellular(env)) return `와이파이에 연결되어 있지 않아요. 데이터로 ${mb}MB를 받을까요?`;
+  if (env.connectionType === 'wifi' || env.connectionType === 'ethernet') return null;
+  if (env.native || env.mobile) return `${mb}MB를 받아요. 와이파이가 아니면 데이터를 써요. 지금 받을까요?`;
+  return null;
+}
+
 // ───────── 저장 (IndexedDB) ─────────
 
 const DB_NAME = 'kiwi-model';

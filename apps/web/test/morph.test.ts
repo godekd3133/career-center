@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeLanguage, type Morph } from '@cc/core';
-import { analyzeOnDevice, canAutoDownload, KIWI_FILES, modelReady, onCellular, pickMorphs, toMorphs, type DeviceEnv } from '../src/lib/morph.ts';
+import { analyzeOnDevice, canAutoDownload, downloadAsk, KIWI_FILES, modelReady, onCellular, pickMorphs, toMorphs, type DeviceEnv } from '../src/lib/morph.ts';
 import { KIWI_DEVICE_FILES } from '../../server/src/local-speech.ts';
 
 // "거 같아요 사실 좀 어려웠던 것 같습니다." 를 Kiwi(0.24.0, 기기 구성)가 나눈 결과
@@ -85,4 +85,11 @@ test('onCellular: 모바일 데이터라고 알려 줄 때만 묻는다', () => 
 
 test('기기가 받는 모델 파일 목록이 서버가 내주는 목록과 같다', () => {
   assert.deepEqual([...KIWI_FILES], [...KIWI_DEVICE_FILES]);
+});
+
+test('downloadAsk: 휴대폰에서 연결 종류를 모르면 받기 전에 묻는다', () => {
+  assert.match(downloadAsk({ native: false, mobile: false, connectionType: 'cellular' }, 84) ?? '', /데이터로 84MB/);
+  assert.match(downloadAsk({ native: true, mobile: true }, 84) ?? '', /와이파이가 아니면/);
+  assert.equal(downloadAsk({ native: true, mobile: true, connectionType: 'wifi' }, 84), null);
+  assert.equal(downloadAsk({ native: false, mobile: false }, 84), null);
 });

@@ -176,3 +176,23 @@ test('resumeAnswer: 다른 기기에서 녹음한 답은 건드리지 않는다'
   assert.equal(await resumeAnswer(deps, 's1', keyOf(a), 'manual'), 'skipped');
   assert.deepEqual(calls, []);
 });
+
+test('resumeAnswer: 연결은 됐는데 서버가 받아 적지 않으면 기기 받아쓰기 글로 평가한다', async () => {
+  const a = withPending(answer({ transcript: '저는 기기 받아쓰기로 적힌 답입니다' }), { stt: true, eval: true }, 'dev-a');
+  const { deps, calls, get } = fakeDeps(session([a]), {
+    transcribe: async () => {
+      calls.push('stt');
+      return null;
+    },
+  });
+  assert.equal(await resumeAnswer(deps, 's1', keyOf(a), 'auto'), 'done');
+  assert.deepEqual(calls, ['audio', 'stt', 'eval:저는', 'settle']);
+  assert.equal(get().answers[0].offlinePending, undefined);
+});
+
+test('resumeAnswer: 서버도 기기도 글이 없으면 평가하지 않고 기다린다', async () => {
+  const a = withPending(answer(), { stt: true, eval: true }, 'dev-a');
+  const { deps, get } = fakeDeps(session([a]), { transcribe: async () => null });
+  assert.equal(await resumeAnswer(deps, 's1', keyOf(a), 'manual'), 'failed');
+  assert.equal(get().answers[0].offlinePending?.stt, true);
+});
