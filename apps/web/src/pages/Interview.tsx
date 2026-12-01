@@ -138,7 +138,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [ptLoading, setPtLoading] = useState(false);
   const ptWait = useRef<AbortController | null>(null);
 
-  sessionRef.current = session;
+  // sessionRef는 commit만 바꾼다. 그릴 때마다 상태로 덮으면, commit의 saveSession이 일으킨 즉시 다시 그리기에서
+  // 아직 바뀌기 전 상태로 돌아가서, 곧바로 실패한 평가(AI 없음, 한도 초과)가 답이 빠진 옛 기록으로 저장을 덮어쓴다
   useEffect(() => {
     alive.current = true;
     return () => {

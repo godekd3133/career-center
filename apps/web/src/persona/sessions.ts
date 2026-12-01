@@ -25,6 +25,8 @@ interface AnswerSpec {
   spm: number;
   /** 2초 넘게 멈춘 횟수 */
   long?: number;
+  /** 첫마디까지 걸린 초. 없으면 질문 유형에 맞춘 값 (START_SEC) */
+  start?: number;
   content: number;
   fit: number;
   summary: string;
@@ -40,12 +42,21 @@ interface AnswerSpec {
 
 const stripFillers = (t: string) => t.replace(/(^|\s)(음|어)(?=\s)/g, '').replace(/\s+/g, ' ').replace(/것 같습니다/g, '했습니다').trim();
 
+/**
+ * 첫마디까지 걸린 초. 김지원은 겪은 일은 금방 꺼내고, 지원 동기는 생각하느라 오래 멈춘다 (내 말버릇의 "질문마다 시작하기까지").
+ * 같은 유형 안에서도 조금씩 다르게 답 길이로 ±0.2초를 더한다
+ */
+const START_SEC: Record<QuestionCategory, number> = { intro: 0.9, experience: 1.3, past: 2.4, situation: 2.2, culture: 2.6, technical: 3, motivation: 4.3 };
+
 export function answer(s: AnswerSpec): AnswerRecord {
   const speakMs = Math.round((countSyllables(s.text) / s.spm) * 60000);
-  const pauses: PauseSpan[] = Array.from({ length: s.long ?? 0 }, (_, i) => ({ startMs: 6000 + i * 9000, durationMs: 2700 }));
-  // 숨 고르는 짧은 쉼 (1초, 머뭇거림으로 세지 않는다). 답 길이를 권장 시간의 40%쯤으로 맞춘다
-  const breaths = Math.max(0, Math.ceil((Math.min(s.q.timeLimitSec * 420, speakMs * 2.4) - speakMs - pauses.length * 2700) / 1000));
-  for (let i = 0; i < breaths; i++) pauses.push({ startMs: 3000 + i * 2500, durationMs: 1000 });
+  const startMs = Math.round((s.start ?? START_SEC[s.q.category] + ((s.text.length % 5) - 2) / 10) * 1000);
+  const longs = s.long ?? 0;
+  // 첫마디 전 쉼은 맨 앞에 두고, 나머지 쉼은 그 뒤로 민다
+  const pauses: PauseSpan[] = [{ startMs: 0, durationMs: startMs }, ...Array.from({ length: longs }, (_, i) => ({ startMs: startMs + 6000 + i * 9000, durationMs: 2700 }))];
+  // 숨 고르는 짧은 쉼 (1초, 머뭇거림으로 세지 않는다). 답 길이를 권장 시간의 40%쯤으로 맞춘다 (첫마디 전 쉼도 그 안에 든다)
+  const breaths = Math.max(0, Math.ceil((Math.min(s.q.timeLimitSec * 420, speakMs * 2.4) - speakMs - longs * 2700 - startMs) / 1000));
+  for (let i = 0; i < breaths; i++) pauses.push({ startMs: startMs + 3000 + i * 2500, durationMs: 1000 });
   const durationMs = speakMs + pauses.reduce((n, p) => n + p.durationMs, 0);
   const metrics = analyzeSpeech({ transcript: s.text, rawTranscript: s.text, durationMs, timeLimitSec: s.q.timeLimitSec, pauses, verbatim: true });
   const result = s.result ?? true;

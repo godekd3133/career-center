@@ -101,3 +101,5 @@ export * from './growth.ts';
 export * from './recall.ts';
 export * from './letterQuestions.ts';
 export * from './prepPillars.ts';
+export * from './speechHabits.ts';
+export * from './habitBook.ts';
