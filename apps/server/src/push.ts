@@ -44,13 +44,20 @@ const JOB_CHECKS_PER_HOUR = Number(process.env.PUSH_JOB_CHECKS_PER_HOUR || 100);
 const TEST_GAP_MS = 60_000;
 const TEST_PER_DAY = 10;
 
+/**
+ * 웹 푸시에서 기기를 구분하는 id. 앱은 무작위 UUID를 보낸다 (apps/web/src/lib/notify.ts).
+ * 저장소의 열쇠로 쓰는 글자라 영문, 숫자, 붙임표만 받는다 ("__proto__" 같은 이름으로 다른 기기의 값을 건드리지 못하게)
+ */
+export const DeviceId = z.string().regex(/^[A-Za-z0-9-]{8,80}$/);
+
 export const Reminder = z.object({
   id: z.string().max(80),
   at: z.string().datetime(),
   title: z.string().max(80),
   body: z.string().max(200),
-  url: z.string().max(200).default('/'),
-  /** 이 시각이 지나면 보내도 소용없는 알림 (면접 직전 알림은 면접 시작 무렵). 앱이 계산해 넘긴다 */
+  // 알림을 누르면 여는 주소. 이 앱 안의 경로만 받는다 (바깥 주소나 //로 시작하는 주소는 받지 않는다)
+  url: z.string().max(200).regex(/^\/(?![/\\])/).default('/'),
+  /** 이 시각 지나면 보내도 소용없는 알림 (면접 직전 알림은 면접 시작 무렵). 앱이 계산해 넘긴다 */
   latest: z.string().datetime().optional(),
 });
 export type Reminder = z.infer<typeof Reminder>;
@@ -81,10 +88,15 @@ interface Store {
   >;
 }
 
+type Device = Store['devices'][string];
+
 let store: Store | null = null;
 let loading: Promise<Store> | null = null;
 
 /** 처음 부를 때 한 번만 읽는다. 동시에 여러 요청이 와도 같은 약속을 나눠 써서 VAPID 키를 두 번 만들지 않는다 */
+/** 이 id로 등록한 기기. 저장소에 직접 넣은 것만 본다 */
+const deviceOf = (s: Store, id: string): Device | undefined => (Object.hasOwn(s.devices, id) ? s.devices[id] : undefined);
+
 function load(): Promise<Store> {
   loading ??= (async () => {
     let s: Store;
@@ -95,7 +107,8 @@ function load(): Promise<Store> {
     } catch {
       s = { devices: {} };
     }
-    s.devices ??= {};
+    // 기기 id는 바깥에서 온 글자다. 물려받은 속성이 없는 객체에 담아 "constructor" 같은 이름이 기기로 읽히지 않게 한다
+    s.devices = Object.assign(Object.create(null) as Store['devices'], s.devices ?? {});
     store = s;
     if (!s.vapid) {
       s.vapid = webpush.generateVAPIDKeys();
@@ -174,8 +187,9 @@ export async function publicKey(): Promise<string> {
 export async function subscribe(deviceId: string, subscription: PushSubscription) {
   if (!isPushEndpoint(subscription.endpoint)) throw new ProviderError('알려진 푸시 서비스 주소가 아니에요.', 400);
   const s = await load();
-  if (!s.devices[deviceId] && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
-  s.devices[deviceId] = { ...s.devices[deviceId], subscription, reminders: s.devices[deviceId]?.reminders ?? [] };
+  const prev = deviceOf(s, deviceId);
+  if (!prev && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
+  s.devices[deviceId] = { ...prev, subscription, reminders: prev?.reminders ?? [] };
   await save();
 }
 
@@ -188,7 +202,7 @@ export async function unsubscribe(deviceId: string) {
 /** 이 기기의 예약 알림 전체를 바꾼다 (앱이 계산한 목록을 그대로 맞춘다) */
 export async function setReminders(deviceId: string, reminders: Reminder[], prefs?: NotifyPrefs) {
   const s = await load();
-  const d = s.devices[deviceId];
+  const d = deviceOf(s, deviceId);
   if (!d) return false;
   if (prefs) d.prefs = prefs;
   const sent = new Set(d.reminders.filter((r) => r.sent).map((r) => r.id));
@@ -200,7 +214,7 @@ export async function setReminders(deviceId: string, reminders: Reminder[], pref
 /** 새 공고 알림에 쓸 관심사. 바꾸면 이미 알린 공고는 그대로 두고 다음 확인부터 새 기준으로 찾는다 */
 export async function setInterest(deviceId: string, interest: JobInterest | null) {
   const s = await load();
-  const d = s.devices[deviceId];
+  const d = deviceOf(s, deviceId);
   if (!d) return false;
   d.interest = interest;
   d.jobsCheckedAt ??= new Date().toISOString();
@@ -248,7 +262,7 @@ async function checkNewJobs() {
 
 export async function sendTest(deviceId: string) {
   const s = await load();
-  const d = s.devices[deviceId];
+  const d = deviceOf(s, deviceId);
   if (!d) return false;
   if (!isPushEndpoint(d.subscription.endpoint)) return false;
   const now = Date.now();
