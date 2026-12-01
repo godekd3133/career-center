@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { MODEL as CLAUDE_MODEL } from './providers/anthropic-api.ts';
 import { MODEL as DEEPSEEK_MODEL } from './providers/deepseek-api.ts';
 import { MODEL as OPENROUTER_MODEL } from './providers/openrouter-api.ts';
-import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled } from './security.ts';
+import { hostGuard, isPublic, LIMITS, rateLimit, rateLimitEnabled, securityHeaders } from './security.ts';
 import { errorSummary, ProviderError } from './providers/types.ts';
 import { voiceStatus } from './voice.ts';
 import { warmLocalSpeech } from './local-speech.ts';
@@ -32,20 +32,16 @@ setCostModel(process.env.OPENROUTER_API_KEY ? OPENROUTER_MODEL() : process.env.D
 setVoiceEngines(voiceStatus);
 
 export const app = express();
+// 어떤 서버로 만들었는지(X-Powered-By: Express) 밝히지 않는다
+app.disable('x-powered-by');
 // 리버스 프록시 뒤에 둘 때 실제 IP를 읽으려면 CC_TRUST_PROXY를 설정한다 (예: 1, loopback)
 if (process.env.CC_TRUST_PROXY) app.set('trust proxy', /^\d+$/.test(process.env.CC_TRUST_PROXY) ? Number(process.env.CC_TRUST_PROXY) : process.env.CC_TRUST_PROXY);
+// 막힌 요청(403, 429)을 포함한 모든 응답에 보안 머리말을 붙인다
+app.use(securityHeaders);
 // DNS 리바인딩 대비: 루프백 이름과 CC_ALLOWED_HOSTS에 적은 이름으로 온 요청만 받는다
 app.use(hostGuard);
 // 캐시 데우기는 사용자 요청이 없을 때만 돈다 (켜져 있을 때만 센다)
 app.use('/api', trackUserRequests);
-app.use('/api/sync', express.json({ limit: '9mb' }));
-// 익명 기출과 준비한 양 나누기: 질문 문장과 숫자만 받는다
-app.use('/api/peer', express.json({ limit: '16kb' }));
-// 양식 사진을 함께 받는다
-app.use('/api/form-split', express.json({ limit: '9mb' }));
-// 내 화면으로 포트폴리오 면접: 화면 그림 4장까지
-app.use('/api/screens', express.json({ limit: '9mb' }));
-app.use(express.json({ limit: '2mb' }));
 
 // 모바일 앱(capacitor://localhost 등)처럼 다른 주소에서 부를 때 허용할 주소. 쉼표로 여러 개
 const CORS = (process.env.CC_CORS_ORIGINS || '').split(',').map((s) => s.trim()).filter(Boolean);
@@ -81,6 +77,17 @@ app.use('/api/company', rateLimit('company', LIMITS.company));
 app.use('/api/company/report', rateLimit('ai', LIMITS.ai));
 app.use('/api/jobs', rateLimit('jobs', LIMITS.jobs));
 app.use('/api/logo', rateLimit('logo', LIMITS.logo));
+
+// ───────── 본문 읽기 ─────────
+// 위의 속도 제한을 먼저 확인한 뒤에 본문을 읽는다. 한도를 넘긴 요청의 큰 본문을 읽느라 서버가 바빠지지 않게 한다
+// 9MB까지 받는 경로는 경로별 한도가 없는 방식(POST /api/sync 등)으로 와도 본문을 읽기 전에 한 번 더 센다
+const bigBodyLimit = rateLimit('bigBody', LIMITS.bigBody);
+const beforeBigBody = (req: Request, res: Response, next: NextFunction) => (['GET', 'HEAD', 'OPTIONS'].includes(req.method) ? next() : bigBodyLimit(req, res, next));
+// 기기 간 동기화 보관함, 양식 사진, 내 화면으로 포트폴리오 면접의 화면 그림 4장
+for (const path of ['/api/sync', '/api/form-split', '/api/screens']) app.use(path, beforeBigBody, express.json({ limit: '9mb' }));
+// 익명 기출과 준비한 양 나누기: 질문 문장과 숫자만 받는다
+app.use('/api/peer', express.json({ limit: '16kb' }));
+app.use(express.json({ limit: '2mb' }));
 
 
 // 기능별 라우트 (routes/). 위의 속도 제한 뒤에 붙인다
