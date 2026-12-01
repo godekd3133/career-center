@@ -100,6 +100,7 @@ export * from './readmeSkeleton.ts';
 export * from './resumeBuilder.ts';
 export * from './retryScene.ts';
 export * from './peer.ts';
+export * from './peerStrength.ts';
 export * from './storySplit.ts';
 export * from './morningTen.ts';
 export * from './probeMap.ts';

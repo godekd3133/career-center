@@ -11,3 +11,12 @@
 .fit-rows { margin: 0; }
 .fit-row { display: flex; align-items: center; gap: var(--space-1); flex-wrap: wrap; }
 .fit-row--empty { color: var(--muted, inherit); }
+/* 다른 지원자와 견준 내 강점 (components/PeerStrengths.tsx) */
+.peer-strength h2, .peer-strength h3 { margin: 0; }
+.peer-strength-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.peer-strength-item { display: flex; flex-direction: column; gap: var(--space-1); padding: var(--space-3); border-radius: 14px; background: var(--surface-2, rgba(0, 0, 0, 0.03)); animation: peer-strength-in 0.4s ease both; }
+.peer-strength-item p { margin: 0; }
+.peer-strength-item .btn { align-self: flex-start; margin-top: var(--space-1); }
+.peer-strength-head { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); flex-wrap: wrap; }
+@keyframes peer-strength-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .peer-strength-item { animation: none; } }

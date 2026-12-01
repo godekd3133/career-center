@@ -3,7 +3,7 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import express, { type Request } from 'express';
 import { z } from 'zod';
-import { clampPrep, PEER_MIN_PEOPLE, PEER_MIN_PER_QUESTION, PEER_ROUNDS, PREP_MIN_PEOPLE, rankDocFit, rankPrep, type DocFitRank, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
+import { clampPrep, clampStrength, rankStrength, ROLE_FAMILIES, STRENGTH_KEYS, STRENGTH_MIN_PEOPLE, type StrengthResult, type StrengthValues, PEER_MIN_PEOPLE, PEER_MIN_PER_QUESTION, PEER_ROUNDS, PREP_MIN_PEOPLE, rankDocFit, rankPrep, type DocFitRank, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
 import { normalizeCompany } from './company/match.ts';
 import { verifyPass } from './plan.ts';
 import { ProviderError } from './providers/types.ts';
@@ -14,6 +14,7 @@ import { clientIp, rateLimit } from './security.ts';
  * - 익명 기출: 회사와 전형마다 받은 질문 문장(개인정보를 걸러 낸 것)과 결과(선택)
  * - 준비한 양: 회사와 직무마다 모의면접, 다시 답하기, 필수 과제, 서류 완성 횟수
  * - 서류가 요건을 채운 정도: 기기가 채점표로 계산한 0~100 숫자 하나 (이력서 원문은 받지 않는다)
+ * - 강점 숫자: 답변 채점표 평균, 말하기 지표, 경험 카드 수 같은 반올림한 숫자 몇 개 (packages/core/src/peerStrength.ts)
  * 원문(자소서, 이력서, 답변 글)은 받지 않는다. 기기는 서버가 서명한 이용권(x-cc-pass)으로 알아보고,
  * 이용권 id와 IP는 이 서버만 아는 값으로 해시해서 저장한다.
  *
@@ -34,6 +35,7 @@ const limits = () => ({
   devicesPerIpPerDay: num(process.env.PEER_DEVICES_PER_IP_DAY, 3),
   minPeople: num(process.env.PEER_MIN_PEOPLE, PEER_MIN_PEOPLE),
   minPrepPeople: num(process.env.PREP_MIN_PEOPLE, PREP_MIN_PEOPLE),
+  minStrengthPeople: num(process.env.STRENGTH_MIN_PEOPLE, STRENGTH_MIN_PEOPLE),
 });
 
 /** 한 사람이 한 전형에 보낼 수 있는 질문 수 */
@@ -66,6 +68,15 @@ export const PrepSubmit = z
   })
   .strict();
 export type PrepSubmit = z.infer<typeof PrepSubmit>;
+const FAMILY_IDS = ROLE_FAMILIES.map((f) => f.id) as [string, ...string[]];
+export const StrengthSubmit = z
+  .object({
+    /** 고른 직군 id. 없으면 null (지원자 전체와만 견준다) */
+    family: z.enum(FAMILY_IDS).nullable(),
+    values: z.object(Object.fromEntries(STRENGTH_KEYS.map((k) => [k, z.number().finite().optional()])) as Record<(typeof STRENGTH_KEYS)[number], z.ZodOptional<z.ZodNumber>>).strict(),
+  })
+  .strict();
+export type StrengthSubmit = z.infer<typeof StrengthSubmit>;
 
 // ───────── 개인정보 거르기 (규칙) ─────────
 
@@ -144,7 +155,15 @@ interface PrepRow {
   counts: PrepCounts;
   docFit: number | null;
 }
-type Row = QuestionRow | PrepRow;
+interface StrengthRow {
+  t: 's';
+  who: string;
+  ip: string;
+  family: string | null;
+  month: string;
+  values: StrengthValues;
+}
+type Row = QuestionRow | PrepRow | StrengthRow;
 interface Store {
   rows: Row[];
 }
@@ -387,6 +406,39 @@ export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): P
   });
 }
 
+/** 강점 숫자를 내고 항목마다 순위를 받는다. 같은 기기는 한 줄만 (직군을 바꾸면 그 줄을 바꿔 쓴다) */
+export async function submitStrength(id: Who, body: StrengthSubmit, now = Date.now()): Promise<StrengthResult> {
+  const values: StrengthValues = {};
+  for (const k of STRENGTH_KEYS) {
+    const v = clampStrength(k, body.values[k]);
+    if (v !== undefined) values[k] = v;
+  }
+  const who = await hash('who', id.device, 32);
+  const ip = await hash('ip', ipBase(id.ip), 16);
+  return exclusive(async (s) => {
+    if (Object.keys(values).length && allowWrite(who, ip, now)) {
+      upsert(s, { t: 's', who, ip, family: body.family, month: monthOf(now), values }, (r) => r.t === 's' && r.who === who);
+      await save();
+    }
+    const { minStrengthPeople, keepMonths } = limits();
+    const live = s.rows.filter((r): r is StrengthRow => r.t === 's' && monthsAgo(r.month, now) < keepMonths && r.who !== who);
+    const inFamily = body.family ? live.filter((r) => r.family === body.family) : [];
+    // 같은 직군 사람이 넉넉하면 직군 안에서, 아니면 전체와 견준다
+    const scope: StrengthResult['scope'] = inFamily.length && peopleOf(inFamily) >= minStrengthPeople ? 'family' : 'all';
+    const group = scope === 'family' ? inFamily : live;
+    const ranks: StrengthResult['ranks'] = {};
+    for (const k of STRENGTH_KEYS) {
+      const mine = values[k];
+      if (mine === undefined) continue;
+      const has = group.filter((r) => typeof r.values[k] === 'number');
+      const people = peopleOf(has);
+      if (people < minStrengthPeople) continue;
+      ranks[k] = { people, ...rankStrength(k, mine, has.map((r) => r.values[k] as number)) };
+    }
+    return { scope, ranks };
+  });
+}
+
 /** 이 기기가 나눈 것을 모두 지운다 */
 export async function forgetDevice(device: string): Promise<{ removed: number }> {
   const who = await hash('who', device, 32);
@@ -445,6 +497,14 @@ peerRouter.post('/prep', rateLimit('peerWrite', PEER_LIMITS.write), async (req, 
   try {
     const body = PrepSubmit.parse(req.body);
     res.json(await submitPrep(await deviceOf(req), body));
+  } catch (err) {
+    next(err);
+  }
+});
+peerRouter.post('/strength', rateLimit('peerWrite', PEER_LIMITS.write), async (req, res, next) => {
+  try {
+    const body = StrengthSubmit.parse(req.body);
+    res.json(await submitStrength(await deviceOf(req), body));
   } catch (err) {
     next(err);
   }

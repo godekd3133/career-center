@@ -13,6 +13,7 @@ import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
 import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx';
 import { GrowthCard } from '../components/GrowthCard.tsx';
+import { PeerStrengths } from '../components/PeerStrengths.tsx';
 import '../numbers.css';
 import '../components/checkout.css';
 import '../storySplit.css';
@@ -47,6 +48,7 @@ export function MePage() {
         </div>
       </section>
       <GrowthCard place="me" />
+      <PeerStrengths />
       <div className="me-links">
         <StandardResumeCard />
         <a className="card card--link" href="#/me/cards">

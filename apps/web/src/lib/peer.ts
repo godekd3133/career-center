@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { isPeerRound, localDay, type Debrief, type DocFit, type DocFitRank, type Goal, type PeerRoundStat, type PrepCounts, type PrepRank } from '@cc/core';
+import { isPeerRound, localDay, type Debrief, type DocFit, type DocFitRank, type Goal, type PeerRoundStat, type PrepCounts, type PrepRank, type StrengthResult, type StrengthValues } from '@cc/core';
 import { ensurePass, storedPass } from './plan.ts';
 import { kv } from './kv.ts';
 
 /**
  * 다른 지원자와 나누기 (선택 동의, 기본 꺼짐).
- * - 켜면 복기에 적은 받은 질문(서버가 개인정보를 한 번 더 거름)과 결과, 준비한 양(횟수), 서류 점수(숫자 하나)를 익명으로 보낸다
+ * - 켜면 복기에 적은 받은 질문(서버가 개인정보를 한 번 더 거름)과 결과, 준비한 양(횟수), 서류 점수(숫자 하나),
+ *   강점 숫자(답변 채점표 평균, 말하기 지표, 경험 카드 수를 반올림한 것)를 익명으로 보낸다
  * - 원문(자소서, 이력서, 답변 글)은 보내지 않는다
  * - 끄면 이 기기가 나눈 것을 서버에서 지운다
  * 동의 여부는 이 기기에만 둔다. 서버는 이 기기의 이용권으로 기여를 알아본다.
@@ -24,12 +25,14 @@ interface PeerState {
   prep: Record<string, string>;
   /** 목표 id → 서류 점수 기록 (지난번보다 올랐는지) */
   fit: Record<string, { basis: string; score: number; prev: number | null }>;
+  /** 강점 숫자를 보낸 적이 있는지 */
+  strength?: boolean;
 }
 
 function read(): PeerState {
   try {
     const s = JSON.parse(kv.getItem(KEY) || 'null') as Partial<PeerState> | null;
-    return { consent: s?.consent ?? null, sent: s?.sent ?? {}, prep: s?.prep ?? {}, fit: s?.fit ?? {} };
+    return { consent: s?.consent ?? null, sent: s?.sent ?? {}, prep: s?.prep ?? {}, fit: s?.fit ?? {}, strength: !!s?.strength };
   } catch {
     return { consent: null, sent: {}, prep: {}, fit: {} };
   }
@@ -93,8 +96,8 @@ export async function setPeerConsent(on: boolean): Promise<void> {
   const s = read();
   if (!on) {
     // 아직 나눈 적이 없으면 지울 것도 없다
-    if (s.consent || Object.keys(s.sent).length || Object.keys(s.prep).length) await call('/api/peer/forget', {});
-    write({ ...s, consent: false, sent: {}, prep: {} });
+    if (s.consent || Object.keys(s.sent).length || Object.keys(s.prep).length || s.strength) await call('/api/peer/forget', {});
+    write({ ...s, consent: false, sent: {}, prep: {}, strength: false });
     return;
   }
   write({ ...s, consent: true });
@@ -103,7 +106,7 @@ export async function setPeerConsent(on: boolean): Promise<void> {
 /** 서버에 지울 것이 있는지: 동의했거나 나눈 적이 있고, 서버가 이 기기를 알아볼 이용권이 남아 있을 때 */
 export function hasPeerShared(): boolean {
   const s = read();
-  return !!storedPass() && !!(s.consent || Object.keys(s.sent).length || Object.keys(s.prep).length);
+  return !!storedPass() && !!(s.consent || Object.keys(s.sent).length || Object.keys(s.prep).length || s.strength);
 }
 
 /** 모두 삭제할 때: 서버에 나눈 것을 지운다 (나눈 적이 없으면 묻지 않는다). 실패하면 던진다 */
@@ -152,6 +155,15 @@ export async function submitPrep(goal: Goal, counts: PrepCounts, fit: DocFit | n
   const r = await call<PrepResult>('/api/peer/prep', { company: goal.company, role: goal.role ?? '', counts, docFit: fit?.score ?? null });
   const now = read();
   if (!now.prep[goal.id]) write({ ...now, prep: { ...now.prep, [goal.id]: localDay() } });
+  return r;
+}
+
+/** 강점 숫자를 내고 항목마다 순위를 받는다. 동의했을 때만 */
+export async function submitStrength(family: string | null, values: StrengthValues): Promise<StrengthResult | null> {
+  if (!read().consent || !Object.keys(values).length) return null;
+  const r = await call<StrengthResult>('/api/peer/strength', { family, values });
+  const now = read();
+  if (!now.strength) write({ ...now, strength: true });
   return r;
 }
 
