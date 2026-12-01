@@ -2,7 +2,8 @@ import express, { type Express, type Request } from 'express';
 import { z } from 'zod';
 import { ProviderError } from '../providers/types.ts';
 import { parseKeyterms, synthesize, transcribe, voiceStatus } from '../voice.ts';
-import { analyzeMorphemes, morphAvailable } from '../local-speech.ts';
+import { resolve } from 'node:path';
+import { analyzeMorphemes, deviceKiwiDir, KIWI_DEVICE_FILES, morphAvailable } from '../local-speech.ts';
 import { admit, chargeUsage, metered, verifyPass } from '../plan.ts';
 import { TIRED } from './shared.ts';
 
@@ -83,6 +84,15 @@ export function voiceRoutes(app: Express) {
       }
     },
   );
+
+  // 기기 안 형태소 분석(웹 Worker)이 처음 한 번 받아 가는 Kiwi 모델 파일. 정해 둔 파일만 내준다
+  app.get('/api/models/kiwi/:file', (req, res, next) => {
+    const file = req.params.file;
+    if (!(KIWI_DEVICE_FILES as readonly string[]).includes(file)) return next();
+    res.sendFile(file, { root: resolve(deviceKiwiDir()), maxAge: '1d', headers: { 'content-type': 'application/octet-stream' } }, (err) => {
+      if (err && !res.headersSent) res.status(404).json({ error: '모델 파일이 없어요.' });
+    });
+  });
 
   // 받아 적은 답변의 형태소 (흐린 말끝, 이어 붙인 문장 세기). 글은 저장하지 않는다
   app.post('/api/speech/morphs', async (req, res, next) => {

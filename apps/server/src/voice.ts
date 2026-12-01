@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, readdir, readFile, rename, stat, unlink, utimes, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorSummary, ProviderError } from './providers/types.ts';
-import { canDecodeAudio, decodeToWav, localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
+import { canDecodeAudio, decodeToWav, deviceKiwiBytes, localSttAvailable, morphAvailable, transcribeLocal } from './local-speech.ts';
 import { addMicros, sttMicros, ttsMicros } from './plan.ts';
 import { ttsProvider } from './providers/openrouter-api.ts';
 
@@ -37,6 +37,8 @@ export interface VoiceStatus {
   stt: 'elevenlabs' | 'openai' | 'local' | 'browser';
   /** 형태소 분석(/api/speech/morphs)을 쓸 수 있는지 */
   morph: boolean;
+  /** 기기 안 형태소 분석용 모델을 이 서버에서 받을 수 있으면 그 크기(바이트). 없으면 0 (GET /api/models/kiwi/:file) */
+  morphDownload: number;
   /** 서버 안 받아쓰기가 압축 녹음(webm, mp4, ogg, flac)도 풀 수 있는지 (ffmpeg). false면 서버 안 받아쓰기에는 WAV로 보내야 한다 */
   localCompressed: boolean;
 }
@@ -48,6 +50,7 @@ export function voiceStatus(): VoiceStatus {
     tts: ttsEngine(),
     stt: local && (process.env.CC_STT_PREFER === 'local' || !cloud) ? 'local' : (cloud ?? 'browser'),
     morph: morphAvailable(),
+    morphDownload: deviceKiwiBytes(),
     localCompressed: local && canDecodeAudio(),
   };
 }

@@ -1,5 +1,5 @@
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,28 @@ const sttDir = () => join(modelsRoot(), 'sherpa-ko');
 /** 말소리 구간 찾기(Silero VAD). 있으면 긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다 (없으면 통째로) */
 const vadFile = () => join(modelsRoot(), 'vad', 'silero_vad.onnx');
 const kiwiDir = () => join(modelsRoot(), 'kiwi');
+
+/**
+ * 기기 안 형태소 분석(웹 Worker)이 받아 가는 Kiwi 모델 파일. 사전(default.dict, multi.dict)과 nounchr.mdl은 빼도
+ * 말끝, 연결어미, 접속부사 결과가 같아서 받는 양(104MB → 84MB)과 기기 메모리(752MB → 459MB)를 줄인다.
+ * apps/web/src/lib/morph.ts의 KIWI_FILES와 같아야 한다.
+ */
+export const KIWI_DEVICE_FILES = ['cong.mdl', 'sj.morph', 'extract.mdl', 'combiningRule.txt', 'typo.dict', 'dialect.dict'] as const;
+
+/**
+ * 기기에 내줄 Kiwi 모델 폴더. 파일만 읽어 보내고 서버 메모리에는 올리지 않으므로 공개 서버에서도 쓴다.
+ * 운영 서버는 CC_DEVICE_MODELS_DIR로 따로 둔다 (CC_MODELS_DIR을 넣으면 서버 안 분석이 켜져 메모리를 많이 쓴다)
+ */
+export const deviceKiwiDir = () => process.env.CC_DEVICE_MODELS_DIR || kiwiDir();
+
+/** 기기가 받을 모델 파일 크기의 합. 파일이 하나라도 없으면 0 (받기를 권하지 않는다) */
+export function deviceKiwiBytes(): number {
+  try {
+    return KIWI_DEVICE_FILES.reduce((sum, f) => sum + statSync(join(deviceKiwiDir(), f)).size, 0);
+  } catch {
+    return 0;
+  }
+}
 
 export function localSttAvailable(): boolean {
   return allowed() && STT_FILES.every((f) => existsSync(join(sttDir(), f))) && hasModule('sherpa-onnx-node');

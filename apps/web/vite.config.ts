@@ -89,6 +89,8 @@ export default defineConfig({
   plugins: [react(), serviceWorkerBuild(), vadAssets(), pdfjsAssets()],
   // API 서버 포트를 바꿔 띄울 때(다른 체크아웃과 함께 띄우는 경우 등) CC_API_PORT로 맞춘다
   // docx 라이브러리는 lib/docx.ts와 lib/resume-docx.ts가 함께 쓰는 묶음으로 따로 떼어 이름을 붙인다 (ON_USE_CHUNKS)
+  // 기기 안 형태소 분석 Worker(lib/morph.worker.ts)는 모듈 Worker로 묶는다 (kiwi-nlp가 ES 모듈이다)
+  worker: { format: 'es' },
   build: { rollupOptions: { output: { manualChunks: (id) => (id.includes('/node_modules/docx/') ? 'docx-lib' : undefined) } } },
   server: { proxy: { '/api': `http://127.0.0.1:${process.env.CC_API_PORT || 4411}` } },
 });

@@ -14,7 +14,9 @@ import { PeerShareSettings } from '../components/PeerShare.tsx';
 import { WorkingSetting } from '../components/GrowthCard.tsx';
 import { RecallSeenStats } from '../components/RecallChip.tsx';
 import { forgetPeer, hasPeerShared } from '../lib/peer.ts';
-import { speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
+import { apiBase, speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
+import { clearModel, deviceEnv, downloadModel, KIWI_APPROX_BYTES, modelState, onCellular, onModelState, readMorphPref, writeMorphPref, type ModelState, type MorphPref } from '../lib/morph.ts';
+import { isNativeApp } from '../lib/download.ts';
 import { disableNotifications, enableNotifications, notifyEnabled, notifySupported, syncReminders, testNotification } from '../lib/notify.ts';
 
 const SAMPLE_LINE = '안녕하세요. 오늘 면접에 와 주셔서 감사합니다. 먼저 간단히 자기소개 부탁드릴게요.';
@@ -228,6 +230,7 @@ export function SettingsPage() {
           )}
         </div>
         {voice && voice.tts !== 'browser' && <InterviewerVoices />}
+        {voice && !voice.morph && !!voice.morphDownload && <DeviceMorphSetting bytes={voice.morphDownload} />}
       </section>
       <section className="card stack">
         <h2>알림</h2>
@@ -514,5 +517,54 @@ function AnswerModeSetting() {
         }}
       />
     </div>
+  );
+}
+
+/**
+ * 기기 안 문장 분석 (lib/morph.ts). 서버에 형태소 분석기가 없을 때만 보인다.
+ * 켜면 모델을 한 번 받아 두고, 끄면 받아 둔 모델을 지운다. 와이파이가 아닌 게 확실하면 받기 전에 묻는다
+ */
+function DeviceMorphSetting({ bytes }: { bytes: number }) {
+  const [pref, setPref] = useState<MorphPref>(readMorphPref);
+  const [model, setModel] = useState<ModelState | null>(null);
+  useEffect(() => {
+    void modelState().then((m) => {
+      setModel(m);
+      // 켜 두었는데 받다가 끊겼으면(앱을 닫는 등) 이어서 받는다
+      if (readMorphPref() === 'on' && m.phase === 'none') void downloadModel(apiBase(), bytes);
+    });
+    return onModelState(setModel);
+  }, [bytes]);
+  const mb = Math.round((bytes || KIWI_APPROX_BYTES) / 1_000_000);
+  const ready = model?.phase === 'ready';
+  const on = model?.phase !== 'failed' && (pref === 'on' || (pref === 'auto' && (ready || model?.phase === 'downloading')));
+  const toggle = async (next: boolean) => {
+    if (next) {
+      if (onCellular(deviceEnv(isNativeApp())) && !confirm(`와이파이에 연결되어 있지 않아요. 데이터로 ${mb}MB를 받을까요?`)) return;
+      writeMorphPref('on');
+      setPref('on');
+      if (!ready) void downloadModel(apiBase(), bytes);
+    } else {
+      writeMorphPref('off');
+      setPref('off');
+      await clearModel();
+    }
+  };
+  const note =
+    model?.phase === 'downloading'
+      ? `받고 있어요 ${Math.min(99, Math.floor((model.loaded / Math.max(1, model.total)) * 100))}%`
+      : ready
+        ? '받아 뒀어요. 답과 글은 이 기기 밖으로 보내지 않고 나눠요.'
+        : model?.phase === 'failed'
+          ? '받지 못했어요. 연결을 확인하고 다시 켜 주세요.'
+          : `처음 한 번 ${mb}MB를 받아요. 와이파이에서 켜 주세요.`;
+  return (
+    <label className="toggle">
+      <input type="checkbox" checked={on} disabled={model?.phase === 'downloading'} onChange={(e) => void toggle(e.target.checked)} />
+      <span className="toggle-text">
+        이 기기에서 문장 분석하기
+        <span className="muted small">말끝을 흐린 곳과 길게 이어 붙인 문장을 더 정확히 세요. {note}</span>
+      </span>
+    </label>
   );
 }

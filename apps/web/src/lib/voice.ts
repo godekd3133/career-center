@@ -1,6 +1,8 @@
 import type { Morph, PauseSpan, TimedSegment } from '@cc/core';
 import { ensurePass, PLAN_EVENT } from './plan.ts';
 import { encodeKeyterms, wordTimesMs } from './speechTiming.ts';
+import { isNativeApp } from './download.ts';
+import { analyzeOnDevice, canAutoDownload, deviceEnv, downloadModel, modelReady, pickMorphs, readMorphPref } from './morph.ts';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
@@ -13,6 +15,8 @@ export interface VoiceStatus {
   stt: 'elevenlabs' | 'openai' | 'local' | 'browser';
   /** 서버에서 형태소 분석을 쓸 수 있는지 (예전 서버는 없다) */
   morph?: boolean;
+  /** 기기 안 형태소 분석 모델을 서버에서 받을 수 있으면 그 크기(바이트). 0이나 없으면 받을 곳이 없다 */
+  morphDownload?: number;
 }
 
 /**
@@ -356,16 +360,37 @@ export async function toWav16k(audio: Blob): Promise<Blob> {
   return new Blob([buf], { type: 'audio/wav' });
 }
 
-/** 받아 적은 답변을 서버 형태소 분석기로 나눈다. 쓸 수 없거나 실패하면 null (글자 맞추기로 센다) */
+/** 형태소 분석기가 한 번에 받는 글 길이 (서버 /api/speech/morphs와 같다) */
+const MORPH_MAX_CHARS = 20000;
+
+/** 휴대폰 앱은 화면과 서버 주소가 달라 서버 주소를 앞에 붙인다 (웹은 같은 곳) */
+export const apiBase = () => ((import.meta.env.VITE_API_BASE as string | undefined) ?? '').replace(/\/$/, '');
+
+/**
+ * 받아 적은 답변과 자소서 글을 형태소로 나눈다. 서버 분석기가 있으면 서버 것을, 없으면 이 기기에 받아 둔 모델(morph.ts)을 쓴다.
+ * 둘 다 없거나 실패하면 null (글자 맞추기로 센다)
+ */
 export async function analyzeMorphs(text: string): Promise<Morph[] | null> {
   if (!text.trim()) return null;
   const status = await voiceStatus();
-  if (!status.morph) return null;
-  try {
-    const res = await fetch('/api/speech/morphs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: text.slice(0, 20000) }) });
-    if (!res.ok) return null;
-    return ((await res.json()) as { morphs: Morph[] }).morphs;
-  } catch {
-    return null;
-  }
+  const clipped = text.slice(0, MORPH_MAX_CHARS);
+  return pickMorphs({
+    server: () => (status.morph ? serverMorphs(clipped) : Promise.resolve(null)),
+    device: () => deviceMorphs(clipped, status),
+  });
+}
+
+async function serverMorphs(text: string): Promise<Morph[] | null> {
+  const res = await fetch('/api/speech/morphs', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text }) });
+  if (!res.ok) return null;
+  return ((await res.json()) as { morphs: Morph[] }).morphs;
+}
+
+/** 받아 둔 모델이 있으면 기기에서 나눈다. 아직 없으면 이번에는 규칙으로 세고, 받아도 되는 환경이면 뒤에서 받아 다음 답부터 쓴다 */
+async function deviceMorphs(text: string, status: VoiceStatus): Promise<Morph[] | null> {
+  const pref = readMorphPref();
+  if (pref === 'off') return null;
+  if (await modelReady()) return analyzeOnDevice(text);
+  if (status.morphDownload && canAutoDownload(pref, deviceEnv(isNativeApp()))) void downloadModel(apiBase(), status.morphDownload);
+  return null;
 }
