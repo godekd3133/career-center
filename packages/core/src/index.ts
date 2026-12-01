@@ -5,6 +5,7 @@ export * from './speech.ts';
 export * from './prosody.ts';
 export * from './starSignals.ts';
 export * from './voiceData.ts';
+export * from './voiceQuality.ts';
 export * from './language.ts';
 export * from './review.ts';
 export * from './answer-diff.ts';

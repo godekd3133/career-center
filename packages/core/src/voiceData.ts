@@ -1,5 +1,6 @@
 import { speechPhrases, type ProsodyTrack } from './prosody.ts';
 import type { InterviewSession } from './types.ts';
+import { summarizeTremor, tremorRoseLate } from './voiceQuality.ts';
 
 /**
  * 목소리 데이터. 녹음기가 100ms마다 모은 음량, 높이(Hz), 말하는 중인지(ProsodyTrack)를 답 하나의 숫자 묶음으로 바꾼다.
@@ -50,6 +51,42 @@ export interface VoiceRhythm {
   meanPauseSec: number;
 }
 
+/**
+ * 음색 (Meyda로 잰 값의 말한 칸 가운데 값). 이름과 단위는 apps/web/src/lib/timbre.ts에 적었다.
+ * 마이크와 잡음 억제에 따라 절대값이 달라서, 읽을 때는 한 답 안의 앞뒤 변화(drift)를 본다
+ */
+export interface VoiceTimbre {
+  /** 음색을 잰 칸 수 (0.1초 칸) */
+  frames: number;
+  /** 밝기: 스펙트럼 중심의 가운데 값(Hz)과 앞 3분의 1에서 뒤 3분의 1로 바뀐 양(Hz) */
+  centroidHz: number;
+  centroidDriftHz: number;
+  /** 숨소리 섞임: 스펙트럼 평탄도의 가운데 값(0~1)과, 뒤 3분의 1 ÷ 앞 3분의 1 (1보다 크면 뒤로 갈수록 숨소리가 늘었다) */
+  flatness: number;
+  flatnessRatio: number;
+  /** 영교차율의 가운데 값(0~1) */
+  zcr: number;
+  /** 귀로 느끼는 크기(Meyda loudness)의 가운데 값 */
+  loudness: number;
+}
+
+/** 목소리 떨림 근사값 (voiceQuality.ts). eGeMAPS의 jitterLocal, shimmerLocaldB와 같은 정의를 20ms 구간에서 잰다 */
+export interface VoiceTremor {
+  /** 잰 주기 쌍 수 */
+  pairs: number;
+  /** jitterLocal(%) */
+  jitterPct: number;
+  /** shimmerLocaldB(dB) */
+  shimmerDb: number;
+  /** 답 앞 3분의 1과 뒤 3분의 1. 주기가 모자라면 null */
+  earlyJitterPct: number | null;
+  lateJitterPct: number | null;
+  earlyShimmerDb: number | null;
+  lateShimmerDb: number | null;
+  /** 답 끝으로 갈수록 떨림이 커졌는지 (tremorRoseLate) */
+  roseLate: boolean;
+}
+
 /** 답 전체를 같은 간격으로 나눈 흐름. 그림(높낮이 선, 음량 띠)을 그릴 때 쓴다 */
 export interface VoiceContour {
   /** 한 칸의 길이(ms) */
@@ -61,8 +98,8 @@ export interface VoiceContour {
 }
 
 export interface VoiceData {
-  /** 데이터 모양의 버전. 칸을 바꾸면 올린다 */
-  v: 1;
+  /** 데이터 모양의 버전. 칸을 바꾸면 올린다. 2부터 timbre, tremor가 붙는다 (예전 1에는 없다) */
+  v: 1 | 2;
   /** 잰 간격(ms)과 잰 칸 수 */
   intervalMs: number;
   frames: number;
@@ -76,11 +113,17 @@ export interface VoiceData {
   loudness: VoiceLoudness;
   rhythm: VoiceRhythm;
   contour: VoiceContour;
+  /** 음색. 3초어치 넘게 잰 칸이 있을 때만 있다. 예전 기록(v 1)과 Meyda를 불러오지 못한 녹음에는 없다 */
+  timbre?: VoiceTimbre;
+  /** 떨림. 주기를 충분히 쟀을 때만 있다 (summarizeTremor). AudioWorklet이 없는 브라우저와 예전 기록에는 없다 */
+  tremor?: VoiceTremor;
 }
 
 /** 잴 만큼 말했는지 (말한 칸과 높이가 잡힌 칸 각각 3초) */
 const MIN_VOICED = 30;
 const MIN_PITCHED = 30;
+/** 음색을 말할 만큼 잰 칸 (3초) */
+const MIN_TIMBRE = 30;
 /** 덩어리 끝으로 보는 길이와, 끝을 올렸다(내렸다)고 보는 높이 차이(반음) */
 const TAIL_MS = 500;
 const END_ST = 1.5;
@@ -97,6 +140,7 @@ const at = (sorted: number[], p: number) => sorted[Math.min(sorted.length - 1, M
 const median = (xs: number[]) => at(sortNum(xs), 0.5);
 const round1 = (x: number) => Math.round(x * 10) / 10;
 const round2 = (x: number) => Math.round(x * 100) / 100;
+const round4 = (x: number) => Math.round(x * 10000) / 10000;
 const toDb = (level: number) => 20 * Math.log10(Math.max(level, LEVEL_FLOOR));
 /** 시간 순서대로 놓인 값에서 뒤 3분의 1의 가운데 값 빼기 앞 3분의 1의 가운데 값 */
 function drift(xs: number[]): number {
@@ -221,8 +265,44 @@ export function analyzeVoice(track: ProsodyTrack): VoiceData | undefined {
     levelDb.push(ls.length ? Math.round(median(ls)) : null);
   }
 
+  // ───────── 음색 ─────────
+  // 말한 칸에서만. 녹음기도 말할 때만 재지만, 음량으로 판단한 칸과 목소리 감지가 다시 판단한 칸이 다를 수 있어 여기서 한 번 더 거른다
+  let timbre: VoiceTimbre | undefined;
+  const tb = track.timbre;
+  if (tb) {
+    const idx = voicedIdx.filter((i) => [tb.centroidHz[i], tb.flatness[i], tb.zcr[i], tb.loudness[i]].every((x) => typeof x === 'number' && Number.isFinite(x)));
+    if (idx.length >= MIN_TIMBRE) {
+      const col = (xs: (number | null)[]) => idx.map((i) => xs[i] as number);
+      const flat = col(tb.flatness);
+      const third = Math.floor(flat.length / 3);
+      const early = median(flat.slice(0, third));
+      timbre = {
+        frames: idx.length,
+        centroidHz: Math.round(median(col(tb.centroidHz))),
+        centroidDriftHz: Math.round(drift(col(tb.centroidHz))),
+        flatness: round4(median(flat)),
+        flatnessRatio: early > 0 ? round2(median(flat.slice(flat.length - third)) / early) : 1,
+        zcr: round4(median(col(tb.zcr))),
+        loudness: round2(median(col(tb.loudness))),
+      };
+    }
+  }
+
+  // ───────── 떨림 ─────────
+  const tr = summarizeTremor(track.cycles, voiced, intervalMs);
+  const tremor: VoiceTremor | undefined = tr && {
+    pairs: tr.pairs,
+    jitterPct: tr.jitterPct,
+    shimmerDb: tr.shimmerDb,
+    earlyJitterPct: tr.early?.jitterPct ?? null,
+    lateJitterPct: tr.late?.jitterPct ?? null,
+    earlyShimmerDb: tr.early?.shimmerDb ?? null,
+    lateShimmerDb: tr.late?.shimmerDb ?? null,
+    roseLate: tremorRoseLate(tr),
+  };
+
   return {
-    v: 1,
+    v: 2,
     intervalMs,
     frames: n,
     voicedSec: round1(voicedIdx.length / perSec),
@@ -232,6 +312,8 @@ export function analyzeVoice(track: ProsodyTrack): VoiceData | undefined {
     loudness,
     rhythm,
     contour: { binMs: Math.round((n * intervalMs) / bins), pitchSt, levelDb },
+    ...(timbre ? { timbre } : {}),
+    ...(tremor ? { tremor } : {}),
   };
 }
 
@@ -240,6 +322,11 @@ const NOISY_SNR_DB = 10;
 /** 뒤로 갈수록 높아졌다(작아졌다)고 말해 줄 만큼의 차이 */
 const DRIFT_UP_ST = 2;
 const DRIFT_DOWN_DB = -4;
+/** 떨림, 숨소리 안내는 주변이 이만큼 조용하고 높이가 절반 넘게 잡혔을 때만 한다. 잡음은 두 값을 모두 키운다 */
+const QUALITY_SNR_DB = 15;
+const QUALITY_COVERAGE = 0.5;
+/** 답 뒤 3분의 1의 평탄도가 앞의 이 배를 넘으면 숨소리가 늘었다고 본다 */
+const BREATHY_RATIO = 1.6;
 
 /**
  * 목소리 데이터에서 눈에 띄는 것을 말로 풀어 준다. 점수에는 넣지 않고 결과 화면의 목소리 데이터 아래에만 보여 준다.
@@ -251,6 +338,10 @@ export function voiceNotes(v: VoiceData): string[] {
   if (p && p.driftSt >= DRIFT_UP_ST) notes.push(`답 뒤쪽으로 갈수록 목소리가 ${p.driftSt}반음 높아졌어요. 긴장하면 목소리가 올라가요. 문장 사이에서 숨을 한 번 쉬어 보세요.`);
   if (v.loudness.driftDb <= DRIFT_DOWN_DB) notes.push(`답 뒤쪽으로 갈수록 목소리가 작아졌어요(${Math.abs(v.loudness.driftDb)}dB). 마지막 문장까지 처음 크기로 말해 보세요.`);
   if (p && p.endsMeasured >= 3 && p.risingEnds / p.endsMeasured > 0.5) notes.push(`말 덩어리 끝을 올려 말한 곳이 ${p.endsMeasured}번 중 ${p.risingEnds}번이에요. 끝을 내려 말하면 묻는 말처럼 들리지 않아요.`);
+  // 음색과 떨림은 하나만 말한다. 떨림이 더 또렷한 신호라 먼저 본다
+  const clean = (v.loudness.snrDb === null || v.loudness.snrDb >= QUALITY_SNR_DB) && v.pitchCoverage >= QUALITY_COVERAGE;
+  if (clean && v.tremor?.roseLate) notes.push('답 끝으로 갈수록 목소리가 떨렸어요. 마지막 문장 앞에서 숨을 한 번 고르고 천천히 말해 보세요.');
+  else if (clean && v.timbre && v.timbre.flatnessRatio >= BREATHY_RATIO) notes.push('답 뒤쪽으로 갈수록 숨소리가 많이 섞였어요. 문장을 짧게 끊고 숨을 채운 뒤 말해 보세요.');
   if (v.loudness.snrDb !== null && v.loudness.snrDb < NOISY_SNR_DB) notes.push('주변 소리가 커서 목소리 값이 덜 정확할 수 있어요. 조용한 곳에서 마이크 가까이 말하면 더 정확해요.');
   else if (v.pitchCoverage < 0.3) notes.push('목소리 높이가 잘 잡히지 않았어요. 높이 값은 참고만 해 주세요.');
   return notes;
@@ -294,6 +385,19 @@ export const VOICE_COLUMNS = [
   'longest_phrase_sec',
   'pauses',
   'mean_pause_sec',
+  'centroid_hz',
+  'centroid_drift_hz',
+  'flatness',
+  'flatness_ratio',
+  'zcr',
+  'loudness',
+  'jitter_pct',
+  'shimmer_db',
+  'jitter_early_pct',
+  'jitter_late_pct',
+  'shimmer_early_db',
+  'shimmer_late_db',
+  'tremor_pairs',
 ] as const;
 export type VoiceColumn = (typeof VOICE_COLUMNS)[number];
 export type VoiceRow = Record<VoiceColumn, string | number | null>;
@@ -351,6 +455,20 @@ export function voiceRows(sessions: VoiceSession[]): VoiceRow[] {
         longest_phrase_sec: v.rhythm.longestPhraseSec,
         pauses: v.rhythm.pauses,
         mean_pause_sec: v.rhythm.meanPauseSec,
+        // 음색과 떨림은 v 2부터. 예전 답은 비운다
+        centroid_hz: v.timbre?.centroidHz ?? null,
+        centroid_drift_hz: v.timbre?.centroidDriftHz ?? null,
+        flatness: v.timbre?.flatness ?? null,
+        flatness_ratio: v.timbre?.flatnessRatio ?? null,
+        zcr: v.timbre?.zcr ?? null,
+        loudness: v.timbre?.loudness ?? null,
+        jitter_pct: v.tremor?.jitterPct ?? null,
+        shimmer_db: v.tremor?.shimmerDb ?? null,
+        jitter_early_pct: v.tremor?.earlyJitterPct ?? null,
+        jitter_late_pct: v.tremor?.lateJitterPct ?? null,
+        shimmer_early_db: v.tremor?.earlyShimmerDb ?? null,
+        shimmer_late_db: v.tremor?.lateShimmerDb ?? null,
+        tremor_pairs: v.tremor?.pairs ?? null,
       });
     }
   }

@@ -15,6 +15,7 @@
     "docx": "9.8.1",
     "html2canvas-pro": "2.4.5",
     "lucide-react": "^0.468.0",
+    "meyda": "5.6.3",
     "onnxruntime-web": "1.30.0",
     "pdfjs-dist": "^4.10.38",
     "pitchy": "4.1.0",

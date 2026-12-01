@@ -80,7 +80,7 @@ function VoiceFlow({ v }: { v: VoiceData }) {
 }
 
 /**
- * 답 하나의 목소리 데이터: 높이, 크기, 리듬을 숫자와 흐름으로 보여 준다 (packages/core/src/voiceData.ts).
+ * 답 하나의 목소리 데이터: 높이, 크기, 리듬(새 녹음은 음색과 떨림도)을 숫자와 흐름으로 보여 준다 (packages/core/src/voiceData.ts).
  * 점수에는 들어가지 않는다. 녹음은 저장하지 않고 이 숫자만 이 기기에 남는다.
  */
 export function VoiceCard({ v }: { v: VoiceData }) {
@@ -101,11 +101,26 @@ export function VoiceCard({ v }: { v: VoiceData }) {
     ['말한 시간', `${v.voicedSec}초 (전체의 ${Math.round(v.voicedRatio * 100)}%)`],
     ['이어 말한 덩어리', `${v.rhythm.phrases}개, 평균 ${v.rhythm.meanPhraseSec}초`],
     ['쉼', v.rhythm.pauses ? `${v.rhythm.pauses}번, 평균 ${v.rhythm.meanPauseSec}초` : '없음'],
+    // 음색과 떨림은 새 녹음에만 있다. 마이크마다 절대값이 달라 앞뒤 변화를 함께 보여 준다
+    ...(v.timbre
+      ? ([
+          ['목소리 밝기', `${v.timbre.centroidHz}Hz (처음보다 끝이 ${signed(v.timbre.centroidDriftHz)}Hz)`],
+          ['숨소리 섞임', `${v.timbre.flatness} (끝이 처음의 ${v.timbre.flatnessRatio}배)`],
+        ] as [string, string][])
+      : []),
+    ...(v.tremor
+      ? ([
+          [
+            '목소리 떨림',
+            `주기 ${v.tremor.jitterPct}%, 크기 ${v.tremor.shimmerDb}dB${v.tremor.earlyJitterPct !== null && v.tremor.lateJitterPct !== null ? ` (처음 ${v.tremor.earlyJitterPct}%, 끝 ${v.tremor.lateJitterPct}%)` : ''}`,
+          ],
+        ] as [string, string][])
+      : []),
   ];
   return (
     <details className="voice-data">
       <summary>
-        목소리 데이터 보기 <span className="muted small">높낮이, 크기, 쉼</span>
+        목소리 데이터 보기 <span className="muted small">{v.tremor || v.timbre ? '높낮이, 크기, 쉼, 떨림' : '높낮이, 크기, 쉼'}</span>
       </summary>
       <VoiceFlow v={v} />
       <dl className="voice-grid">

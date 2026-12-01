@@ -1,6 +1,8 @@
 import { detectPauses, type PauseSpan, type ProsodyTrack, type TimedSegment } from '@cc/core';
 import { PitchDetector } from 'pitchy';
 import { speechOnsetMs, spectralFlux, toGrid, vadFrameTimes, voicedFromProbs } from './speechTiming.ts';
+import { loadMeyda, timbreOf, type Meyda, type TimbreFrame } from './timbre.ts';
+import { startTremorTap, type TremorTap } from './tremor.ts';
 import { startVoiceDetector, VAD_FRAME_MS, type VoiceDetector } from './vad.ts';
 import { stopSpeaking } from './voice.ts';
 
@@ -11,6 +13,8 @@ import { stopSpeaking } from './voice.ts';
  * - 침묵 감지: 목소리 감지 모델(Silero VAD)로 100ms마다 말하는 중인지 기록한다. 소음이 커도 사람 목소리만 말로 친다.
  *   모델이 준비되기 전이나 불러오지 못하면 음량(RMS)을 초반 배경소음과 비교해 판단한다.
  * - 목소리 높이: 같은 100ms마다 pitchy로 높이(Hz)를 잡아 말투(높낮이, 말끝 흐림) 분석에 넘긴다.
+ * - 음색: 말하는 칸에서만 같은 100ms 표본으로 Meyda를 돌려 밝기, 숨소리 섞임을 잰다 (timbre.ts). Meyda는 녹음을 시작할 때 불러온다.
+ * - 떨림: AudioWorklet으로 소리를 그대로 받아 20ms마다 주기 길이와 크기를 잰다 (tremor.ts). AudioWorklet이 없으면 건너뛴다.
  * - 시각: 표본마다 AudioContext 시계로 시각을 찍고, 목소리 감지는 프레임 번호로 시각을 잡는다. 화면이 뒤로 가 타이머가 늦게 돌아도
  *   끊김과 첫마디 시간이 밀리지 않는다 (100ms 칸에 다시 담는 계산은 speechTiming.ts).
  * - 녹음기는 오디오를 저장하지 않는다. 다시 듣기로 남기려면 부르는 쪽이 result.audio를 answerAudio.ts에 넘긴다.
@@ -152,6 +156,10 @@ export class AnswerRecorder {
   private sampleTimes: number[] = [];
   private pitches: (number | null)[] = [];
   private fluxes: (number | null)[] = [];
+  /** 표본마다 음색 (말하지 않았거나 Meyda가 아직 없으면 null) */
+  private timbres: (TimbreFrame | null)[] = [];
+  private meyda: Meyda | null = null;
+  private tremor: TremorTap | null = null;
   /** 목소리 감지 프레임마다: 알림이 온 시각(오디오 시계, ms)과 말소리 확률 */
   private vadArrivals: number[] = [];
   private vadProbs: number[] = [];
@@ -222,11 +230,20 @@ export class AnswerRecorder {
     const binHz = sampleRate / analyser.fftSize;
     const lo = Math.max(1, Math.floor(FLUX_LOW_HZ / binHz));
     const hi = Math.min(spec.length, Math.ceil(FLUX_HIGH_HZ / binHz));
+    // 음색 분석(Meyda)은 여기서 처음 받는다. 오는 동안의 칸은 음색 없이 둔다
+    void loadMeyda().then((m) => {
+      if (!this.stopped) this.meyda = m;
+    });
     let prevMag: Float32Array | null = null;
     let prevAt = -Infinity;
     this.startedAt = performance.now();
     this.clockStart = this.audioCtx.currentTime;
     this.lastSoundAt = this.startedAt;
+    // 떨림 재기. 켜는 동안에도 녹음은 이어 간다
+    void startTremorTap(this.audioCtx, src, this.clockStart).then((t) => {
+      if (this.stopped) t?.stop();
+      else this.tremor = t;
+    });
 
     // 화면용 100ms 간격. 표본마다 오디오 시계로 시각을 찍어서, 타이머가 늦게 돌아도 계산은 제자리에 놓인다
     this.timer = window.setInterval(() => {
@@ -247,6 +264,9 @@ export class AnswerRecorder {
       this.fluxes.push(at - prevAt <= FLUX_MAX_GAP_MS ? spectralFlux(prevMag, mag) : null);
       prevMag = mag;
       prevAt = at;
+      // 음색은 말하는 칸에서만 잰다 (조용한 칸의 평탄도는 잡음이라 섞이면 숨소리로 잘못 읽힌다)
+      const talking = this.vadReady ? this.liveSpeaking : rms > this.threshold();
+      this.timbres.push(talking && this.meyda ? timbreOf(this.meyda, buf, sampleRate) : null);
       // 목소리 감지 모델이 준비되기 전에는 음량으로 판단한다 (준비된 뒤에는 모델 알림에서 바로 갱신한다)
       if (!this.vadReady) {
         if (rms > this.threshold()) this.lastSoundAt = performance.now();
@@ -408,6 +428,8 @@ export class AnswerRecorder {
       m.stop();
     });
     await this.vad?.destroy();
+    const cycles = this.tremor?.frames() ?? [];
+    this.tremor?.stop();
     this.stream?.getTracks().forEach((t) => t.stop());
     await this.audioCtx?.close().catch(() => undefined);
 
@@ -422,6 +444,8 @@ export class AnswerRecorder {
     const flux = toGrid<number | null>(this.sampleTimes, this.fluxes, SAMPLE_MS, bins, { empty: null });
     const probs = toGrid(vadFrameTimes(this.vadArrivals, VAD_FRAME_MS), this.vadProbs, SAMPLE_MS, bins, { empty: -1, merge: Math.max });
     const voiced = voicedFromProbs(probs, VAD_ON, VAD_OFF);
+    const timbreCol = (pick: (t: TimbreFrame) => number) =>
+      toGrid<number | null>(this.sampleTimes, this.timbres.map((t) => (t ? pick(t) : null)), SAMPLE_MS, bins, { empty: null });
 
     // 처음 0.6초에 바로 말하기 시작했으면 배경소음을 너무 높게 잡는다. 녹음 전체에서 조용한 쪽(하위 10%)으로 다시 잡는다
     if (this.levels.length >= 20) {
@@ -433,6 +457,16 @@ export class AnswerRecorder {
     const speech = levels.map((l, i) => voiced[i] ?? l > this.threshold());
     const sure = levels.map((l, i) => voiced[i] ?? l > this.threshold() * 1.5);
     const pauses = detectPauses(speech.map(Number), SAMPLE_MS, 0.5);
+    // 음색은 마지막에 말한 칸으로 다시 거른다. 한 칸도 못 쟀으면 (Meyda를 불러오지 못함) 칸을 붙이지 않는다
+    const onlySpoken = (xs: (number | null)[]) => xs.map((x, i) => (speech[i] ? x : null));
+    const timbre = this.timbres.some(Boolean)
+      ? {
+          centroidHz: onlySpoken(timbreCol((t) => t.centroidHz)),
+          flatness: onlySpoken(timbreCol((t) => t.flatness)),
+          zcr: onlySpoken(timbreCol((t) => t.zcr)),
+          loudness: onlySpoken(timbreCol((t) => t.loudness)),
+        }
+      : undefined;
     // 첫마디는 0.2초 넘게 이어진 소리부터 (딸깍 소리 하나는 치지 않는다). 그런 구간이 없으면 한 칸짜리라도 쓴다
     const onset = speechOnsetMs(sure, SAMPLE_MS);
     const firstLoud = onset >= 0 ? onset / SAMPLE_MS : sure.indexOf(true);
@@ -450,7 +484,7 @@ export class AnswerRecorder {
       levels,
       speechStartMs: firstLoud >= 0 ? firstLoud * SAMPLE_MS : -1,
       speechEndMs: firstLoud >= 0 ? (lastLoud + 1) * SAMPLE_MS : -1,
-      prosody: { intervalMs: SAMPLE_MS, levels, pitches, voiced: speech },
+      prosody: { intervalMs: SAMPLE_MS, levels, pitches, voiced: speech, ...(timbre ? { timbre } : {}), ...(cycles.length ? { cycles } : {}) },
       flux,
       audio,
     };
@@ -470,6 +504,7 @@ export class AnswerRecorder {
       /* noop */
     }
     void this.vad?.destroy();
+    this.tremor?.stop();
     this.stream?.getTracks().forEach((t) => t.stop());
     this.audioCtx?.close().catch(() => undefined);
   }

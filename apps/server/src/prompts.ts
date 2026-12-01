@@ -272,7 +272,11 @@ ${
 }
 - 2.5초 이상 끊김 ${metrics.longPauses}회, 말속도 분당 ${metrics.syllablesPerMin}음절(${metrics.paceStatus})${
   metrics.prosody
-    ? `\n- 목소리 높낮이 폭 ${metrics.prosody.pitchSpreadSt}반음${metrics.prosody.monotone ? ' (단조로움)' : ''}, 말 끝이 작아진 곳 ${metrics.prosody.phrases}번 중 ${metrics.prosody.trailedPhrases}번`
+    ? `\n- 목소리 높낮이 폭 ${metrics.prosody.pitchSpreadSt}반음${metrics.prosody.monotone ? ' (단조로움)' : ''}, 말 끝이 작아진 곳 ${metrics.prosody.phrases}번 중 ${metrics.prosody.trailedPhrases}번${
+        typeof metrics.prosody.jitterPct === 'number' && typeof metrics.prosody.shimmerDb === 'number'
+          ? `\n- 목소리 떨림 근사값 jitter ${metrics.prosody.jitterPct}%, shimmer ${metrics.prosody.shimmerDb}dB${metrics.prosody.lateTremor ? ', 답 끝으로 갈수록 떨림이 커짐' : ''} (휴대폰 마이크로 잰 값이라 숫자 자체는 평가하지 말고, 끝에서 떨림이 커졌을 때만 숨 고르기를 짧게 권하세요)`
+          : ''
+      }`
     : ''
 }${
   metrics.language

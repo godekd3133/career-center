@@ -42,7 +42,7 @@ test('3초도 말하지 않았으면 목소리 데이터를 만들지 않는다'
 test('높이와 음량이 그대로인 답: 가운데 값만 있고 폭과 변화는 0이다', () => {
   const v = analyzeVoice(track([2000, 2000, 2000]));
   assert.ok(v);
-  assert.equal(v.v, 1);
+  assert.equal(v.v, 2);
   assert.equal(v.frames, 84);
   assert.equal(v.voicedSec, 6);
   assert.equal(v.voicedRatio, 0.71);

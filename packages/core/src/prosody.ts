@@ -1,3 +1,5 @@
+import { summarizeTremor, tremorRoseLate, type CycleFrame } from './voiceQuality.ts';
+
 /**
  * 목소리 높낮이와 크기로 보는 말투. 녹음기가 100ms마다 모은 음량, 높이(Hz), 말하는 중인지를 받는다.
  * 기기와 마이크마다 음량이 달라서, 절대 크기는 보지 않고 한 답변 안에서의 상대 변화만 본다.
@@ -11,6 +13,22 @@ export interface ProsodyTrack {
   pitches: (number | null)[];
   /** 말하는 중이었는지 */
   voiced: boolean[];
+  /**
+   * 음색 (Meyda, apps/web/src/lib/timbre.ts). levels와 같은 칸이고, 말하지 않았거나 재지 못한 칸은 null.
+   * Meyda를 불러오기 전이나 예전 녹음에는 없다
+   */
+  timbre?: {
+    /** 스펙트럼 중심(Hz). 밝기 */
+    centroidHz: (number | null)[];
+    /** 스펙트럼 평탄도(0~1). 숨소리, 잡음이 섞인 정도 */
+    flatness: (number | null)[];
+    /** 영교차율(0~1) */
+    zcr: (number | null)[];
+    /** 귀로 느끼는 크기(Meyda loudness total) */
+    loudness: (number | null)[];
+  };
+  /** 20ms마다 잰 주기 길이와 크기 (voiceQuality.ts). AudioWorklet이 없는 브라우저나 예전 녹음에는 없다 */
+  cycles?: CycleFrame[];
 }
 
 export interface ProsodyMetrics {
@@ -21,6 +39,14 @@ export interface ProsodyMetrics {
   phrases: number;
   trailedPhrases: number;
   trailOff: boolean;
+  /**
+   * 목소리 떨림 근사값 (voiceQuality.ts). jitterLocal(%)과 shimmerLocaldB(dB). 주기를 충분히 재지 못했으면 없다.
+   * 점수에는 넣지 않고 AI 코치에게 참고로만 넘긴다
+   */
+  jitterPct?: number;
+  shimmerDb?: number;
+  /** 답 끝으로 갈수록 떨림이 커졌는지 (tremorRoseLate). 확신이 낮으면 없다 */
+  lateTremor?: boolean;
 }
 
 /** 높이를 잴 만큼 말했는지 (말한 칸 기준 3초) */
@@ -96,6 +122,7 @@ export function analyzeProsody(track: ProsodyTrack): ProsodyMetrics | undefined 
     if (endMean < body * TRAIL_RATIO && quietRun) trailed += 1;
   }
 
+  const tremor = summarizeTremor(track.cycles, voiced, intervalMs);
   return {
     pitchSpreadSt: Math.round(spread * 10) / 10,
     monotone: spread < MONOTONE_ST,
@@ -103,5 +130,6 @@ export function analyzeProsody(track: ProsodyTrack): ProsodyMetrics | undefined 
     trailedPhrases: trailed,
     // 덩어리가 3개 이상이고 절반 넘게 흐렸을 때만
     trailOff: ps.length >= 3 && trailed / ps.length > 0.5,
+    ...(tremor ? { jitterPct: tremor.jitterPct, shimmerDb: tremor.shimmerDb, ...(tremorRoseLate(tremor) ? { lateTremor: true } : {}) } : {}),
   };
 }

@@ -173,7 +173,19 @@ export const MetricsInput = z.object({
   longestPauseSec: num(),
   startLatencySec: num(),
   hedgeCount: num(),
-  prosody: z.object({ pitchSpreadSt: num(), monotone: z.boolean(), phrases: num(), trailedPhrases: num(), trailOff: z.boolean() }).optional(),
+  // 떨림(jitterPct, shimmerDb, lateTremor)은 예전 기록에 없어서 선택 칸이다
+  prosody: z
+    .object({
+      pitchSpreadSt: num(),
+      monotone: z.boolean(),
+      phrases: num(),
+      trailedPhrases: num(),
+      trailOff: z.boolean(),
+      jitterPct: num(100).optional().catch(undefined),
+      shimmerDb: num(100).optional().catch(undefined),
+      lateTremor: z.boolean().optional().catch(undefined),
+    })
+    .optional(),
   language: z
     .object({ sentences: num(), longSentences: num(), conjunctions: z.array(z.object({ word: z.string().max(40), count: num() })).max(40).default([]), conjunctionTotal: num(), hedgeCount: num() })
     .optional(),
