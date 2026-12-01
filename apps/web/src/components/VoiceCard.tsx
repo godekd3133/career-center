@@ -81,7 +81,7 @@ function VoiceFlow({ v }: { v: VoiceData }) {
 
 /**
  * 답 하나의 목소리 데이터: 높이, 크기, 리듬(새 녹음은 음색과 떨림도)을 숫자와 흐름으로 보여 준다 (packages/core/src/voiceData.ts).
- * 점수에는 들어가지 않는다. 녹음은 저장하지 않고 이 숫자만 이 기기에 남는다.
+ * 점수에는 들어가지 않는다. 숫자는 이 기기에만 남는다 (다시 듣기용 녹음은 answerAudio.ts가 따로 기기에만 둔다).
  */
 export function VoiceCard({ v }: { v: VoiceData }) {
   const notes = voiceNotes(v);
@@ -138,7 +138,7 @@ export function VoiceCard({ v }: { v: VoiceData }) {
           ))}
         </ul>
       )}
-      <p className="muted small">녹음은 저장하지 않고 이 숫자만 이 기기에 남겨요. 점수에는 넣지 않고, AI로 보내지 않아요.</p>
+      <p className="muted small">이 숫자는 이 기기에만 남고, 점수에 넣거나 AI로 보내지 않아요.</p>
     </details>
   );
 }

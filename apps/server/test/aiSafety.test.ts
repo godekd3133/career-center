@@ -221,8 +221,14 @@ test('구독 CLI: 시간이 지나 SIGTERM을 무시하면 SIGKILL로 끝낸다'
   const cwd = await mkdtemp(join(tmpdir(), 'cc-cli-'));
   // SIGTERM을 무시하게 해 둔 뒤에 pid를 적는다 (node가 늦게 뜨는 때를 생각해 시간을 넉넉히 둔다)
   const script = 'process.on("SIGTERM", () => {}); require("fs").writeFileSync("pid", String(process.pid)); setInterval(() => {}, 1000);';
-  await assert.rejects(runCli(process.execPath, ['-e', script], { cwd, timeoutMs: 2500, killGraceMs: 300 }), (e: { status?: number }) => e.status === 504);
-  const pid = Number(await readFile(join(cwd, 'pid'), 'utf8'));
+  // 테스트를 한꺼번에 돌려 컴퓨터가 바쁘면 node가 pid를 적기 전에 시간이 끝날 수 있다. 그때는 시간을 늘려 한 번 더 한다
+  let pid = 0;
+  for (const timeoutMs of [2500, 10000]) {
+    await assert.rejects(runCli(process.execPath, ['-e', script], { cwd, timeoutMs, killGraceMs: 300 }), (e: { status?: number }) => e.status === 504);
+    pid = Number(await readFile(join(cwd, 'pid'), 'utf8').catch(() => '0'));
+    if (pid) break;
+  }
+  assert.ok(pid > 0, 'pid를 적기 전에 끝났어요');
   const alive = () => {
     try {
       process.kill(pid, 0);

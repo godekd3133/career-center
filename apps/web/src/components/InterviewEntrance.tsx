@@ -209,7 +209,7 @@ export function InterviewEntrance({
             ? '마이크가 준비됐어요.'
             : mic === 'denied'
               ? '마이크 권한이 꺼져 있어요. 주소창 옆 설정에서 마이크를 허용해 주세요.'
-              : '들어갈 때 마이크를 써도 되는지 물어봐요. 허용을 눌러 주세요. 녹음은 저장하지 않아요.'}
+              : '들어갈 때 마이크를 써도 되는지 물어봐요. 허용을 눌러 주세요. 녹음은 다시 듣기용으로 이 기기에만 남아요.'}
         </p>
       )}
       {micNote && <div className="alert iv-mic-alert">{micNote}</div>}

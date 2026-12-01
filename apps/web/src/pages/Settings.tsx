@@ -278,7 +278,7 @@ export function SettingsPage() {
       <section className="card stack">
         <h2>내 데이터</h2>
         <p className="muted small">
-          {syncState() ? '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장되고, 동기화를 켜 두어서 잠근 채로 저희 서버에도 올라가요.' : '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장돼요.'} 녹음은 저장하지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.
+          {syncState() ? '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장되고, 동기화를 켜 두어서 잠근 채로 저희 서버에도 올라가요.' : '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장돼요.'} 답 녹음은 다시 듣기용으로 이 기기에만 최근 30개까지 남고 서버로 보내지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.
         </p>
         <div className="row">
           <button className="btn" onClick={exportDoc}>
