@@ -4,6 +4,7 @@ import { encodeKeyterms, wordTimesMs } from './speechTiming.ts';
 import { isNativeApp } from './download.ts';
 import { analyzeOnDevice, canAutoDownload, deviceEnv, downloadModel, modelReady, pickMorphs, readMorphPref } from './morph.ts';
 import { canStreamAudio, streamToAudio, within } from './voiceStream.ts';
+import { sttTimeoutFor } from './sttTimeout.ts';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
@@ -314,8 +315,7 @@ export interface ServerTranscript {
   verbatim: boolean;
 }
 
-/** 받아쓰기 서버를 이만큼 기다린 뒤 포기하고 기기 받아쓰기 결과를 쓴다 */
-export const STT_TIMEOUT_MS = 40_000;
+export { STT_TIMEOUT_MS } from './sttTimeout.ts';
 
 export interface TranscribeOptions {
   /** 잘 알아듣게 넘길 낱말 (회사 이름, 직무 용어, 내 경험에 나온 고유명사). 30개까지만 보낸다 */
@@ -341,7 +341,7 @@ function timeoutSignal(ms: number, outer?: AbortSignal): { signal: AbortSignal; 
 
 /**
  * 녹음 파일을 서버 받아쓰기 모델로 보낸다. 단어 시간 정보가 있으면 단어 사이 간격으로 끊김을 다시 잰다.
- * 받아쓰기 모델이 없거나 실패하거나 40초 안에 답이 없으면 null (브라우저 결과를 그대로 쓴다).
+ * 받아쓰기 모델이 없거나 실패하거나 기다릴 시간(보통 40초, 서버 안 모델은 녹음 길이에 맞춰) 안에 답이 없으면 null (브라우저 결과를 그대로 쓴다).
  */
 export async function transcribeAnswer(audio: Blob | null, lang: 'ko' | 'en' = 'ko', opts: TranscribeOptions = {}): Promise<ServerTranscript | null> {
   if (!audio || audio.size < 1000) return null;
@@ -349,9 +349,12 @@ export async function transcribeAnswer(audio: Blob | null, lang: 'ko' | 'en' = '
   if (status.stt === 'browser') return null;
   // 서버 안 받아쓰기 모델은 한국어만 알아서, 영어 답은 기기 받아쓰기(en-US) 결과를 쓴다
   if (lang === 'en' && status.stt === 'local') return null;
-  const { signal, done } = timeoutSignal(STT_TIMEOUT_MS, opts.signal);
+  const body = status.stt === 'local' ? await toWav16k(audio).catch(() => null) : audio;
+  if (!body) return null;
+  // 16kHz 16비트 모노 WAV는 초당 32,000바이트라 크기로 길이를 안다
+  const wavSec = status.stt === 'local' && /wav/.test(body.type) ? Math.max(0, body.size - 44) / 32_000 : null;
+  const { signal, done } = timeoutSignal(sttTimeoutFor(status.stt, wavSec), opts.signal);
   try {
-    const body = status.stt === 'local' ? await toWav16k(audio) : audio;
     const headers = await voiceHeaders(body.type || 'audio/webm');
     const keyterms = encodeKeyterms(opts.keyterms);
     if (keyterms) headers['x-cc-keyterms'] = keyterms;
