@@ -3,6 +3,7 @@ import { Keyboard, Mic, MicOff } from 'lucide-react';
 import type { InterviewSession } from '@cc/core';
 import { Coach } from './Character.tsx';
 import { AnswerModePick } from './AnswerModePick.tsx';
+import { CameraToggle } from './CameraPractice.tsx';
 import { micErrorMessage, unlockAudio } from '../lib/recorder.ts';
 import '../interviewEntrance.css';
 
@@ -213,6 +214,8 @@ export function InterviewEntrance({
         </p>
       )}
       {micNote && <div className="alert iv-mic-alert">{micNote}</div>}
+      {/* 화상면접 연습: 말로 답할 때만 카메라도 켤 수 있다 */}
+      {picked === false && !session.driving && <CameraToggle />}
 
       <button className="btn btn--primary btn--lg iv-enter" disabled={picked === null || busy} onClick={() => void enter()}>
         {busy ? '마이크를 켜는 중이에요' : picked === null ? '답하는 방법을 골라 주세요' : '면접장 들어가기'}

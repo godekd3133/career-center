@@ -1,0 +1,63 @@
+/* 화상면접 연습: 면접장 앞의 고르기 칸과 면접 중 내 얼굴 미리보기 (components/CameraPractice.tsx) */
+.cam-toggle { width: 100%; margin: 12px 0 0; padding: 12px 14px; text-align: left; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-md); word-break: keep-all; }
+
+.cam-preview {
+  position: fixed;
+  z-index: 30;
+  top: calc(env(safe-area-inset-top, 0px) + 64px);
+  right: 12px;
+  width: 128px;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+.cam-frame {
+  position: relative;
+  aspect-ratio: 3 / 4;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 2px solid var(--line);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  transition: border-color 0.3s ease;
+}
+/* 거울처럼 보이게 좌우를 뒤집는다. 재는 값에는 영향이 없다 */
+.cam-frame video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+.cam-preview.is-calibrating .cam-frame { border-color: var(--primary); }
+.cam-preview.is-error .cam-frame { aspect-ratio: auto; height: 56px; }
+.cam-close {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 18, 40, 0.55);
+  color: #fff;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+.cam-caption { margin: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--ink); line-height: 1.35; word-break: keep-all; background: var(--surface); border-radius: var(--radius-xs); padding: 4px 6px; box-shadow: var(--shadow); }
+.cam-preview.is-calibrating .cam-caption { color: var(--primary-ink); }
+.cam-again { align-self: stretch; }
+
+@media (max-width: 560px) {
+  .cam-preview { width: 92px; top: calc(env(safe-area-inset-top, 0px) + 56px); right: 8px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cam-frame { transition: none; }
+}
+
+/* 결과 화면의 카메라 데이터 흐름 (components/CameraCard.tsx). 목소리 데이터 카드(voiceData.css)의 틀을 함께 쓴다 */
+.cam-strip { display: flex; gap: 2px; height: 28px; align-items: stretch; }
+.cam-strip span { flex: 1; border-radius: 2px; background: var(--line); }
+.cam-strip span.is-look { background: var(--primary); }
+.cam-strip span.is-mid { background: var(--primary-soft); }
+.cam-strip span.is-none { background: transparent; border: 1px dashed var(--line); }

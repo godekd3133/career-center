@@ -52,6 +52,12 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
+  // 화상면접 연습의 얼굴 모델과 wasm: 카메라를 켤 때 받아 저장해 두고 그 뒤로는 저장본만 쓴다. 주소에 버전이 있어 다시 받아 볼 필요가 없다 (합쳐 약 15MB)
+  if (url.pathname.startsWith('/mediapipe/')) {
+    event.respondWith(cacheFirst(req, false));
+    return;
+  }
+
   // 빌드 산출물(이름에 해시가 붙어 바뀌지 않음), 그림, 글꼴, 아이콘, 목소리 감지 모델: 저장본을 먼저 쓴다
   if (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/icons/') || url.pathname.startsWith('/vad/') || url.pathname.startsWith('/pdfjs/') || url.pathname === '/icon.svg' || url.pathname === '/manifest.webmanifest') {
     event.respondWith(cacheFirst(req, !/\/assets\/[^/]+-[\w-]{8}\.\w+$/.test(url.pathname)));

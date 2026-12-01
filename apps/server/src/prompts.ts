@@ -1,5 +1,6 @@
 import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, SpeechMetrics, AnswerRecord, PauseSpan, TimedSegment } from '@cc/core';
-import { isCheckItem, needsCut, writingHabits } from '@cc/core';
+import { cameraTrusted, isCheckItem, needsCut, writingHabits } from '@cc/core';
+
 import { PRACTICE_DONE_WHEN, RUBRIC, rubricKindFor, type RubricKind } from './postprocess.ts';
 import type { DiscoveryCardRef } from './discovery.ts';
 import { codeEvaluateNote, codeFollowUpNote, structureEvaluateNote, structureFollowUpNote, techEvaluateNote } from './codeAsk.ts';
@@ -13,6 +14,9 @@ import { untrusted, UNTRUSTED_RULE } from './untrusted.ts';
 import { avoidRule } from './repeatGuard.ts';
 import { depthRule, techProbeStep, type FollowUpChainPos } from './techFollowUp.ts';
 import { aiEvaluateNote, aiFormatRule, aiSummaryNote } from './aiInterview.ts';
+
+/** 0~1 비율을 %로. 잴 만큼 보이지 않았으면 모름 */
+const pctOf = (x: number | null) => (x === null ? '모름' : `${Math.round(x * 100)}%`);
 
 export const SYSTEM_COACH = `당신은 한국 기업 채용 면접을 수백 번 진행해 본 면접관이자 면접 코치입니다.
 원칙:
@@ -299,6 +303,10 @@ ${
           ? `\n- 목소리 떨림 근사값 jitter ${metrics.prosody.jitterPct}%, shimmer ${metrics.prosody.shimmerDb}dB${metrics.prosody.lateTremor ? ', 답 끝으로 갈수록 떨림이 커짐' : ''} (휴대폰 마이크로 잰 값이라 숫자 자체는 평가하지 말고, 끝에서 떨림이 커졌을 때만 숨 고르기를 짧게 권하세요)`
           : ''
       }`
+    : ''
+}${
+  metrics.camera && cameraTrusted(metrics.camera)
+    ? `\n- (참고, 화상면접 연습 카메라) 카메라를 본 비율 ${pctOf(metrics.camera.cameraRatio)}, 화면 아래를 본 비율 ${pctOf(metrics.camera.lowRatio)}, 고개 숙인 시간 ${metrics.camera.headDownSec}초, 얼굴이 화면을 벗어난 시간 ${metrics.camera.awaySec}초, 표정 변화 폭 ${metrics.camera.expressionRange === null ? '모름' : Math.round(metrics.camera.expressionRange * 100)}(0~100). 점수(deliveryScore 포함)에는 넣지 말고, 눈에 띄게 치우친 값이 있을 때만 improvements 마지막에 한 줄로 짚어 주세요.`
     : ''
 }${
   metrics.language

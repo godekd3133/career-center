@@ -32,6 +32,7 @@ import type {
   DocReviewLetter,
 } from '@cc/core';
 import type { PtTopic } from '@cc/core';
+import { cameraForCoach, type CameraData } from '@cc/core';
 import type { GapAnswer, ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
@@ -106,7 +107,13 @@ function timeoutMessage(ms: number): string {
  * 목소리 데이터(SpeechMetrics.voice)는 기기에만 둔다. 답 평가나 면접 정리처럼 말하기 지표를 함께 싣는 요청이 어디서 오든, 서버로 보내기 전에 뺀다.
  * 읽어 주기 요청의 voice(면접관 목소리 번호)는 숫자라 그대로 간다
  */
-const withoutVoiceData = (key: string, value: unknown) => (key === 'voice' && !!value && typeof value === 'object' && 'contour' in value ? undefined : value);
+const withoutVoiceData = (key: string, value: unknown) =>
+  key === 'voice' && !!value && typeof value === 'object' && 'contour' in value
+    ? undefined
+    : // 카메라 데이터(SpeechMetrics.camera)는 믿을 만할 때 숫자 몇 개만 AI 코치의 참고값으로 보낸다. 흐름(timeline)은 빼고, 영상과 얼굴 표지점은 처음부터 남기지 않는다
+      key === 'camera' && !!value && typeof value === 'object' && 'timeline' in value
+      ? cameraForCoach(value as CameraData)
+      : value;
 
 /**
  * JSON을 보내고 받는다.

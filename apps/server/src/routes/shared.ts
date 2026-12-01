@@ -188,6 +188,28 @@ export const MetricsInput = z.object({
       lateTremor: z.boolean().optional().catch(undefined),
     })
     .optional(),
+  // 화상면접 연습의 카메라 값(cameraForCoach가 고른 숫자). 참고값이라 모양이 틀리면 버리고 평가는 이어 간다.
+  // 흐름(timeline)과 칸별 값은 받지 않는다: 앱이 보내지 않고, 와도 빈 값으로 둔다
+  camera: z
+    .object({
+      v: z.literal(1).catch(1),
+      intervalMs: num().default(200),
+      frames: num(),
+      measuredSec: num(),
+      calibrated: z.boolean(),
+      faceSec: num(),
+      awaySec: num(),
+      cameraRatio: z.number().finite().min(0).max(1).nullable(),
+      lowRatio: z.number().finite().min(0).max(1).nullable(),
+      sideRatio: z.number().finite().min(0).max(1).nullable(),
+      headDownSec: num(),
+      longestHeadDownSec: num(),
+      smileMean: z.number().finite().min(0).max(1).nullable(),
+      expressionRange: z.number().finite().min(0).max(1).nullable(),
+      timeline: z.object({ binMs: num(), looking: z.array(z.number().nullable()).max(0) }).catch({ binMs: 0, looking: [] }),
+    })
+    .optional()
+    .catch(undefined),
   language: z
     .object({ sentences: num(), longSentences: num(), conjunctions: z.array(z.object({ word: z.string().max(40), count: num() })).max(40).default([]), conjunctionTotal: num(), hedgeCount: num() })
     .optional(),

@@ -17,6 +17,7 @@ import { RetryGoal } from '../../components/RetryGoal.tsx';
 import { answerCut, replayLabel } from '@cc/core';
 import { readAnswerPrefs } from '../../lib/answerPrefs.ts';
 import { PendingAnswerNote } from '../../components/PendingAnswer.tsx';
+import { CameraCard } from '../../components/CameraCard.tsx';
 import '../../answer-diff.css';
 import '../../answerCut.css';
 import '../../evalCheck.css';
@@ -242,6 +243,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
       {!a.typed && a.metrics.voice && <VoiceCard v={a.metrics.voice} />}
       {/* 연결이 끊긴 동안 한 답: 기다리는 중이면 "지금 다시 해 보기" */}
       <PendingAnswerNote a={a} session={session} />
+      {/* 카메라를 켜고 답한 답의 시선과 표정 (화상면접 연습) */}
+      {!a.typed && a.metrics.camera && <CameraCard c={a.metrics.camera} />}
       {a.feedbackError && !fb && !a.offlinePending && (
         <div className="alert">
           이 답변은 평가하지 못했어요. {reEvalError || a.feedbackError}

@@ -42,6 +42,7 @@ import { AnswerTimeOptions } from '../components/AnswerTimeOptions.tsx';
 import { ListenOnlyQuestion } from '../components/ListenOnlyQuestion.tsx';
 import '../story.css';
 import '../aiInterview.css';
+import { CameraPreview, type CameraHandle } from '../components/CameraPractice.tsx';
 
 type Phase = 'ready' | 'asking' | 'pondering' | 'recording' | 'thinking' | 'finishing';
 
@@ -118,6 +119,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const [chosen] = useState(answerModeChosen);
   const [entered, setEntered] = useState(() => initial.status !== 'in-progress' || initial.answers.length > 0 || !!initial.driving || (!!initial.single && chosen));
   const recorder = useRef<AnswerRecorder | null>(null);
+  // 화상면접 연습: 카메라를 켰으면 답마다 시선과 표정을 잰다 (components/CameraPractice.tsx)
+  const cam = useRef<CameraHandle>(null);
   const sessionRef = useRef(session);
   const pendingEval = useRef(0);
   // 면접 마무리: 무엇을 기다리는지, 그만두기, 화면을 떠났는지
@@ -642,6 +645,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     try {
       await rec.start();
       setPhase('recording');
+      cam.current?.beginAnswer();
     } catch (e) {
       // 마이크를 쓸 수 없으면 멈추지 않고 글로 답하도록 바꾼다
       recorder.current = null;
@@ -679,6 +683,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     setNudge('');
     setPhase('thinking');
     const r = await rec.stop();
+    const camera = cam.current?.endAnswer();
     const driving = !!sessionRef.current?.driving;
     // 서버 받아쓰기를 기다리는 동안 기기 받아쓰기 글로 꼬리질문을 미리 묻는다
     prefetchFollowUp(question, r.transcript, index);
@@ -701,7 +706,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       segments,
       pauses,
       durationMs: r.durationMs,
-      metrics,
+      metrics: camera ? { ...metrics, camera } : metrics,
       ...(filledPauses?.length ? { filledPauses } : {}),
       ...listenMark(question.id),
       answeredAt: new Date().toISOString(),
@@ -1125,6 +1130,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         </div>
       </div>
 
+      {entered && !textMode && !driveOn && phase !== 'finishing' && <CameraPreview ref={cam} />}
       {phase === 'finishing' ? (
         <div className="room-center">
           <div className="loader" />

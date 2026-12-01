@@ -37,6 +37,8 @@
 	<false/>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>화상면접 연습에서 카메라를 본 시간과 표정 변화를 재려고 카메라를 써요. 영상은 저장하거나 보내지 않아요.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>모의면접에서 내 답변을 듣고 받아쓰려고 마이크를 써요.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

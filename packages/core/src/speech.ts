@@ -1,4 +1,5 @@
 import type { PauseSpan, TimedSegment } from './types.ts';
+import type { CameraData } from './cameraData.ts';
 import { analyzeProsody, type ProsodyMetrics, type ProsodyTrack } from './prosody.ts';
 import { analyzeVoice, type VoiceData } from './voiceData.ts';
 import { analyzeLanguage, tooManyConjunctions, type LanguageMetrics, type Morph } from './language.ts';
@@ -64,6 +65,11 @@ export interface SpeechMetrics {
    * 점수에는 넣지 않고, 기기에만 두며 AI로 보내지 않는다. 예전 기록에는 없다
    */
   voice?: VoiceData;
+  /**
+   * 카메라 데이터(화상면접 연습): 시선, 고개 숙임, 표정 변화, 얼굴이 벗어난 시간 (cameraData.ts). 카메라를 켜고 답했을 때만 있다.
+   * 영상은 저장하지 않고 이 숫자만 남긴다. 점수에는 넣지 않고, AI 코치에는 cameraForCoach로 고른 숫자만 참고로 간다
+   */
+  camera?: CameraData;
   /** 형태소로 센 문장 습관. 형태소 분석을 쓸 수 없었으면 없다 (흐린 말끝은 hedgeCount에 반영한다) */
   language?: LanguageMetrics;
   /** 운전하면서 한 답변이라 말 끊김과 첫마디까지 걸린 시간은 세지 않았는지. 예전 기록에는 없다 */
