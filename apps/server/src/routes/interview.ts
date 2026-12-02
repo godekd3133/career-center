@@ -77,7 +77,7 @@ export function interviewRoutes(app: Express) {
       // 겹친 질문 바꾸기, 말투 다시 쓰기, 내 서류(자소서, 이력서, 경험)를 짚는 질문 채우기를 한꺼번에 (questionParts.ts polishQuestions)
       const context = `${b.target.jobPostingText ?? ''}\n${b.target.extraNotes ?? ''}\n${JSON.stringify(b.insight)}`;
       const anchors = docAnchors(b.profileDigest, context);
-      const min = docMinimum(questions.length, anchors.lines.length > 0, b.target.format);
+      const min = docMinimum(questions.length, anchors.lines.length > 0, b.target.format, b.target.focus);
       const polished = await polishQuestions(questions, { avoid: b.avoidQuestions, target: b.target, anchors, min, source: `${b.profileDigest}\n${context}`, ask, rewrite });
       // 서류끼리 어긋난 곳이 있으면 그걸 묻는 질문을 하나 보장한다 (칸을 나누는 면접만. PT와 임원면접은 형식을 따른다)
       const slotted = b.target.format !== 'pt' && b.target.format !== 'exec';

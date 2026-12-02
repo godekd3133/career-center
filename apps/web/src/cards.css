@@ -82,7 +82,9 @@
 .disc-resume-chat .link-btn { display: inline-flex; align-items: center; gap: 4px; }
 .disc-next { display: flex; align-items: center; gap: 6px 12px; flex-wrap: wrap; margin: 0 0 8px; padding: 8px 12px; border-radius: 14px; background: var(--primary-soft); animation: wizIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
 .disc-next > span { flex: 1 1 auto; }
-.disc-next-link { display: inline-flex; align-items: center; gap: 4px; font-size: 0.88rem; font-weight: 700; color: var(--primary-ink); text-decoration: none; }
+.disc-next-link { display: inline-flex; align-items: center; gap: 4px; font-size: 0.88rem; font-weight: 700; color: var(--primary-ink); text-decoration: none; border: 0; background: none; font-family: inherit; cursor: pointer; }
+/* 모의면접 결과에서 온 경험 대화: 무엇이 약했는지 한 장 */
+.disc-loop { display: flex; flex-direction: column; gap: 4px; margin: 10px 0; border-left: 4px solid var(--primary-fill); }
 .disc-next-link.primary { padding: 6px 12px; border-radius: 999px; background: var(--primary-fill); color: var(--on-primary); }
 .disc-next b { color: var(--primary-ink); }
 .chat-page .spoken-rec { color: var(--red); }

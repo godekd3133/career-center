@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowLeft, Check, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
 import { dailyDoneToday, dailyQuestions, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -19,7 +19,9 @@ import { StoryDigEntry } from './StoryDig.tsx';
 import { GroupInterviewEntry } from './GroupInterview.tsx';
 import { isPublicOrg } from '@cc/core';
 import { MockHero } from '../components/MockHero.tsx';
-import { LOOP_LABEL, useFirstWeek, type CoreLoop, type FirstWeek, type LoopStepKey } from '../lib/firstWeek.ts';
+import { MenuList, SubHead, type MenuRow } from '../components/MenuList.tsx';
+import { useFirstWeek, type FirstWeek } from '../lib/firstWeek.ts';
+import { CareerLoopBar } from '../components/CareerLoopBar.tsx';
 import '../todayFocus.css';
 
 /**
@@ -47,7 +49,10 @@ export function useStartPractice() {
 }
 
 /** 연습 탭: 회사와 상관없이 면접 말하기를 다지는 곳. 인적성은 그 아래에 둔다 */
-export function PracticeHub() {
+/** 연습 탭 하위 화면: 말하기 습관, 직무와 상황별, 인적성 (#/practice/<key>) */
+type PracticeSection = 'speaking' | 'situations' | 'tests';
+
+export function PracticeHub({ section }: { section?: string } = {}) {
   const j = useJourney();
   // 보통 한 문제. 면접이 3일 안이고 다시 물을 질문이 여럿이면 최대 세 문제
   const dailySet = dailyQuestions(j.sessions, j.weakness, new Date(), j.goals);
@@ -132,7 +137,6 @@ export function PracticeHub() {
   );
   const speakingDrills = (
     <>
-      <h2>말하기 습관 훈련</h2>
       <div className="grid2">
         <a className="card card--link drill" href="#/me/weakness">
           <img className="sticker" src={itemSrc('scarf')} alt="" aria-hidden loading="lazy" decoding="async" />
@@ -171,8 +175,6 @@ export function PracticeHub() {
   );
   const aptitude = (
     <section className="aptitude-block">
-      <h2>인적성 검사 준비</h2>
-      <p className="muted small prep-note">대기업이나 공공기관에 지원한다면 면접 전에 미리 풀어 봐요.</p>
       {publicGoal && (
         <p className="small prep-note public-note">
           NCS 문제는 여기 없어요. 공기업 필기는 따로 준비하고, 여기서는 인성검사와{' '}
@@ -201,116 +203,83 @@ export function PracticeHub() {
     </section>
   );
 
-  if (focus)
+  // 직무에 맞는 연습을 먼저, 나머지는 그 뒤에
+  const situations = (
+    <div className="other-practice-list">
+      {production && <StoryDigEntry highlight />}
+      {production && <GroupInterviewEntry />}
+      {sales && <RoleplayCard goals={j.goals} />}
+      {dev && <CodeAskEntry />}
+      {design && <ScreenAskEntry />}
+      <ToughQuestionsCard />
+      <NumberDrillEntry />
+      <SalaryTalkEntry />
+      {!production && <StoryDigEntry />}
+      {!production && <GroupInterviewEntry />}
+      {!sales && <RoleplayCard goals={j.goals} />}
+      {/* 국적 정보가 없어서 늘 보여 준다 */}
+      <ForeignAskEntry />
+    </div>
+  );
+
+  const sec = section === 'speaking' || section === 'situations' || section === 'tests' ? (section as PracticeSection) : null;
+  if (sec)
     return (
       <div className="page">
-        <h1>면접 연습</h1>
-        <p className="lead">처음 일주일은 한 회사로 한 바퀴만 돌아 봐요. 그 회사에 낼 서류를 쓰고, 그 서류로 면접을 보고, 아쉬운 질문에 다시 답해요.</p>
-        <MockHero place="practice" />
-        {retryCard}
-        <LoopCard loop={week.loop} hidePrimary={!!due} />
-        <NeededNow week={week} aptitude={aptitude} />
-        {/* 지금 쓸 일이 없는 연습은 여기 하나에 접어 둔다. 찾으면 언제든 열 수 있다 */}
-        <details className="other-practice">
-          <summary>
-            <strong>다른 연습 더 보기</strong>
-            <span className="muted small">{needs.aptitude ? '3분 면접, 말하기 습관, 곤란한 질문, 숫자 말하기' : '3분 면접, 말하기 습관, 곤란한 질문, 인적성 검사'}</span>
-          </summary>
-          <div className="other-practice-list">{dailyCard}</div>
-          {speakingDrills}
-          <h2>직무와 상황별 연습</h2>
-          <div className="other-practice-list">
-            <ToughQuestionsCard />
-            <NumberDrillEntry />
-            {!production && <StoryDigEntry />}
-            {!production && <GroupInterviewEntry />}
-            {!sales && <RoleplayCard goals={j.goals} />}
-            {/* 국적 정보가 없어서 늘 보여 준다 */}
-            <ForeignAskEntry />
-          </div>
-          {!needs.aptitude && aptitude}
-        </details>
+        {sec === 'speaking' && (
+          <>
+            <SubHead back="#/practice" backLabel="연습" title="말하기 습관 훈련" lead="짧게 끝나는 연습으로 말버릇을 다져요." />
+            {speakingDrills}
+          </>
+        )}
+        {sec === 'situations' && (
+          <>
+            <SubHead back="#/practice" backLabel="연습" title="직무와 상황별 연습" lead="곤란한 질문, 숫자 말하기, 연봉 이야기, 직무별 면접을 따로 연습해요." />
+            {situations}
+          </>
+        )}
+        {sec === 'tests' && (
+          <>
+            <SubHead back="#/practice" backLabel="연습" title="인적성 검사 준비" lead="대기업이나 공공기관에 지원한다면 면접 전에 미리 풀어 봐요." />
+            {aptitude}
+          </>
+        )}
       </div>
     );
 
+  // 무엇이 내 직무에 맞는지 한 줄로 짚는다
+  const jobFit = production ? '내 경험을 1분 말로, 조별 면접' : sales ? '영업 롤플레이' : dev ? '내 코드로 기술면접' : design ? '내 화면으로 포트폴리오 면접' : '';
+  const moreRows: MenuRow[] = [
+    { key: 'speaking', title: '말하기 습관 훈련', sub: '약점 질문, 모르는 질문 받아치기, 말속도', sticker: itemSrc('mic'), href: '#/practice/speaking' },
+    { key: 'situations', title: '직무와 상황별 연습', sub: jobFit ? `${jobFit}부터 보여 드려요` : '곤란한 질문, 숫자 말하기, 연봉 이야기', sticker: itemSrc('laptop'), href: '#/practice/situations' },
+    { key: 'tests', title: '인적성 검사 준비', sub: publicGoal ? '인성검사와 적성검사. NCS는 따로 준비해요' : '인성검사 4분, 적성검사 12분', sticker: itemSrc('certframe'), href: '#/practice/tests' },
+  ];
+
+  // 연습 탭은 큰 고리의 두 번째 단계(모의면접)다. 모의면접과 돌아보기를 앞에 두고,
+  // 곁가지 연습은 전형과 직무로 쓸 때가 된 것만 꺼내고 나머지는 "다른 연습" 묶음에 접어 둔다 (lib/firstWeek.ts practiceNeeds)
   return (
     <div className="page">
       <h1>면접 연습</h1>
-      <p className="lead">면접관 햄스터와 실제처럼 모의면접을 보고, 짧은 연습으로 말버릇을 다져요.</p>
-
+      <p className="lead">{focus ? '처음 일주일은 한 회사로 한 바퀴만 돌아 봐요. 서류로 면접을 보고, 아쉬운 답은 경험부터 채워요.' : '내 서류로 모의면접을 보고, 아쉬운 답은 경험부터 채워요. 짧은 연습은 그 사이에 해요.'}</p>
+      <CareerLoopBar here="interview" />
       <MockHero place="practice" />
-
       {retryCard}
-
-      {dailyCard}
-
-      {speakingDrills}
-
-      {/* 직무나 상황에 맞춘 연습은 접어 둔다. 준비하는 직무에 맞는 것이 먼저 보인다 */}
-      <details className="other-practice">
-        <summary>
-          <strong>다른 연습</strong>
-          <span className="muted small">곤란한 질문, 숫자 말하기, 연봉 이야기, 직무별 면접</span>
-        </summary>
-        <div className="other-practice-list">
-          {production && <StoryDigEntry highlight />}
-          {production && <GroupInterviewEntry />}
-          {sales && <RoleplayCard goals={j.goals} />}
-          {dev && <CodeAskEntry />}
-          {design && <ScreenAskEntry />}
-          <ToughQuestionsCard />
-          <NumberDrillEntry />
-          <SalaryTalkEntry />
-          {!production && <StoryDigEntry />}
-          {!production && <GroupInterviewEntry />}
-          {!sales && <RoleplayCard goals={j.goals} />}
-          {/* 국적 정보가 없어서 늘 보여 준다 */}
-          <ForeignAskEntry />
-        </div>
-      </details>
-
-      {aptitude}
+      <NeededNow week={week} />
+      {!focus && dailyCard}
+      {/* 지금 쓸 일이 없는 연습은 묶음 줄로만 두고, 눌러서 들어가 본다 */}
+      <MenuList
+        title="다른 연습"
+        rows={[
+          ...(focus && !(doneToday || dueSame) ? [{ key: 'daily', title: '오늘의 3분 면접', sub: daily.question.text, icon: <Timer size={19} />, onClick: () => start(dailySet.questions, '오늘의 3분 면접', 'daily') }] : []),
+          ...moreRows.filter((r) => !(r.key === 'tests' && needs.aptitude)),
+        ]}
+      />
     </div>
   );
 }
 
-const LOOP_STEPS: LoopStepKey[] = ['goal', 'docs', 'mock', 'retry'];
-
-/** 첫 일주일의 핵심 고리: 어디까지 했는지와 다음 한 걸음 */
-function LoopCard({ loop, hidePrimary }: { loop: CoreLoop; hidePrimary: boolean }) {
-  return (
-    <section className="loop-card" aria-label="처음 일주일 할 일">
-      <strong>처음 일주일은 이것만 해요</strong>
-      <ol className="loop-steps">
-        {LOOP_STEPS.map((k, i) => (
-          <li key={k} className={`loop-step ${loop.done[k] ? 'is-done' : ''} ${loop.next === k ? 'is-next' : ''}`}>
-            <span className="loop-step-dot" aria-hidden>
-              {loop.done[k] ? <Check size={15} strokeWidth={3} /> : i + 1}
-            </span>
-            <span>
-              {LOOP_LABEL[k]}
-              {loop.done[k] && <span className="sr-only"> 했어요</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
-      {loop.task && (
-        <>
-          <p className="muted small loop-why">{loop.task.detail}</p>
-          {/* 다시 답할 질문 카드가 위에 있으면 주 버튼은 그쪽 하나만 */}
-          {!(hidePrimary && loop.next === 'retry') && (
-            <a className={`btn ${hidePrimary ? '' : 'btn--primary'}`} href={loop.task.href}>
-              {loop.task.title} <ChevronRight size={18} />
-            </a>
-          )}
-        </>
-      )}
-    </section>
-  );
-}
-
 /** 쓸 때가 된 연습만 꺼내 둔다: 전형에 토론이나 PT가 있을 때, 인적성 일정이 있을 때, 경력직일 때, 직무에 맞을 때 */
-function NeededNow({ week, aptitude }: { week: FirstWeek; aptitude: ReactNode }) {
+function NeededNow({ week }: { week: FirstWeek }) {
   const j = useJourney();
   const n = week.needs;
   const any = n.debate || n.pt || n.salary || n.dev || n.design || n.sales || n.production;
@@ -350,8 +319,8 @@ function NeededNow({ week, aptitude }: { week: FirstWeek; aptitude: ReactNode })
           </div>
         </section>
       )}
-      {/* 전형 일정에 인적성이 있으면 검사 준비를 접지 않고 꺼내 둔다 */}
-      {n.aptitude && aptitude}
+      {/* 전형 일정에 인적성이 있으면 검사 준비를 맨 위 묶음으로 꺼내 둔다 */}
+      {n.aptitude && <MenuList title="곧 볼 인적성 검사" rows={[{ key: 'tests', title: '인적성 검사 준비', sub: '전형 일정에 인적성 검사가 있어요', sticker: itemSrc('certframe'), href: '#/practice/tests', accent: true }]} />}
     </>
   );
 }

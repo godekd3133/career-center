@@ -1,6 +1,6 @@
 import { isRubricKind, type CompanyInsight, type InterviewQuestion, type RoadmapPlan, type RubricKind } from './schemas.ts';
 import type { DebriefTold } from './debriefTalk.ts';
-import { trustedFeedback, type AnswerRecord, type Experience, type InterviewSession, type InterviewTarget, type NextOne, type ProviderId } from './types.ts';
+import { trustedFeedback, type AnswerRecord, type Experience, type InterviewSession, type InterviewTarget, type MockFocus, type NextOne, type ProviderId } from './types.ts';
 import { withJosa } from './jobs.ts';
 import { aptitudeDrillHref, aptitudeQuestFor, kindOfWeakness } from './exams.ts';
 import { countSyllables, deliveryCounts, fillersCount, paceStatusOf, TARGET_SPM, writingHabits } from './speech.ts';
@@ -1850,10 +1850,15 @@ export interface MockPlan {
   format: NonNullable<InterviewTarget['format']> | 'debate';
   style: NonNullable<InterviewTarget['interviewerStyle']>;
   type: InterviewTarget['interviewType'];
+  /** 세 갈래 중 무엇을 중심으로: 인재상, 직무, 내 서류 */
+  focus: MockFocus;
   count: number;
   /** 항목마다 왜 이렇게 골랐는지 한 줄 */
-  reasons: { format: string; style: string };
+  reasons: { format: string; style: string; focus: string };
 }
+
+/** 세 갈래와 질문 종류: 인재상은 인성, 직무는 직무 질문, 내 서류는 섞어서 */
+export const FOCUS_TYPE: Record<MockFocus, InterviewTarget['interviewType']> = { talent: 'personality', role: 'technical', resume: 'mixed' };
 
 const TECH_ROLE = /개발|엔지니어|engineer|developer|데이터|분석|디자이너|designer|연구|R&D|QA|보안|인프라|백엔드|프론트|서버|클라이언트|머신러닝|AI/i;
 
@@ -1867,7 +1872,7 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
   const done = goalSessions(sessions, goal.id).filter((s) => s.answers.length > 0 && s.questions.length >= 3 && !isWarmupSession(s));
   const left = goal.interviewDate ? daysUntil(goal.interviewDate, today) : null;
   const soon = left !== null && left >= 0 && left <= 3;
-  const reasons = { format: '', style: '' };
+  const reasons = { format: '', style: '', focus: '' };
 
   let format: MockPlan['format'] = 'one';
   // 다음 면접 종류를 AI 면접으로 적어 뒀으면 그 형식 그대로 (준비 시간과 답 시간을 정확히 재는 연습)
@@ -1918,7 +1923,22 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
   // AI 면접은 자기소개, 상황 판단, 가치관 고르기가 다 들어가게 다섯 개부터
   const count = format === 'ai' ? (soon ? 7 : 5) : soon ? 7 : done.length === 0 ? 3 : 5;
   if (format === 'ai') type = 'personality';
-  return { format, style, type, count, reasons };
+
+  // 세 갈래: 공고가 인성이나 직무 면접을 밝혔으면 그쪽, 아니면 처음엔 내 서류부터 하고 안 해 본 갈래를 차례로
+  let focus: MockFocus;
+  if (type === 'personality') {
+    focus = 'talent';
+    reasons.focus = '인성 면접이라 회사 인재상으로 사람을 보는 질문을 받아요.';
+  } else if (type === 'technical') {
+    focus = 'role';
+    reasons.focus = '직무 면접이라 공고의 일을 해 봤는지 묻는 질문을 받아요.';
+  } else {
+    const tried = new Set(done.map((s) => s.target.focus).filter(Boolean));
+    focus = (['resume', 'role', 'talent'] as const).find((f) => !tried.has(f)) ?? 'resume';
+    reasons.focus = focus === 'resume' ? '면접관이 가장 먼저 보는 건 내 서류라 서류에 쓴 경험부터 파고들어요.' : focus === 'role' ? `서류 질문은 해 봤으니 이번엔 ${goal.role} 일을 해 봤는지 물어요.` : `이번엔 ${goal.company} 인재상에 맞는 사람인지 봐요.`;
+    type = FOCUS_TYPE[focus];
+  }
+  return { format, style, type, focus, count, reasons };
 }
 
 // ───────── 3단계: 지원 결과 돌아보기 ─────────

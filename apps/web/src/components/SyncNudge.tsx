@@ -80,7 +80,7 @@ export function SyncNudgeHost() {
         /* 설정 화면에서 직접 코드 보기를 누르면 된다 */
       }
       toast('보관함을 켰어요', '코드를 따로 적어 두면 새 기기에서도 그대로 이어져요');
-      go('me/settings');
+      go('me/settings/sync');
     } catch (e) {
       toast('보관함을 켜지 못했어요', (e as Error).message);
     }

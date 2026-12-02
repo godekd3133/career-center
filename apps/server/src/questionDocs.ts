@@ -26,8 +26,10 @@ export interface QuestionSlots {
  * 이 면접에서 서류를 짚는 질문이 최소 몇 개여야 하는지. PT와 임원면접은 형식이 따로 있어 세지 않는다.
  * 질문 3개부터 자기소개와 마무리가 고정 칸이라, 4개까지는 한 개면 된다
  */
-export function docMinimum(n: number, hasDocs: boolean, format?: InterviewTarget['format']): number {
+export function docMinimum(n: number, hasDocs: boolean, format?: InterviewTarget['format'], focus?: InterviewTarget['focus']): number {
   if (!hasDocs || n <= 0 || format === 'pt' || format === 'exec' || format === 'ai') return 0;
+  // 내 서류 중심이면 자기소개와 마무리 말고는 서류 질문으로 채운다
+  if (focus === 'resume') return Math.max(1, n >= 3 ? n - 2 : n);
   if (n <= 4) return 1;
   if (n <= 6) return 2;
   return Math.round(n * 0.35);
@@ -40,8 +42,14 @@ export function docMinimum(n: number, hasDocs: boolean, format?: InterviewTarget
  * - 서류끼리 어긋난 곳이 있으면 1칸 (서류 질문 칸 하나를 쓴다. 면접관이 서류를 함께 보면 가장 먼저 묻는 곳이라)
  * - 넘치면 약점, 빈 요건, 기출 칸부터 서류 질문 안으로 접는다
  */
-export function questionSlots(n: number, ctx: { hasDocs: boolean; pastCount: number; hasGaps: boolean; hasWeak: boolean; hasMismatch?: boolean; format?: InterviewTarget['format'] }): QuestionSlots {
+export function questionSlots(n: number, ctx: { hasDocs: boolean; pastCount: number; hasGaps: boolean; hasWeak: boolean; hasMismatch?: boolean; format?: InterviewTarget['format']; focus?: InterviewTarget['focus'] }): QuestionSlots {
   const mismatch = ctx.hasMismatch && n >= 1 ? 1 : 0;
+  // 내 서류 중심: 자기소개와 마무리 말고는 모두 서류를 짚는다 (어긋난 곳이 있으면 그것도 서류 질문)
+  if (ctx.focus === 'resume' && ctx.hasDocs && n > 0) {
+    const intro = n >= 3 ? 1 : 0;
+    const closing = n >= 3 ? 1 : 0;
+    return { intro, docs: Math.max(0, n - intro - closing - mismatch), past: 0, gap: 0, weak: 0, closing, culture: 0, mismatch, free: 0 };
+  }
   let docs = docMinimum(n, ctx.hasDocs, ctx.format);
   if (mismatch && docs) docs--;
   const intro = n >= 3 ? 1 : 0;

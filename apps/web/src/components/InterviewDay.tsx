@@ -17,6 +17,7 @@ import { morningDoneDays } from '../lib/morningDone.ts';
 import { peerConsent, shareDebrief } from '../lib/peer.ts';
 import { PeerConsentAsk } from './PeerShare.tsx';
 import { PeerEveLine } from './PeerEveLine.tsx';
+import { InfoSheet } from './unfold/InfoSheet.tsx';
 import { PracticedMatch, QueuedPractice } from './PracticedMatch.tsx';
 import { AfterReject } from './AfterReject.tsx';
 import { kv } from '../lib/kv.ts';
@@ -65,28 +66,34 @@ export function InterviewDay({ goal, update, start, part }: { goal: Goal; update
   const PART_OF: Record<string, InterviewPart> = { dday: 'when', eve: 'prep', reverse: 'prep', debrief: 'after' };
   const shown = part ? sections.filter((x) => PART_OF[String(x.key)] === part) : sections;
 
+  // 복기 묶음에서는 면접이 이미 지나서 날짜 칸을 숨긴다. 날짜가 비었거나 붙어서 다음 전형 날짜를 넣을 때만 보인다
+  const showWhen = !part || part === 'when' || !goal.interviewDate || debriefs[0]?.outcome === 'pass';
   return (
     <>
-      <div className="day-when">
-        <label className="small day-date">
-          면접 날짜
-          <input id={dateInputId(goal.id)} type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
-        </label>
-        <label className="small day-date">
-          시작 시각
-          <input type="time" value={goal.interviewTime ?? ''} onChange={(e) => update({ interviewTime: e.target.value })} />
-        </label>
-      </div>
+      {showWhen && (
+        <div className="day-when">
+          <label className="small day-date">
+            면접 날짜
+            <input id={dateInputId(goal.id)} type="date" value={goal.interviewDate} onChange={(e) => update({ interviewDate: e.target.value })} />
+          </label>
+          <label className="small day-date">
+            시작 시각
+            <input type="time" value={goal.interviewTime ?? ''} onChange={(e) => update({ interviewTime: e.target.value })} />
+          </label>
+        </div>
+      )}
       {goal.interviewTbd && !goal.interviewDate && <p className="small muted">{goal.interviewRound ?? '면접'} 날짜가 아직 안 나왔어요. 정해지면 위에 넣어 주세요. 며칠마다 여쭤볼게요.</p>}
+      {/* 날짜와 방식 묶음에서는 할 일 표가 먼저, 면접 방식 고르기는 그 아래 */}
+      {part === 'when' && shown}
       {/* 다음 면접의 종류: 종류마다 보는 것이 달라서 준비법을 따로 알려 준다 */}
       {(goal.interviewDate || goal.interviewTbd) && (!part || part === 'when') && (
         <section className="day-sec">
           <h3>{goal.interviewRound ? `${withJosa(goal.interviewRound, '은', '는')} 어떤 방식인가요?` : '어떤 방식의 면접인가요?'}</h3>
           <FormatPick value={goal.interviewFormat} onChange={(f) => update({ interviewFormat: f })} />
-          {goal.interviewFormat && <FormatStrategyCard format={goal.interviewFormat} />}
+          {goal.interviewFormat && <FormatStrategyToggle key={goal.interviewFormat} format={goal.interviewFormat} />}
         </section>
       )}
-      {shown}
+      {part !== 'when' && shown}
     </>
   );
 }
@@ -553,7 +560,8 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
           <RetroCta goal={goal} debrief={d} update={update} quiet={d.outcome === 'fail' && i === 0} />
         </div>
       ))}
-      {retry.length > 0 && (
+      {/* 막 떨어진 면접이면 위 정리 카드에 다시 답하기가 이미 있다 */}
+      {retry.length > 0 && debriefs[0]?.outcome !== 'fail' && (
         <button className="btn btn--sm" disabled={!goal.research} onClick={practiceRetry}>
           아쉬웠던 질문 {retry.length}개 다시 연습하기
         </button>
@@ -617,17 +625,43 @@ const WHERE: Record<string, string> = {
   warmup: '',
 };
 
+/** 고른 면접 방식의 준비법. 길어서 화면에 펼치지 않고, 누르면 아래에서 올라오는 창으로 본다 */
+function FormatStrategyToggle({ format }: { format: Parameters<typeof FormatStrategyCard>[0]['format'] }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="link-btn small" onClick={() => setOpen(true)}>
+        {format} 준비법 보기
+      </button>
+      {open && (
+        <InfoSheet title={`${format} 준비법`} sub="면접 방식마다 보는 것이 달라요" onClose={() => setOpen(false)}>
+          <FormatStrategyCard format={format} />
+        </InfoSheet>
+      )}
+    </>
+  );
+}
+
 /** 면접일을 거꾸로 센 일주일 계획과 당일 워밍업 */
 function DdayView({ goal }: { goal: Goal }) {
   const j = useJourney();
   // 당일 아침 10분은 답을 기록으로 저장하지 않아서 이 기기에 남긴 끝낸 날을 넘긴다
   const plan = ddayPlan(goal, j.sessions, new Date(), { warmupDone: morningDoneDays(goal.id) });
+  const [showDone, setShowDone] = useState(false);
   if (!plan) return <p className="muted small">면접 날짜를 넣으면 남은 날에 맞춰 할 일을 하나씩 알려 드려요.</p>;
+  // 이미 지난 날의 끝낸 일은 한 줄로 접어 두고, 오늘과 남은 날만 펼친다
+  const pastDone = plan.steps.filter((s) => s.done && s.offset > plan.daysLeft);
+  const steps = showDone ? plan.steps : plan.steps.filter((s) => !pastDone.includes(s));
   return (
     <>
       <h3>{plan.daysLeft === 0 ? '오늘이 면접이에요' : `면접까지 ${plan.daysLeft}일`}</h3>
+      {pastDone.length > 0 && (
+        <button type="button" className="link-btn small dday-done-toggle" onClick={() => setShowDone((v) => !v)}>
+          <Check size={14} strokeWidth={3} aria-hidden /> {showDone ? '끝낸 일 접기' : `지난 할 일 ${pastDone.length}개를 끝냈어요`}
+        </button>
+      )}
       <ol className="dday-plan">
-        {plan.steps.map((s) => {
+        {steps.map((s) => {
           const isToday = plan.todayStep?.offset === s.offset;
           return (
             <li key={s.offset} className={`${s.done ? 'done' : ''} ${isToday ? 'today' : ''}`}>

@@ -1,7 +1,9 @@
 import { kv } from '../lib/kv.ts';
 import { clearLocalData } from '../lib/store.ts';
-import { HAMSTER_NAME, PERSONA_NAME } from './people.ts';
-import { buildPersona } from './seed.ts';
+import * as dev from './dev/people.ts';
+import { buildDevPersona } from './dev/seed.ts';
+import * as jiwon from './people.ts';
+import { buildPersona as buildJiwon } from './seed.ts';
 import './persona.css';
 
 /**
@@ -10,6 +12,10 @@ import './persona.css';
  */
 
 const MARK = 'cc.persona.v1';
+// VITE_CC_PERSONA=dev면 신입 백엔드 이도윤, 1이면 마케팅 김지원
+const DEV = import.meta.env.VITE_CC_PERSONA === 'dev';
+const { PERSONA_NAME, HAMSTER_NAME } = DEV ? dev : jiwon;
+const buildPersona = DEV ? buildDevPersona : buildJiwon;
 
 async function seed() {
   const { kv: values } = buildPersona(new Date());

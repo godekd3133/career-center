@@ -64,7 +64,7 @@ export function PeerConsentAsk({ onDone }: { onDone: (on: boolean) => void }) {
 }
 
 /** 설정 화면의 나누기 켜고 끄기. 끄면 서버에서 이 기기가 나눈 것을 지운다 */
-export function PeerShareSettings() {
+export function PeerShareSettings({ bare }: { bare?: boolean } = {}) {
   const consent = usePeerConsent();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -82,7 +82,7 @@ export function PeerShareSettings() {
   };
   return (
     <section className="card stack">
-      <h2>다른 지원자와 나누기</h2>
+      {!bare && <h2>다른 지원자와 나누기</h2>}
       <ul className="small muted peer-lines">
         {CONSENT_LINES.map((l) => (
           <li key={l}>{l}</li>

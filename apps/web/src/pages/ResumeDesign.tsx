@@ -183,6 +183,8 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
     setLayout({ sections: s });
   };
   const empty = !doc.sections.length;
+  // 한 화면에 다 늘어놓지 않고 셋으로 나눠 본다: 모양 고르고 받기, 내용 고치기, 칸 순서. 넓은 화면은 미리보기가 늘 옆에 있다
+  const [pane, setPane] = useState<'look' | 'content' | 'order'>(() => (empty ? 'content' : 'look'));
   const versions = versionsOf(p.resumeVersions, goal?.id);
 
   // 남긴 버전 다시 열기: 낸 때 내용 그대로 보여 주고, 다시 받거나 이 순서로 다시 고칠 수 있다
@@ -196,15 +198,6 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
       <h1>이력서 디자인</h1>
       <p className="muted">자유 양식으로 낼 때 쓰는 이력서와 경력기술서예요. 템플릿을 고르면 내 정보와 경험 카드로 채워져요. 내가 적지 않은 내용은 넣지 않아요.</p>
       {!goal && <DocJourneyBar here="common" />}
-      {!goal && (
-        <a className="card rd-card rd-ask" href="#/start/resume">
-          <FilePenLine size={20} aria-hidden />
-          <span>
-            <strong>질문에 답하며 채우기</strong>
-            <span className="small muted">학력, 경험, 기술을 하나씩 물어보고 아래 칸에 넣어 드려요.</span>
-          </span>
-        </a>
-      )}
 
       {activeGoals.length > 0 && (
         <section className="card rd-card rd-for">
@@ -240,6 +233,21 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
         </section>
       )}
 
+      <div className="seg seg--wide rd-panes" role="tablist" aria-label="이력서 고치기 묶음">
+        {(
+          [
+            ['look', '모양과 저장'],
+            ['content', '내용 고치기'],
+            ['order', '칸 순서'],
+          ] as const
+        ).map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={pane === k} className={pane === k ? 'on' : ''} onClick={() => setPane(k)}>
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {pane === 'look' && (
       <div className="rd-templates" role="radiogroup" aria-label="템플릿">
         {RESUME_TEMPLATES.map((t) => (
           <button key={t.id} role="radio" aria-label={`${t.name}, ${t.desc}`} aria-checked={layout.template === t.id} className={`rd-tpl ${layout.template === t.id ? 'on' : ''}`} onClick={() => setLayout({ template: t.id })}>
@@ -251,10 +259,20 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
           </button>
         ))}
       </div>
+      )}
 
-      <div className="rd-layout">
+      <div className={`rd-layout rd-pane-${pane}`}>
         <div className="rd-edit">
-          {tpl.color && (
+          {pane === 'content' && !goal && (
+            <a className="card rd-card rd-ask" href="#/start/resume">
+              <FilePenLine size={20} aria-hidden />
+              <span>
+                <strong>질문에 답하며 채우기</strong>
+                <span className="small muted">학력, 경험, 기술을 하나씩 물어보고 아래 칸에 넣어 드려요.</span>
+              </span>
+            </a>
+          )}
+          {pane === 'look' && tpl.color && (
             <section className="card rd-card">
               <h2>색</h2>
               <div className="rd-swatches" role="radiogroup" aria-label="색">
@@ -265,6 +283,8 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
             </section>
           )}
 
+          {pane === 'content' && (
+          <>
           <section className="card rd-card">
             <h2>기본 정보</h2>
             <div className="rd-grid">
@@ -396,7 +416,10 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
               </p>
             </section>
           )}
+          </>
+          )}
 
+          {pane === 'order' && (
           <section className="card rd-card">
             <h2>순서와 칸</h2>
             <ul className="rd-sections">
@@ -424,6 +447,7 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
             </ul>
             {layout.template === 'free' ? <p className="small muted">자유 구성은 칸마다 넓게(한 줄)나 반 칸(두 줄로 나란히)을 고를 수 있어요.</p> : <p className="small muted">켜 둔 섹션도 내용이 없으면 이력서에 나오지 않아요.</p>}
           </section>
+          )}
         </div>
 
         <div className="rd-preview" ref={preview}>

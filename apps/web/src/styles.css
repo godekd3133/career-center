@@ -1842,3 +1842,4 @@ html.kb-open .install-nudge { display: none; }
 /* 연결이 끊긴 동안 한 답 (PendingAnswer.tsx) */
 .offline-line { margin: 4px 0 8px; text-align: center; }
 .pending-note p { margin: 0 0 8px; }
+.dday-done-toggle { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 4px; color: var(--muted); }

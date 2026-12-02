@@ -21,7 +21,7 @@ function useWide() {
 export const MAIN_TABS = [
   { key: 'today', label: '오늘' },
   { key: 'goals', label: '목표' },
-  { key: 'practice', label: '연습' },
+  { key: 'practice', label: '면접' },
   { key: 'me', label: '나' },
 ] as const;
 
@@ -104,7 +104,7 @@ export function SideMenu({ open, onClose, active, path }: { open: boolean; onClo
         <nav className="side-group">{JOBS.map((m) => link(m.href, m.label, `#/${path}` === m.href))}</nav>
         <p className="side-title">내 기록</p>
         <nav className="side-group">{MORE.map((m) => link(m.href, m.label, `#/${path}` === m.href))}</nav>
-        <div className="side-bottom">{link('#/me/settings', '설정', path === 'me/settings')}</div>
+        <div className="side-bottom">{link('#/me/settings', '설정', path.startsWith('me/settings'))}</div>
       </aside>
     </>
   );

@@ -9,7 +9,7 @@ import { go } from './lib/router.ts';
 import { rememberRoute } from './lib/startFlow.ts';
 import { syncJobInterest, syncReminders } from './lib/notify.ts';
 import { TodayPage } from './pages/Today.tsx';
-import { Bell, Flag, Menu, PenLine, Sun, UserRound } from 'lucide-react';
+import { Bell, Flag, Menu, Mic, Sun, UserRound } from 'lucide-react';
 import { useState } from 'react';
 import { SideMenu } from './components/SideMenu.tsx';
 import { Missing } from './components/Missing.tsx';
@@ -97,7 +97,7 @@ const LetterImportPage = page(() => import('./pages/letterImport/LetterImport.ts
 const TABS = [
   { key: 'today', label: '오늘', icon: Sun },
   { key: 'goals', label: '목표', icon: Flag },
-  { key: 'practice', label: '연습', icon: PenLine },
+  { key: 'practice', label: '면접', icon: Mic },
   { key: 'me', label: '나', icon: UserRound },
 ] as const;
 
@@ -110,7 +110,7 @@ const TITLES: Record<string, string> = {
   'goals/split': '회사마다 앞세울 경험',
   report: '모의면접 결과',
   retro: '이번 지원 돌아보기',
-  practice: '연습',
+  practice: '면접 연습',
   'practice/personality': '인성검사',
   'practice/aptitude': '적성검사',
   'practice/pace': '말하기 훈련',
@@ -121,6 +121,9 @@ const TITLES: Record<string, string> = {
   'practice/foreign': '외국인 지원자 질문 연습',
   'practice/story': '내 경험을 1분 말로',
   'practice/group': '조별 인성면접',
+  'practice/speaking': '말하기 습관 훈련',
+  'practice/situations': '직무와 상황별 연습',
+  'practice/tests': '인적성 검사 준비',
   me: '나',
   'me/cards': '경험 카드',
   'me/discover': '대화로 경험 찾기',
@@ -131,6 +134,12 @@ const TITLES: Record<string, string> = {
   'me/profile': '내 정보와 서류',
   'me/resume': '이력서 디자인',
   'me/settings': '설정',
+  'me/settings/interview': '면접 진행',
+  'me/settings/notify': '알림',
+  'me/settings/growth': '나의 성장',
+  'me/settings/sync': '기기 간 동기화',
+  'me/settings/peer': '다른 지원자와 나누기',
+  'me/settings/data': '내 데이터',
   'me/plan': 'AI와 구독',
   'legal/privacy': '개인정보처리방침',
   'legal/terms': '이용약관',
@@ -243,7 +252,7 @@ export function App() {
       body = <RetroPage goalId={params[0]} />;
       break;
     case 'practice':
-      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'code' ? <CodeAskPage /> : params[0] === 'screens' ? <ScreenAskPage /> : params[0] === 'foreign' ? <ForeignAskPage /> : params[0] === 'story' ? <StoryDigPage /> : params[0] === 'group' ? <GroupInterviewPage /> : params[0] === 'salary' ? <SalaryTalkPage key={params.join('/')} goalId={params[1] === 'goal' ? params[2] : undefined} /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub />;
+      body = params[0] === 'personality' ? <PersonalityPage /> : params[0] === 'aptitude' ? <AptitudePage /> : params[0] === 'pace' ? <PacePage /> : params[0] === 'code' ? <CodeAskPage /> : params[0] === 'screens' ? <ScreenAskPage /> : params[0] === 'foreign' ? <ForeignAskPage /> : params[0] === 'story' ? <StoryDigPage /> : params[0] === 'group' ? <GroupInterviewPage /> : params[0] === 'salary' ? <SalaryTalkPage key={params.join('/')} goalId={params[1] === 'goal' ? params[2] : undefined} /> : params[0] === 'numbers' ? <NumberDrillPage key={params.join('/')} cardId={params[1] === 'card' ? params[2] : undefined} goalId={params[1] === 'goal' ? params[2] : undefined} /> : <PracticeHub key={params[0] ?? ''} section={params[0]} />;
       break;
     case 'me':
       body =
@@ -251,13 +260,13 @@ export function App() {
         params[0] === 'growth' ? <GrowthPage /> :
         params[0] === 'resume' ? <ResumeDesignPage key={params.slice(1).join('/')} goalId={params[1]} versionId={params[2]} /> :
         params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :
-        params[0] === 'discover' ? <DiscoverPage forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} /> :
+        params[0] === 'discover' ? <DiscoverPage key={params.join('/')} forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} fromSessionId={params[1] === 'from' ? params[2] : undefined} /> :
         params[0] === 'weakness' ? <WeaknessPage /> :
         params[0] === 'habits' ? <HabitsPage /> :
         params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :
         params[0] === 'profile' ? <OnboardingPage key={params[1] ?? ''} tab={params[1]} /> :
-        params[0] === 'settings' ? <SettingsPage /> :
+        params[0] === 'settings' ? <SettingsPage key={params[1] ?? ''} section={params[1]} /> :
         params[0] === 'plan' ? <PlanPage /> :
         <MePage />;
       break;
@@ -317,7 +326,7 @@ export function App() {
       )}
       {/* 날짜가 지났는데 소식이 없는 목표에 서류 냈는지, 결과, 면접 날짜를 묻는다 */}
       {!inRoom && !fresh && page !== 'legal' && <StageCheckHost />}
-      {!inRoom && <SyncBadge hidden={page === 'me' && params[0] === 'settings'} />}
+      {!inRoom && <SyncBadge hidden={page === 'me' && params[0] === 'settings' && params[1] === 'sync'} />}
       {/* 경험 카드가 쌓이면 보관함(기기 간 동기화)을 켜 두자고 두 번까지만 권한다. 조용한 화면에서만 */}
       {!inRoom && !fresh && (page === 'today' || page === 'home' || page === 'goals' || (page === 'me' && !params[0])) && <SyncNudgeHost />}
       {/* 안드로이드 브라우저면 홈 화면에 추가하는 법을 한 번만 */}

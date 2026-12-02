@@ -1,0 +1,31 @@
+/* 준비 고리 세 단계 (components/CareerLoopBar.tsx). 서류 만들기 세 걸음(docJourney.css)과 같은 모양 */
+.cloop { display: flex; flex-direction: column; gap: 8px; margin: 6px 0 14px; padding: 12px 14px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); }
+.cloop-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.cloop-step { position: relative; }
+/* 단계 사이 화살 줄 */
+.cloop-step + .cloop-step::before { content: ''; position: absolute; left: -5px; top: 50%; width: 4px; height: 4px; border-radius: 999px; background: var(--line); }
+.cloop-step a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; text-decoration: none; color: var(--muted); transition: background 0.2s ease; }
+.cloop-step a:hover { background: var(--surface-2); }
+.cloop-dot { flex: none; width: 22px; height: 22px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); display: grid; place-items: center; font-size: 0.72rem; font-weight: 800; color: var(--muted); transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+.cloop-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.cloop-text b { font-size: 0.86rem; color: var(--ink); white-space: nowrap; }
+.cloop-text span { font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloop-step.done .cloop-dot { background: var(--mint); border-color: var(--mint); color: var(--on-primary); }
+.cloop-step.now .cloop-dot { background: var(--primary-fill); border-color: var(--primary); color: var(--on-primary); box-shadow: 0 0 0 4px var(--primary-soft); animation: cloopPulse 2.2s ease-in-out infinite; }
+.cloop-step.now .cloop-text b { color: var(--primary-ink); }
+.cloop-step.here a { background: var(--primary-soft); }
+.cloop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.cloop-round { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); }
+.cloop-next { animation: cloopIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes cloopIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes cloopPulse { 0%, 100% { box-shadow: 0 0 0 3px var(--primary-soft); } 50% { box-shadow: 0 0 0 6px var(--primary-soft); } }
+@media (max-width: 520px) {
+  .cloop-step a { flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cloop-step.now .cloop-dot, .cloop-next { animation: none; }
+}
+
+/* 오늘 화면: 지금 할 일 아래 준비 고리 (components/CareerLoopBar.tsx) */
+.today-loop { margin: -4px 16px 14px; }
+.today-loop .cloop { margin: 0; }

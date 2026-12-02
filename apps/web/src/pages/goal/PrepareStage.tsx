@@ -7,6 +7,7 @@ import { CompleteQuest } from './CompleteQuest.tsx';
 import { QuestPlanCard } from './QuestPlanCard.tsx';
 import { PrepStanding } from '../../components/PeerShare.tsx';
 import { safeHref } from '../../lib/safeHref.ts';
+import { InfoSheet } from '../../components/unfold/InfoSheet.tsx';
 
 // ③ 준비하기
 
@@ -254,6 +255,8 @@ export function QuestCard({ q, open = false, when, children }: { q: Quest; open?
     </>
   );
   const hasDetail = !!doneWhen || q.links.length > 0;
+  // 끝내는 방법은 카드 안에 펼치지 않고 아래에서 올라오는 창으로 본다
+  const [sheet, setSheet] = useState(false);
   return (
     <div className={`quest ${q.tier === 'required' ? 'quest--req' : ''}`}>
       <div className="quest-meta">
@@ -271,10 +274,16 @@ export function QuestCard({ q, open = false, when, children }: { q: Quest; open?
         (open ? (
           detail
         ) : (
-          <details className="quest-detail">
-            <summary>끝내는 방법 보기</summary>
-            {detail}
-          </details>
+          <>
+            <button type="button" className="link-btn small quest-detail-open" onClick={() => setSheet(true)}>
+              끝내는 방법 보기
+            </button>
+            {sheet && (
+              <InfoSheet title={q.title} sub="이렇게 하면 이 과제를 끝낸 거예요" onClose={() => setSheet(false)}>
+                {detail}
+              </InfoSheet>
+            )}
+          </>
         ))}
       {children}
     </div>

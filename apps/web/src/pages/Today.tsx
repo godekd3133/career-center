@@ -6,7 +6,6 @@ import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
 import { useJourney, statDelta, goalStatusLine } from '../lib/journey.ts';
-import { MyPrep } from '../components/MyPrep.tsx';
 import { bgSrc, Character, DEFAULT_AVATAR, itemSrc } from '../components/Character.tsx';
 import { Gift } from 'lucide-react';
 import { Dialog } from '../components/Dialog.tsx';
@@ -20,10 +19,11 @@ import { XpGauge } from '../components/XpGauge.tsx';
 import { SceneFx } from '../components/SceneFx.tsx';
 import { SeedIcon } from '../components/Shop.tsx';
 import { WhileWaiting } from '../components/WhileWaiting.tsx';
+import { CardRail } from '../components/unfold/CardRail.tsx';
 import { TodayDocCard } from '../components/DocWait.tsx';
 import { useFirstWeek } from '../lib/firstWeek.ts';
+import { CareerLoopBar } from '../components/CareerLoopBar.tsx';
 import { pickToday, type FocusTask } from '../lib/todayFocus.ts';
-import { GrowthCard } from '../components/GrowthCard.tsx';
 import { RecallChip } from '../components/RecallChip.tsx';
 import { MockHero } from '../components/MockHero.tsx';
 import '../rehearsal.css';
@@ -117,9 +117,7 @@ export function TodayPage() {
   // 첫 일주일에는 핵심 고리만 (lib/firstWeek.ts). 할 일 고르는 순서는 lib/todayFocus.ts 한곳에 있다
   const week = useFirstWeek();
   const { main, rest: others, quiet } = pickToday(j, week);
-  // 내 준비 카드의 면접 준비 줄이 이미 자소서 질문 하나를 짚으니, 아래 목록에는 다시 두지 않는다
-  const showPrep = !quiet && (j.cards.length > 0 || j.goals.length > 0);
-  const rest = showPrep ? others.filter((t) => !t.href.includes('/ask/')) : others;
+  const rest = others;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것
   const firstDay = Object.values(j.yesterday).every((v) => !v);
@@ -139,6 +137,12 @@ export function TodayPage() {
     <div className="today">
       {/* 맨 위에는 지금 할 일 하나와 이유 한 줄, 주 버튼 하나만. 나머지는 모두 그 아래 */}
       <TodayFocus task={main} quiet={quiet} />
+      {/* 서류, 면접, 돌아보기 중 지금 어디인지. 누를 곳은 위의 지금 할 일 하나라 버튼은 달지 않는다 */}
+      {!quiet && (
+        <div className="today-loop">
+          <CareerLoopBar />
+        </div>
+      )}
       {gift && giftFree && <GiftModal item={gift} onWear={() => openGift(true)} onLater={() => openGift(false)} />}
       <section className="stage-scene has-bg" aria-label="내 햄스터" style={{ ['--stage-bg' as string]: `url(${bgSrc(j.equip.bg ?? 'room')})` }}>
         <SceneFx bg={j.equip.bg ?? 'room'} />
@@ -185,45 +189,27 @@ export function TodayPage() {
         <DemoNote />
         <EveNotice />
         <TodayDocCard />
-        {/* 이력서 준비, 면접 준비, 모든 과정을 내 데이터로 한 줄씩. 아무것도 넣기 전에는 위 할 일이 첫 걸음을 맡는다 */}
-        {showPrep && <MyPrep />}
+        {/* 이력서 준비와 면접 준비는 맨 위 준비 고리(CareerLoopBar)가 내 기록으로 한 줄씩 보여 준다 */}
 
-        {rest.length > 0 && (
-          <section>
-            <h2>이것도 해 볼 수 있어요</h2>
-            <div className="tasks">
-              {rest.slice(0, 2).map((t) => {
-                return (
-                  // 이력서 채우기는 다른 할 일보다 중요해서 보라색으로 눈에 띄게 둔다
-                  <a key={`${t.kind}-${t.title}`} href={t.href} className={t.kind === 'profile' ? 'task task--key' : 'task'}>
-                    <img className="sticker" src={itemSrc(TASK_STICKER[t.kind] ?? 'coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
-                    <span className="task-body">
-                      <strong>{t.title}</strong>
-                      <span className="muted small">{t.detail}</span>
-                    </span>
-                    <span className="task-go" aria-hidden>
-                      <ChevronRight size={22} />
-                    </span>
-                  </a>
-                );
-              })}
-            </div>
-          </section>
-        )}
+        {/* 그 밖의 할 일은 네 개까지 옆으로 밀어 보는 카드 줄로. 세로로 쌓지 않는다 */}
+        <CardRail
+          title="이것도 해 볼 수 있어요"
+          cards={rest.slice(0, 4).map((t) => ({ key: `${t.kind}-${t.title}`, title: t.title, sub: t.detail, sticker: itemSrc(TASK_STICKER[t.kind] ?? 'coffee'), href: t.href }))}
+        />
 
         <WhileWaiting />
 
         {!j.goals.length && wantsJobs && <TodayJobs />}
 
         {j.goals.length > 0 && (
-          <section>
+          <section className="menu-group">
             <div className="section-head">
-              <h2>내 목표</h2>
+              <h2 className="menu-group-title">내 목표</h2>
               <a href="#/goals" className="link-btn">
                 모두 보기
               </a>
             </div>
-            <div className="goal-strip">
+            <div className="menu-list">
               {j.goals.slice(0, 3).map((g) => {
                 const mine = j.quests.filter((q) => q.goalId === g.id);
                 const status = goalStatusLine(g, {
@@ -232,18 +218,18 @@ export function TodayPage() {
                   sessionsDone: j.sessions.filter((s) => s.goalId === g.id && s.answers.length).length,
                 });
                 return (
-                  <a key={g.id} href={`#/goal/${g.id}`} className="card card--link goal-mini">
-                    <strong>{g.company}</strong>
-                    <span className="muted small">{g.role}</span>
-                    <span className="small">{status}</span>
+                  <a key={g.id} href={`#/goal/${g.id}`} className="menu-row">
+                    <span className="menu-text">
+                      <strong>{g.company}</strong>
+                      <span className="menu-sub">{[g.role, status].filter(Boolean).join(', ')}</span>
+                    </span>
+                    <ChevronRight className="menu-chev" size={18} aria-hidden />
                   </a>
                 );
               })}
             </div>
           </section>
         )}
-        {/* 첫 일주일은 핵심 고리만. 성장 기록은 쌓인 뒤에 의미가 있다 */}
-        {!week.focus && <GrowthCard place="today" />}
       </div>
     </div>
   );

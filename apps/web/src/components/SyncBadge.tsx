@@ -16,7 +16,7 @@ export function SyncBadge({ hidden = false }: { hidden?: boolean }) {
   if (!stalled || hidden) return null;
   return (
     <a
-      href="#/me/settings"
+      href="#/me/settings/sync"
       role="status"
       className="alert small"
       style={{ display: 'flex', alignItems: 'center', gap: 6, margin: '8px 16px 0', textDecoration: 'none' }}

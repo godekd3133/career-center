@@ -46,8 +46,8 @@ function hash(text: string): string {
  * 설정 열쇠. 형식, 면접관, 질문 종류와 수, 말(한국어, 영어)에 더해 질문을 만든 재료(공고, 회사 조사, 내 서류)가 같아야 같다.
  * 회사를 다시 알아보거나 서류를 고치면 열쇠가 바뀌어 새로 만든다
  */
-export function mockPrefetchKey(target: Pick<InterviewTarget, 'format' | 'interviewerStyle' | 'interviewType' | 'questionCount' | 'language' | 'company' | 'role' | 'jobPostingText'>, material: { insight: unknown; profileDigest: string }): string {
-  const settings = [target.format ?? 'one', target.interviewerStyle ?? '', target.interviewType, target.questionCount, target.language ?? 'ko'].join('|');
+export function mockPrefetchKey(target: Pick<InterviewTarget, 'format' | 'interviewerStyle' | 'interviewType' | 'questionCount' | 'language' | 'company' | 'role' | 'jobPostingText' | 'focus'>, material: { insight: unknown; profileDigest: string }): string {
+  const settings = [target.format ?? 'one', target.interviewerStyle ?? '', target.interviewType, target.questionCount, target.language ?? 'ko', ...(target.focus ? [target.focus] : [])].join('|');
   return `${settings}|${hash(`${target.company}\n${target.role}\n${target.jobPostingText ?? ''}\n${JSON.stringify(material.insight)}\n${material.profileDigest}`)}`;
 }
 

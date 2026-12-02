@@ -12,7 +12,7 @@ const opening = new Map<string, { at: number; turn: Promise<DiscoveryTurn> }>();
 
 /**
  * 대화로 경험 찾기에 넘기는 내 정보. 면접 연습에서 왔으면 그 공고를 함께 넘긴다.
- * focus: 양식 맞춤 쓰기에서 모자란 문항 때문에 왔으면 그 문항과 모자란 것. 그 경험부터 묻게 맨 앞에 둔다
+ * focus: 이 대화를 연 까닭 한 문장 (양식에서 모자란 문항, 모의면접에서 약했던 경험). 그것부터 묻게 맨 앞에 둔다
  */
 export function useDiscoveryArgs(forDocGoalId?: string, focus?: string): DiscoveryArgs {
   const [settings] = useSettings();
@@ -30,7 +30,7 @@ export function useDiscoveryArgs(forDocGoalId?: string, focus?: string): Discove
     sources,
     cards: discoveryCardRefs(j.cards),
     existingTitles: j.cards.map((c) => c.title),
-    goalHint: [focus ? `지금은 이 자소서 문항에 쓸 경험을 찾고 있어요. 이것부터 물어 주세요: ${focus}` : '', hintGoal ? `${hintGoal.company} ${hintGoal.role}` : '', docGoal?.docReadiness?.missing.length ? `서류에 더 채울 내용: ${docGoal.docReadiness.missing.join(', ')}` : '']
+    goalHint: [focus ?? '', hintGoal ? `${hintGoal.company} ${hintGoal.role}` : '', docGoal?.docReadiness?.missing.length ? `서류에 더 채울 내용: ${docGoal.docReadiness.missing.join(', ')}` : '']
       .filter(Boolean)
       .join(' / ')
       .slice(0, 400),

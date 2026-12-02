@@ -75,6 +75,9 @@ export interface Profile {
   updatedAt: string;
 }
 
+/** 모의면접 세 갈래: 회사 인재상으로 사람을 보는 면접, 공고의 일로 직무를 보는 면접, 내 이력서와 자소서를 파고드는 면접 */
+export type MockFocus = 'talent' | 'role' | 'resume';
+
 export interface InterviewTarget {
   company: string;
   role: string;
@@ -82,6 +85,8 @@ export interface InterviewTarget {
   /** 사용자가 직접 붙여넣은 인재상/기출 메모 */
   extraNotes: string;
   interviewType: 'personality' | 'technical' | 'mixed';
+  /** 무엇을 중심으로 묻는지: 인재상(talent), 직무(role), 내 서류(resume). 없으면 섞어서 묻는다 */
+  focus?: MockFocus;
   questionCount: number;
   /** 면접관 스타일: 다정함, 꼬리를 무는, 무표정, 압박(전제를 되묻고 숫자를 끝까지 묻는다) */
   interviewerStyle?: 'warm' | 'deep' | 'poker' | 'pressure';

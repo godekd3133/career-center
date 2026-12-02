@@ -1,0 +1,11 @@
+/* 결과 화면에서 경험 대화로 돌아가는 입구 (pages/report/ExperienceLoop.tsx) */
+.exp-loop { display: flex; align-items: center; gap: 12px; margin: 8px 0 14px; padding: 14px 16px; border-radius: 18px; background: var(--primary-soft); color: var(--ink); text-decoration: none; transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.exp-loop:hover { transform: translateY(-1px); }
+.exp-loop:active { transform: scale(0.99); }
+.exp-loop-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--surface); color: var(--primary-ink); }
+.exp-loop-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.exp-loop-go { flex: none; display: inline-flex; align-items: center; gap: 2px; font-weight: 700; font-size: 0.9rem; color: var(--primary-ink); }
+@media (max-width: 520px) {
+  .exp-loop { flex-wrap: wrap; }
+  .exp-loop-go { margin-left: 48px; }
+}

@@ -4,6 +4,7 @@ import { endingsLine, fmtNum, HABIT_READY, habitHeadline, latencyLine, linkingLi
 import { useHabitBook } from '../lib/habits.ts';
 import { Character, Coach, DEFAULT_AVATAR } from '../components/Character.tsx';
 import { useStartPractice } from './Practice.tsx';
+import { SlideDeck, type Slide } from '../components/unfold/SlideDeck.tsx';
 import '../habits.css';
 
 /** 화면에 들어오면 in을 붙인다. 막대가 그때 0에서 제 길이로 자란다 (움직임 줄이기면 CSS가 처음부터 제 길이로 둔다) */
@@ -214,12 +215,20 @@ export function HabitsPage() {
             최근 {book.range.weeks}주, 말로 답한 답변 {book.counts.spoken}개
           </p>
           {book.counts.verbatim === 0 && <p className="small muted">'음', '어' 같은 말은 꼼꼼한 받아쓰기를 켜면 셀 수 있어요.</p>}
-          {book.words.length > 0 && <Words words={book.words} />}
-          {book.opener && <Opener o={book.opener} />}
-          {book.stumbles && <Stumbles s={book.stumbles} />}
-          {book.endings && <Endings e={book.endings} />}
-          {book.latency && <Latency l={book.latency} />}
-          {book.linking && <Linking l={book.linking} />}
+          {/* 습관마다 한 장. 책처럼 옆으로 넘겨 본다 */}
+          <SlideDeck
+            label="내 말버릇"
+            chips
+            className="habit-deck"
+            slides={([
+              book.words.length > 0 && { key: 'words', label: '자주 쓰는 말', body: <Words words={book.words} /> },
+              book.opener && { key: 'opener', label: '시작하는 말', body: <Opener o={book.opener} /> },
+              book.stumbles && { key: 'stumbles', label: '막힌 곳', body: <Stumbles s={book.stumbles} /> },
+              book.endings && { key: 'endings', label: '글과 말', body: <Endings e={book.endings} /> },
+              book.latency && { key: 'latency', label: '시작까지', body: <Latency l={book.latency} /> },
+              book.linking && { key: 'linking', label: '잇는 말', body: <Linking l={book.linking} /> },
+            ] as (Slide | false | null | undefined)[]).filter((x): x is Slide => !!x)}
+          />
           <button className="btn btn--primary habit-go" onClick={() => start([{ ...weaknessQuestion(focus, j.sessions), basis: `내 말버릇에서 고른 질문이에요: ${focus.label}` }], '말버릇 3분 면접', 'weakness')}>
             <Mic size={16} /> 이 습관 고치러 3분 면접 보기
           </button>

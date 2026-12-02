@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { TrendingUp, Users } from 'lucide-react';
+import { InfoSheet } from './unfold/InfoSheet.tsx';
 import {
   pickStrengths,
   risenStrengths,
@@ -47,6 +48,7 @@ export function PeerStrengths() {
   const [standingChange, setStandingChange] = useState<RankChange | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [how, setHow] = useState(false);
   const hasValues = Object.keys(profile.values).length > 0;
   const sig = JSON.stringify([family, profile.values]);
 
@@ -87,14 +89,23 @@ export function PeerStrengths() {
           <Users size={20} aria-hidden />
           <h2>다른 지원자와 견준 내 강점</h2>
         </div>
-        <p className="small muted">
-          나누기를 켜면 연습 답변 채점 평균과 말버릇 횟수 같은 숫자만 이름 없이 나누고, 같은 직군 지원자보다 잘하는 점을 짚어 드려요. 답변 글과 녹음은 보내지 않아요.
-        </p>
+        <p className="small muted">같은 직군 지원자보다 내가 잘하는 점을 짚어 드려요.</p>
         <div className="row">
           <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => void turnOn()}>
             나누고 내 강점 보기
           </button>
+          {/* 무엇을 나누는지는 긴 설명이라 아래에서 올라오는 창으로 */}
+          <button type="button" className="link-btn small" onClick={() => setHow(true)}>
+            무엇을 나누나요?
+          </button>
         </div>
+        {how && (
+          <InfoSheet title="무엇을 나누나요?" onClose={() => setHow(false)}>
+            <p>연습 답변 채점 평균과 말버릇 횟수 같은 숫자만 이름 없이 나눠요.</p>
+            <p>같은 직군 지원자와 견줘서 내가 잘하는 점과 자리를 짚어 드려요.</p>
+            <p className="muted small">답변 글과 녹음은 보내지 않아요. 설정에서 언제든 끌 수 있어요.</p>
+          </InfoSheet>
+        )}
       </section>
     );
 

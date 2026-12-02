@@ -2,7 +2,7 @@ import { readTheme, setTheme, type Theme } from '../lib/theme.ts';
 import { deleteEverything, joinSync, startSync, stopSync, syncNow, syncStalled, syncState } from '../lib/sync.ts';
 import { reloadAfterSave } from '../lib/chunkReload.ts';
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, ChevronRight, Zap } from 'lucide-react';
+import { Bell, Database, Mic, RefreshCw, Sprout, Users, Zap } from 'lucide-react';
 import { exportAll, importAll, readSessions, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { ANSWER_KIND, localDay, parseBackup, QUIET_EVENING_DEFAULT, QUIET_WORK_DEFAULT, voiceCsv, voiceRows, type AnswerKind } from '@cc/core';
 import { speechRecognitionSupported } from '../lib/recorder.ts';
@@ -13,7 +13,9 @@ import { SYNC_FOCUS_KEY } from '../components/SyncNudge.tsx';
 import { PeerShareSettings } from '../components/PeerShare.tsx';
 import { WorkingSetting } from '../components/GrowthCard.tsx';
 import { RecallSeenStats } from '../components/RecallChip.tsx';
-import { forgetPeer, hasPeerShared } from '../lib/peer.ts';
+import { forgetPeer, hasPeerShared, usePeerConsent } from '../lib/peer.ts';
+import { MenuList, SubHead } from '../components/MenuList.tsx';
+import { InfoSheet } from '../components/unfold/InfoSheet.tsx';
 import { apiBase, speak, voiceStatus, type VoiceStatus } from '../lib/voice.ts';
 import { clearModel, deviceEnv, downloadAsk, downloadModel, KIWI_APPROX_BYTES, modelState, onModelState, readMorphPref, writeMorphPref, type ModelState, type MorphPref } from '../lib/morph.ts';
 import { isNativeApp } from '../lib/download.ts';
@@ -40,22 +42,294 @@ function InterviewerVoices() {
     await speak(v.line, v.style, v.voice);
     setPlaying((p) => (p === i ? null : p));
   };
+  // 여섯 줄을 설정 화면에 늘어놓지 않고, 한 줄을 누르면 아래에서 올라오는 창에서 골라 듣는다
+  const [open, setOpen] = useState(false);
   return (
-    <div className="voice-list">
-      <p className="small muted">면접관마다 목소리가 달라요. 처음 들을 때는 목소리를 만드느라 몇 초 걸려요.</p>
-      {INTERVIEWERS.map((v, i) => (
-        <button key={v.label} className="voice-row" onClick={() => void play(i)} aria-pressed={playing === i}>
-          <span>{v.label}</span>
-          <span className="small muted">{playing === i ? '듣는 중' : '들어 보기'}</span>
-        </button>
-      ))}
+    <>
+      <button type="button" className="voice-row voice-open" onClick={() => setOpen(true)}>
+        <span>면접관 목소리 들어 보기</span>
+        <span className="small muted">{INTERVIEWERS.length}가지</span>
+      </button>
+      {open && (
+        <InfoSheet title="면접관 목소리" sub="면접관마다 목소리가 달라요. 처음 들을 때는 목소리를 만드느라 몇 초 걸려요." onClose={() => setOpen(false)}>
+          <div className="voice-list">
+            {INTERVIEWERS.map((v, i) => (
+              <button key={v.label} className="voice-row" onClick={() => void play(i)} aria-pressed={playing === i}>
+                <span>
+                  {v.label}
+                  <span className="small muted voice-line">"{v.line}"</span>
+                </span>
+                <span className="small muted">{playing === i ? '듣는 중' : '들어 보기'}</span>
+              </button>
+            ))}
+          </div>
+        </InfoSheet>
+      )}
+    </>
+  );
+}
+
+/** 설정 하위 화면. 한 화면에 모두 늘어놓지 않고 주제마다 따로 연다 (#/me/settings/<key>) */
+export type SettingsSection = 'interview' | 'notify' | 'growth' | 'sync' | 'peer' | 'data';
+
+const SECTION_TITLE: Record<SettingsSection, string> = {
+  interview: '면접 진행',
+  notify: '알림',
+  growth: '나의 성장',
+  sync: '기기 간 동기화',
+  peer: '다른 지원자와 나누기',
+  data: '내 데이터',
+};
+
+export function SettingsPage({ section }: { section?: string }) {
+  const key = section && section in SECTION_TITLE ? (section as SettingsSection) : null;
+  if (!key) return <SettingsHub />;
+  return (
+    <div className="page">
+      <SubHead back="#/me/settings" backLabel="설정" title={SECTION_TITLE[key]} />
+      {key === 'interview' && <InterviewSettings />}
+      {key === 'notify' && <NotifySettings />}
+      {key === 'growth' && (
+        <div className="set-block">
+          <div className="card">
+            <WorkingSetting />
+          </div>
+        </div>
+      )}
+      {key === 'sync' && <SyncSection />}
+      {key === 'peer' && <PeerShareSettings bare />}
+      {key === 'data' && <DataSettings />}
     </div>
   );
 }
 
-export function SettingsPage() {
-  const [settings, setSettings] = useSettings();
+const TONE_LABEL = { cheer: '응원형', plain: '담백형', direct: '직설형' } as const;
+
+/** 설정 첫 화면: 자주 바꾸는 화면 밝기만 바로 두고, 나머지는 주제별 줄로 모은다 */
+function SettingsHub() {
+  const [settings] = useSettings();
   const [theme, setThemeState] = useState<Theme>(readTheme());
+  const consent = usePeerConsent();
+  const [sync, setSync] = useState(syncState());
+  useEffect(() => {
+    const on = () => setSync(syncState());
+    window.addEventListener('cc-sync', on);
+    return () => window.removeEventListener('cc-sync', on);
+  }, []);
+  const notifyOn = notifyEnabled();
+  return (
+    <div className="page">
+      <SubHead back="#/me" backLabel="나" title="설정" />
+      <MenuList
+        rows={[
+          {
+            key: 'ai',
+            title: 'AI와 구독',
+            sub: settings.provider === 'demo' ? '지금은 AI 없이 쓰고 있어요' : '쓸 AI 고르기, 햄스터 힘, 플랜',
+            icon: <Zap size={20} strokeWidth={2.4} />,
+            href: '#/me/plan',
+            accent: true,
+          },
+        ]}
+      />
+      <div className="set-block">
+        <h2>화면</h2>
+        <div className="card">
+          <div className="chips">
+            {(
+              [
+                ['light', '밝게'],
+                ['dark', '어둡게'],
+                ['auto', '기기 설정 따르기'],
+              ] as const
+            ).map(([k, l]) => (
+              <button key={k} className={`chip ${theme === k ? 'selected' : ''}`} onClick={() => { setTheme(k); setThemeState(k); }}>
+                {l}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+      <MenuList
+        title="연습과 알림"
+        rows={[
+          { key: 'interview', title: '면접 진행', sub: `${TONE_LABEL[settings.coachTone ?? 'cheer']} 코치, ${prefersTyped() ? '글로 답하기' : '말로 답하기'}`, icon: <Mic size={19} />, href: '#/me/settings/interview' },
+          { key: 'notify', title: '알림', sub: notifyOn ? (settings.dailyTime ? `매일 ${settings.dailyTime}에 3분 면접` : '면접 전후와 새 공고') : '앱을 닫아 둬도 받으려면 켜 주세요', value: notifyOn ? '켜짐' : '꺼짐', icon: <Bell size={19} />, href: '#/me/settings/notify' },
+          { key: 'growth', title: '나의 성장', sub: '한 주에 한 번 알림, 일하는 중인지', icon: <Sprout size={19} />, href: '#/me/settings/growth' },
+        ]}
+      />
+      <MenuList
+        title="내 기록"
+        rows={[
+          { key: 'sync', title: '기기 간 동기화', sub: '휴대폰과 컴퓨터에서 같은 기록 쓰기', value: sync ? (syncStalled(sync) ? '멈춤' : '켜짐') : '꺼짐', icon: <RefreshCw size={19} />, href: '#/me/settings/sync' },
+          { key: 'peer', title: '다른 지원자와 나누기', sub: '받은 질문을 이름 없이 나누고 견주기', value: consent ? '나누는 중' : '꺼짐', icon: <Users size={19} />, href: '#/me/settings/peer' },
+          { key: 'data', title: '내 데이터', sub: '문서와 백업 파일로 받기, 모두 지우기', icon: <Database size={19} />, href: '#/me/settings/data' },
+        ]}
+      />
+      <nav className="set-legal" aria-label="약관과 정책">
+        <a href="#/legal/privacy">개인정보처리방침</a>
+        <a href="#/legal/terms">이용약관</a>
+      </nav>
+      {/* 개발 서버에서만: 내 기록 인용 칩이 보인 횟수 */}
+      {import.meta.env.DEV && <RecallSeenStats />}
+    </div>
+  );
+}
+
+/** 면접 진행: 말투와 답하는 방법, 질문 듣기와 시간, 목소리 */
+function InterviewSettings() {
+  const [settings, setSettings] = useSettings();
+  const [voice, setVoice] = useState<VoiceStatus | null>(null);
+  useEffect(() => {
+    voiceStatus().then(setVoice);
+  }, []);
+  const READ_LABEL = (e: VoiceStatus['tts']) => (e === 'browser' ? '기기 기본 목소리' : '사람 같은 목소리');
+  const HEAR_LABEL = (e: VoiceStatus['stt']) => (e === 'browser' ? '기기 기본 받아쓰기' : e === 'local' ? '이 컴퓨터 안의 꼼꼼한 받아쓰기' : '꼼꼼한 받아쓰기');
+  return (
+    <>
+      <section className="set-block">
+        <h2>말투와 답하는 방법</h2>
+        <div className="card">
+          <div>
+            <strong>코치 말투</strong>
+            <p className="muted small">고칠 점은 똑같고, 말하는 방식만 달라져요.</p>
+            <div className="chips">
+              {(
+                [
+                  ['cheer', '응원형'],
+                  ['plain', '담백형'],
+                  ['direct', '직설형'],
+                ] as const
+              ).map(([k, l]) => (
+                <button key={k} className={`chip ${(settings.coachTone ?? 'cheer') === k ? 'selected' : ''}`} onClick={() => setSettings({ ...settings, coachTone: k })}>
+                  {l}
+                </button>
+              ))}
+            </div>
+          </div>
+          <AnswerModeSetting />
+        </div>
+      </section>
+      <section className="set-block">
+        <h2>질문 듣기와 시간</h2>
+        <div className="card">
+          <label className="toggle">
+            <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 면접관이 질문을 소리 내어 읽어 주기
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} />
+            <span className="toggle-text">
+              손 대지 않고 연습하기
+              <span className="muted small">질문이 끝나면 바로 녹음하고, 말을 마친 뒤 3초쯤 조용하면 다음 질문으로 넘어가요. 이어폰을 끼고 연습할 때 좋아요.</span>
+            </span>
+          </label>
+          {/* 질문 듣기만 하기, 답 시간, 생각할 시간, 말 막힘과 되풀이 빼기 (이 기기에만) */}
+          <AnswerTimeOptions speakQuestions={settings.speakQuestions} />
+        </div>
+      </section>
+      <section className="set-block">
+        <h2>목소리와 받아쓰기</h2>
+        <div className="card">
+          <div className="voice-box">
+            <p className="small">{voice ? `질문은 ${READ_LABEL(voice.tts)}로 읽고, 답변은 ${HEAR_LABEL(voice.stt)}로 받아 적어요.` : '목소리를 확인하고 있어요.'}</p>
+            {voice?.stt === 'browser' && !speechRecognitionSupported() && <p className="muted small">이 브라우저는 받아쓰기가 안 돼요. Chrome, Edge, Safari에서 열어 주세요.</p>}
+            {(!voice || voice.tts === 'browser') && (
+              <button className="btn btn--sm" onClick={() => speak(SAMPLE_LINE)}>
+                목소리 들어 보기
+              </button>
+            )}
+          </div>
+          {voice && voice.tts !== 'browser' && <InterviewerVoices />}
+          {voice && !voice.morph && !!voice.morphDownload && <DeviceMorphSetting bytes={voice.morphDownload} />}
+        </div>
+      </section>
+    </>
+  );
+}
+
+/** 알림: 켜기, 받을 알림 고르기, 조용히 받기 */
+function NotifySettings() {
+  const [settings, setSettings] = useSettings();
+  const [goals] = useGoals();
+  const [notifyOn, setNotifyOn] = useState(notifyEnabled());
+  const [notifyMsg, setNotifyMsg] = useState('');
+  const support = notifySupported();
+  const toggleNotify = async () => {
+    setNotifyMsg('');
+    try {
+      if (notifyOn) {
+        await disableNotifications();
+        setNotifyOn(false);
+      } else {
+        await enableNotifications();
+        setNotifyOn(true);
+        if (settings.dailyTime === undefined) setSettings({ ...settings, dailyTime: '20:00' });
+        // 연습 시간이 이미 있으면 설정이 바뀌지 않아 App이 다시 맞추지 않으니 바로 예약한다
+        await syncReminders(goals, settings.dailyTime ?? '20:00');
+      }
+    } catch (e) {
+      setNotifyMsg((e as Error).message);
+    }
+  };
+  return (
+    <>
+      <p className="lead sub-lead">면접 전날 밤, 면접 직전, 면접 끝난 뒤, 매일 3분 면접, 나와 맞는 새 공고를 알려 드려요.</p>
+      <section className="set-block">
+        <h2>앱 밖 알림</h2>
+        <div className="card">
+          {!support.ok ? (
+            <p className="small">{support.reason}</p>
+          ) : (
+            <>
+              <p className="muted small">켜 두면 앱을 닫아 둬도 받을 수 있어요.</p>
+              <div className="row">
+                <button className={`btn ${notifyOn ? 'btn--ghost' : 'btn--primary'}`} onClick={toggleNotify}>
+                  {notifyOn ? '알림 끄기' : '알림 켜기'}
+                </button>
+                {notifyOn && (
+                  <button className="btn btn--ghost btn--sm" onClick={() => testNotification().catch((e) => setNotifyMsg(e.message))}>
+                    시험 알림 받기
+                  </button>
+                )}
+              </div>
+              {notifyOn && (
+                <label className="toggle">
+                  <input type="checkbox" checked={!!settings.dailyTime} onChange={(e) => setSettings({ ...settings, dailyTime: e.target.checked ? '20:00' : null })} />
+                  매일 3분 면접 알림
+                  {settings.dailyTime && <input type="time" className="time-inline" value={settings.dailyTime} onChange={(e) => setSettings({ ...settings, dailyTime: e.target.value })} />}
+                </label>
+              )}
+              {notifyMsg && <div className="alert">{notifyMsg}</div>}
+            </>
+          )}
+        </div>
+      </section>
+      <section className="set-block">
+        <h2>공고 알림</h2>
+        <div className="card">
+          <label className="toggle">
+            <input type="checkbox" checked={settings.jobAlerts !== false} onChange={(e) => setSettings({ ...settings, jobAlerts: e.target.checked })} />
+            나와 맞는 새 공고 알림
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={settings.savedDeadlineAlerts !== false} onChange={(e) => setSettings({ ...settings, savedDeadlineAlerts: e.target.checked })} />
+            저장한 공고 마감 알림 (하루 한 번까지)
+          </label>
+        </div>
+      </section>
+      <section className="set-block">
+        <h2>조용히 받기</h2>
+        <div className="card">
+          <QuietNotifySettings />
+        </div>
+      </section>
+      {support.ok && <p className="muted small set-note">알림을 보내려고 알림 시간과 짧은 문구, 새 공고를 찾을 희망 직무와 기술만 저장해요. 알림을 끄면 바로 지워요.</p>}
+    </>
+  );
+}
+
+/** 내 데이터: 받기, 되돌리기, 지우기 */
+function DataSettings() {
   const [profile] = useProfile();
   const [goals] = useGoals();
   const downloadText = (name: string, text: string, type: string) => {
@@ -88,32 +362,6 @@ export function SettingsPage() {
     downloadText(`목소리-데이터-${localDay()}.csv`, voiceCsv(rows), 'text/csv;charset=utf-8');
     toast('목소리 데이터를 받았어요', `말로 답한 답 ${rows.length}개`);
   };
-  const [voice, setVoice] = useState<VoiceStatus | null>(null);
-  const [notifyOn, setNotifyOn] = useState(notifyEnabled());
-  const [notifyMsg, setNotifyMsg] = useState('');
-  const support = notifySupported();
-  const toggleNotify = async () => {
-    setNotifyMsg('');
-    try {
-      if (notifyOn) {
-        await disableNotifications();
-        setNotifyOn(false);
-      } else {
-        await enableNotifications();
-        setNotifyOn(true);
-        if (settings.dailyTime === undefined) setSettings({ ...settings, dailyTime: '20:00' });
-        // 연습 시간이 이미 있으면 설정이 바뀌지 않아 App이 다시 맞추지 않으니 바로 예약한다
-        await syncReminders(goals, settings.dailyTime ?? '20:00');
-      }
-    } catch (e) {
-      setNotifyMsg((e as Error).message);
-    }
-  };
-  useEffect(() => {
-    voiceStatus().then(setVoice);
-  }, []);
-  const READ_LABEL = (e: VoiceStatus['tts']) => (e === 'browser' ? '기기 기본 목소리' : '사람 같은 목소리');
-  const HEAR_LABEL = (e: VoiceStatus['stt']) => (e === 'browser' ? '기기 기본 받아쓰기' : e === 'local' ? '이 컴퓨터 안의 꼼꼼한 받아쓰기' : '꼼꼼한 받아쓰기');
   const download = () => {
     const blob = new Blob([exportAll()], { type: 'application/json' });
     const a = document.createElement('a');
@@ -150,198 +398,84 @@ export function SettingsPage() {
     setPersist(ok ? 'kept' : 'ask');
     if (!ok) toast('브라우저가 허락하지 않았어요', '홈 화면에 추가하면 허락받기 쉬워요');
   };
+  const removeAll = async () => {
+    const synced = !!syncState();
+    const ask = synced
+      ? '내 정보와 기록을 모두 지울까요? 동기화한 다른 기기와 금고에서도 지워져요. 되돌릴 수 없어요.'
+      : '이 기기에 저장된 내 정보와 기록을 모두 지울까요? 되돌릴 수 없어요.';
+    if (!confirm(ask)) return;
+    // 다른 지원자와 나눈 것도 서버에서 지운다. 이용권이 지워지면 다시는 지울 수 없어서, 실패하면 여기서 멈추고 묻는다
+    while (hasPeerShared()) {
+      const ok = await forgetPeer().then(
+        () => true,
+        () => false,
+      );
+      if (ok) break;
+      if (confirm('다른 지원자와 나눈 내용을 서버에서 지우지 못했어요. 다시 해 볼까요?')) continue;
+      if (!confirm('이대로 지우면 나눈 받은 질문은 서버에 남고, 나중에 이 앱에서 지울 수 없어요. 그래도 이 기기의 기록을 모두 지울까요?')) return;
+      break;
+    }
+    const { vaultCleared } = await deleteEverything();
+    if (synced && !vaultCleared) alert('이 기기의 기록은 지웠어요. 금고는 서버에 연결하지 못해 지우지 못했어요. 다른 기기에서 동기화를 끄고 모두 삭제해 주세요.');
+    location.hash = '#/';
+    // 지우기를 디스크에 다 쓴 뒤에 새로 불러온다 (먼저 불러오면 지운 기록이 되살아난다)
+    reloadAfterSave();
+  };
   return (
-    <div className="page">
-      <a href="#/me" className="back small">
-        <ArrowLeft size={16} /> 나
-      </a>
-      <h1>설정</h1>
-      <a className="card card--link settings-ai" href="#/me/plan">
-        <span className="ai-option-icon" aria-hidden>
-          <Zap size={20} strokeWidth={2.4} />
-        </span>
-        <span className="grow">
-          <strong>AI와 구독</strong>
-          <span className="muted small">{settings.provider === 'demo' ? '지금은 AI 없이 쓰고 있어요' : '쓸 AI 고르기, 햄스터 힘, 플랜'}</span>
-        </span>
-        <ChevronRight size={18} aria-hidden />
-      </a>
-      <section className="card stack">
-        <h2>화면</h2>
-        <div className="chips">
-          {(
-            [
-              ['light', '밝게'],
-              ['dark', '어둡게'],
-              ['auto', '기기 설정 따르기'],
-            ] as const
-          ).map(([k, l]) => (
-            <button key={k} className={`chip ${theme === k ? 'selected' : ''}`} onClick={() => { setTheme(k); setThemeState(k); }}>
-              {l}
+    <>
+      <p className="lead sub-lead">
+        {syncState() ? '내 기록은 이 기기의 브라우저에 저장되고, 동기화를 켜 두어서 잠근 채로 저희 서버에도 올라가요.' : '내 기록은 이 기기의 브라우저에 저장돼요.'}
+      </p>
+      <section className="set-block">
+        <h2>파일로 받기</h2>
+        <div className="card">
+          <div className="row">
+            <button className="btn" onClick={exportDoc}>
+              경험 카드와 답변 문서로 받기
             </button>
-          ))}
-        </div>
-      </section>
-      <section className="card stack">
-        <h2>나의 성장</h2>
-        <WorkingSetting />
-      </section>
-      <section className="card stack">
-        <h2>면접 진행</h2>
-        <div>
-          <strong>코치 말투</strong>
-          <p className="muted small">고칠 점은 똑같고, 말하는 방식만 달라져요.</p>
-          <div className="chips">
-            {(
-              [
-                ['cheer', '응원형'],
-                ['plain', '담백형'],
-                ['direct', '직설형'],
-              ] as const
-            ).map(([k, l]) => (
-              <button key={k} className={`chip ${(settings.coachTone ?? 'cheer') === k ? 'selected' : ''}`} onClick={() => setSettings({ ...settings, coachTone: k })}>
-                {l}
-              </button>
-            ))}
+            <button className="btn btn--ghost" onClick={exportVoice}>
+              목소리 데이터 표로 받기
+            </button>
           </div>
         </div>
-        <AnswerModeSetting />
-        <label className="toggle">
-          <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 면접관이 질문을 소리 내어 읽어 주기
-        </label>
-        <label className="toggle">
-          <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} />
-          <span className="toggle-text">
-            손 대지 않고 연습하기
-            <span className="muted small">질문이 끝나면 바로 녹음하고, 말을 마친 뒤 3초쯤 조용하면 다음 질문으로 넘어가요. 이어폰을 끼고 연습할 때 좋아요.</span>
-          </span>
-        </label>
-        {/* 질문 듣기만 하기, 답 시간, 생각할 시간, 말 막힘과 되풀이 빼기 (이 기기에만) */}
-        <AnswerTimeOptions speakQuestions={settings.speakQuestions} />
-        <div className="voice-box">
-          <div>
-            <strong>목소리와 받아쓰기</strong>
-            <p className="small">
-              {voice ? `질문은 ${READ_LABEL(voice.tts)}로 읽고, 답변은 ${HEAR_LABEL(voice.stt)}로 받아 적어요.` : '목소리를 확인하고 있어요.'}
+      </section>
+      <section className="set-block">
+        <h2>백업</h2>
+        <div className="card">
+          <div className="row">
+            <button className="btn btn--ghost" onClick={download}>
+              전체 백업 파일 받기
+            </button>
+            <label className="btn btn--ghost">
+              백업 파일로 되돌리기
+              <input type="file" accept="application/json,.json" hidden onChange={(e) => void restore(e.currentTarget)} />
+            </label>
+          </div>
+          {restoreMsg && <div className="alert" role="alert">{restoreMsg}</div>}
+          {persist === 'ask' && (
+            <p className="muted small">
+              브라우저는 저장 공간이 모자라거나 오래 쓰지 않으면 기록을 지울 수 있어요.{' '}
+              <button className="link-btn" onClick={() => void askPersist()}>
+                이 기기에서 지우지 않게 하기
+              </button>
             </p>
-            {voice?.stt === 'browser' && !speechRecognitionSupported() && <p className="muted small">이 브라우저는 받아쓰기가 안 돼요. Chrome, Edge, Safari에서 열어 주세요.</p>}
-          </div>
-          {(!voice || voice.tts === 'browser') && (
-            <button className="btn btn--sm" onClick={() => speak(SAMPLE_LINE)}>
-              목소리 들어 보기
-            </button>
           )}
+          {persist === 'kept' && <p className="muted small">이 브라우저가 기록을 함부로 지우지 않게 해 뒀어요.</p>}
         </div>
-        {voice && voice.tts !== 'browser' && <InterviewerVoices />}
-        {voice && !voice.morph && !!voice.morphDownload && <DeviceMorphSetting bytes={voice.morphDownload} />}
       </section>
-      <section className="card stack">
-        <h2>알림</h2>
-        <p className="muted small">면접 전날 밤, 면접 직전 워밍업, 면접 끝난 뒤 복기, 매일 3분 면접, 나와 맞는 새 공고를 알려 드려요. 알림을 켜면 앱을 닫아 둬도 받을 수 있어요.</p>
-        <label className="toggle">
-          <input type="checkbox" checked={settings.jobAlerts !== false} onChange={(e) => setSettings({ ...settings, jobAlerts: e.target.checked })} />
-          나와 맞는 새 공고 알림
-        </label>
-        <label className="toggle">
-          <input type="checkbox" checked={settings.savedDeadlineAlerts !== false} onChange={(e) => setSettings({ ...settings, savedDeadlineAlerts: e.target.checked })} />
-          저장한 공고 마감 알림 (하루 한 번까지)
-        </label>
-        <QuietNotifySettings />
-        {!support.ok ? (
-          <p className="small">{support.reason}</p>
-        ) : (
-          <>
-            <div className="row">
-              <button className={`btn ${notifyOn ? 'btn--ghost' : ''}`} onClick={toggleNotify}>
-                {notifyOn ? '알림 끄기' : '알림 켜기'}
-              </button>
-              {notifyOn && (
-                <button className="btn btn--ghost btn--sm" onClick={() => testNotification().catch((e) => setNotifyMsg(e.message))}>
-                  시험 알림 받기
-                </button>
-              )}
-            </div>
-            {notifyOn && (
-              <label className="toggle">
-                <input type="checkbox" checked={!!settings.dailyTime} onChange={(e) => setSettings({ ...settings, dailyTime: e.target.checked ? '20:00' : null })} />
-                매일 3분 면접 알림
-                {settings.dailyTime && <input type="time" className="time-inline" value={settings.dailyTime} onChange={(e) => setSettings({ ...settings, dailyTime: e.target.value })} />}
-              </label>
-            )}
-            {notifyMsg && <div className="alert">{notifyMsg}</div>}
-            <p className="muted small">알림을 보내려고 알림 시간과 짧은 문구, 새 공고를 찾을 희망 직무와 기술만 저장해요. 알림을 끄면 바로 지워요.</p>
-          </>
-        )}
-      </section>
-      <SyncSection />
-      <PeerShareSettings />
-      <section className="card stack">
-        <h2>내 데이터</h2>
-        <p className="muted small">
-          {syncState() ? '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장되고, 동기화를 켜 두어서 잠근 채로 저희 서버에도 올라가요.' : '내 정보와 면접 기록, 검사 결과는 이 기기의 브라우저에 저장돼요.'} 답 녹음은 다시 듣기용으로 이 기기에만 최근 30개까지 남고 서버로 보내지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.
-        </p>
-        <div className="row">
-          <button className="btn" onClick={exportDoc}>
-            경험 카드와 답변 문서로 받기
-          </button>
-          <button className="btn btn--ghost" onClick={exportVoice}>
-            목소리 데이터 표로 받기
-          </button>
-          <button className="btn btn--ghost" onClick={download}>
-            전체 백업 파일 받기
-          </button>
-          <label className="btn btn--ghost">
-            백업 파일로 되돌리기
-            <input type="file" accept="application/json,.json" hidden onChange={(e) => void restore(e.currentTarget)} />
-          </label>
-          <button
-            className="btn btn--danger"
-            onClick={async () => {
-              const synced = !!syncState();
-              const ask = synced
-                ? '내 정보와 기록을 모두 지울까요? 동기화한 다른 기기와 금고에서도 지워져요. 되돌릴 수 없어요.'
-                : '이 기기에 저장된 내 정보와 기록을 모두 지울까요? 되돌릴 수 없어요.';
-              if (!confirm(ask)) return;
-              // 다른 지원자와 나눈 것도 서버에서 지운다. 이용권이 지워지면 다시는 지울 수 없어서, 실패하면 여기서 멈추고 묻는다
-              while (hasPeerShared()) {
-                const ok = await forgetPeer().then(
-                  () => true,
-                  () => false,
-                );
-                if (ok) break;
-                if (confirm('다른 지원자와 나눈 내용을 서버에서 지우지 못했어요. 다시 해 볼까요?')) continue;
-                if (!confirm('이대로 지우면 나눈 받은 질문은 서버에 남고, 나중에 이 앱에서 지울 수 없어요. 그래도 이 기기의 기록을 모두 지울까요?')) return;
-                break;
-              }
-              const { vaultCleared } = await deleteEverything();
-              if (synced && !vaultCleared) alert('이 기기의 기록은 지웠어요. 금고는 서버에 연결하지 못해 지우지 못했어요. 다른 기기에서 동기화를 끄고 모두 삭제해 주세요.');
-              location.hash = '#/';
-              // 지우기를 디스크에 다 쓴 뒤에 새로 불러온다 (먼저 불러오면 지운 기록이 되살아난다)
-              reloadAfterSave();
-            }}
-          >
-            모두 삭제
-          </button>
-        </div>
-        {restoreMsg && <div className="alert" role="alert">{restoreMsg}</div>}
-        {persist === 'ask' && (
-          <p className="muted small">
-            브라우저는 저장 공간이 모자라거나 오래 쓰지 않으면 기록을 지울 수 있어요.{' '}
-            <button className="link-btn" onClick={() => void askPersist()}>
-              이 기기에서 지우지 않게 하기
+      <section className="set-block">
+        <h2>모두 지우기</h2>
+        <div className="card">
+          <p className="muted small">내 정보와 면접 기록, 검사 결과를 모두 지워요. 되돌릴 수 없어요.</p>
+          <div className="row">
+            <button className="btn btn--danger" onClick={() => void removeAll()}>
+              모두 삭제
             </button>
-          </p>
-        )}
-        {persist === 'kept' && <p className="muted small">이 브라우저가 기록을 함부로 지우지 않게 해 뒀어요.</p>}
+          </div>
+        </div>
       </section>
-      <section className="card stack">
-        <h2>약관과 정책</h2>
-        <a href="#/legal/privacy">개인정보처리방침</a>
-        <a href="#/legal/terms">이용약관</a>
-      </section>
-      {/* 개발 서버에서만: 내 기록 인용 칩이 보인 횟수 */}
-      {import.meta.env.DEV && <RecallSeenStats />}
-    </div>
+      <p className="muted small set-note">답 녹음은 다시 듣기용으로 이 기기에만 최근 30개까지 남고 서버로 보내지 않아요. 질문을 만들거나 답변을 평가할 때만 필요한 글을 고른 AI에 보내요.</p>
+    </>
   );
 }
 
@@ -384,8 +518,7 @@ function SyncSection() {
     }
   };
   return (
-    <section ref={sectionRef} id="sync" className="card stack">
-      <h2>기기 간 동기화</h2>
+    <section ref={sectionRef} id="sync" className="card stack set-sync">
       <p className="muted small">휴대폰과 컴퓨터에서 같은 기록을 이어서 써요. 켜면 기록을 이 기기에서 동기화 코드로 잠근 뒤 저희 서버(일본 오사카에 있는 Oracle Cloud)에 올려요. 코드는 서버로 보내지 않아서 저희도 열어 볼 수 없어요. 180일 동안 쓰지 않으면 지워져요.</p>
       {state ? (
         <>

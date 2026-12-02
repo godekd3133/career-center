@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, FileText, Quote, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronRight, FileText, Quote, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { decideNextOne, docMismatches, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
@@ -16,6 +16,9 @@ import { Missing } from '../components/Missing.tsx';
 import { ReportSection, ReportSheet, ReportStats } from '../components/report-sheet';
 import { LEVEL_LABEL, QuestionReport } from './report/QuestionReport.tsx';
 import { NextStep } from './report/NextStep.tsx';
+import { CareerLoopBar } from '../components/CareerLoopBar.tsx';
+import { SlideDeck } from '../components/unfold/SlideDeck.tsx';
+import { InfoSheet } from '../components/unfold/InfoSheet.tsx';
 import { DailyNudge } from './report/DailyNudge.tsx';
 import { TopRetry } from './report/TopRetry.tsx';
 import { DocMismatch } from './report/DocMismatch.tsx';
@@ -41,6 +44,8 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
   // 오늘 할 일이나 연습 탭에서 "다시 답하기"로 들어오면 맨 위 다시 답하기를 연 채로 시작한다
   const [retryOpen, setRetryOpen] = useState(retry);
+  // 점수와 나머지 평가, 참고한 회사 정보는 화면에 늘 펼치지 않고 아래에서 올라오는 창으로 본다
+  const [sheet, setSheet] = useState<'eval' | 'insight' | null>(null);
   // 전체 정리는 화면과 따로 돈다. 면접이 끝나면 정리를 기다리지 않고 여기로 오고, 정리는 오는 대로 채운다
   const summarizing = useSummaryJob(sessionId);
   const [settings] = useSettings();
@@ -149,6 +154,94 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
   // 정리를 기다리는 동안 AI가 채울 자리
   const pending = !s && summarizing.busy;
 
+  // 전체 정리에서 맨 위 한 가지 말고 나머지: 판정, 그다음 고칠 것, 회사가 찾는 모습, 말하기 습관, 다음에 연습할 것
+  const evalBody = s && (
+    <>
+            {s && !s.verdict && session.provider !== 'demo' && (judging.busy || judging.error || verdictTried) && (
+              <>
+                <h3>면접관이 보기엔</h3>
+                {judging.busy ? (
+                  <InlineWaiting text="이번 답변으로 면접관 판정을 내리고 있어요." onCancel={() => judging.cancel()} />
+                ) : (
+                  <>
+                    <div className="alert">{judging.error || '지난번에 판정을 받지 못했어요. 한 번 더 받아 볼 수 있어요.'}</div>
+                    <button className="btn" onClick={addVerdict}>
+                      <RotateCcw size={15} /> 판정 다시 받기
+                    </button>
+                  </>
+                )}
+              </>
+            )}
+            {s?.verdict && (
+              <>
+                <h3>면접관이 보기엔 {VERDICT[s.verdict.level].title}</h3>
+                <span className={`badge ${VERDICT[s.verdict.level].badge}`}>{VERDICT[s.verdict.level].label}</span>
+                <ul className="verdict-reasons">
+                  {s.verdict.reasons.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+                {s.verdict.levelUp && (
+                  <p>
+                    <strong>{s.verdict.level === 'pass' ? '확실히 붙으려면' : '한 단계 올라가려면'}</strong> {s.verdict.levelUp}
+                  </p>
+                )}
+                <p className="muted small">이번 답변만 보고 내린 판정이에요. 실제 결과는 다른 지원자와 전형에 따라 달라져요.</p>
+              </>
+            )}
+            {s.topPriorities.length > 1 && (
+              <>
+                <h3>그다음에 고칠 것</h3>
+                <ol className="priorities">
+                  {s.topPriorities.slice(1).map((p) => (
+                    <li key={p}>{p}</li>
+                  ))}
+                </ol>
+              </>
+            )}
+            <h3>회사가 찾는 모습을 얼마나 보여줬나요</h3>
+            <ul className="traits">
+              {s.traitCoverage.map((t) => (
+                <li key={t.trait}>
+                  <span className={`badge lv-${t.level}`}>{LEVEL_LABEL[t.level]}</span>
+                  <div>
+                    <strong>{t.trait}</strong>: {t.comment}
+                  </div>
+                </li>
+              ))}
+            </ul>
+            <h3>말하기 습관</h3>
+            <p>{s.deliveryComment}</p>
+            {fillerTop.size > 0 && (
+              <div className="chips">
+                {[...fillerTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, c]) => (
+                  <span key={w} className="chip static">
+                    “{w}” {c}번
+                  </span>
+                ))}
+              </div>
+            )}
+            {typedCount > 0 && (writtenTop.size > 0 || writtenHedges > 0) && (
+              <>
+                <h4>글에서도 보인 습관</h4>
+                <div className="chips">
+                  {[...writtenTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([w, c]) => (
+                    <span key={w} className="chip static">
+                      “{w}” {c}번
+                    </span>
+                  ))}
+                  {writtenHedges > 0 && <span className="chip static">흐린 말끝 {writtenHedges}번</span>}
+                </div>
+              </>
+            )}
+            <h3>다음에 연습할 것</h3>
+            <ul>
+              {s.nextPracticePlan.map((p) => (
+                <li key={p}>{p}</li>
+              ))}
+            </ul>
+    </>
+  );
   return (
     <div className="page report">
       {session.goalId ? (
@@ -280,92 +373,22 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
 
       {s ? (
         <ReportSection>
-          <details className="rs-details">
-            <summary>점수와 나머지 평가 보기</summary>
-            {s && !s.verdict && session.provider !== 'demo' && (judging.busy || judging.error || verdictTried) && (
-              <>
-                <h3>면접관이 보기엔</h3>
-                {judging.busy ? (
-                  <InlineWaiting text="이번 답변으로 면접관 판정을 내리고 있어요." onCancel={() => judging.cancel()} />
-                ) : (
-                  <>
-                    <div className="alert">{judging.error || '지난번에 판정을 받지 못했어요. 한 번 더 받아 볼 수 있어요.'}</div>
-                    <button className="btn" onClick={addVerdict}>
-                      <RotateCcw size={15} /> 판정 다시 받기
-                    </button>
-                  </>
-                )}
-              </>
-            )}
-            {s?.verdict && (
-              <>
-                <h3>면접관이 보기엔 {VERDICT[s.verdict.level].title}</h3>
-                <span className={`badge ${VERDICT[s.verdict.level].badge}`}>{VERDICT[s.verdict.level].label}</span>
-                <ul className="verdict-reasons">
-                  {s.verdict.reasons.map((r) => (
-                    <li key={r}>{r}</li>
-                  ))}
-                </ul>
-                {s.verdict.levelUp && (
-                  <p>
-                    <strong>{s.verdict.level === 'pass' ? '확실히 붙으려면' : '한 단계 올라가려면'}</strong> {s.verdict.levelUp}
-                  </p>
-                )}
-                <p className="muted small">이번 답변만 보고 내린 판정이에요. 실제 결과는 다른 지원자와 전형에 따라 달라져요.</p>
-              </>
-            )}
-            {s.topPriorities.length > 1 && (
-              <>
-                <h3>그다음에 고칠 것</h3>
-                <ol className="priorities">
-                  {s.topPriorities.slice(1).map((p) => (
-                    <li key={p}>{p}</li>
-                  ))}
-                </ol>
-              </>
-            )}
-            <h3>회사가 찾는 모습을 얼마나 보여줬나요</h3>
-            <ul className="traits">
-              {s.traitCoverage.map((t) => (
-                <li key={t.trait}>
-                  <span className={`badge lv-${t.level}`}>{LEVEL_LABEL[t.level]}</span>
-                  <div>
-                    <strong>{t.trait}</strong>: {t.comment}
-                  </div>
-                </li>
-              ))}
-            </ul>
-            <h3>말하기 습관</h3>
-            <p>{s.deliveryComment}</p>
-            {fillerTop.size > 0 && (
-              <div className="chips">
-                {[...fillerTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 8).map(([w, c]) => (
-                  <span key={w} className="chip static">
-                    “{w}” {c}번
-                  </span>
-                ))}
-              </div>
-            )}
-            {typedCount > 0 && (writtenTop.size > 0 || writtenHedges > 0) && (
-              <>
-                <h4>글에서도 보인 습관</h4>
-                <div className="chips">
-                  {[...writtenTop.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6).map(([w, c]) => (
-                    <span key={w} className="chip static">
-                      “{w}” {c}번
-                    </span>
-                  ))}
-                  {writtenHedges > 0 && <span className="chip static">흐린 말끝 {writtenHedges}번</span>}
-                </div>
-              </>
-            )}
-            <h3>다음에 연습할 것</h3>
-            <ul>
-              {s.nextPracticePlan.map((p) => (
-                <li key={p}>{p}</li>
-              ))}
-            </ul>
-          </details>
+          <button type="button" className="rs-open-row" onClick={() => setSheet('eval')}>
+            <span>
+              <strong>점수와 나머지 평가</strong>
+              <span className="small muted">
+                {s.verdict ? `면접관 판정: ${VERDICT[s.verdict.level].label}, ` : ''}회사가 찾는 모습 {s.traitCoverage.length}가지, 다음에 연습할 것
+              </span>
+            </span>
+            <ChevronRight size={18} aria-hidden />
+          </button>
+          {/* 인쇄와 그림 저장에는 펼쳐서 넣는다 */}
+          <div className="rs-print-only">{evalBody}</div>
+          {sheet === 'eval' && (
+            <InfoSheet title="점수와 나머지 평가" sub="이번 면접 답변 전체를 보고 정리했어요" onClose={() => setSheet(null)}>
+              {evalBody}
+            </InfoSheet>
+          )}
         </ReportSection>
       ) : session.single ? null : pending ? (
         // 정리가 오면 점수, 판정, 회사가 찾는 모습, 다음에 연습할 것이 이 자리에 들어온다
@@ -410,9 +433,26 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       )}
 
       <ReportSection tone="bare" title="질문마다 돌아보기" pageBreak>
-        {groups.map(({ q, attempts }, i) => (
-          <QuestionReport key={q.id} hideDocChecks n={i + 1} attempts={attempts} session={session} onUpdate={update} earlier={attempts.length === 1 ? earlierAnswer(j.sessions, session, q) : null} />
-        ))}
+        {/* 질문마다 평가가 길어서 한 장씩 넘겨 본다. 위 칩에 번호와 내용 점수, 인쇄할 때는 모두 펼친다 */}
+        <SlideDeck
+          label="질문마다 돌아보기"
+          chips
+          printAll
+          className="rq-deck"
+          slides={groups.map(({ q, attempts }, i) => {
+            const fb = attempts[attempts.length - 1].feedback;
+            return {
+              key: q.id,
+              label: (
+                <>
+                  Q{i + 1}
+                  {fb && <span className="rq-chip-score"> {fb.contentScore}</span>}
+                </>
+              ),
+              body: <QuestionReport hideDocChecks n={i + 1} attempts={attempts} session={session} onUpdate={update} earlier={attempts.length === 1 ? earlierAnswer(j.sessions, session, q) : null} />,
+            };
+          })}
+        />
       </ReportSection>
 
       {session.reverseTurn?.answer && (
@@ -429,14 +469,23 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       {!drill && (
         // 회사 정보는 길어서 화면에서만 보여 준다
         <ReportSection className="rs-screen-only">
-          <details className="rs-details">
-            <summary>이번 면접에서 참고한 회사 정보</summary>
-            <InsightView insight={session.insight} company={session.target.company} />
-          </details>
+          <button type="button" className="rs-open-row" onClick={() => setSheet('insight')}>
+            <span>
+              <strong>이번 면접에서 참고한 회사 정보</strong>
+              <span className="small muted">{session.target.company} 제품, 보여 줄 모습, 직무 역량, 실제로 나왔던 질문</span>
+            </span>
+            <ChevronRight size={18} aria-hidden />
+          </button>
+          {sheet === 'insight' && (
+            <InfoSheet title="참고한 회사 정보" sub={`${session.target.company} 면접 질문을 만들 때 쓴 내용이에요`} onClose={() => setSheet(null)}>
+              <InsightView insight={session.insight} company={session.target.company} />
+            </InfoSheet>
+          )}
         </ReportSection>
       )}
       </ReportSheet>
 
+      {!drill && <CareerLoopBar here="review" />}
       <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !import.meta.env.VITE_CC_DEMO && !!target.first.typed, open: () => setRetryOpen(true) } : null} />
       {isDailySession(session) && <DailyNudge />}
       <div className="row" style={{ justifyContent: 'center', marginTop: 24 }}>

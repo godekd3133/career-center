@@ -97,6 +97,99 @@
         "--strictPort"
       ],
       "port": 4450
+    },
+    {
+      "name": "api-4471",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CC_API_PORT=4471",
+        "CC_DATA_HOME=.cache/cc-data",
+        "npm",
+        "run",
+        "start",
+        "-w",
+        "@cc/server"
+      ],
+      "port": 4471
+    },
+    {
+      "name": "web-dev-4472",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CC_API_PORT=4471",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4472",
+        "--strictPort"
+      ],
+      "port": 4472
+    },
+    {
+      "name": "web-dev-4480",
+      "runtimeExecutable": "npx",
+      "runtimeArgs": [
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4480",
+        "--strictPort"
+      ],
+      "port": 4480
+    },
+    {
+      "name": "persona-ai-4490",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_CC_PERSONA=1",
+        "CC_API_PORT=4471",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4490",
+        "--strictPort"
+      ],
+      "port": 4490
+    },
+    {
+      "name": "api-4471-yio",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "YIO_API_ORIGIN=http://127.0.0.1:4311",
+        "YIO_API_AUTH=",
+        "CC_API_PORT=4471",
+        "CC_DATA_HOME=.cache/cc-data",
+        "npm",
+        "run",
+        "start",
+        "-w",
+        "@cc/server"
+      ],
+      "port": 4471
+    },
+    {
+      "name": "persona-dev",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_CC_PERSONA=dev",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4452",
+        "--strictPort"
+      ],
+      "port": 4452
     }
   ]
 }

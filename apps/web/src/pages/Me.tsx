@@ -1,7 +1,7 @@
 import { toast } from '../lib/celebrate.ts';
 import { ArrowLeft, ChevronDown, Shuffle, ExternalLink, FileText, Lock, MessagesSquare, Mic, TrendingUp } from 'lucide-react';
 import { Fragment, useMemo, useState } from 'react';
-import { habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, weaknessStanding, MIN_WEAKNESS_SEEN, WEAKNESS_OFTEN_AT, WEAKNESS_TOP_AT, SHOP_ITEMS, WARDROBE, type Experience, type Slot } from '@cc/core';
+import { habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, weaknessStanding, MIN_WEAKNESS_SEEN, WEAKNESS_OFTEN_AT, WEAKNESS_TOP_AT, SHOP_ITEMS, WARDROBE, type Experience, type Slot, type WeaknessItem } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
@@ -17,6 +17,8 @@ import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx'
 import { GrowthCard } from '../components/GrowthCard.tsx';
 import { PeerStrengths } from '../components/PeerStrengths.tsx';
 import { MeHeadTitle } from '../components/StrengthTitle.tsx';
+import { MenuList, type MenuRow as MenuRowT } from '../components/MenuList.tsx';
+import { InfoSheet } from '../components/unfold/InfoSheet.tsx';
 import '../numbers.css';
 import '../components/checkout.css';
 import '../storySplit.css';
@@ -55,50 +57,30 @@ export function MePage() {
       </section>
       <GrowthCard place="me" />
       <PeerStrengths />
-      <div className="me-links">
-        <StandardResumeCard />
-        <a className="card card--link" href="#/me/cards">
-          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>경험 카드</strong>
-          <span className="big-num">{j.cards.length}</span>
-          <span className="muted small">{j.cards.length <= 1 ? '예전 자소서로 한 번에 만들 수 있어요' : '면접에서 꺼낼 내 이야기'}</span>
-        </a>
-        <a className="card card--link" href="#/me/avatar">
-          <img className="sticker" src={itemSrc('beret')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>햄스터 꾸미기</strong>
-          <span className="big-num">{j.unlocked.length - 1}</span>
-          <span className="muted small">성장할 때마다 생기는 아이템</span>
-        </a>
-        <a className="card card--link" href="#/me/weakness">
-          <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>약점 지도</strong>
-          <span className="big-num">{weak.length}</span>
-          <span className="muted small">{weak[0] ? `${weak[0].label}부터 고쳐 봐요` : '모의면접을 하면 채워져요'}</span>
-        </a>
-        <a className="card card--link" href="#/me/habits">
-          <img className="sticker" src={itemSrc('mic')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>내 말버릇</strong>
-          {habits.words[0] && <span className="big-num">{habits.words[0].count}</span>}
-          <span className="muted small">{habitCardLine(habits)}</span>
-        </a>
-        <a className="card card--link" href="#/me/results">
-          <img className="sticker" src={itemSrc('gradcap')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>지원 기록</strong>
-          <span className="big-num">{j.goals.filter((g) => (g.debriefs ?? []).length).length}</span>
-          <span className="muted small">결과와 그 전까지 한 연습</span>
-        </a>
-        <a className="card card--link" href="#/me/plan">
-          <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>AI와 구독</strong>
-          <MyPlanBadge />
-          <span className="muted small">쓸 AI 고르기, 햄스터 힘, 플랜</span>
-        </a>
-        <a className="card card--link" href="#/me/settings">
-          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <strong>설정</strong>
-          <span className="muted small">화면, 면접 진행, 알림, 내 데이터</span>
-        </a>
-      </div>
+      <StandardResumeCard />
+      {/* 나머지는 묶음마다 한 장 안에 줄로. 숫자와 한 줄만 보이고 자세한 건 들어가서 본다 */}
+      <MenuList
+        title="내 이야기"
+        rows={[
+          { key: 'cards', title: '경험 카드', sub: j.cards.length <= 1 ? '예전 자소서로 한 번에 만들 수 있어요' : '면접에서 꺼낼 내 이야기', value: `${j.cards.length}장`, sticker: itemSrc('certframe'), href: '#/me/cards' },
+          { key: 'results', title: '지원 기록', sub: '결과와 그 전까지 한 연습', value: `${j.goals.filter((g) => (g.debriefs ?? []).length).length}곳`, sticker: itemSrc('gradcap'), href: '#/me/results' },
+        ]}
+      />
+      <MenuList
+        title="내 말하기"
+        rows={[
+          { key: 'weakness', title: '약점 지도', sub: weak[0] ? `${weak[0].label}부터 고쳐 봐요` : '모의면접을 하면 채워져요', value: weak.length ? `${weak.length}개` : undefined, sticker: itemSrc('roundglasses'), href: '#/me/weakness' },
+          { key: 'habits', title: '내 말버릇', sub: habitCardLine(habits), value: habits.words[0] ? `${habits.words[0].count}번` : undefined, sticker: itemSrc('mic'), href: '#/me/habits' },
+        ]}
+      />
+      <MenuList
+        title="햄스터와 앱"
+        rows={[
+          { key: 'avatar', title: '햄스터 꾸미기', sub: '성장할 때마다 생기는 아이템', value: `${j.unlocked.length - 1}개`, sticker: itemSrc('beret'), href: '#/me/avatar' },
+          { key: 'plan', title: 'AI와 구독', sub: '쓸 AI 고르기, 햄스터 힘, 플랜', value: <MyPlanBadge />, sticker: itemSrc('coffee'), href: '#/me/plan' },
+          { key: 'settings', title: '설정', sub: '화면, 면접 진행, 알림, 내 데이터', sticker: itemSrc('headset'), href: '#/me/settings' },
+        ]}
+      />
     </div>
   );
 }
@@ -165,52 +147,21 @@ export function CardsPage() {
         )}
       </div>
       {!making && <DocJourneyBar here="experience" />}
-      {/* 카드가 거의 없으면 예전 자소서에서 한 번에 뽑는 길을 먼저 권한다 */}
-      {!making && j.cards.length <= 1 && (
-        <a href="#/me/import" className="card card--link discover-cta me-import">
-          <FileText size={22} aria-hidden />
-          <span>
-            <strong>예전 자소서로 경험 카드 만들기</strong>
-            <span className="muted small"> 다른 회사에 낸 자소서를 한꺼번에 붙여 넣으면 글에 적힌 경험을 카드로 만들어 드려요.</span>
-          </span>
-        </a>
-      )}
+      {/* 카드를 더 만들고 쓰는 길은 한 장 안에 줄로. 카드가 거의 없으면 예전 자소서로 한 번에 뽑는 길이 먼저 */}
       {making ? (
         <CardWizard orgs={[...new Set(j.cards.map((c) => c.org.trim()).filter(Boolean))].slice(0, 3)} onSave={add} onClose={() => setMaking(false)} />
       ) : (
-        <a href="#/me/discover" className="card card--link discover-cta">
-          <img className="sticker" src={itemSrc('coffee')} alt="" aria-hidden loading="lazy" decoding="async" />
-          <span>
-            <strong>대화로 경험 찾기</strong>
-            <span className="muted small"> 이력서에 쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요.</span>
-          </span>
-        </a>
-      )}
-      {/* 목표가 둘 이상이면 회사마다 어떤 카드를 앞세울지 (#/goals/split) */}
-      {!making && j.cards.length > 0 && activeGoals(j.goals).length >= 2 && (
-        <a href="#/goals/split" className="card card--link ss-entry">
-          <Shuffle size={22} aria-hidden />
-          <span className="grow">
-            <strong>회사마다 앞세울 경험 보기</strong>
-            <span className="muted small">목표 {activeGoals(j.goals).length}곳에 어떤 카드를 꺼낼지, 카드마다 어디에 썼는지 보여 드려요</span>
-          </span>
-        </a>
+        <MenuList
+          rows={[
+            ...(j.cards.length <= 1 ? [{ key: 'import', title: '예전 자소서로 경험 카드 만들기', sub: '다른 회사에 낸 자소서를 붙여 넣으면 글에 적힌 경험을 카드로 만들어 드려요', icon: <FileText size={18} />, href: '#/me/import', accent: true }] : []),
+            { key: 'discover', title: '대화로 경험 찾기', sub: '쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요', sticker: itemSrc('coffee'), href: '#/me/discover' },
+            ...(j.cards.length > 0 && activeGoals(j.goals).length >= 2
+              ? [{ key: 'split', title: '회사마다 앞세울 경험 보기', sub: `목표 ${activeGoals(j.goals).length}곳에 어떤 카드를 꺼낼지, 카드마다 어디에 썼는지 보여 드려요`, icon: <Shuffle size={18} />, href: '#/goals/split' }]
+              : []),
+          ]}
+        />
       )}
       <AiPrivacyNote />
-      {!making && (j.profile.certifications?.length ?? 0) > 0 && (
-        <div className="card">
-          <h3 style={{ marginTop: 0 }}>자격증</h3>
-          <p className="muted small">눌러서 이력서에 넣거나 뺄 수 있어요.</p>
-          <div className="chips">
-            {j.profile.certifications!.map((c) => (
-              <button key={`${c.name}-${c.date}`} className={`chip ${inResume(j.profile, 'cert', c.name) ? 'selected' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'cert', c.name))}>
-                {c.name}
-                {c.date ? ` ${c.date}` : ''}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
       <div className="card-grid" style={making ? { display: 'none' } : undefined}>
         {j.cards.map((c) =>
           editing?.id === c.id ? (
@@ -249,6 +200,20 @@ export function CardsPage() {
           ),
         )}
       </div>
+      {!making && (j.profile.certifications?.length ?? 0) > 0 && (
+        <div className="card me-certs">
+          <h3 style={{ marginTop: 0 }}>자격증</h3>
+          <p className="muted small">눌러서 이력서에 넣거나 뺄 수 있어요.</p>
+          <div className="chips">
+            {j.profile.certifications!.map((c) => (
+              <button key={`${c.name}-${c.date}`} className={`chip ${inResume(j.profile, 'cert', c.name) ? 'selected' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'cert', c.name))}>
+                {c.name}
+                {c.date ? ` ${c.date}` : ''}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -323,6 +288,41 @@ function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: bool
 /** 약점 지도에서 내 말버릇 화면으로 이어 줄 항목 (말버릇, 흐린 말끝, 말이 막힘) */
 const HABIT_KEYS = new Set(['speech:filler', 'speech:hedge', 'speech:stutter']);
 
+/** 약점 하나를 자세히: 지난 답마다 걸렸는지, 몇 번 중 몇 번인지, 고칠 것, 바로 연습 */
+function WeaknessSheet({ w, s, onClose, onStart }: { w: WeaknessItem; s: ReturnType<typeof weaknessStanding>; onClose: () => void; onStart: () => void }) {
+  const kind = kindOfWeakness(w.key);
+  const hits = w.history.filter((h) => h.hit).length;
+  return (
+    <InfoSheet title={w.label} sub={`지난 답변 ${w.history.length}개 중 ${hits}개에서 보였어요`} onClose={onClose}>
+      <div className="dots weak-dots weak-dots--big" aria-label="지난 답변들에서 나타났는지">
+        {w.history.map((h, i) => (
+          <span key={i} className={h.hit ? 'hit' : 'ok'} />
+        ))}
+      </div>
+      <p className="small muted">왼쪽이 오래된 답이에요. 분홍 점이 이 약점이 보인 답이에요.</p>
+      {s.settled && <p>{s.score >= WEAKNESS_OFTEN_AT ? '아직 자주 나와요. 먼저 고쳐 보면 좋아요.' : s.score >= WEAKNESS_TOP_AT ? '가끔 나와요. 한두 번 더 연습하면 줄어들어요.' : '거의 고쳤어요. 이대로만 가면 돼요.'}</p>}
+      <div className="weak-quest">
+        <strong>다음에 해 볼 것</strong>
+        <span>{practiceQuestFor(w).title}</span>
+      </div>
+      {kind ? (
+        <a className="btn btn--primary" href={aptitudeDrillHref([kind])}>
+          이 유형 다시 풀기
+        </a>
+      ) : (
+        <button className="btn btn--primary" onClick={onStart}>
+          <Mic size={16} /> 이 약점 질문으로 3분 면접 보기
+        </button>
+      )}
+      {HABIT_KEYS.has(w.key) && (
+        <a className="small habit-link" href="#/me/habits">
+          내가 자주 쓰는 말 보기
+        </a>
+      )}
+    </InfoSheet>
+  );
+}
+
 export function WeaknessPage() {
   const j = useJourney();
   const start = useStartPractice();
@@ -332,7 +332,35 @@ export function WeaknessPage() {
     .map((w) => ({ w, s: weaknessStanding(w) }))
     .sort((a, b) => b.s.score - a.s.score || b.w.hits - a.w.hits);
   const settled = ranked.filter((x) => x.s.settled);
-  const items = [...settled, ...ranked.filter((x) => !x.s.settled)];
+  // 줄을 누르면 그 약점을 아래 창에서 자세히 보고, 거기서 연습을 시작한다
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  // 약점 하나가 한 줄: 이름, 지난 답들의 점, 고칠 것 한 줄, 오른쪽에 얼마나 자주 나오는지. 누르면 바로 연습
+  const weakRow = (w: (typeof ranked)[number]['w'], s: (typeof ranked)[number]['s']): MenuRowT => {
+    const kind = kindOfWeakness(w.key);
+    return {
+      key: w.key,
+      title: w.label,
+      sub: (
+        <>
+          <span className="dots weak-dots" aria-label="지난 답변들에서 나타났는지">
+            {w.history.map((h, i) => (
+              <span key={i} className={h.hit ? 'hit' : 'ok'} />
+            ))}
+          </span>
+          {practiceQuestFor(w).title}
+        </>
+      ),
+      value: s.settled ? (
+        <span className={`sev ${s.score >= WEAKNESS_OFTEN_AT ? 'hi' : s.score >= WEAKNESS_TOP_AT ? 'mid' : 'lo'}`}>{s.score >= WEAKNESS_OFTEN_AT ? '자주 나와요' : s.score >= WEAKNESS_TOP_AT ? '가끔 나와요' : '거의 고쳤어요'}</span>
+      ) : (
+        <span className="sev lo">
+          {s.seen}번 중 {s.hits}번
+        </span>
+      ),
+      onClick: () => setOpenKey(w.key),
+    };
+  };
+  const opened = ranked.find((x) => x.w.key === openKey);
   return (
     <div className="page narrow">
       <a href="#/me" className="back small">
@@ -340,7 +368,7 @@ export function WeaknessPage() {
       </a>
       <h1>약점 지도</h1>
       <p className="muted">모의면접을 할 때마다 자동으로 바뀌어요. 고치면 줄어들어요.</p>
-      {items.length === 0 ? (
+      {ranked.length === 0 ? (
         <div className="empty card">
           <Coach pose="think" size={100} />
           <p>모의면접을 한 번 하면 여기에 나만의 약점 지도가 생겨요.</p>
@@ -349,50 +377,21 @@ export function WeaknessPage() {
           </a>
         </div>
       ) : (
-        <div className="stack">
-          {items.map(({ w, s }, i) => (
-            <Fragment key={w.key}>
-              {i === settled.length && (
-                <div>
-                  <h2>아직 더 봐야 해요</h2>
-                  <p className="small muted">한두 번 걸린 것만으로는 버릇인지 알기 어려워요. 비슷한 답을 {MIN_WEAKNESS_SEEN}번은 해 봐야 자주 나오는지 알려 드릴게요.</p>
-                </div>
-              )}
-              <div className="card weak">
-              <div className="row spread">
-                <strong>{w.label}</strong>
-                {s.settled ? (
-                  <span className={`sev ${s.score >= WEAKNESS_OFTEN_AT ? 'hi' : s.score >= WEAKNESS_TOP_AT ? 'mid' : 'lo'}`}>{s.score >= WEAKNESS_OFTEN_AT ? '자주 나와요' : s.score >= WEAKNESS_TOP_AT ? '가끔 나와요' : '거의 고쳤어요'}</span>
-                ) : (
-                  <span className="sev lo">
-                    {s.seen}번 중 {s.hits}번
-                  </span>
-                )}
-              </div>
-              <div className="dots" aria-label="지난 답변들에서 나타났는지">
-                {w.history.map((h, i) => (
-                  <span key={i} className={h.hit ? 'hit' : 'ok'} />
-                ))}
-              </div>
-              <p className="small muted">{practiceQuestFor(w).title}</p>
-              {kindOfWeakness(w.key) ? (
-                <a className="btn btn--sm weak-go" href={aptitudeDrillHref([kindOfWeakness(w.key)!])}>
-                  이 유형 다시 풀기
-                </a>
-              ) : (
-                <button className="btn btn--sm weak-go" onClick={() => start([weaknessQuestion(w, j.sessions)], '약점 질문 3분 면접', 'weakness')}>
-                  <Mic size={15} /> 이 약점 질문으로 3분 면접 보기
-                </button>
-              )}
-              {HABIT_KEYS.has(w.key) && (
-                <a className="small habit-link" href="#/me/habits">
-                  내가 자주 쓰는 말 보기
-                </a>
-              )}
-              </div>
-            </Fragment>
-          ))}
-        </div>
+        <>
+          <p className="small muted weak-hint">줄을 누르면 어디서 걸렸는지 보고, 그 약점 질문으로 바로 연습할 수 있어요.</p>
+          <MenuList rows={settled.map(({ w, s }) => weakRow(w, s))} />
+          {settled.some(({ w }) => HABIT_KEYS.has(w.key)) && (
+            <a className="small habit-link weak-habit" href="#/me/habits">
+              말버릇은 내가 자주 쓰는 말에서 더 자세히 볼 수 있어요
+            </a>
+          )}
+          <MenuList
+            title="아직 더 봐야 해요"
+            rows={ranked.filter((x) => !x.s.settled).map(({ w, s }) => weakRow(w, s))}
+            note={`한두 번 걸린 것만으로는 버릇인지 알기 어려워요. 비슷한 답을 ${MIN_WEAKNESS_SEEN}번은 해 봐야 자주 나오는지 알려 드릴게요.`}
+          />
+          {opened && <WeaknessSheet w={opened.w} s={opened.s} onClose={() => setOpenKey(null)} onStart={() => start([weaknessQuestion(opened.w, j.sessions)], '약점 질문 3분 면접', 'weakness')} />}
+        </>
       )}
     </div>
   );

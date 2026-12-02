@@ -291,3 +291,11 @@ test('어긋난 곳 질문 보장: AI가 묻지 않았으면 일반 질문 자�
   // 어긋난 곳이 없으면 그대로
   assert.deepEqual(ensureMismatchQuestion(marked, []), marked);
 });
+
+test('내 서류 중심 모의면접: 자기소개와 마무리 말고는 모두 서류 질문', () => {
+  const ctx = { hasDocs: true, pastCount: 2, hasGaps: true, hasWeak: true, focus: 'resume' as const };
+  assert.deepEqual(questionSlots(5, ctx), { intro: 1, docs: 3, past: 0, gap: 0, weak: 0, closing: 1, culture: 0, mismatch: 0, free: 0 });
+  assert.equal(questionSlots(5, { ...ctx, hasMismatch: true }).docs, 2);
+  // 서류가 없으면 평소 칸 나누기
+  assert.equal(questionSlots(5, { ...ctx, hasDocs: false }).docs, 0);
+});

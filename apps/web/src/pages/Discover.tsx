@@ -7,6 +7,9 @@ import {
   nextDocGoal,
   cardInResume,
   discoveryCardRefs,
+  EXPERIENCE_GAP_LINE,
+  experienceLoopFocus,
+  experienceLoopPick,
   joinPicks,
   leadProgress,
   removeDiscoveryCard,
@@ -19,7 +22,7 @@ import {
   type SessionCard,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { uid } from '../lib/store.ts';
+import { getSession, uid } from '../lib/store.ts';
 import { kv } from '../lib/kv.ts';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
@@ -31,6 +34,7 @@ import { Coach } from '../components/Character.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import '../cards.css';
 import { safeHref } from '../lib/safeHref.ts';
+import { useStartPractice } from './Practice.tsx';
 
 interface Msg {
   role: 'coach' | 'user';
@@ -113,13 +117,24 @@ const EDIT_FIELDS = [
  * forDocGoalId가 있으면 면접 연습의 "자소서에서 나올 질문"에서 온 것. 카드를 만들 때 서류에도 문단으로 넣는다
  * fromForm이면 양식 맞춤 쓰기의 "대화로 채우기"에서 온 것이라 끝나면 양식으로 돌려보낸다
  */
-export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoalId?: string; fromForm?: boolean; formItemId?: string }) {
+export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId }: { forDocGoalId?: string; fromForm?: boolean; formItemId?: string; fromSessionId?: string }) {
   const j = useJourney();
   const docGoal = forDocGoalId ? j.goals.find((g) => g.id === forDocGoalId) : undefined;
   const formItem = formItemId ? docGoal?.formRewrite?.items.find((it) => it.id === formItemId) : undefined;
-  const args = useDiscoveryArgs(forDocGoalId, formItem ? `"${formItem.question.slice(0, 120)}" ${formItem.missing.slice(0, 160)}` : undefined);
+  // 모의면접 결과에서 왔으면 약했던 답과 그 경험. 그 경험에서 빈 것부터 묻는다
+  const [loop] = useState(() => {
+    const s = fromSessionId ? getSession(fromSessionId) : undefined;
+    return s ? experienceLoopPick(s, j.cards) : null;
+  });
+  const focus = formItem
+    ? `지금은 이 자소서 문항에 쓸 경험을 찾고 있어요. 이것부터 물어 주세요: "${formItem.question.slice(0, 120)}" ${formItem.missing.slice(0, 160)}`
+    : loop
+      ? experienceLoopFocus(loop)
+      : undefined;
+  const args = useDiscoveryArgs(forDocGoalId, focus);
   const forDoc = !!forDocGoalId;
-  const key = chatKey(forDocGoalId, formItemId);
+  const startPractice = useStartPractice();
+  const key = chatKey(forDocGoalId, formItemId ?? (fromSessionId ? `loop-${fromSessionId}` : undefined));
   const [saved] = useState(() => readChat(key));
   const [msgs, setMsgs] = useState<Msg[]>(saved?.msgs ?? []);
   const [input, setInput] = useState('');
@@ -371,18 +386,32 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
         <a href={fromForm ? `#/goal/${forDocGoalId}/form` : `#/goal/${forDocGoalId}`} className="back small">
           <ArrowLeft size={16} /> {fromForm ? '자소서 쓰기' : docGoal ? `${docGoal.company} 면접 연습` : '면접 연습'}
         </a>
+      ) : fromSessionId ? (
+        <a href={`#/report/${fromSessionId}`} className="back small">
+          <ArrowLeft size={16} /> 모의면접 결과
+        </a>
       ) : (
         <a href="#/me/cards" className="back small">
           <ArrowLeft size={16} /> 경험 카드
         </a>
       )}
-      <h1>{forDoc ? '대화로 서류 채우기' : '대화로 경험 찾기'}</h1>
+      <h1>{forDoc ? '대화로 서류 채우기' : loop?.card ? `'${loop.card.title}' 더 꺼내기` : '대화로 경험 찾기'}</h1>
       <p className="muted">
         {forDoc
           ? '편하게 답해 주세요. 이야기가 모이면 문단으로 정리해서 이력서와 자기소개서에 바로 넣어 드려요.'
-          : '편하게 답해 주세요. 이야기가 모이면 경험 카드를 바로 만들고 이력서에도 넣어 드려요.'}
+          : loop?.card
+            ? '편하게 답해 주세요. 새로 나온 이야기는 이 경험 카드에 바로 고쳐 넣어 드려요.'
+            : '편하게 답해 주세요. 이야기가 모이면 경험 카드를 바로 만들고 이력서에도 넣어 드려요.'}
       </p>
-      {!forDoc && <DocJourneyBar here="experience" />}
+      {loop ? (
+        <div className="card disc-loop">
+          <span className="small muted">모의면접 {loop.n}번 답</span>
+          <strong>{EXPERIENCE_GAP_LINE[loop.gap]}</strong>
+          <span className="small muted">{loop.card ? '이 경험에서 빈 곳부터 물어볼게요. 채우면 카드가 고쳐지고, 다음 서류와 면접에 그대로 쓰여요.' : '이 질문에 쓸 경험 카드가 없었어요. 대화로 하나 만들어 둬요.'}</span>
+        </div>
+      ) : (
+        !forDoc && <DocJourneyBar here="experience" />
+      )}
       <DemoNote what="내 답에 맞춰 되묻고 경험 카드를 다듬어 드려요" />
       {saved && msgs.length > 1 && (
         <div className="row disc-resume-chat">
@@ -533,7 +562,16 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
         </div>
       )}
       <div className="composer" ref={composerRef}>
-        {!forDoc && madeHere > 0 && !busy && !recording && (
+        {loop && fromSessionId && madeHere > 0 && !busy && !recording ? (
+          <div className="disc-next">
+            <span className="small">
+              {loop.card ? '경험 카드를 채웠어요' : `이번 대화로 카드 ${madeHere}개를 모았어요`}
+            </span>
+            <button className="disc-next-link primary" onClick={() => startPractice([loop.q], '채운 경험으로 다시 답하기', 'story')}>
+              그 질문 다시 답하기 <ArrowRight size={14} />
+            </button>
+          </div>
+        ) : !forDoc && madeHere > 0 && !busy && !recording && (
           <div className="disc-next">
             <span className="small">
               이번 대화로 카드 <b>{madeHere}개</b>를 모았어요

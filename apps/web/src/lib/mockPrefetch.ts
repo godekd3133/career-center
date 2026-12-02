@@ -49,7 +49,7 @@ export function takePrefetched(goalId: string, target: InterviewTarget, inputs: 
 function plannedTarget(goal: Goal): InterviewTarget | null {
   const plan = recommendMock(goal, detachDrills(readSessions()));
   if (plan.format === 'debate') return null;
-  return targetOf(goal, { interviewType: plan.type, questionCount: plan.count, format: plan.format, interviewerStyle: plan.style });
+  return targetOf(goal, { interviewType: plan.type, focus: plan.format === 'one' || plan.format === 'panel' ? plan.focus : undefined, questionCount: plan.count, format: plan.format, interviewerStyle: plan.style });
 }
 
 const running = new Set<string>();

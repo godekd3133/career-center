@@ -1,0 +1,60 @@
+/* 옆으로 넘겨 보는 묶음 (SlideDeck) */
+.deck { position: relative; outline: none; }
+.deck:focus-visible { outline: 3px solid var(--primary); outline-offset: 4px; border-radius: 22px; }
+.deck-chips { display: flex; gap: 6px; overflow-x: auto; padding: 2px 2px 10px; scrollbar-width: none; }
+.deck-chips::-webkit-scrollbar { display: none; }
+.deck-chip { flex: none; border: 0; border-radius: 999px; padding: 7px 14px; font: inherit; font-weight: 800; font-size: 0.88rem; background: var(--surface-2); color: var(--muted); cursor: pointer; transition: background 0.2s, color 0.2s; }
+.deck-chip.on { background: var(--primary); color: #fff; }
+.deck-stage { overflow: hidden; touch-action: pan-y; }
+.deck-page { animation: deckIn 0.32s cubic-bezier(0.2, 0.9, 0.3, 1) both; }
+.deck-page.from-left { animation-name: deckInLeft; }
+@keyframes deckIn { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
+@keyframes deckInLeft { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
+.deck-nav { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.deck-arrow { width: 40px; height: 40px; flex: none; border-radius: 50%; border: 0; display: grid; place-items: center; background: var(--surface); color: var(--ink); box-shadow: var(--shadow); cursor: pointer; }
+.deck-arrow:disabled { opacity: 0.35; cursor: default; }
+.deck-dots { flex: 1; display: flex; justify-content: center; gap: 6px; }
+.deck-dots span { width: 7px; height: 7px; border-radius: 999px; background: var(--line); transition: width 0.25s, background 0.25s; }
+.deck-dots span.on { width: 20px; background: var(--primary); }
+.deck-count { flex: none; font-variant-numeric: tabular-nums; }
+.deck-print { display: none; }
+@media (prefers-reduced-motion: reduce) { .deck-page { animation: none; } }
+@media print {
+  .deck-chips, .deck-stage, .deck-nav { display: none !important; }
+  .deck-print { display: block !important; }
+}
+
+/* 아래에서 올라오는 자세히 보기 창 (InfoSheet) */
+.info-sheet-head h2 { margin: 2px 0 0; }
+.info-sheet-head p { margin: 4px 0 0; }
+.info-sheet-body { display: block; }
+.info-sheet-body > :first-child { margin-top: 0; }
+.info-sheet-body h3 { margin: 22px 0 8px; font-size: 1rem; }
+.info-sheet-body ul, .info-sheet-body ol { margin: 6px 0; }
+.info-sheet-body > .btn, .info-sheet-body > a.btn { margin-top: 14px; }
+.info-sheet-body > * + * { margin-top: 10px; }
+/* 결과 리포트를 그림으로 뜰 때(.rs-capture)와 인쇄 복제본에서는 모든 장을 펼친다 */
+.rs-capture .deck-chips, .rs-capture .deck-stage, .rs-capture .deck-nav { display: none !important; }
+.rs-capture .deck-print { display: block !important; }
+.rq-chip-score { font-weight: 700; opacity: 0.75; font-variant-numeric: tabular-nums; }
+/* 결과 화면에서 창을 여는 한 줄 */
+.rs-open-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 4px 2px; border: 0; background: none; font: inherit; color: var(--ink); text-align: left; cursor: pointer; }
+.rs-open-row > span { flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.rs-open-row strong { font-weight: 800; }
+.rs-open-row svg { color: var(--muted); flex: none; }
+
+/* 옆으로 밀어 넘기는 카드 줄 (CardRail) */
+.rail { margin: 22px 0 0; }
+.rail-track { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x mandatory; padding: 2px 2px 10px; margin: 0 -2px; scrollbar-width: none; overscroll-behavior-x: contain; }
+.rail-track::-webkit-scrollbar { display: none; }
+.rail-card { flex: 0 0 78%; max-width: 300px; scroll-snap-align: start; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 16px 18px; border: 0; border-radius: 22px; background: var(--surface); box-shadow: var(--shadow); color: var(--ink); font: inherit; text-align: left; text-decoration: none; cursor: pointer; min-height: 150px; transition: transform 0.15s; }
+.rail-card:active { transform: scale(0.98); }
+.rail-card strong { font-weight: 800; font-size: 1rem; line-height: 1.35; }
+.rail-sub { line-height: 1.45; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.rail-pic { width: 40px; height: 40px; object-fit: contain; }
+.rail-icon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--primary-soft); color: var(--primary-ink); }
+.rail-tag { font-size: 0.78rem; font-weight: 800; color: var(--primary-ink); background: var(--primary-soft); border-radius: 999px; padding: 3px 9px; }
+.rail-dots { margin-top: 2px; }
+.voice-row .voice-line { display: block; margin-top: 3px; font-weight: 500; }
+.info-sheet .voice-list { display: flex; flex-direction: column; gap: 8px; }
+.voice-row > .small.muted:last-child { flex: none; white-space: nowrap; margin-left: 12px; }

@@ -1,0 +1,11 @@
+/* 모의면접 세 갈래 고르기 (components/PracticeArea.tsx FocusPick) */
+.focus-pick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 4px 0 10px; }
+.focus-opt { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; padding: 12px 14px; border-radius: 16px; border: 2px solid var(--line); background: var(--surface); color: var(--ink); text-align: left; font-family: inherit; cursor: pointer; transition: border-color 0.2s ease, background 0.2s ease, transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
+.focus-opt:hover:not(:disabled) { transform: translateY(-1px); }
+.focus-opt .small { color: var(--muted); line-height: 1.35; }
+.focus-opt.on { border-color: var(--primary); background: var(--primary-soft); }
+.focus-opt.on strong { color: var(--primary-ink); }
+.focus-opt:disabled { opacity: 0.5; cursor: default; }
+@media (max-width: 560px) {
+  .focus-pick { grid-template-columns: 1fr; }
+}

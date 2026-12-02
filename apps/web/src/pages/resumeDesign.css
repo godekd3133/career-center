@@ -73,3 +73,9 @@
 .rd-ask { display: flex; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .rd-ask > svg { flex: none; color: var(--primary); }
 .rd-ask > span { display: flex; flex-direction: column; gap: 2px; }
+/* 내용 고치기와 칸 순서에서는 좁은 화면이면 미리보기를 숨긴다. 모양과 저장 탭에서 본다 */
+.rd-panes { margin: 16px 0 12px; }
+@media (max-width: 899px) {
+  .rd-layout:not(.rd-pane-look) .rd-preview { display: none; }
+  .rd-pane-look .rd-edit:empty { display: none; }
+}

@@ -34,6 +34,7 @@ import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import { RecallChip } from '../components/RecallChip.tsx';
 import { HireLogIntro } from '../components/GrowthCard.tsx';
 import '../growth.css';
+import { SlideDeck } from '../components/unfold/SlideDeck.tsx';
 
 type Primary = 'log' | 'quest' | 'take' | 'watch' | null;
 
@@ -107,11 +108,22 @@ export function GrowthPage() {
         <p className="muted small">서류가 공고 요건을 얼마나 채웠는지 점수예요. 경험 카드가 늘거나 과제를 끝내면 다시 재요.</p>
         {adding && <WatchPicker role={common.role} onClose={() => setAdding(false)} />}
         {targets.length === 0 && !adding && <p className="growth-empty">지금 지원하지 않아도 언젠가 가고 싶은 공고를 세 개까지 담을 수 있어요. 경력 2~3년 차 공고도 괜찮아요.</p>}
-        <div className="growth-fits">
-          {targets.map((t) => (
-            <FitCard key={t.id} t={t} />
-          ))}
-        </div>
+        {/* 공고마다 한 장. 위 칩에서 회사를 고르거나 옆으로 넘겨 본다 */}
+        <SlideDeck
+          label="공고마다 맞춘 점수"
+          chips
+          className="growth-fits growth-deck"
+          slides={targets.map((t) => ({
+            key: t.id,
+            label: (
+              <>
+                {t.company}
+                {t.fit && <span className="rq-chip-score"> {t.fit.score}</span>}
+              </>
+            ),
+            body: <FitCard t={t} defaultOpen fixed />,
+          }))}
+        />
       </section>
 
       <CommonGaps common={common} hasWeek={!!weekQuest} primary={primary === 'take'} targets={targets} />
@@ -264,8 +276,9 @@ function WeekOne({ quest, targets, before, primary, role }: { quest: Quest | nul
 
 // ───────── 적합도 ─────────
 
-function FitCard({ t }: { t: FitTarget }) {
+function FitCard({ t, defaultOpen, fixed = false }: { t: FitTarget; defaultOpen: boolean; fixed?: boolean }) {
   const { busy, error, run, cancel } = useBusy();
+  const [open, setOpen] = useState(defaultOpen);
   const trend = fitTrend(t.log);
   const next = t.fit ? nextDocFitRow(t.fit) : null;
   return (
@@ -291,9 +304,14 @@ function FitCard({ t }: { t: FitTarget }) {
       </header>
       {t.fit ? (
         <>
-          {t.log.length > 1 && <FitChart log={t.log} />}
           <p className="small growth-trend">{fitTrendLine(trend)}</p>
-          {next && <p className="muted small">다음에 채울 곳: {next.target}</p>}
+          {open && t.log.length > 1 && <FitChart log={t.log} />}
+          {open && next && <p className="muted small">다음에 채울 곳: {next.target}</p>}
+          {!fixed && (t.log.length > 1 || next) && (
+            <button className="link-btn small growth-fit-more" aria-expanded={open} onClick={() => setOpen(!open)}>
+              {open ? '접기' : '점수 흐름과 다음에 채울 곳 보기'}
+            </button>
+          )}
         </>
       ) : t.kind === 'goal' ? (
         <a className="link-btn small" href={`#/goal/${t.id}/compare`}>

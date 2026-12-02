@@ -64,6 +64,8 @@ export const Target = z.object({
   jobPostingText: z.string().max(40000).default(''),
   extraNotes: z.string().max(20000).default(''),
   interviewType: z.enum(['personality', 'technical', 'mixed']).default('mixed'),
+  // 모의면접 세 갈래: 인재상, 직무, 내 서류 중심. 없으면 섞어서
+  focus: z.enum(['talent', 'role', 'resume']).optional(),
   questionCount: z.number().int().min(1).max(12).default(6),
   interviewerStyle: InterviewerStyleInput,
   format: z.enum(['one', 'pt', 'panel', 'exec', 'ai']).optional(),

@@ -91,7 +91,7 @@ export function questionsPrompt(target: InterviewTarget, insight: CompanyInsight
   const slotted = target.format !== 'pt' && !exec && !ai;
   // 서류끼리 어긋난 곳(찌를 곳 지도, core goalMismatches)은 칸을 나누는 면접에서만 1칸으로 묻는다
   const mismatches = slotted ? (opts.mismatches ?? []) : [];
-  const slots = slotted ? questionSlots(count, { hasDocs: docLines(profileDigest).length > 0, pastCount: insight.pastQuestions.length, hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0, hasMismatch: mismatches.length > 0, format: target.format }) : null;
+  const slots = slotted ? questionSlots(count, { hasDocs: docLines(profileDigest).length > 0, pastCount: insight.pastQuestions.length, hasGaps: gaps.length > 0, hasWeak: weaknesses.length > 0, hasMismatch: mismatches.length > 0, format: target.format, focus: target.focus }) : null;
   return `아래 정보로 실제 ${exec ? '임원면접' : ai ? 'AI 면접' : '1차 면접'}처럼 질문 ${count}개를 만드세요.
 ${weaknesses.length ? `\n[지원자가 지난 연습에서 반복한 약점] ${weaknesses.join(', ')}${slots ? '' : ' — 이 약점을 다시 확인할 수 있는 질문을 1~2개 넣으세요.'}\n` : ''}${target.jobPostingText && !opts.shared ? `\n[채용공고 원문 - 주요 업무와 자격요건을 직접 묻는 데 쓰세요]\n${untrusted('posting', target.jobPostingText, 5000)}\n` : ''}${gaps.length ? `\n[공고 요건 중 지원자 경험이 비어 있거나 약한 곳] ${gaps.join(' / ')}${slots ? '' : ' — 면접관은 바로 이 부분을 파고듭니다. 이 중 두세 곳은 꼭 질문으로 확인하세요(경험이 없으면 어떻게 준비했는지, 비슷한 경험은 무엇인지).'}\n` : ''}${slots?.mismatch ? mismatchBlock(mismatches) : ''}
 ${
@@ -118,11 +118,21 @@ ${
 - 면접 유형이 technical이면 직무 지식 질문 비중을 높이세요.
 - 마지막은 지원 동기나 마지막 한마디처럼 마무리 질문.
 `
-}${formatRule(target)}${exec ? execFactsBlock(insight) : ''}${styleRule(target)}${publicQuestionsNote(target.company)}
+}${focusRule(target)}${formatRule(target)}${exec ? execFactsBlock(insight) : ''}${styleRule(target)}${publicQuestionsNote(target.company)}
 ${exec ? '- 임원면접의 basis는 위 회사 사실 번호만 씁니다. 아래 근거 표시 규칙은 자기소개와 마무리 질문에만 따르세요.\n' : ''}- 근거 표시(basis): verified=true인 인재상, 공고에 명시된 요건, 기출 질문에서 나온 질문만 "이 질문은 OO 인재상에서 나왔어요"처럼 긍정적인 한 문장으로 쓰세요. verified=false인 인재상이나 일반 직무 질문은 basis=null. 자기소개와 지원 동기 질문은 기출에서 그대로 가져온 경우가 아니면 basis=null.
 - 기출이 없으면 category=past와 fromPastQuestion=true를 쓰지 마세요.
 - verified=false인 인재상은 회사 고유 기준처럼 다루지 말고 직무 공통 질문으로 자연스럽게 바꾸세요. 질문 문장이나 basis에 "추정", "확인되지 않은" 같은 불확실성 표현을 쓰지 마세요.
 - id는 q1, q2 ... 순서.${avoidRule(avoid)}`;
+}
+
+/** 모의면접 세 갈래마다 무엇을 중심으로 물을지. PT, 임원면접, AI 면접은 형식 규칙을 따라 붙이지 않는다 */
+export function focusRule(target: InterviewTarget): string {
+  if (!target.focus || target.format === 'pt' || target.format === 'exec' || target.format === 'ai') return '';
+  if (target.focus === 'talent')
+    return '- 이 면접은 인재상 중심이에요. 자기소개와 마무리 말고는 조사 결과의 인재상을 하나씩 확인하는 인성과 경험 질문으로 채우고, 질문마다 traitsProbed에 그 인재상 이름을 그대로 적으세요. 직무 지식 질문은 넣지 마세요.\n';
+  if (target.focus === 'role')
+    return '- 이 면접은 직무 중심이에요. 공고의 주요 업무와 자격요건을 하나씩 짚어, 그 일을 해 본 경험이나 그 일을 어떻게 할지 묻는 질문으로 채우세요. 직무 지식 질문(category=technical)도 한두 개 넣으세요. 인성 질문은 한 개를 넘기지 마세요.\n';
+  return '- 이 면접은 내 서류 중심이에요. 자기소개와 마무리 말고는 [지원자 정보]의 이력서, 자기소개서, 경험 카드 문장을 짚어 묻고, 서로 다른 경험을 고르게 짚으세요. 서류에 적힌 숫자와 내 몫, 왜 그렇게 했는지를 파고드세요.\n';
 }
 
 const STYLE_DESC = {

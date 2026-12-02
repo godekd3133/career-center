@@ -74,3 +74,4 @@ html.dark .habits {
 
 /* 약점 지도 항목 아래의 "내가 자주 쓰는 말 보기" */
 .weak .habit-link { display: inline-block; margin-top: 8px; color: var(--link); }
+.habit-deck { margin-top: 14px; } .habit-deck .habit-card { margin-top: 0; }

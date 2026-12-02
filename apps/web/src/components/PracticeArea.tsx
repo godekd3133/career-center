@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Check, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
 import { AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, AI_PREP_SEC, PT_QNA_COUNT, ptDefaults, questionsWaitText } from '@cc/core';
-import { ANSWER_KIND, answeredIn, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
+import { ANSWER_KIND, FOCUS_TYPE, answeredIn, coverLetterText, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type MockFocus, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { mockInputs, takePrefetched } from '../lib/mockPrefetch.ts';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
@@ -22,6 +22,7 @@ import { isSalesRole } from '@cc/core';
 import { ENGLISH_INTRO, englishPracticeHint, englishQuestionCount, type EnglishIntroKind } from '@cc/core';
 import { EnglishIntro } from './EnglishIntro.tsx';
 import { useFirstWeek } from '../lib/firstWeek.ts';
+import '../focusPick.css';
 
 type Mode = 'mock' | 'answers' | 'doc';
 
@@ -104,6 +105,33 @@ const STYLES = [
   ['pressure', '압박 면접관'],
 ] as const;
 
+const FOCUS_LABEL: Record<MockFocus, string> = { talent: '인재상 중심', role: '직무 중심', resume: '내 서류 중심' };
+
+/**
+ * 모의면접 세 갈래 고르기. 갈래마다 내 기록을 짚어 무엇을 묻는지 한 줄로 보여 준다
+ * - 인재상: 회사가 찾는 사람인지 (조사한 인재상 이름)
+ * - 직무: 공고의 일을 해 봤는지 (직무 이름)
+ * - 내 서류: 이력서와 자소서에 쓴 것을 파고든다 (경험 카드 수)
+ */
+function FocusPick({ goal, value, onChange, hasDocs, cards }: { goal: Goal; value: MockFocus; onChange: (f: MockFocus) => void; hasDocs: boolean; cards: number }) {
+  const traits = (goal.research?.talentTraits ?? []).slice(0, 2).map((t) => t.trait);
+  const rows: { key: MockFocus; sub: string; off?: boolean }[] = [
+    { key: 'resume', sub: hasDocs ? (cards ? `경험 카드 ${cards}개와 자소서에 쓴 걸 파고들어요` : '이력서와 자소서에 쓴 걸 파고들어요') : '서류를 먼저 만들면 열려요', off: !hasDocs },
+    { key: 'role', sub: `${goal.role} 일을 해 봤는지, 어떻게 할지 물어요` },
+    { key: 'talent', sub: traits.length ? `${traits.join(', ')}에 맞는 사람인지 봐요` : `${goal.company}가 찾는 사람인지 봐요` },
+  ];
+  return (
+    <div className="focus-pick" role="radiogroup" aria-label="무엇을 중심으로 물을까요">
+      {rows.map((r) => (
+        <button key={r.key} role="radio" aria-checked={value === r.key} disabled={r.off} className={`focus-opt ${value === r.key ? 'on' : ''}`} onClick={() => onChange(r.key)}>
+          <strong>{FOCUS_LABEL[r.key]}</strong>
+          <span className="small">{r.sub}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Partial<InterviewTarget>) => InterviewTarget }) {
   const [settings] = useSettings();
   const j = useJourney();
@@ -113,6 +141,13 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   const [format, setFormat] = useState<NonNullable<InterviewTarget['format']> | 'debate'>(plan.format);
   const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>(plan.style);
   const [type, setType] = useState<InterviewTarget['interviewType']>(plan.type);
+  // 세 갈래: 인재상, 직무, 내 서류. 내 서류가 없으면 서류 중심은 고를 수 없다
+  const hasDocs = j.cards.length > 0 || !!j.profile.resumeText.trim() || !!coverLetterText(goal).trim();
+  const [focus, setFocusState] = useState<MockFocus>(plan.focus === 'resume' && !hasDocs ? 'role' : plan.focus);
+  const setFocus = (f: MockFocus) => {
+    setFocusState(f);
+    setType(FOCUS_TYPE[f]);
+  };
   const [count, setCount] = useState(plan.count);
   // 말로 답할지 글로 답할지 시작 전에 고른다. 면접 화면이 이 값으로 시작한다
   const [typed, setTyped] = useState(prefersTyped);
@@ -124,8 +159,10 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   // 시작만 하고 한 문항도 답하지 않은 면접은 지난 연습에 보이지 않는다
   const sessions = j.sessions.filter((s) => s.goalId === goal.id && s.answers.length > 0);
   const debate = format === 'debate';
-  const asPlanned = format === plan.format && (debate || (style === plan.style && type === plan.type && count === plan.count));
-  const typeLabel = type === 'mixed' ? '인성과 직무' : type === 'technical' ? '직무 위주' : '인성 위주';
+  const asPlanned = format === plan.format && (debate || (style === plan.style && focus === plan.focus && count === plan.count));
+  // 세 갈래는 1:1과 다대일 면접에서 고른다 (토론, PT, 임원, AI 면접은 형식이 질문을 정한다)
+  const focusable = !english && (format === 'one' || format === 'panel');
+  const typeLabel = FOCUS_LABEL[focus];
   const summary = english
     ? ['영어로 답하기', enMotivation ? '자기소개와 지원 동기' : '자기소개', '영어 꼬리질문']
     : debate
@@ -134,12 +171,12 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
         ? ['AI 면접', `질문 ${count}개`]
         : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
   // 이유는 가장 와닿는 한 줄만: 공고에서 형식을 읽었으면 그걸, 아니면 면접관을 고른 이유
-  const why = plan.format !== 'one' ? plan.reasons.format : plan.reasons.style;
+  const why = plan.format !== 'one' ? plan.reasons.format : focus === plan.focus ? plan.reasons.focus : plan.reasons.style;
 
   const reset = () => {
     setFormat(plan.format);
     setStyle(plan.style);
-    setType(plan.type);
+    setFocus(plan.focus === 'resume' && !hasDocs ? 'role' : plan.focus);
     setCount(plan.count);
     setEnglish(false);
   };
@@ -149,7 +186,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
     await run(async (signal) => {
       const target = english
         ? makeTarget({ interviewType: 'personality', questionCount: englishQuestionCount(enMotivation), format: 'one', interviewerStyle: style, language: 'en' })
-        : makeTarget({ interviewType: type, questionCount: count, format: format === 'debate' ? 'one' : format, interviewerStyle: style });
+        : makeTarget({ interviewType: type, focus: focusable ? focus : undefined, questionCount: count, format: format === 'debate' ? 'one' : format, interviewerStyle: style });
       // 공고 비교에서 비어 있거나 약했던 요건, 지난 약점, 최근에 물은 질문을 함께 넘긴다 (lib/mockPrefetch.ts mockInputs)
       const inputs = mockInputs(goal);
       // 같은 설정으로 7일 안에 미리 만들어 둔 질문이 있으면 기다리지 않고 바로 쓴다
@@ -173,6 +210,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           </button>
         </div>
       )}
+      {focusable && <FocusPick goal={goal} value={focus} onChange={setFocus} hasDocs={hasDocs} cards={j.cards.length} />}
       <div className="mock-plan">
         <span className="opt-label">{asPlanned && !english ? '이렇게 연습해 볼게요' : '직접 고른 방식이에요'}</span>
         <strong className="mock-plan-title">{summary.join(', ')}</strong>
@@ -251,11 +289,6 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
               <div className="opt">
                 <span className="opt-label">질문</span>
                 <div className="row">
-                  <select value={type} onChange={(e) => setType(e.target.value as InterviewTarget['interviewType'])} aria-label="질문 종류">
-                    <option value="mixed">인성과 직무 함께</option>
-                    <option value="personality">인성 위주</option>
-                    <option value="technical">직무 위주</option>
-                  </select>
                   <select value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="질문 수">
                     {[3, 5, 7, 10].map((n) => (
                       <option key={n} value={n}>
