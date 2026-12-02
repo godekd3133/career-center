@@ -169,25 +169,23 @@ test('돈이 들지 않는 길(기기 음성, 기기 받아쓰기)은 이용권 
   assert.equal(await usedMicros(id), 0);
 });
 
-test('음성도 AI와 같은 한도를 지킨다: 이용권이 없으면 403, 넘겨 주는 양까지 다 쓰면 402', async () => {
+test('음성도 AI와 같은 한도를 지킨다: 이용권이 없으면 403, 무료도 몫 안에서 쓰고, 넘겨 주는 양까지 다 쓰면 402', async () => {
   process.env.OPENROUTER_API_KEY = 'x';
   const none = await tts('이용권 없이 읽어 주세요.');
   assert.equal(none.status, 403);
   assert.equal(none.body?.code, 'need-plan');
   assert.equal(outside.length, 0, '막힌 요청은 바깥에 보내지 않는다');
 
-  // 구독하지 않은 무료 사용자도 기기 음성으로 쓴다. 바깥 음성 회사에 보내지 않는다
+  // 무료 사용자도 사람 같은 목소리와 바깥 받아쓰기를 쓰고, 그 사람의 무료 몫에서 센다 (2026-12-02 사용자 결정)
   const free = await newPass(false);
   const freeTts = await tts('무료로 읽어 주세요.', free.pass);
-  assert.equal(freeTts.status, 403);
-  assert.equal(freeTts.body?.code, 'need-plan');
-  assert.equal(outside.length, 0, '무료 사용자의 음성은 바깥에 보내지 않는다');
-  assert.equal(await usedMicros(free.id), 0);
-  // 받아쓰기는 무료 사용자도 바깥 엔진으로 받고, 그 사람의 무료 몫에서 센다
+  assert.equal(freeTts.status, 200);
+  const afterTts = await usedMicros(free.id);
+  assert.ok(afterTts > 0, '무료 사용자의 읽어주기도 무료 몫에서 센다');
   process.env.ELEVENLABS_API_KEY = 'y';
   const freeStt = await stt(Buffer.alloc(2000), free.pass);
   assert.equal(freeStt.status, 200);
-  assert.ok((await usedMicros(free.id)) > 0, '무료 사용자의 받아쓰기도 무료 몫에서 센다');
+  assert.ok((await usedMicros(free.id)) > afterTts, '무료 사용자의 받아쓰기도 무료 몫에서 센다');
   delete process.env.ELEVENLABS_API_KEY;
   outside.length = 0;
 

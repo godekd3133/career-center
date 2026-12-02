@@ -5,7 +5,7 @@ import { parseKeyterms, synthesize, transcribe, voiceStatus } from '../voice.ts'
 import { resolve } from 'node:path';
 import { openSpeech, sendSpeech } from '../ttsStream.ts';
 import { analyzeMorphemes, deviceKiwiDir, KIWI_DEVICE_FILES, morphAvailable } from '../local-speech.ts';
-import { admit, chargeUsage, metered, planState, verifyPass } from '../plan.ts';
+import { admit, chargeUsage, metered, verifyPass } from '../plan.ts';
 import { TIRED } from './shared.ts';
 
 /** 받아쓰기로 받는 녹음 크기 상한 */
@@ -24,14 +24,14 @@ export function voiceRoutes(app: Express) {
    * 넘겨 주는 양까지 다 쓰면 402, 이용권이 없거나 구독하지 않은 무료 사용자면 403을 돌려주고, 화면은 기기 음성과 기기 받아쓰기로 이어 간다.
    * 무료 사용자는 돈이 드는 목소리를 쓰지 않아서, 무료 한 명의 원가가 AI 값만 남는다
    * 새 면접은 질문 만들기에서 이미 막히므로, 음성만으로 한도를 넘겨 쓸 수는 없다
-   * 받아쓰기(kind 'stt')는 무료 사용자도 바깥 엔진으로 받는다 (2026-12-02 사용자 결정: 서버 안 작은 모델이 숫자와 고유명사를 많이 틀려서).
-   * 무료 사용자의 받아쓰기도 그 사람의 주간 무료 몫과 무료 전체 상한 안에서 센다. 이용권이 없으면 여전히 막는다
+   * 2026-12-02 사용자 결정: 무료 사용자도 받아쓰기와 사람 같은 목소리를 바깥 엔진으로 쓴다 (서버 안 작은 모델과 기기 음성이 많이 부족해서).
+   * 무료 사용자의 음성도 그 사람의 주간 무료 몫과 무료 전체 상한 안에서 센다. 이용권이 없으면 여전히 막는다
    */
-  function voiceMeter(req: Request, kind: 'tts' | 'stt' = 'tts') {
+  function voiceMeter(req: Request) {
     const pass = verifyPass(req.get('x-cc-pass'));
     const gate = async () => {
       const id = await pass;
-      const verdict = !id ? 'need-plan' : kind === 'tts' && (await planState(id)).plan === 'free' ? 'need-plan' : await admit(id, true);
+      const verdict = !id ? 'need-plan' : await admit(id, true);
       if (!id || verdict === 'need-plan') throw new ProviderError('사람 같은 목소리는 구독하면 쓸 수 있어요. 기기 기본 목소리로 이어 갈게요.', 403, 'need-plan');
       if (verdict === 'tired') throw new ProviderError(TIRED, 402, 'tired');
     };
@@ -84,7 +84,7 @@ export function voiceRoutes(app: Express) {
           if (!res.writableFinished) stop.abort();
         });
         // 영어로 답하기 연습은 ?lang=en
-        const m = voiceMeter(req, 'stt');
+        const m = voiceMeter(req);
         const audio = req.body;
         const keyterms = parseKeyterms(req.get('x-cc-keyterms'), req.query.keyterms);
         res.json(await m.run(() => transcribe(audio, String(req.headers['content-type'] ?? 'audio/webm'), req.query.lang === 'en' ? 'en' : 'ko', m.gate, { keyterms, signal: stop.signal })));
