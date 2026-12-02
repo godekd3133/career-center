@@ -72,3 +72,29 @@
   .iv-lobby-coach .coach, .iv-curtain-coach .coach, .mock-hero-coach .coach { animation: none; }
   .iv-spot, .iv-curtain-coach { transition: none; }
 }
+
+/* 질문이 바뀔 때: 질문 글이 흐릿하게 떠올랐다가 또렷해진다 (key가 바뀌면 다시 돈다) */
+.q-in { animation: q-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.q-text.q-in { animation-duration: 0.75s; animation-delay: 0.08s; }
+.follow-heard.q-in { animation-delay: 0.2s; }
+.q-text--follow { box-shadow: var(--shadow), inset 0 0 0 2px var(--primary-soft); }
+@keyframes q-in { from { opacity: 0; filter: blur(8px); transform: translateY(14px) scale(0.985); } to { opacity: 1; filter: none; transform: none; } }
+
+/* 답을 보낸 뒤: 면접관이 받아 적는 동안 점 세 개가 차례로 뛴다 */
+.iv-hearing { animation: q-in 0.4s ease both; }
+.iv-dots { display: inline-flex; gap: 6px; padding: 12px 18px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); }
+.iv-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--primary); animation: iv-dot 1.1s ease-in-out infinite; }
+.iv-dots i:nth-child(2) { animation-delay: 0.15s; }
+.iv-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes iv-dot { 0%, 60%, 100% { transform: translateY(0); opacity: 0.45; } 30% { transform: translateY(-7px); opacity: 1; } }
+
+/* 진행 점: 지금 질문은 숨 쉬듯, 끝낸 질문은 톡 하고 채워진다 */
+.pd { transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s cubic-bezier(0.25, 1.6, 0.45, 1); }
+.pd.cur { animation: pd-breathe 1.8s ease-in-out infinite; }
+.pd.done { animation: pd-pop 0.4s cubic-bezier(0.25, 1.6, 0.45, 1); }
+@keyframes pd-breathe { 50% { box-shadow: 0 0 0 5px var(--primary-soft); } }
+@keyframes pd-pop { from { transform: scale(0.5); } to { transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .q-in, .iv-hearing, .iv-dots i, .pd.cur, .pd.done { animation: none; }
+}

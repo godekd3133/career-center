@@ -23,6 +23,9 @@ import { ScreenGapsCard } from './ScreenAsk.tsx';
 import { XpGauge } from '../components/XpGauge.tsx';
 import { DemoSpeechExample } from '../lib/demoSlots.ts';
 import '../rehearsal.css';
+import '../reportReveal.css';
+import { CountUp } from '../components/CountUp.tsx';
+import { Coach } from '../components/Character.tsx';
 
 /** 판정을 한 번 받아 보려 했다는 표시. 실패했어도 열 때마다 다시 부르지 않는다 (AI 한도를 쓰니까) */
 type WithVerdictTry = InterviewSession & { verdictTriedAt?: string };
@@ -192,7 +195,7 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
         </p>
       )}
       {session.provider === 'demo' && <div className="note">AI 없이 본 예전 결과예요. 말하기 기록은 실제로 잰 값이에요.</div>}
-      {pending && <InlineWaiting text="답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요." onCancel={() => cancelSummary(session.id)} />}
+      {pending && <SummaryWaiting onCancel={() => cancelSummary(session.id)} />}
 
       {/* 자소서 질문 하나만 답했으면 서류와 다른 곳이 가장 먼저 볼 것이다 */}
       {session.single && mismatchSection}
@@ -247,7 +250,20 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
 
       <ReportStats
         items={[
-          { label: '종합', value: s?.overallScore ?? (pending ? <span className="sk-line" aria-label="정리하는 중" /> : '-'), big: true },
+          {
+            label: '종합',
+            value:
+              s?.overallScore != null ? (
+                <b key="score" className="rs-score-pop">
+                  <CountUp value={s.overallScore} ms={1100} />
+                </b>
+              ) : pending ? (
+                <span className="sk-line" aria-label="정리하는 중" />
+              ) : (
+                '-'
+              ),
+            big: true,
+          },
           ...(first.length > 0
             ? [
                 { label: '전달력', value: avg((m) => m.deliveryScore) },
@@ -437,3 +453,24 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
  * 결과 화면은 다음 행동으로 끝난다. 위의 "다음 연습에서 이것 하나만"과 같은 순서로 약점을 보여 준다.
  * 목표로 본 면접이면 준비 과제로 담고, 연습 탭 연습이면 그 약점 질문으로 바로 한 번 더 한다.
  */
+
+/** 전체 정리를 기다리는 동안: 면접관 햄스터가 받아 적고, 아래 막대가 천천히 흐른다 */
+function SummaryWaiting({ onCancel }: { onCancel: () => void }) {
+  return (
+    <div className="summary-wait" role="status">
+      <span className="summary-wait-coach">
+        <Coach pose="note" size={64} />
+      </span>
+      <div className="summary-wait-body">
+        <strong>면접관이 답을 모아 고칠 점을 정리하고 있어요</strong>
+        <span className="small muted">1~2분 걸려요. 질문마다 받은 평가는 먼저 볼 수 있어요.</span>
+        <span className="summary-wait-bar" aria-hidden>
+          <i />
+        </span>
+      </div>
+      <button className="link-btn small" onClick={onCancel}>
+        그만두기
+      </button>
+    </div>
+  );
+}

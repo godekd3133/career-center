@@ -13,6 +13,7 @@ import { answerKeyterms } from '../lib/keyterms.ts';
 import { ReverseTurn, wantsReverseTurn } from '../components/ReverseTurn.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
 import { Coach } from '../components/Character.tsx';
+import { InterviewFinale, type FinaleStep } from '../components/InterviewFinale.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
 import { liveSpeech } from '../lib/voiceStream.ts';
@@ -124,8 +125,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
   const sessionRef = useRef(session);
   const pendingEval = useRef(0);
   // 면접 마무리: 무엇을 기다리는지, 그만두기, 화면을 떠났는지
-  const [finishStep, setFinishStep] = useState<'evals' | 'summary'>('evals');
+  const [finishStep, setFinishStep] = useState<FinaleStep>('evals');
   const finishCtrl = useRef<AbortController | null>(null);
+  // 마무리 화면을 잠깐 보여 주는 동안 "보고서 보기"를 누르면 바로 넘어가게
+  const finaleHold = useRef<(() => void) | null>(null);
   const alive = useRef(true);
   const supported = speechRecognitionSupported();
   // PT 면접: 주제를 받는 중인지, 질의응답 질문을 기다리는 중인지
@@ -1005,6 +1008,20 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     finishCtrl.current = ctrl;
     setPhase('finishing');
     setFinishStep('evals');
+    const finaleStart = Date.now();
+    // 마무리 화면("수고 많았어요!")을 적어도 이만큼은 보여 준다. 누르면 바로 넘어간다
+    const holdFinale = (minMs: number) =>
+      new Promise<void>((resolve) => {
+        const left = minMs - (Date.now() - finaleStart);
+        if (left <= 0 || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return resolve();
+        const t = window.setTimeout(done, left);
+        function done() {
+          window.clearTimeout(t);
+          finaleHold.current = null;
+          resolve();
+        }
+        finaleHold.current = done;
+      });
     const driving = !!sessionRef.current?.driving;
     stopListening();
     if (driving) void speak('마지막 질문까지 끝났어요. 결과를 정리하고 있어요. 1분쯤 걸려요.');
@@ -1020,7 +1037,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       commit({ ...sessionRef.current!, status: 'completed' });
       void runSummary(s0.id);
       if (!alive.current) return;
-      toast('모의면접 끝! 수고했어요', '고칠 점은 정리되는 대로 보고서에 채워 드릴게요');
+      // 마무리 화면에서 한 것을 세어 보여 주고 보고서로 간다. 정리는 보고서에서 이어서 채운다
+      setFinishStep('done');
+      await holdFinale(s0.single ? 1400 : 3600);
+      if (!alive.current) return;
       return go(`report/${s0.id}`, { force: true });
     }
     let summarized = false;
@@ -1039,6 +1059,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       }
     }
     if (!summarized) commit({ ...sessionRef.current!, status: 'completed' });
+    if (alive.current) setFinishStep('done');
     // 전날 30분 연습이면 결과 보기 단계로 넘어간다
     if (sessionRef.current!.rehearsal) commit({ ...sessionRef.current!, rehearsal: { ...sessionRef.current!.rehearsal, step: 'result' } });
     // 다른 화면으로 떠났으면 보고서로 끌고 가지 않는다
@@ -1050,8 +1071,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
       void driveAudio(false);
       if (!alive.current) return;
     }
+    if (!driving) await holdFinale(2400);
+    if (!alive.current) return;
     if (s0.single) toast('답했어요', '바로 결과를 보여 드릴게요');
-    else if (summarized) toast('모의면접 끝! 수고했어요', '결과를 정리했어요');
+    else if (summarized) toast('결과를 정리했어요', '고칠 점부터 보여 드릴게요');
     else if (ctrl.signal.aborted) toast('모의면접 끝! 수고했어요', '전체 정리는 보고서에서 다시 할 수 있어요');
     else toast('전체 정리를 하지 못했어요', '보고서에서 "전체 정리하기"를 눌러 주세요');
     go(s0.rehearsal && s0.goalId ? `goal/${s0.goalId}/rehearsal` : `report/${s0.id}`, { force: true });
@@ -1160,14 +1183,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
       {entered && !textMode && !driveOn && phase !== 'finishing' && <CameraPreview ref={cam} />}
       {phase === 'finishing' ? (
-        <div className="room-center">
-          <div className="loader" />
-          <h2>결과를 정리하고 있어요</h2>
-          <p className="muted">{finishStep === 'evals' ? '마지막 답변 평가를 기다리고 있어요. 1분 안에 끝나요.' : '답변을 모아 고칠 점을 정리하고 있어요. 1~2분 걸려요.'}</p>
-          <button className="btn btn--ghost btn--sm" onClick={() => finishCtrl.current?.abort()}>
-            기다리지 않고 보고서 보기
-          </button>
-        </div>
+        <InterviewFinale session={session} step={finishStep} onSkip={() => finishCtrl.current?.abort()} onOpen={() => finaleHold.current?.()} />
       ) : drivePaused && question ? (
         <div className="room-center drive-paused">
           <span className="drive-icon">
@@ -1198,7 +1214,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         />
       ) : !question ? (
         <div className="room-center">
-          <h2>모든 질문에 답했어요</h2>
+          <span className="room-coach">
+            <Coach pose="cheer" size={150} />
+          </span>
+          <h2 className="q-in">모든 질문에 답했어요</h2>
           <p className="muted">{session.answers.length}개 질문에 답했어요. 결과를 정리해 볼까요?</p>
           <OfflineLine session={session} />
           <button className="btn btn--primary btn--lg" onClick={finish}>
@@ -1215,13 +1234,13 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </div>
           ) : (
             <span className="room-coach">
-              <Coach pose={phase === 'recording' ? 'note' : 'think'} size={150} />
+              <Coach pose={phase === 'recording' || phase === 'thinking' ? 'note' : 'think'} size={150} />
             </span>
           )}
           {/* 다대일: 면접관 자리와 지금 묻는 사람 */}
           <PanelSeats questions={session.questions} index={index} speaking={phase === 'asking'} />
           {index === 0 && session.answers.length === 0 && <PanelIntro questions={session.questions} />}
-          <div className="q-meta">
+          <div className="q-meta q-in" key={`m-${question.id}`}>
             {isPtPresentation(question) ? '발표' : pt ? `질의응답 ${index} / ${total - 1}` : `질문 ${index + 1} / ${total}`}
             {question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
             {question.basis && !isDrill(session) && <span className="badge badge--ok">{session.target.company} 맞춤</span>}
@@ -1229,7 +1248,11 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             <span className="muted"> {question.timeLimitSec >= 120 && question.timeLimitSec % 60 === 0 ? `${question.timeLimitSec / 60}분` : `${question.timeLimitSec}초`} 안에</span>
           </div>
           {/* 꼬리질문이 내 답의 어느 말을 듣고 묻는지 */}
-          {question.followUp?.quote && <p className="follow-heard">내 답에서 "{question.followUp.quote}"</p>}
+          {question.followUp?.quote && (
+            <p key={`h-${question.id}`} className="follow-heard q-in">
+              내 답에서 "{question.followUp.quote}"
+            </p>
+          )}
           {hideQuestion ? (
             <ListenOnlyQuestion
               text={question.text}
@@ -1240,7 +1263,9 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               onReveal={() => setRevealed(question.id)}
             />
           ) : (
-            <h1 className={`q-text ${listenOnly ? 'q-revealed' : ''}`}>{question.text}</h1>
+            <h1 key={question.id} className={`q-text q-in ${listenOnly ? 'q-revealed' : ''} ${question.id.includes('-f') ? 'q-text--follow' : ''}`}>
+              {question.text}
+            </h1>
           )}
           {/* AI 면접 가치관 고르기: 둘 중 하나를 고르고 이유를 말한다 */}
           {question.choices?.length === 2 && (
@@ -1346,9 +1371,13 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           {phase === 'asking' && <p className="muted">면접관이 질문하고 있어요</p>}
 
           {phase === 'thinking' && (
-            <div className="stack center">
-              <div className="loader small" />
-              <p className="muted">{isPtPresentation(question) ? '면접관이 발표를 듣고 물어볼 질문을 고르고 있어요.' : '면접관이 답변을 듣고 있어요. 꼬리질문이 이어질 수 있어요.'}</p>
+            <div className="stack center iv-hearing">
+              <span className="iv-dots" aria-hidden>
+                <i />
+                <i />
+                <i />
+              </span>
+              <p className="muted">{isPtPresentation(question) ? '면접관이 발표를 듣고 물어볼 질문을 고르고 있어요.' : '면접관이 답을 받아 적고 있어요. 꼬리질문이 이어질 수 있어요.'}</p>
               <button className="btn btn--ghost btn--sm" onClick={skipWait}>
                 기다리지 않고 다음 질문
               </button>
@@ -1403,8 +1432,8 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         </div>
       )}
 
-      <div className="room-bottom">
-        {driveOn && !drivePaused && phase !== 'finishing' && question && (
+      {phase !== 'finishing' && <div className="room-bottom">
+        {driveOn && !drivePaused && question && (
           <button className="btn btn--ghost btn--sm" onClick={() => pauseDriving('voice')}>
             <Pause size={16} /> 잠깐 멈추기
           </button>
@@ -1443,7 +1472,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             여기까지 하고 보고서 보기
           </button>
         )}
-      </div>
+      </div>}
     </div>
   );
 }

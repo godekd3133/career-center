@@ -78,11 +78,25 @@ let quietUntil = 0;
 const QUIET_EVENT = 'cc-celebrate-quiet';
 const reducedMotion = () => !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
-/** 지금 다른 축하 창(선물 등)을 띄워도 되는지. 레벨업 창이 떠 있거나 막 닫혔으면 false */
+/** 면접장처럼 몰입해야 하는 화면 (App.tsx의 inRoom과 같은 목록). 여기서는 축하 창을 띄우지 않고, 나온 뒤에 띄운다 */
+const ROOM_PAGES = ['interview', 'debate', 'roleplay', 'start', 'morning'];
+const roomNow = () => ROOM_PAGES.includes(window.location.hash.replace(/^#\/?/, '').split(/[/?]/)[0]);
+function useInRoom(): boolean {
+  const [inRoom, setInRoom] = useState(roomNow);
+  useEffect(() => {
+    const on = () => setInRoom(roomNow());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  return inRoom;
+}
+
+/** 지금 다른 축하 창(선물 등)을 띄워도 되는지. 레벨업 창이 떠 있거나 막 닫혔으면, 면접장 안이면 false */
 export function useCelebrationFree(): boolean {
   const j = useJourney();
   const last = (j.avatar ?? DEFAULT_AVATAR).lastStage;
   const levelUpPending = last !== undefined && j.level.stage > last;
+  const inRoom = useInRoom();
   const [, tick] = useState(0);
   const wait = quietUntil - Date.now();
   useEffect(() => {
@@ -94,7 +108,7 @@ export function useCelebrationFree(): boolean {
       window.clearTimeout(t);
     };
   }, [wait > 0, levelUpPending]);
-  return !levelUpPending && wait <= 0;
+  return !levelUpPending && !inRoom && wait <= 0;
 }
 
 /** 햄스터가 다음 성장 단계로 자라면 한 번 크게 축하한다 */
@@ -105,6 +119,8 @@ export function LevelUp() {
   const [show, setShow] = useState(false);
   const fired = useRef(false);
   const last = avatar.lastStage;
+  // 면접 중에 자라도 몰입을 깨지 않게, 면접장에서 나온 뒤(보고서)에 축하한다
+  const inRoom = useInRoom();
 
   useEffect(() => {
     // 처음 쓰는 사람은 지금 단계를 기준으로 기록만 한다
@@ -112,12 +128,12 @@ export function LevelUp() {
       j.setAvatar({ ...avatar, lastStage: stage });
       return;
     }
-    if (stage > last && !fired.current) {
+    if (stage > last && !fired.current && !inRoom) {
       fired.current = true;
       setShow(true);
       confetti(110);
     }
-  }, [stage, last]);
+  }, [stage, last, inRoom]);
 
   if (!show) return null;
   const close = () => {
