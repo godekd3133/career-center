@@ -105,6 +105,12 @@ export function topPercent(mine: number, others: number[]): number {
   return Math.min(100, Math.max(5, Math.ceil((((above + 1) / (others.length + 1)) * 100) / 5) * 5));
 }
 
+/** 보여 줄 상위 %: 5, 10, 20, 30, 50으로 둥글게 올린다 (상위 17%는 상위 20%). 50% 밖이면 null (숫자를 보여 주지 않는다) */
+export function friendlyTop(top: number | null | undefined): number | null {
+  if (typeof top !== 'number' || !Number.isFinite(top)) return null;
+  return [5, 10, 20, 30, 50].find((s) => top <= s) ?? null;
+}
+
 export function rankPrep(mine: PrepCounts, others: PrepCounts[]): Omit<PrepRank, 'people'> {
   const me = prepScore(mine);
   const above = others.filter((o) => prepScore(o) > me);

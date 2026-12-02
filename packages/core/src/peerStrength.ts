@@ -1,5 +1,5 @@
 import { familiesOf } from './onboarding.ts';
-import { PREP_MIN_PEOPLE, topPercent } from './peer.ts';
+import { friendlyTop, PREP_MIN_PEOPLE, topPercent } from './peer.ts';
 import type { Experience, InterviewSession } from './types.ts';
 
 /**
@@ -126,6 +126,8 @@ export interface StrengthResult {
   /** family: 같은 직군끼리, all: 나누기를 켠 지원자 전체 */
   scope: 'family' | 'all';
   ranks: Partial<Record<StrengthKey, StrengthRank>>;
+  /** 항목을 묶은 종합 자리 (내 항목이 3개 넘고 사람이 넉넉할 때만, 옛 서버는 빠뜨린다) */
+  overall?: { top: number; people: number } | null;
 }
 
 /** 항목 하나의 순위. 낮을수록 좋은 항목은 뒤집어 센다 */
@@ -252,5 +254,5 @@ export function pickStrengths(values: StrengthValues, ranks: StrengthResult['ran
 /** "같은 직군 지원자 23명 중 상위 10%" */
 export function strengthRankLine(scope: StrengthResult['scope'], familyLabel: string | null, r: StrengthRank): string {
   const who = scope === 'family' && familyLabel ? `${familyLabel} 지원자` : '다른 지원자';
-  return `${who} ${r.people + 1}명 중 상위 ${r.top}%`;
+  return `${who} ${r.people + 1}명 중 상위 ${friendlyTop(r.top) ?? r.top}%`;
 }

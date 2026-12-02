@@ -11,15 +11,19 @@ import {
   strengthRankLine,
   strengthTitleNote,
   strengthTitles,
+  standingHeadline,
+  standingHeadlineNote,
   type RankChange,
+  type StandingHeadline,
   type StrengthKey,
   type StrengthPick,
   type StrengthResult,
 } from '@cc/core';
-import { setPeerConsent, strengthRankChanges, submitStrength, usePeerConsent } from '../lib/peer.ts';
+import { rankChangeOf, setPeerConsent, STANDING_KEY, strengthRankChanges, submitStrength, usePeerConsent } from '../lib/peer.ts';
 import { useJourney } from '../lib/journey.ts';
 import { toast } from '../lib/celebrate.ts';
-import { DEFAULT_AVATAR } from './Character.tsx';
+import { Character, DEFAULT_AVATAR } from './Character.tsx';
+import { CountUp } from './CountUp.tsx';
 import { StrengthShareButton } from './StrengthShareCard.tsx';
 import { StrengthTitleBadge } from './StrengthTitle.tsx';
 import '../peer.css';
@@ -40,6 +44,7 @@ export function PeerStrengths() {
   const familyLabel = ROLE_FAMILIES.find((f) => f.id === family)?.label ?? null;
   const [result, setResult] = useState<StrengthResult | null>(null);
   const [changes, setChanges] = useState<Partial<Record<StrengthKey, RankChange>>>({});
+  const [standingChange, setStandingChange] = useState<RankChange | null>(null);
   const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
   const hasValues = Object.keys(profile.values).length > 0;
@@ -55,6 +60,7 @@ export function PeerStrengths() {
         setResult(r);
         // 오늘 순위가 기록된 뒤에 지난 기록과 견준다
         setChanges(strengthRankChanges());
+        setStandingChange(rankChangeOf(STANDING_KEY));
       })
       .catch(() => live && setFailed(true));
     return () => {
@@ -105,6 +111,7 @@ export function PeerStrengths() {
   const shown = new Set<StrengthKey>([...strengths.map((p) => p.key), ...(weak ? [weak.key] : [])]);
   const otherRisen = risen.filter((r) => !shown.has(r.key)).slice(0, 2);
   const who = (p: StrengthPick) => strengthRankLine(result.scope, familyLabel, p.rank);
+  const headline = standingHeadline(result, profile.values, familyLabel, risen);
   const scopeNote = result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 익명 숫자로 견줬어요` : '나누기를 켠 지원자끼리 익명 숫자로 견줬어요';
 
   const item = (p: StrengthPick, kind: 'strong' | 'weak') => {
@@ -143,6 +150,7 @@ export function PeerStrengths() {
         <p className="small muted">아직 견줄 사람이 모이는 중이에요. 나누기를 켠 지원자가 20명 넘게 모이면 내 강점을 짚어 드릴게요.</p>
       ) : (
         <>
+          {headline && <StandingHero headline={headline} change={headline.kind === 'overall' ? standingChange : null} look={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} />}
           {titles.length > 0 && (
             <div className="strength-titles">
               {titles.slice(0, 3).map((t) => (
@@ -191,5 +199,52 @@ export function PeerStrengths() {
         </>
       )}
     </section>
+  );
+}
+
+/**
+ * 카드 맨 위 "내 자리": 상위 몇 %를 크게, 그 아래 앞뒤로 늘어선 줄 위에 내 햄스터.
+ * 종합 자리가 50% 밖이면 가장 앞선 항목, 그것도 없으면 가장 많이 오른 항목을 보여 준다 (core/peerStanding.ts).
+ */
+function StandingHero({ headline: h, change, look, stage }: { headline: StandingHeadline; change: RankChange | null; look: Parameters<typeof Character>[0]['avatar']; stage: number }) {
+  const big = h.kind === 'risen' ? h.up : h.top;
+  // 줄 위 햄스터 자리: 왼쪽이 뒤, 오른쪽이 앞
+  const at = h.kind === 'risen' ? null : Math.max(4, Math.min(96, 100 - h.top));
+  const up = change && change.up >= 5 ? change : null;
+  return (
+    <div className={`standing standing--${h.kind}`}>
+      <p className="standing-who">{h.kind === 'item' ? `${STRENGTH_COPY[h.key].label}` : h.kind === 'risen' ? `${STRENGTH_COPY[h.key].label}` : `${h.who} 중`}</p>
+      <p className="standing-big">
+        {h.kind === 'risen' ? (
+          <>
+            <CountUp value={big} ms={900} />
+            <small>% 앞으로 왔어요</small>
+          </>
+        ) : (
+          <>
+            <small>상위 </small>
+            <CountUp value={big} ms={900} />
+            <small>%</small>
+          </>
+        )}
+      </p>
+      {at !== null && (
+        <div className="standing-line" aria-hidden>
+          <span className="standing-fill" style={{ width: `${at}%` }} />
+          <span className="standing-me" style={{ left: `${at}%` }}>
+            <Character avatar={look} stage={stage} size={46} still />
+          </span>
+          <span className="standing-end standing-end--back">뒤</span>
+          <span className="standing-end standing-end--front">앞</span>
+        </div>
+      )}
+      <p className="small muted standing-note">{standingHeadlineNote(h)}</p>
+      {up && (
+        <p className="small strength-up">
+          <TrendingUp size={14} aria-hidden />
+          {`${up.days}일 전보다 ${up.up}% 앞으로 왔어요`}
+        </p>
+      )}
+    </div>
   );
 }

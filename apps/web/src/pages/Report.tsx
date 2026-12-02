@@ -26,6 +26,7 @@ import '../rehearsal.css';
 import '../reportReveal.css';
 import { CountUp } from '../components/CountUp.tsx';
 import { Coach } from '../components/Character.tsx';
+import { InterviewPeerLineFor } from '../components/InterviewPeerLine.tsx';
 
 /** 판정을 한 번 받아 보려 했다는 표시. 실패했어도 열 때마다 다시 부르지 않는다 (AI 한도를 쓰니까) */
 type WithVerdictTry = InterviewSession & { verdictTriedAt?: string };
@@ -247,6 +248,8 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
         ) : null}
 
       {!session.single && mismatchSection}
+
+      {!session.single && !drill && <InterviewPeerLineFor session={session} ready={!pending} className="rs-peer" />}
 
       <ReportStats
         items={[

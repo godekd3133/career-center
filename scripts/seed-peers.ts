@@ -14,6 +14,7 @@
  *   (뒤 전형일수록 나눈 비율을 높여 임원 면접도 5명 넘게). 강점 숫자는 절반 정도만 보냈다고 둔다.
  * - 실력(a)과 준비 의지(e)를 사람마다 뽑아, 준비를 많이 하고 서류와 강점 숫자가 좋을수록 더 붙게 하되 잡음을 섞는다.
  * - 목록에 없는 공고는 --focus "회사/직무"로 사람을 더 넣는다 (여러 번 줄 수 있다).
+ * - 공고 줄의 절반 가까이에 면접 날(열흘 전부터 한 달 뒤)을 넣는다.
  * - 모든 줄에 demo: true를 붙인다. 다시 돌리면 예전 가짜 줄을 지우고 새로 넣는다. --remove는 가짜 줄만 지운다.
  * - 서버와 같은 해시(CC_PEER_SECRET 또는 CC_DATA_HOME/peer/salt)를 써서 실제 줄과 함께 둘 수 있다.
  *   가짜 줄은 서버의 줄 수 상한(PEER_MAX_ROWS)에 세지 않는다.
@@ -429,6 +430,8 @@ export async function buildSeedRows(o: SeedOptions): Promise<PeerRow[]> {
       const prep: PrepRow = { t: 'p', who, ip, company, role: roleKey(g.role.title), month: month(), counts, docFit, reqs, demo: true };
       // 결과를 아직 안 적은 사람은 outcome을 비워 둔다 (파일을 줄이려고 null도 적지 않는다)
       if (outcome && rand() < 0.8) prep.outcome = outcome;
+      // 절반 가까이는 면접 날을 적어 두었다 (열흘 전부터 한 달 뒤까지). 비슷한 날 면접 보는 사람과 준비 속도를 견줄 때 쓴다
+      if (rand() < 0.45) prep.iv = new Date(now + Math.round(-10 + rand() * 40) * 86400_000).toISOString().slice(0, 10);
       rows.push(prep);
 
       // 본 전형 중 일부만 받은 질문 4~6개를 나눴다. 회사마다 자주 나오는 질문이 따로 있다

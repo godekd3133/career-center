@@ -184,11 +184,12 @@ export async function submitPrep(goal: Goal, counts: PrepCounts, fit: DocFit | n
     docFit: fit?.score ?? null,
     reqs: peerReqRows(fit),
     outcome: latestPeerOutcome(goal),
+    interviewDate: goal.interviewDate || null,
   });
   const now = read();
   const next: PeerState = { ...now, prep: now.prep[goal.id] ? now.prep : { ...now.prep, [goal.id]: localDay() } };
   write(r.overall ? withRanks(next, { [`overall:${goal.id}`]: r.overall.top }) : next);
-  return { ...r, reqs: r.reqs ?? [], overall: r.overall ?? null, passed: r.passed ?? null };
+  return { ...r, reqs: r.reqs ?? [], overall: r.overall ?? null, passed: r.passed ?? null, pace: r.pace ?? null };
 }
 
 /** 강점 숫자를 내고 항목마다 순위를 받는다. 동의했을 때만 */
@@ -200,8 +201,25 @@ export async function submitStrength(family: string | null, values: StrengthValu
     const t = r.ranks[k]?.top;
     if (typeof t === 'number') tops[k] = t;
   }
+  if (typeof r.overall?.top === 'number') tops[STANDING_KEY] = r.overall.top;
   write(withRanks({ ...read(), strength: true }, tops));
-  return r;
+  return { ...r, overall: r.overall ?? null };
+}
+
+/** 강점 항목을 묶은 종합 자리의 순위 기록 열쇠 */
+export const STANDING_KEY = 'standing';
+
+/**
+ * 저장하지 않고 순위만 본다: 면접 한 번의 답만으로 잰 숫자를 다른 지원자와 견줄 때. 동의했을 때만.
+ * 옛 서버(이 길이 없음)나 실패면 null
+ */
+export async function peekStrength(family: string | null, values: StrengthValues): Promise<StrengthResult | null> {
+  if (!read().consent || !Object.keys(values).length) return null;
+  try {
+    return await call<StrengthResult>('/api/peer/strength/peek', { family, values });
+  } catch {
+    return null;
+  }
 }
 
 // ───────── 순위 변화 (이 기기에만) ─────────

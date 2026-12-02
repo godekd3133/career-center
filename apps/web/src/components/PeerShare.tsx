@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Check, Users } from 'lucide-react';
-import { cleanRequirement, docFitRankLine, goalSessions, docFitScore, nextDocFitRow, peerQuestionNote, peerReqRows, pickReqEdges, prepCounts, prepRankLine, reqShareNote, requirementKey, PREP_NUDGE_LINE, type DocFitRow, type Goal, type InterviewQuestion, type OverallPart, type PassedKey, type PeerRoundStat, type PeerReqShare, type Quest, type RankChange } from '@cc/core';
+import { cleanRequirement, docFitRankLine, goalSessions, docFitScore, nextDocFitRow, peerQuestionNote, peerReqRows, pickReqEdges, prepCounts, prepRankLine, reqShareNote, requirementKey, PREP_NUDGE_LINE, type DocFitRow, type Goal, type InterviewQuestion, type OverallPart, type PassedKey, type PeerRoundStat, type PeerReqShare, type Quest, type RankChange, askedPeerQuestion, unseenPeerQuestions, unseenQuestionLine, paceLine } from '@cc/core';
 import { overallRankChange, setPeerConsent, submitPrep, trackDocFit, usePeerConsent, usePeerQuestions, type PrepResult } from '../lib/peer.ts';
 import { OverallPlace, PassedCompare, ReqEdges } from './PeerPosting.tsx';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
@@ -99,17 +99,25 @@ export function PeerShareSettings() {
   );
 }
 
-const peerQuestion = (round: PeerRoundStat, i: number): InterviewQuestion => ({
+const peerQuestion = (round: PeerRoundStat, q: PeerRoundStat['questions'][number], i: number): InterviewQuestion => ({
   id: `peer${i + 1}`,
-  text: round.questions[i].text,
+  text: q.text,
   category: 'past',
   intent: `${round.round}에서 다른 지원자들이 받은 질문에 답해 보기`,
   traitsProbed: [],
   timeLimitSec: 90,
   fromPastQuestion: false,
-  basis: peerQuestionNote(round.round, round.people, round.questions[i].count),
+  basis: peerQuestionNote(round.round, round.people, q.count),
   askedBy: null,
 });
+
+/** 이 목표(같은 회사)로 본 모의면접에서 내가 실제로 답한 질문 글 */
+function askedTextsFor(goal: Goal, sessions: { goalId?: string; target: { company: string }; questions: InterviewQuestion[]; answers: { questionId: string }[] }[]): string[] {
+  const company = goal.company.trim();
+  return sessions
+    .filter((x) => x.goalId === goal.id || (company && x.target.company.trim() === company))
+    .flatMap((x) => x.questions.filter((q) => x.answers.some((a) => a.questionId === q.id)).map((q) => q.text));
+}
 
 /**
  * 이 회사 면접을 본 다른 지원자들이 받은 질문. 5명이 안 되면 아무것도 보이지 않는다.
@@ -118,15 +126,21 @@ const peerQuestion = (round: PeerRoundStat, i: number): InterviewQuestion => ({
 export function PeerQuestions({ goal, onAddKnown }: { goal: Goal; onAddKnown?: (lines: string[]) => void }) {
   const rounds = usePeerQuestions(goal.company);
   const [settings] = useSettings();
+  const j = useJourney();
+  const asked = useMemo(() => askedTextsFor(goal, j.sessions), [goal, j.sessions]);
+  const unseen = useMemo(() => unseenPeerQuestions(rounds, asked), [rounds, asked]);
   if (!rounds.length) return null;
+  // 안 받아 본 질문을 앞에 둔다
+  const ordered = (r: PeerRoundStat) => [...r.questions].sort((a, b) => Number(askedPeerQuestion(a.text, asked)) - Number(askedPeerQuestion(b.text, asked)));
   const start = (r: PeerRoundStat) => {
+    const qs = ordered(r);
     if (!goal.research) {
-      onAddKnown?.(r.questions.map((q) => q.text));
+      onAddKnown?.(qs.map((q) => q.text));
       toast('알고 있는 질문에 넣었어요', '모의면접에 함께 나와요');
       return;
     }
     const id = uid();
-    const questions = r.questions.slice(0, 6).map((_, i) => peerQuestion(r, i));
+    const questions = qs.slice(0, 6).map((q, i) => peerQuestion(r, q, i));
     saveSession({
       id,
       createdAt: new Date().toISOString(),
@@ -140,26 +154,43 @@ export function PeerQuestions({ goal, onAddKnown }: { goal: Goal; onAddKnown?: (
     });
     go(`interview/${id}`);
   };
+  // 맨 위 한 줄은 면접 전형 질문에서 고른다 (인적성은 글로 답하는 질문이라 모의면접과 맞지 않다)
+  const top = unseen.find((q) => q.round !== '인적성');
   return (
     <div className="peer-qs">
-      {rounds.map((r) => (
+      {top && top.count / top.people >= 0.4 && (
+        <div className="peer-unseen">
+          <strong>{`"${top.text}"`}</strong>
+          <span className="small">{unseenQuestionLine(top)}</span>
+        </div>
+      )}
+      {rounds.map((r) => {
+        const fresh = r.questions.filter((q) => !askedPeerQuestion(q.text, asked)).length;
+        return (
         <div key={r.round} className="card stack">
           <h3>{`이 회사 ${r.round}을 본 ${r.people}명이 받은 질문`}</h3>
           <ul className="list">
-            {r.questions.map((q) => (
-              <li key={q.text}>
-                {q.text}
-                <div className="muted small">{`${r.people}명 중 ${q.count}명이 받았어요`}</div>
-              </li>
-            ))}
+            {r.questions.map((q) => {
+              const seen = askedPeerQuestion(q.text, asked);
+              return (
+                <li key={q.text} className={seen ? 'peer-q-seen' : undefined}>
+                  {q.text}
+                  <div className="muted small">
+                    {`${r.people}명 중 ${q.count}명이 받았어요`}
+                    {seen ? <span className="peer-q-tag peer-q-tag--seen">받아 봤어요</span> : fresh < r.questions.length && <span className="peer-q-tag">아직 못 받아 봤어요</span>}
+                  </div>
+                </li>
+              );
+            })}
           </ul>
           {(goal.research || onAddKnown) && (
             <button className="btn btn--sm" onClick={() => start(r)}>
-              {goal.research ? '이 질문들로 연습하기' : '알고 있는 질문에 넣기'}
+              {goal.research ? (fresh && fresh < r.questions.length ? '안 받아 본 질문부터 연습하기' : '이 질문들로 연습하기') : '알고 있는 질문에 넣기'}
             </button>
           )}
         </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
@@ -213,7 +244,7 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const { edges, gap } = useMemo(() => pickReqEdges(mine, reqs), [mine, reqs]);
   const shareOf = useMemo(() => new Map<string, PeerReqShare>(reqs.map((r) => [r.key, r])), [reqs]);
 
-  if (!fit && !rank?.prep && !rank?.overall && !rank?.passed) return null;
+  if (!fit && !rank?.prep && !rank?.overall && !rank?.passed && !rank?.pace) return null;
   const next = fit ? nextDocFitRow(fit) : null;
   const openQuestFor = (target: string) => quests.find((q) => q.target === target && (q.status === 'suggested' || q.status === 'accepted'));
   /** 요건 하나를 과제로 담는다. 이어진 과제가 없으면 경험 찾기로 */
@@ -254,6 +285,7 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const gapTarget = gap ? (fit?.rows.find((r) => rowKey(r.target) === requirementKey(gap.row.text))?.target ?? gap.row.text) : null;
   const fitLine = docFitRankLine(rank?.docFit ?? null);
   const prepLine = prepRankLine(rank?.prep ?? null);
+  const pace = paceLine(rank?.pace ?? null, counts);
   const up = fit && prev !== null && fit.score > prev ? fit.score - prev : 0;
   // 견준 조각이 하나라도 있으면 요건 줄은 접어 둔다 (카드가 너무 길지 않게)
   const compared = !!rank?.overall || edges.length > 0 || !!gap || !!rank?.passed;
@@ -261,6 +293,17 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   return (
     <div className="card stack prep-standing">
       {rank?.overall && <OverallPlace rank={rank.overall} change={change} onLag={onLag} />}
+      {pace && (
+        <div className={`prep-pace${pace.nudge ? ' prep-pace--nudge' : ''}`}>
+          <Users size={16} aria-hidden />
+          <p>{pace.text}</p>
+          {pace.nudge && (
+            <button className="btn btn--primary btn--sm" onClick={pace.nudge === 'interviews' ? mock : retry}>
+              {pace.nudge === 'interviews' ? '모의면접 보기' : '다시 답하기'}
+            </button>
+          )}
+        </div>
+      )}
       <ReqEdges edges={edges} gap={gap} letter={letter} gapLabel={gapTarget ? fillLabel(gapTarget) : '경험 찾기'} onGap={() => (gapTarget ? fillTarget(gapTarget) : go('me/discover'))} />
       {rank?.passed && <PassedCompare pattern={rank.passed} counts={counts} myFit={fit?.score ?? null} onAction={onPassed} />}
       {fit && (

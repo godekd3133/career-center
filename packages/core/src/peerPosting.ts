@@ -360,6 +360,8 @@ export interface PeerPrepResult {
   overall: OverallRank | null;
   /** 붙은 사람들의 준비한 양. 붙었다고 알려 준 사람이 PEER_MIN_PEOPLE명보다 적으면 null */
   passed: PassedPattern | null;
+  /** 나와 비슷한 날 면접 보는 사람들과 견준 준비 속도. 면접 날을 안 보냈거나 사람이 모자라면 null (옛 서버는 빠뜨린다) */
+  pace?: import('./peerStanding.ts').PrepPace | null;
 }
 
 // ───────── 순위 변화 (기기에만 둔다) ─────────

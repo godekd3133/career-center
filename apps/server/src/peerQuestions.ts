@@ -31,6 +31,11 @@ import {
   type PrepCounts,
   type StrengthResult,
   type StrengthValues,
+  dayGap,
+  PACE_DAY_WINDOW,
+  peerQuestionKey,
+  rankPace,
+  rankStanding,
 } from '@cc/core';
 import { normalizeCompany } from './company/match.ts';
 import { verifyPass } from './plan.ts';
@@ -107,6 +112,12 @@ export const PrepSubmit = z
       .strict()
       .nullable()
       .optional(),
+    /** 이 공고 면접 날 (YYYY-MM-DD). 비슷한 날 면접 보는 사람과 준비 속도를 견줄 때 쓴다. 빠지면 지난번 것을 그대로 둔다 */
+    interviewDate: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/)
+      .nullable()
+      .optional(),
   })
   .strict();
 export type PrepSubmit = z.infer<typeof PrepSubmit>;
@@ -164,11 +175,8 @@ export function scrubQuestion(raw: string): string | null {
  * 나중에 AI로 뜻이 같은 질문 묶기(임베딩이나 분류)로 바꿀 자리다.
  */
 export function questionKey(text: string): string {
-  return text
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[^\p{L}\p{N}]/gu, '')
-    .replace(/(말씀해\s*주시겠어요|말씀해주세요|해주시겠어요|해주실래요|해주세요|해보세요|하세요|인가요|일까요|입니까|습니까|합니까|나요|가요|까요|어요|에요|예요|이에요|죠|요)$/u, '');
+  // 기기가 내가 받은 질문과 맞출 때도 같은 열쇠를 쓴다 (packages/core/src/peerStanding.ts)
+  return peerQuestionKey(text);
 }
 
 export const companyKey = (name: string) => normalizeCompany(name);
@@ -214,6 +222,8 @@ export interface PrepRow extends Demo {
   docFit: number | null;
   reqs?: PrepReq[];
   outcome?: PeerOutcome | null;
+  /** 면접 날 (YYYY-MM-DD). 모르면 없음 */
+  iv?: string | null;
 }
 export interface StrengthRow extends Demo {
   t: 's';
@@ -494,7 +504,8 @@ export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): P
       // 요건 줄과 결과를 안 보낸 옛 기기면 지난번 것을 그대로 둔다
       const reqs = sentReqs ?? prev?.reqs ?? [];
       const outcome = body.outcome !== undefined ? body.outcome : (prev?.outcome ?? null);
-      upsert(s, { t: 'p', who, ip, company, role, month: monthOf(now), counts, docFit: body.docFit ?? null, reqs, outcome }, same);
+      const iv = body.interviewDate !== undefined ? body.interviewDate : (prev?.iv ?? null);
+      upsert(s, { t: 'p', who, ip, company, role, month: monthOf(now), counts, docFit: body.docFit ?? null, reqs, outcome, ...(iv ? { iv } : {}) }, same);
       await save();
     }
     const { minPeople, minPrepPeople, keepMonths } = limits();
@@ -535,7 +546,24 @@ export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): P
     if (peopleOf(inRole) >= minPeople) passed = summarizePassed(inRole, peopleOf(inRole), 'role');
     else if (peopleOf(inCompany) >= minPeople) passed = summarizePassed(inCompany, peopleOf(inCompany), 'company');
 
-    return { prep, docFit, reqs, overall, passed };
+    // 비슷한 날 면접 보는 사람들 (회사와 직무를 가리지 않고). 한 사람이 공고를 여럿 준비하면 면접 날이 가장 가까운 줄 하나만
+    let pace: PrepResult['pace'] = null;
+    const myIv = own?.iv ?? body.interviewDate ?? null;
+    if (myIv) {
+      const near = new Map<string, PrepRow>();
+      for (const r of s.rows) {
+        if (r.t !== 'p' || r.who === who || !r.iv || !live(r)) continue;
+        const gap = dayGap(r.iv, myIv);
+        if (gap > PACE_DAY_WINDOW) continue;
+        const had = near.get(r.who);
+        if (!had || dayGap(had.iv as string, myIv) > gap) near.set(r.who, r);
+      }
+      const rows = [...near.values()];
+      const nearPeople = peopleOf(rows);
+      if (nearPeople >= minPrepPeople) pace = { people: nearPeople, ...rankPace(myCounts, rows.map((r) => r.counts)) };
+    }
+
+    return { prep, docFit, reqs, overall, passed, pace };
   });
 }
 
@@ -553,23 +581,48 @@ export async function submitStrength(id: Who, body: StrengthSubmit, now = Date.n
       upsert(s, { t: 's', who, ip, family: body.family, month: monthOf(now), values }, (r) => r.t === 's' && r.who === who);
       await save();
     }
-    const { minStrengthPeople, keepMonths } = limits();
-    const live = s.rows.filter((r): r is StrengthRow => r.t === 's' && monthsAgo(r.month, now) < keepMonths && r.who !== who);
-    const inFamily = body.family ? live.filter((r) => r.family === body.family) : [];
-    // 같은 직군 사람이 넉넉하면 직군 안에서, 아니면 전체와 견준다
-    const scope: StrengthResult['scope'] = inFamily.length && peopleOf(inFamily) >= minStrengthPeople ? 'family' : 'all';
-    const group = scope === 'family' ? inFamily : live;
-    const ranks: StrengthResult['ranks'] = {};
-    for (const k of STRENGTH_KEYS) {
-      const mine = values[k];
-      if (mine === undefined) continue;
-      const has = group.filter((r) => typeof r.values[k] === 'number');
-      const people = peopleOf(has);
-      if (people < minStrengthPeople) continue;
-      ranks[k] = { people, ...rankStrength(k, mine, has.map((r) => r.values[k] as number)) };
-    }
-    return { scope, ranks };
+    return rankStrengthIn(s, who, body.family, values, now);
   });
+}
+
+/** 다른 사람들 강점 줄과 견준 항목별 순위와 종합 자리 (저장하지 않는다) */
+function rankStrengthIn(s: Store, who: string, family: string | null, values: StrengthValues, now: number): StrengthResult {
+  const { minStrengthPeople, keepMonths } = limits();
+  const live = s.rows.filter((r): r is StrengthRow => r.t === 's' && monthsAgo(r.month, now) < keepMonths && r.who !== who);
+  const inFamily = family ? live.filter((r) => r.family === family) : [];
+  // 같은 직군 사람이 넉넉하면 직군 안에서, 아니면 전체와 견준다
+  const scope: StrengthResult['scope'] = inFamily.length && peopleOf(inFamily) >= minStrengthPeople ? 'family' : 'all';
+  const group = scope === 'family' ? inFamily : live;
+  const ranks: StrengthResult['ranks'] = {};
+  for (const k of STRENGTH_KEYS) {
+    const mine = values[k];
+    if (mine === undefined) continue;
+    const has = group.filter((r) => typeof r.values[k] === 'number');
+    const people = peopleOf(has);
+    if (people < minStrengthPeople) continue;
+    ranks[k] = { people, ...rankStrength(k, mine, has.map((r) => r.values[k] as number)) };
+  }
+  // 항목을 묶은 종합 자리: 사람이 넉넉할 때만
+  const standing = peopleOf(group) >= minStrengthPeople ? rankStanding(values, group.map((r) => r.values)) : null;
+  const overall = standing && standing.people >= minStrengthPeople ? standing : null;
+  return { scope, ranks, overall };
+}
+
+/**
+ * 저장하지 않고 순위만 본다 (면접 한 번의 답만으로 잰 숫자를 견줄 때). 나눈 강점 줄은 바꾸지 않는다.
+ * 동의한 기기만 쓰게 이용권을 받지만, 기기를 알아보는 데만 쓴다 (내 줄을 견줄 사람에서 빼려고).
+ */
+export async function peekStrength(id: Who, body: StrengthSubmit, now = Date.now()): Promise<StrengthResult> {
+  const values: StrengthValues = {};
+  for (const k of STRENGTH_KEYS) {
+    const v = clampStrength(k, body.values[k]);
+    if (v !== undefined) values[k] = v;
+  }
+  const who = await hash('who', id.device, 32);
+  const s = await load();
+  const r = rankStrengthIn(s, who, body.family, values, now);
+  // 면접 한 번은 종합 자리를 내지 않는다 (경험 카드 항목이 없다)
+  return { scope: r.scope, ranks: r.ranks };
 }
 
 /** 이 기기가 나눈 것을 모두 지운다 */
@@ -666,6 +719,14 @@ peerRouter.post('/strength', rateLimit('peerWrite', PEER_LIMITS.write), async (r
   try {
     const body = StrengthSubmit.parse(req.body);
     res.json(await submitStrength(await deviceOf(req), body));
+  } catch (err) {
+    next(err);
+  }
+});
+peerRouter.post('/strength/peek', rateLimit('peerRead', PEER_LIMITS.read), async (req, res, next) => {
+  try {
+    const body = StrengthSubmit.parse(req.body);
+    res.json(await peekStrength(await deviceOf(req), body));
   } catch (err) {
     next(err);
   }

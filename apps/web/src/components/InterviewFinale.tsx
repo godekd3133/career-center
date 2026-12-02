@@ -5,6 +5,7 @@ import { Coach } from './Character.tsx';
 import { CountUp } from './CountUp.tsx';
 import { confetti } from '../lib/celebrate.ts';
 import { finaleStats } from '../lib/finaleStats.ts';
+import { InterviewPeerLineView, useInterviewPeerLine } from './InterviewPeerLine.tsx';
 import '../interviewFinale.css';
 
 export type FinaleStep = 'evals' | 'summary' | 'done';
@@ -21,6 +22,8 @@ export function InterviewFinale({ session, step, onSkip, onOpen }: { session: In
   const single = !!session.single;
   const stats = useMemo(() => finaleStats(session), [session]);
   const cheered = useRef(false);
+  // 마지막 답 평가까지 모인 뒤 다른 지원자와 견준다
+  const peer = useInterviewPeerLine(session, step !== 'evals');
 
   useEffect(() => {
     if (cheered.current || single) return;
@@ -75,6 +78,7 @@ export function InterviewFinale({ session, step, onSkip, onOpen }: { session: In
         </ul>
       )}
       {stats.best && <p className="finale-best">{stats.best}번 질문 답이 이번 면접에서 가장 좋았어요</p>}
+      {peer && <InterviewPeerLineView line={peer} className="finale-peer" />}
 
       <ol className="finale-steps">
         {steps.map((s) => (

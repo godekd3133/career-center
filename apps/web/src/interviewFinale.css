@@ -37,3 +37,12 @@
   .finale *, .finale-coach .coach { animation: none !important; transition: none !important; }
   .finale-ring { display: none; }
 }
+
+/* 이번 면접을 다른 지원자와 견준 한 줄 (components/InterviewPeerLine.tsx). 면접 끝 화면과 보고서에 같이 쓴다 */
+.iv-peer-line { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; border-radius: 16px; background: var(--primary-soft); color: var(--primary-ink, var(--ink)); text-align: left; animation: finale-rise 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.2) both; }
+.iv-peer-line svg { flex: none; margin-top: 3px; }
+.iv-peer-line div { display: flex; flex-direction: column; gap: 2px; }
+.iv-peer-line strong { font-weight: 850; word-break: keep-all; line-height: 1.4; }
+.iv-peer-line .small { word-break: keep-all; }
+.finale-peer { margin-top: 8px; max-width: 420px; }
+@media (prefers-reduced-motion: reduce) { .iv-peer-line { animation: none; } }
