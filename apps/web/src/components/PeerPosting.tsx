@@ -4,6 +4,7 @@ import {
   overallLine,
   passedLines,
   passedNext,
+  passedRankLine,
   reqEdgeLine,
   reqGapLine,
   OVERALL_NOTE,
@@ -156,6 +157,7 @@ export function PassedCompare({ pattern, counts, myFit, onAction }: { pattern: P
   ];
   const nextLine = next ? lines.find((l) => l.key === next.key) : null;
   const rest = lines.filter((l) => l.key !== next?.key);
+  const rankLine = passedRankLine(pattern.people, pattern.behindMe);
   return (
     <section className="pp-section">
       <h3>{PASSED_TITLE}</h3>
@@ -168,6 +170,7 @@ export function PassedCompare({ pattern, counts, myFit, onAction }: { pattern: P
           {who}
         </span>
       </div>
+      {rankLine && <p className="pp-lead">{rankLine}</p>}
       <ul className="pp-bars">
         {bars.map((b) => {
           const max = b.key === 'docFit' ? 100 : Math.max(1, b.them, b.me ?? 0);

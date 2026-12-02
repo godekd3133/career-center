@@ -14,6 +14,8 @@ import {
   strengthTitles,
   standingHeadline,
   standingHeadlineNote,
+  nextTierPick,
+  versusRows,
   type RankChange,
   type StandingHeadline,
   type StrengthKey,
@@ -27,6 +29,7 @@ import { Character, DEFAULT_AVATAR } from './Character.tsx';
 import { CountUp } from './CountUp.tsx';
 import { StrengthShareButton } from './StrengthShareCard.tsx';
 import { StrengthTitleBadge } from './StrengthTitle.tsx';
+import { NextTierCard, RivalRace, VersusTop } from './PeerVersus.tsx';
 import '../peer.css';
 import '../peerStrengths.css';
 
@@ -123,6 +126,8 @@ export function PeerStrengths() {
   const otherRisen = risen.filter((r) => !shown.has(r.key)).slice(0, 2);
   const who = (p: StrengthPick) => strengthRankLine(result.scope, familyLabel, p.rank);
   const headline = standingHeadline(result, profile.values, familyLabel, risen);
+  const nextPick = nextTierPick(profile.values, result.ranks);
+  const vsRows = versusRows(profile.values, result.ranks);
   const scopeNote = result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 익명 숫자로 견줬어요` : '나누기를 켠 지원자끼리 익명 숫자로 견줬어요';
 
   const item = (p: StrengthPick, kind: 'strong' | 'weak') => {
@@ -170,6 +175,8 @@ export function PeerStrengths() {
               <p className="small muted">{strengthTitleNote(titles[0])}</p>
             </div>
           )}
+          {nextPick && <NextTierCard pick={nextPick} />}
+          <VersusTop rows={vsRows} />
           {strengths.length > 0 ? (
             <ul className="peer-strength-list">{strengths.map((p) => item(p, 'strong'))}</ul>
           ) : (
@@ -194,6 +201,7 @@ export function PeerStrengths() {
               </ul>
             </div>
           )}
+          {result.rival && <RivalRace values={profile.values} rival={result.rival} />}
           <p className="small muted">
             {result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 견줬어요.` : '나누기를 켠 지원자 전체와 견줬어요.'} 합격 여부가 아니라 답하는 습관과 준비해 둔
             경험만 견줘요.

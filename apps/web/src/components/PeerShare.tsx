@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Users } from 'lucide-react';
-import { cleanRequirement, docFitRankLine, goalSessions, docFitScore, nextDocFitRow, peerQuestionNote, peerReqRows, pickReqEdges, prepCounts, prepRankLine, reqShareNote, requirementKey, PREP_NUDGE_LINE, type DocFitRow, type Goal, type InterviewQuestion, type OverallPart, type PassedKey, type PeerRoundStat, type PeerReqShare, type Quest, type RankChange, askedPeerQuestion, unseenPeerQuestions, unseenQuestionLine, paceLine } from '@cc/core';
+import { Building2, Check, Users } from 'lucide-react';
+import { cleanRequirement, docFitRankLine, goalSessions, docFitScore, nextDocFitRow, peerQuestionNote, peerReqRows, pickReqEdges, prepCounts, prepRankLine, reqShareNote, requirementKey, PREP_NUDGE_LINE, type DocFitRow, type Goal, type InterviewQuestion, type OverallPart, type PassedKey, type PeerRoundStat, type PeerReqShare, type Quest, type RankChange, askedPeerQuestion, unseenPeerQuestions, unseenQuestionLine, paceLine, companyStandingLine } from '@cc/core';
 import { overallRankChange, setPeerConsent, submitPrep, trackDocFit, usePeerConsent, usePeerQuestions, type PrepResult } from '../lib/peer.ts';
 import { OverallPlace, PassedCompare, ReqEdges } from './PeerPosting.tsx';
+import { PaceCurveChart } from './PeerVersus.tsx';
 import { saveSession, uid, useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -244,7 +245,7 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const { edges, gap } = useMemo(() => pickReqEdges(mine, reqs), [mine, reqs]);
   const shareOf = useMemo(() => new Map<string, PeerReqShare>(reqs.map((r) => [r.key, r])), [reqs]);
 
-  if (!fit && !rank?.prep && !rank?.overall && !rank?.passed && !rank?.pace) return null;
+  if (!fit && !rank?.prep && !rank?.overall && !rank?.passed && !rank?.pace && !rank?.paceCurve && !rank?.company) return null;
   const next = fit ? nextDocFitRow(fit) : null;
   const openQuestFor = (target: string) => quests.find((q) => q.target === target && (q.status === 'suggested' || q.status === 'accepted'));
   /** 요건 하나를 과제로 담는다. 이어진 과제가 없으면 경험 찾기로 */
@@ -286,6 +287,18 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   const fitLine = docFitRankLine(rank?.docFit ?? null);
   const prepLine = prepRankLine(rank?.prep ?? null);
   const pace = paceLine(rank?.pace ?? null, counts);
+  const companyLine = companyStandingLine(goal.company, rank?.company);
+  const paceEl = pace && (
+    <div className={`prep-pace${pace.nudge ? ' prep-pace--nudge' : ''}`}>
+      <Users size={16} aria-hidden />
+      <p>{pace.text}</p>
+      {pace.nudge && (
+        <button className="btn btn--primary btn--sm" onClick={pace.nudge === 'interviews' ? mock : retry}>
+          {pace.nudge === 'interviews' ? '모의면접 보기' : '다시 답하기'}
+        </button>
+      )}
+    </div>
+  );
   const up = fit && prev !== null && fit.score > prev ? fit.score - prev : 0;
   // 견준 조각이 하나라도 있으면 요건 줄은 접어 둔다 (카드가 너무 길지 않게)
   const compared = !!rank?.overall || edges.length > 0 || !!gap || !!rank?.passed;
@@ -293,16 +306,19 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
   return (
     <div className="card stack prep-standing">
       {rank?.overall && <OverallPlace rank={rank.overall} change={change} onLag={onLag} />}
-      {pace && (
-        <div className={`prep-pace${pace.nudge ? ' prep-pace--nudge' : ''}`}>
-          <Users size={16} aria-hidden />
-          <p>{pace.text}</p>
-          {pace.nudge && (
-            <button className="btn btn--primary btn--sm" onClick={pace.nudge === 'interviews' ? mock : retry}>
-              {pace.nudge === 'interviews' ? '모의면접 보기' : '다시 답하기'}
-            </button>
-          )}
+      {companyLine && (
+        <div className="prep-pace">
+          <Building2 size={16} aria-hidden />
+          <p>{companyLine}</p>
         </div>
+      )}
+      {/* 남은 날 곡선이 있으면 비슷한 날 한 줄은 곡선 아래에 둔다 */}
+      {rank?.paceCurve ? (
+        <PaceCurveChart curve={rank.paceCurve} onMock={mock}>
+          {paceEl || undefined}
+        </PaceCurveChart>
+      ) : (
+        paceEl
       )}
       <ReqEdges edges={edges} gap={gap} letter={letter} gapLabel={gapTarget ? fillLabel(gapTarget) : '경험 찾기'} onGap={() => (gapTarget ? fillTarget(gapTarget) : go('me/discover'))} />
       {rank?.passed && <PassedCompare pattern={rank.passed} counts={counts} myFit={fit?.score ?? null} onAction={onPassed} />}

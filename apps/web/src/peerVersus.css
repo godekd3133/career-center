@@ -1,0 +1,54 @@
+/* 앞에 있는 사람과 나를 대놓고 견주기 (components/PeerVersus.tsx) */
+.vs-section { display: flex; flex-direction: column; gap: var(--space-2); padding-top: var(--space-3); border-top: 1px solid var(--line); animation: pp-in 0.45s ease both; }
+.vs-section h3 { margin: 0; }
+.vs-section p { margin: 0; }
+.vs-section .row { gap: 8px; }
+
+.vs-next { display: flex; flex-direction: column; gap: 6px; padding: 16px; border-radius: 18px; background: var(--primary-soft); animation: pp-in 0.45s ease both; }
+.vs-next p { margin: 0; }
+.vs-next .btn { align-self: flex-start; margin-top: 4px; }
+.vs-next-tiers { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm, 0.88rem); color: var(--muted); }
+.vs-next-tiers b { font-size: 1.35rem; font-weight: 900; color: var(--primary-ink, var(--primary)); }
+.vs-next-tiers svg { color: var(--primary); animation: vs-nudge 1.6s ease-in-out infinite; }
+.vs-next-line { font-weight: 800; line-height: 1.45; word-break: keep-all; }
+
+.vs-swatch--avg, .vs-fill--avg { background: var(--muted); opacity: 0.35; }
+.vs-swatch--top, .vs-fill--top { background: var(--ink); opacity: 0.8; }
+.vs-fill--top + .pp-bar-num { color: var(--surface, #fff); }
+.vs-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-3); }
+.vs-row { display: flex; flex-direction: column; gap: 6px; }
+.vs-row-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.vs-row--ahead .vs-row-head strong { color: var(--primary-ink, var(--primary)); }
+
+.vs-score { display: flex; align-items: center; justify-content: center; gap: 18px; padding: 6px 0; }
+.vs-score p { display: flex; flex-direction: column; align-items: center; gap: 2px; }
+.vs-score b { font-size: 2.6rem; font-weight: 900; line-height: 1; color: var(--primary); }
+.vs-score small { font-size: 0.75rem; font-weight: 700; color: var(--muted); }
+.vs-score > span { font-size: 1.8rem; font-weight: 900; color: var(--muted); }
+.vs-score .vs-score-them b { color: var(--ink); opacity: 0.55; }
+.vs-rival-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.vs-rival-list li { display: grid; grid-template-columns: 1fr auto 1.4em auto; align-items: center; gap: 8px; padding: 9px 12px; border-radius: 12px; background: var(--surface-2); font-size: var(--fs-sm, 0.88rem); }
+.vs-rival-list li.is-ahead { background: var(--primary-soft); }
+.vs-rival-label { font-weight: 700; word-break: keep-all; }
+.vs-rival-me, .vs-rival-them { font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+.vs-rival-vs { text-align: center; font-size: 0.72rem; font-weight: 900; color: var(--muted); }
+.is-ahead .vs-rival-me { font-weight: 900; color: var(--primary-ink, var(--primary)); }
+.is-ahead .vs-rival-vs { color: var(--primary); }
+.is-behind .vs-rival-them { font-weight: 900; color: var(--ink); }
+
+.vs-curve { width: 100%; max-width: 420px; height: auto; overflow: visible; align-self: center; }
+.vs-curve-axis { stroke: var(--line); stroke-width: 1; }
+.vs-curve-tick { font-size: 10px; fill: var(--muted); }
+.vs-curve-line { stroke: var(--muted); stroke-width: 2.5; stroke-linecap: round; stroke-linejoin: round; opacity: 0.6; stroke-dasharray: 600; stroke-dashoffset: 600; animation: vs-draw 1.1s ease-out forwards; }
+.vs-curve-dot { fill: var(--muted); opacity: 0.8; }
+.vs-curve-val { font-size: 10px; font-weight: 700; fill: var(--muted); }
+.vs-curve-me { fill: var(--primary); stroke: var(--surface, #fff); stroke-width: 3; animation: vs-pop 0.5s 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) both; transform-box: fill-box; transform-origin: center; }
+.vs-curve-me-label { font-size: 11px; font-weight: 900; fill: var(--primary-ink, var(--primary)); }
+
+@keyframes vs-draw { to { stroke-dashoffset: 0; } }
+@keyframes vs-pop { from { transform: scale(0); } to { transform: scale(1); } }
+@keyframes vs-nudge { 0%, 100% { transform: translate(0, 0); } 50% { transform: translate(2px, -2px); } }
+@media (prefers-reduced-motion: reduce) {
+  .vs-section, .vs-next, .vs-curve-me, .vs-next-tiers svg { animation: none; }
+  .vs-curve-line { animation: none; stroke-dashoffset: 0; }
+}

@@ -245,11 +245,11 @@ export const OVERALL_LAG_ACTION: Record<OverallPart, string> = {
   habit: '연습 답변 하나를 다시 해 볼까요?',
 };
 
-/** "이 공고를 준비한 32명 중 앞쪽 25%에 있어요". 50% 밖이면 숫자 대신 처진 몫 하나를 권한다 */
+/** "이 공고를 준비한 32명 중 앞쪽 25%에 있어요". 50% 밖이면 그 자리를 그대로 말하고 처진 몫 하나를 권한다 */
 export function overallLine(r: OverallRank | null): string | null {
   if (!r || r.people < PREP_MIN_PEOPLE) return null;
   if (r.top <= PREP_SHOW_TOP_UNTIL) return `이 공고를 준비한 ${r.people}명 중 앞쪽 ${r.top}%에 있어요`;
-  return `이 공고를 준비한 ${r.people}명과 견주면 아직 앞쪽 절반에 들지 않았어요. ${OVERALL_LAG_ACTION[r.lag ?? 'prep']}`;
+  return `이 공고를 준비한 ${r.people}명 중 앞쪽 ${r.top}%예요. ${OVERALL_LAG_ACTION[r.lag ?? 'prep']}`;
 }
 
 // ───────── 붙은 사람들은 이렇게 준비했어요 ─────────
@@ -281,6 +281,8 @@ export interface PassedPattern {
   docFitAvg: number | null;
   /** 서류를 마친 사람 비율 0~100 (5 단위) */
   docShare: number;
+  /** 붙은 사람 중 지금의 나보다 준비를 덜 한 사람 수 (옛 서버는 빠뜨린다) */
+  behindMe?: number;
 }
 
 /** 붙은 사람들의 준비한 양을 줄인다. people은 부르는 쪽이 서로 다른 사람 수로 센다 */
@@ -362,6 +364,10 @@ export interface PeerPrepResult {
   passed: PassedPattern | null;
   /** 나와 비슷한 날 면접 보는 사람들과 견준 준비 속도. 면접 날을 안 보냈거나 사람이 모자라면 null (옛 서버는 빠뜨린다) */
   pace?: import('./peerStanding.ts').PrepPace | null;
+  /** 면접까지 남은 날이 비슷한 사람들의 준비량 곡선 (옛 서버는 빠뜨린다) */
+  paceCurve?: import('./peerVersus.ts').PaceCurve | null;
+  /** 직무를 가리지 않고 이 회사를 준비한 사람들 사이 내 자리 (옛 서버는 빠뜨린다) */
+  company?: import('./peerVersus.ts').CompanyStanding | null;
 }
 
 // ───────── 순위 변화 (기기에만 둔다) ─────────

@@ -36,6 +36,17 @@ import {
   peerQuestionKey,
   rankPace,
   rankStanding,
+  averageValues,
+  nearestByStanding,
+  paceBucket,
+  pacePoint,
+  passedBehindMe,
+  PACE_CURVE_DAYS,
+  RIVAL_SIZE,
+  strengthEdge,
+  totalPrep,
+  type PaceCurve,
+  type RivalGroup,
 } from '@cc/core';
 import { normalizeCompany } from './company/match.ts';
 import { verifyPass } from './plan.ts';
@@ -543,8 +554,9 @@ export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): P
     let passed: PrepResult['passed'] = null;
     const inRole = passedOf(group);
     const inCompany = passedOf(atCompany);
-    if (peopleOf(inRole) >= minPeople) passed = summarizePassed(inRole, peopleOf(inRole), 'role');
-    else if (peopleOf(inCompany) >= minPeople) passed = summarizePassed(inCompany, peopleOf(inCompany), 'company');
+    if (peopleOf(inRole) >= minPeople) passed = { ...summarizePassed(inRole, peopleOf(inRole), 'role'), behindMe: passedBehindMe(myCounts, inRole.map((r) => r.counts)) };
+    else if (peopleOf(inCompany) >= minPeople)
+      passed = { ...summarizePassed(inCompany, peopleOf(inCompany), 'company'), behindMe: passedBehindMe(myCounts, inCompany.map((r) => r.counts)) };
 
     // 비슷한 날 면접 보는 사람들 (회사와 직무를 가리지 않고). 한 사람이 공고를 여럿 준비하면 면접 날이 가장 가까운 줄 하나만
     let pace: PrepResult['pace'] = null;
@@ -563,7 +575,39 @@ export async function submitPrep(id: Who, body: PrepSubmit, now = Date.now()): P
       if (nearPeople >= minPrepPeople) pace = { people: nearPeople, ...rankPace(myCounts, rows.map((r) => r.counts)) };
     }
 
-    return { prep, docFit, reqs, overall, passed, pace };
+    // 면접까지 남은 날로 묶은 준비량 곡선: 면접이 아직 안 지난 사람만, 한 사람은 면접이 가장 가까운 줄 하나만
+    let paceCurve: PaceCurve | null = null;
+    const today = kstDay(now);
+    if (myIv && myIv >= today) {
+      const upcoming = new Map<string, { row: PrepRow; left: number }>();
+      for (const r of s.rows) {
+        if (r.t !== 'p' || r.who === who || !r.iv || r.iv < today || !live(r)) continue;
+        const left = dayGap(today, r.iv);
+        if (left > PACE_CURVE_DAYS[PACE_CURVE_DAYS.length - 1]) continue;
+        const had = upcoming.get(r.who);
+        if (!had || had.left > left) upcoming.set(r.who, { row: r, left });
+      }
+      const buckets = PACE_CURVE_DAYS.map(() => [] as PrepRow[]);
+      for (const { row, left } of upcoming.values()) buckets[paceBucket(left)]?.push(row);
+      const points = buckets.flatMap((rows, i) => (peopleOf(rows) >= minPrepPeople ? [pacePoint(PACE_CURVE_DAYS[i], peopleOf(rows), rows.map((r) => r.counts))] : [])).reverse();
+      const c = clampPrep(myCounts);
+      if (points.length >= 2) paceCurve = { points, mine: { days: dayGap(today, myIv), interviews: c.interviews, retries: c.retries } };
+    }
+
+    // 직무를 가리지 않고 이 회사를 준비한 사람들 사이: 한 사람은 같은 직무 줄이 있으면 그것, 아니면 처음 것 하나
+    let atCompanyRank: PrepResult['company'] = null;
+    const companyPeople = peopleOf(atCompany);
+    if (companyPeople >= minPrepPeople && companyPeople > people) {
+      const byWho = new Map<string, PrepRow>();
+      for (const r of atCompany) if (r.who !== who && (!byWho.has(r.who) || r.role === role)) byWho.set(r.who, r);
+      const whos = new Set(byWho.keys());
+      const strength = new Map<string, StrengthValues>();
+      for (const r of s.rows) if (r.t === 's' && (whos.has(r.who) || r.who === who) && live(r)) strength.set(r.who, r.values);
+      const input = (r: Pick<PrepRow, 'who' | 'counts' | 'docFit'>): OverallInput => ({ docFit: r.docFit, counts: r.counts, strength: strength.get(r.who) ?? null });
+      atCompanyRank = { people: companyPeople, top: rankOverall(input({ who, counts: myCounts, docFit: mineFit }), [...byWho.values()].map(input)).top };
+    }
+
+    return { prep, docFit, reqs, overall, passed, pace, paceCurve, company: atCompanyRank };
   });
 }
 
@@ -600,12 +644,36 @@ function rankStrengthIn(s: Store, who: string, family: string | null, values: St
     const has = group.filter((r) => typeof r.values[k] === 'number');
     const people = peopleOf(has);
     if (people < minStrengthPeople) continue;
-    ranks[k] = { people, ...rankStrength(k, mine, has.map((r) => r.values[k] as number)) };
+    const xs = has.map((r) => r.values[k] as number);
+    const base = rankStrength(k, mine, xs);
+    ranks[k] = { people, ...base, ...strengthEdge(k, base.top, xs) };
   }
   // 항목을 묶은 종합 자리: 사람이 넉넉할 때만
   const standing = peopleOf(group) >= minStrengthPeople ? rankStanding(values, group.map((r) => r.values)) : null;
   const overall = standing && standing.people >= minStrengthPeople ? standing : null;
-  return { scope, ranks, overall };
+  return { scope, ranks, overall, rival: overall ? rivalOf(s, who, values, group, now) : null };
+}
+
+/** 나와 자리가 비슷한 지원자 몇 명의 평균과, 그 사람들과 내가 지금까지 한 준비 */
+function rivalOf(s: Store, who: string, values: StrengthValues, group: StrengthRow[], now: number): RivalGroup | null {
+  const { keepMonths } = limits();
+  const near = nearestByStanding(values, group);
+  if (near.length < RIVAL_SIZE || peopleOf(near) < RIVAL_SIZE) return null;
+  const whos = new Set(near.map((r) => r.who));
+  const prepOf = new Map<string, PrepCounts[]>();
+  for (const r of s.rows) {
+    if (r.t !== 'p' || monthsAgo(r.month, now) >= keepMonths || (r.who !== who && !whos.has(r.who))) continue;
+    prepOf.set(r.who, [...(prepOf.get(r.who) ?? []), r.counts]);
+  }
+  const theirs = [...whos].flatMap((w) => (prepOf.has(w) ? [totalPrep(prepOf.get(w) as PrepCounts[])] : []));
+  const avg = (k: 'interviews' | 'retries') => Math.round(theirs.reduce((n, t) => n + t[k], 0) / Math.max(1, theirs.length));
+  const mine = prepOf.get(who);
+  return {
+    people: near.length,
+    values: averageValues(near.map((r) => r.values)),
+    prep: theirs.length >= 3 ? { interviews: avg('interviews'), retries: avg('retries') } : null,
+    myPrep: mine ? totalPrep(mine) : null,
+  };
 }
 
 /**

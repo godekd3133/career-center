@@ -106,6 +106,7 @@ export * from './peerPosting.ts';
 export * from './peerTitles.ts';
 export * from './peerEve.ts';
 export * from './peerStanding.ts';
+export * from './peerVersus.ts';
 export * from './storySplit.ts';
 export * from './morningTen.ts';
 export * from './probeMap.ts';

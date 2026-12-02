@@ -431,7 +431,15 @@ export async function buildSeedRows(o: SeedOptions): Promise<PeerRow[]> {
       // 결과를 아직 안 적은 사람은 outcome을 비워 둔다 (파일을 줄이려고 null도 적지 않는다)
       if (outcome && rand() < 0.8) prep.outcome = outcome;
       // 절반 가까이는 면접 날을 적어 두었다 (열흘 전부터 한 달 뒤까지). 비슷한 날 면접 보는 사람과 준비 속도를 견줄 때 쓴다
-      if (rand() < 0.45) prep.iv = new Date(now + Math.round(-10 + rand() * 40) * 86400_000).toISOString().slice(0, 10);
+      // 면접이 아직 먼 사람은 준비를 덜 했다 (D-30이면 절반쯤, 면접 전날이면 다 한 셈)
+      if (rand() < 0.45) {
+        const left = Math.round(-10 + rand() * 40);
+        prep.iv = new Date(now + left * 86400_000).toISOString().slice(0, 10);
+        if (left > 0) {
+          const f = clamp(1 - (left / 30) * 0.55, 0.4, 1);
+          prep.counts = clampPrep({ ...counts, interviews: Math.round(counts.interviews * f), retries: Math.round(counts.retries * f), quests: Math.round(counts.quests * f) });
+        }
+      }
       rows.push(prep);
 
       // 본 전형 중 일부만 받은 질문 4~6개를 나눴다. 회사마다 자주 나오는 질문이 따로 있다

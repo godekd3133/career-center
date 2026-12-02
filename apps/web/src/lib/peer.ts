@@ -189,7 +189,7 @@ export async function submitPrep(goal: Goal, counts: PrepCounts, fit: DocFit | n
   const now = read();
   const next: PeerState = { ...now, prep: now.prep[goal.id] ? now.prep : { ...now.prep, [goal.id]: localDay() } };
   write(r.overall ? withRanks(next, { [`overall:${goal.id}`]: r.overall.top }) : next);
-  return { ...r, reqs: r.reqs ?? [], overall: r.overall ?? null, passed: r.passed ?? null, pace: r.pace ?? null };
+  return { ...r, reqs: r.reqs ?? [], overall: r.overall ?? null, passed: r.passed ?? null, pace: r.pace ?? null, paceCurve: r.paceCurve ?? null, company: r.company ?? null };
 }
 
 /** 강점 숫자를 내고 항목마다 순위를 받는다. 동의했을 때만 */
@@ -203,7 +203,7 @@ export async function submitStrength(family: string | null, values: StrengthValu
   }
   if (typeof r.overall?.top === 'number') tops[STANDING_KEY] = r.overall.top;
   write(withRanks({ ...read(), strength: true }, tops));
-  return { ...r, overall: r.overall ?? null };
+  return { ...r, overall: r.overall ?? null, rival: r.rival ?? null };
 }
 
 /** 강점 항목을 묶은 종합 자리의 순위 기록 열쇠 */

@@ -121,6 +121,10 @@ export interface StrengthRank {
   people: number;
   /** 다른 사람들의 평균 (반올림) */
   avg: number;
+  /** 다른 사람 중 상위 10%의 평균 (옛 서버는 빠뜨린다) */
+  top10?: number;
+  /** 한 칸 위 칸과 그 칸에 들려면 필요한 값 (옛 서버는 빠뜨린다) */
+  next?: { top: number; need: number } | null;
 }
 export interface StrengthResult {
   /** family: 같은 직군끼리, all: 나누기를 켠 지원자 전체 */
@@ -128,6 +132,8 @@ export interface StrengthResult {
   ranks: Partial<Record<StrengthKey, StrengthRank>>;
   /** 항목을 묶은 종합 자리 (내 항목이 3개 넘고 사람이 넉넉할 때만, 옛 서버는 빠뜨린다) */
   overall?: { top: number; people: number } | null;
+  /** 나와 자리가 비슷한 지원자 몇 명의 평균 (packages/core/src/peerVersus.ts, 옛 서버는 빠뜨린다) */
+  rival?: import('./peerVersus.ts').RivalGroup | null;
 }
 
 /** 항목 하나의 순위. 낮을수록 좋은 항목은 뒤집어 센다 */
