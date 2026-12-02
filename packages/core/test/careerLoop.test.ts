@@ -59,3 +59,34 @@ test('준비 고리: 돌아볼 것이 없으면 한 바퀴, 다시 면접으로'
   assert.equal(l.current, 'interview');
   assert.ok(l.stages[2]!.done);
 });
+
+test('준비 고리: 경험을 채우면 그 질문 다시 답하기로, 다시 답하면 한 바퀴', () => {
+  const p = { ...emptyProfile(), experiences: [card('c1', '동선 개선', '물류센터')] };
+  const s = mock('1', '물류센터 동선을 바꿨어요', 55, { result: 1 });
+  const filled = { ...s, loopReview: { filledAt: '2026-12-01T11:00:00Z' } };
+  const l1 = careerLoop(p, [goal('1', written)], [filled], now);
+  assert.equal(l1.current, 'review');
+  assert.equal(l1.stages[2]!.href, `#/report/${s.id}/retry/q1`);
+  // 다시 답한 답은 같은 결과 안에 붙는다. 다시 답한 점수가 낮아도 다시 고르지 않는다
+  const again = { ...filled, answers: [...filled.answers, { ...filled.answers[0]!, transcript: '동선을 바꿔 하루 40분을 줄였어요' }] };
+  const l2 = careerLoop(p, [goal('1', written)], [again], now);
+  assert.equal(l2.rounds, 1);
+  assert.ok(l2.stages[2]!.done);
+});
+
+test('준비 고리: 돌아보기를 넘기면 끝난 것으로 본다', () => {
+  const p = { ...emptyProfile(), experiences: [card('c1', '동선 개선', '물류센터')] };
+  const s = { ...mock('1', '물류센터 동선을 바꿨어요', 55, { result: 1 }), loopReview: { skippedAt: '2026-12-01T11:00:00Z' } };
+  const l = careerLoop(p, [goal('1', written)], [s], now);
+  assert.notEqual(l.current, 'review');
+  assert.ok(l.stages[2]!.done);
+});
+
+test('준비 고리: 결과 화면에서는 그 면접의 돌아보기를 보여 준다', () => {
+  const p = { ...emptyProfile(), experiences: [card('c1', '동선 개선', '물류센터')] };
+  const old = { ...mock('1', '물류센터 동선을 바꿨어요', 55, { result: 1 }), id: 'old', createdAt: '2026-11-20T10:00:00Z' };
+  const recent = mock('1', '물류센터 동선을 바꿨어요', 90);
+  assert.ok(careerLoop(p, [goal('1', written)], [old, recent], now).stages[2]!.done);
+  const l = careerLoop(p, [goal('1', written)], [old, recent], now, 'old');
+  assert.equal(l.stages[2]!.href, '#/me/discover/from/old');
+});

@@ -15,7 +15,7 @@ export const RETRY_WEAK_BELOW = 80;
 /** 오늘 할 일과 연습 탭에서 다시 답하자고 권하는 기간 (오늘, 어제, 그저께에 한 면접) */
 const RETRY_DAYS = 3;
 
-export function firstAttempts(s: InterviewSession): AnswerRecord[] {
+export function firstAttempts(s: Pick<InterviewSession, 'answers'>): AnswerRecord[] {
   return s.answers.filter((a, i, arr) => arr.findIndex((b) => b.questionId === a.questionId) === i);
 }
 
@@ -98,8 +98,19 @@ export function retryTarget(session: InterviewSession): RetryTarget | null {
   return { first, n, latest: later.at(-1) ?? null, weak: score !== null && score < RETRY_WEAK_BELOW, reason: retryReason(first), quote: quoteOf(session, first) };
 }
 
-/** 다시 답하기를 바로 여는 결과 화면 주소 */
-export const retryHref = (sessionId: string) => `#/report/${sessionId}/retry`;
+/** 고른 질문 하나를 다시 답할 대상으로. 경험을 채운 뒤 그 질문으로 돌아올 때 쓴다. 없는 질문이면 null */
+export function retryTargetOf(session: InterviewSession, questionId: string): RetryTarget | null {
+  const firsts = firstAttempts(session);
+  const i = firsts.findIndex((a) => a.questionId === questionId && a.transcript.trim());
+  if (i < 0) return null;
+  const first = firsts[i]!;
+  const later = session.answers.filter((a) => a.questionId === questionId && a !== first);
+  const score = weakestScore(first);
+  return { first, n: i + 1, latest: later.at(-1) ?? null, weak: score !== null && score < RETRY_WEAK_BELOW, reason: retryReason(first), quote: quoteOf(session, first) };
+}
+
+/** 다시 답하기를 바로 여는 결과 화면 주소. 질문을 주면 그 질문으로 연다 */
+export const retryHref = (sessionId: string, questionId?: string) => `#/report/${sessionId}/retry${questionId ? `/${encodeURIComponent(questionId)}` : ''}`;
 
 export interface RetryDue extends RetryTarget {
   session: InterviewSession;

@@ -1,6 +1,7 @@
 import type { Experience, InterviewSession } from './types.ts';
 import type { InterviewQuestion } from './schemas.ts';
 import { cardOfAnswer } from './recall.ts';
+import { firstAttempts } from './retry.ts';
 
 /**
  * 면접 뒤 돌아보기에서 경험으로 돌아가는 고리.
@@ -16,6 +17,10 @@ export type ExperienceGap = 'myPart' | 'result' | 'reasoning' | 'story';
 export interface ExperienceLoopPick {
   /** 그 답이 이야기한 경험 카드. 맞는 카드가 없으면 null (대화로 새 카드를 만든다) */
   card: Experience | null;
+  /** 다시 답할 때 찾는 질문 id */
+  questionId: string;
+  /** 이 결과 안에서 이미 다시 답했는지 */
+  retried: boolean;
   /** 몇 번째로 답한 질문인지 (1부터, 결과 화면의 질문 번호) */
   n: number;
   question: string;
@@ -90,13 +95,16 @@ export function experienceLoopPick(session: Pick<InterviewSession, 'answers'>, c
     }
   }
   const picks: ExperienceLoopPick[] = [];
-  for (const a of session.answers) {
+  // 다시 답한 것은 고른 뒤 고쳐 본 답이라, 고칠 답은 첫 시도에서만 고른다
+  for (const a of firstAttempts(session)) {
     if (a.question.followUp || !a.transcript.trim() || a.feedbackDisputed) continue;
     if (!STORY_CATEGORIES.has(a.question.category)) continue;
     const gap = gapOf(a);
     if (!gap) continue;
     picks.push({
       card: cardOfLoopAnswer(a, cards),
+      questionId: a.questionId,
+      retried: session.answers.some((b) => b.questionId === a.questionId && b !== a && b.transcript.trim()),
       n: order.indexOf(a.questionId) + 1,
       question: a.question.text,
       q: { id: a.question.id, text: a.question.text, category: a.question.category, intent: a.question.intent, traitsProbed: a.question.traitsProbed, timeLimitSec: a.question.timeLimitSec, fromPastQuestion: a.question.fromPastQuestion, basis: a.question.basis, askedBy: null },

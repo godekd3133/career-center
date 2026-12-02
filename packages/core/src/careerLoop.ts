@@ -41,18 +41,31 @@ export function mockGoal(goals: Goal[], today: string): Goal | undefined {
   return soon[0] ?? [...live].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 
-/** 돌아보기에서 할 일이 남았는지와 그 일 */
-function reviewOf(s: InterviewSession, profile: Profile): { status: string; href: string; action: string } | null {
+/**
+ * 돌아보기에서 할 일이 남았는지와 그 일. 한 면접의 돌아보기는 두 걸음이다:
+ * 약했던 답의 경험을 대화로 채우고(loopReview.filledAt), 그 질문에 다시 답한다(같은 결과 안에서 첫 답과 비교).
+ * 다시 답했거나 돌아보기를 넘겼으면(loopReview.skippedAt) 끝난 것으로 본다
+ */
+export function reviewOf(s: InterviewSession, profile: Profile): { status: string; href: string; action: string } | null {
+  if (s.loopReview?.skippedAt) return null;
   const pick = experienceLoopPick(s, profile.experiences);
-  // 경험 카드와 이어진 약한 답이면 경험부터 채운다 (말을 다듬기 전에 재료부터)
-  if (pick?.card) return { status: `'${pick.card.title}' 채우기`, href: `#/me/discover/from/${s.id}`, action: '경험 더 꺼내기' };
+  if (pick && !pick.retried) {
+    // 경험부터 채우고(말을 다듬기 전에 재료부터), 채웠으면 그 질문으로 다시 답한다
+    if (!s.loopReview?.filledAt)
+      return pick.card
+        ? { status: `'${pick.card.title}' 채우기`, href: `#/me/discover/from/${s.id}`, action: '경험 더 꺼내기' }
+        : { status: '빈 경험 찾기', href: `#/me/discover/from/${s.id}`, action: '대화로 경험 찾기' };
+    return { status: `${pick.n}번 질문 다시 답하기`, href: retryHref(s.id, pick.questionId), action: '채운 경험으로 다시 답하기' };
+  }
+  if (pick) return null;
+  // 경험 질문이 아닌 약한 답(지원 동기, 기술 질문)은 다시 답하기만
   const t = retryTarget(s);
   if (t && t.weak && !t.latest) return { status: `${t.n}번 질문 다시 답하기`, href: retryHref(s.id), action: `${t.n}번 질문 다시 답하기` };
-  if (pick) return { status: '빈 경험 찾기', href: `#/me/discover/from/${s.id}`, action: '대화로 경험 찾기' };
   return null;
 }
 
-export function careerLoop(profile: Profile, goals: Goal[], sessions: InterviewSession[], now = new Date()): CareerLoop {
+/** focusSessionId를 주면 돌아보기 단계를 그 면접으로 본다 (지난 결과 화면에서 그 결과의 할 일을 보여 주려고) */
+export function careerLoop(profile: Profile, goals: Goal[], sessions: InterviewSession[], now = new Date(), focusSessionId?: string): CareerLoop {
   const today = now.toISOString().slice(0, 10);
   const doc = docJourney(profile, goals, now);
   const docStep = doc.steps.find((s) => s.id === doc.current)!;
@@ -64,7 +77,7 @@ export function careerLoop(profile: Profile, goals: Goal[], sessions: InterviewS
     .flatMap((g) => goalSessions(sessions, g.id))
     .filter((s) => s.status === 'completed' && s.answers.some((a) => a.transcript.trim()))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const latest = mocks[0];
+  const latest = (focusSessionId && mocks.find((m) => m.id === focusSessionId)) || mocks[0];
   const goalMocks = goal ? mocks.filter((s) => s.goalId === goal.id) : [];
   const open = latest ? reviewOf(latest, profile) : null;
   const rounds = mocks.filter((s) => !reviewOf(s, profile)).length;

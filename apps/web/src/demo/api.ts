@@ -154,8 +154,11 @@ function debriefReview(b: { told: string }): DebriefReview {
   };
 }
 
-function discovery(b: { messages: { role: string }[] }): DiscoveryTurn {
+function discovery(b: { messages: { role: string }[]; goalHint?: string }): DiscoveryTurn {
   const turns = b.messages.filter((m) => m.role === 'user').length;
+  // 모의면접 결과에서 왔으면(experienceLoopFocus) 그 경험에서 비었던 것부터 묻는다
+  const gap = /^모의면접에서 .*약했어요\. (.+)부터 물어 주세요\./.exec(b.goalHint ?? '')?.[1];
+  if (turns === 0 && gap) return { reply: `면접에서 이 경험이 조금 약하게 들렸어요. ${gap.replace('제가', '내가')}${gap.endsWith('차례로') ? '' : '부터'} 말해 줄래요?`, cards: [], suggestions: ['기억나는 게 있어요', '잘 기억나지 않아요'], multi: false, leads: [] };
   if (turns === 0) return { reply: '요즘 가장 오래 붙잡았던 일이 있었나요? 수업, 알바, 동아리 뭐든 좋아요.', cards: [], suggestions: ['동아리', '아르바이트', '수업 과제'], multi: false, leads: [] };
   if (turns === 1) return { reply: '좋아요. 그때 내가 직접 바꾼 것 하나만 말해 줄래요? 달라진 숫자가 있으면 같이요.', cards: [], suggestions: ['바꾼 게 있어요', '잘 기억나지 않아요'], multi: false, leads: [] };
   return {

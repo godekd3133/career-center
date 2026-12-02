@@ -7,10 +7,11 @@ import '../careerLoop.css';
  * 이 앱의 큰 고리(서류 만들기 → 모의면접 → 돌아보기)를 한 줄로. 돌아보기는 다시 서류로 이어진다.
  * here: 지금 화면이 어느 단계인지. 없으면 지금 할 단계만 강조한다.
  * withAction: 지금 할 단계로 가는 버튼을 단다 (그 화면에 주 버튼이 따로 없을 때만)
+ * sessionId: 결과 화면에서 그 면접의 돌아보기를 보여 줄 때
  */
-export function CareerLoopBar({ here, withAction = false }: { here?: LoopStageId; withAction?: boolean }) {
+export function CareerLoopBar({ here, withAction = false, sessionId }: { here?: LoopStageId; withAction?: boolean; sessionId?: string }) {
   const j = useJourney();
-  const { stages, current, rounds } = careerLoop(j.profile, j.goals, j.sessions);
+  const { stages, current, rounds } = careerLoop(j.profile, j.goals, j.sessions, new Date(), sessionId);
   const next = stages.find((s) => s.id === current)!;
   return (
     <nav className="cloop" aria-label="준비 고리: 서류, 면접, 돌아보기">

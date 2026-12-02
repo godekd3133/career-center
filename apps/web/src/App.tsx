@@ -242,7 +242,7 @@ export function App() {
       body = <InboxPage />;
       break;
     case 'report':
-      body = <ReportPage key={params.join('/')} sessionId={params[0]} retry={params[1] === 'retry'} />;
+      body = <ReportPage key={params.join('/')} sessionId={params[0]} retry={params[1] === 'retry'} retryQuestionId={params[1] === 'retry' && params[2] ? decodeURIComponent(params[2]) : undefined} />;
       break;
     case 'morning':
       // 면접 당일 아침 10분 (#/morning/<목표 id>)

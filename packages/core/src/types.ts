@@ -208,6 +208,8 @@ export interface InterviewSession {
   reverseTurn?: { question?: string; answer?: string; skipped?: boolean };
   /** 약점 지도에 넣은 첫 답 (질문 id와 평가까지 넣었는지). 면접을 마친 뒤 늦게 온 평가를 한 번만 더하려고 둔다 */
   weaknessApplied?: { q: string; feedback: boolean }[];
+  /** 면접 뒤 돌아보기에서 한 일: 약했던 답의 경험을 대화로 채운 때, 돌아보기를 넘긴 때 (careerLoop.ts) */
+  loopReview?: { filledAt?: string; skippedAt?: string };
 }
 
 /** 면접 전날 30분 연습의 단계: 회사와 질문 훑기, 질문 답하기, 결과 보기, 한 번 더 답하기, 끝 */

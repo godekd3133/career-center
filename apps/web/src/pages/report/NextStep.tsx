@@ -10,7 +10,7 @@ import { ExperienceLoop } from './ExperienceLoop.tsx';
 /** 결과 맨 위 다시 답하기를 여는 주 버튼. 다시 답한 적 없는 약한 질문이 있을 때만 */
 type RetryAction = { n: number; voice: boolean; open: () => void };
 
-export function NextStep({ session, nextOne, retry = null }: { session: InterviewSession; nextOne: NextOne | null; retry?: RetryAction | null }) {
+export function NextStep({ session, onUpdate, nextOne, retry = null }: { session: InterviewSession; onUpdate: (s: InterviewSession) => void; nextOne: NextOne | null; retry?: RetryAction | null }) {
   const j = useJourney();
   const startPractice = useStartPractice();
   const [added, setAdded] = useState<string[]>([]);
@@ -34,7 +34,7 @@ export function NextStep({ session, nextOne, retry = null }: { session: Intervie
   return (
     <div className="next-step card">
       <h2>이제 뭘 하면 좋을까요?</h2>
-      <ExperienceLoop session={session} />
+      <ExperienceLoop session={session} onUpdate={onUpdate} onRetry={retry?.open} />
       {items.length > 0 ? (
         <>
           <p className="muted">{goalId ? '이번 면접에서 보인 약점이에요. 과제로 담아 두면 다음 연습에서 고쳤는지 확인해 드려요.' : '이번 연습에서 보인 약점이에요. 같은 약점을 겨냥한 질문으로 한 번 더 하면 고쳤는지 바로 보여요.'}</p>

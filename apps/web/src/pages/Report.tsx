@@ -1,6 +1,6 @@
 import { ArrowLeft, Check, ChevronRight, FileText, Quote, RotateCcw, Trash2 } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { decideNextOne, docMismatches, earlierAnswer, isDailySession, retryTarget, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
+import { decideNextOne, docMismatches, earlierAnswer, experienceLoopPick, isDailySession, retryTarget, retryTargetOf, updateWeaknessMap, sessionChecks, deliveryCounts, fillersCount, focusCheck, growthMoments, isDrill, topFixOf, writingHabits, type AnswerRecord, type InterviewSession, type NextOne, type SpeechMetrics } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { getSession, readWeakness, removeSession, restoreSession, saveSession, useSessions, useSettings, writeWeakness } from '../lib/store.ts';
 import { exportSessionTranscript } from '../lib/transcriptExport.ts';
@@ -40,7 +40,7 @@ const VERDICT = {
   notYet: { label: '불합격 쪽', title: '아직 부족해요', badge: 'lv-missing' },
 } as const;
 
-export function ReportPage({ sessionId, retry = false }: { sessionId: string; retry?: boolean }) {
+export function ReportPage({ sessionId, retry = false, retryQuestionId }: { sessionId: string; retry?: boolean; retryQuestionId?: string }) {
   const [session, setSession] = useState<InterviewSession | undefined>(() => getSession(sessionId));
   // 오늘 할 일이나 연습 탭에서 "다시 답하기"로 들어오면 맨 위 다시 답하기를 연 채로 시작한다
   const [retryOpen, setRetryOpen] = useState(retry);
@@ -131,7 +131,11 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
     .join('\n');
 
   // 맨 위 고칠 점과 같은 질문. 여기서 다시 답해야 첫 시도와 나란히 비교된다
-  const target = retryTarget(session);
+  // 경험을 채우고 돌아왔으면(주소에 질문이 있거나 돌아보기에 채운 기록이 있으면) 그 경험으로 답했던 질문을 다시 답한다
+  const loopPick = experienceLoopPick(session, j.cards);
+  const loopQid = retryQuestionId ?? (loopPick && session.loopReview?.filledAt && !session.loopReview.skippedAt ? loopPick.questionId : undefined);
+  const loopTarget = loopQid ? retryTargetOf(session, loopQid) : null;
+  const target = loopTarget ?? retryTarget(session);
   const retryDone = (rec: AnswerRecord | null) => {
     setRetryOpen(false);
     if (!rec) return;
@@ -485,8 +489,8 @@ export function ReportPage({ sessionId, retry = false }: { sessionId: string; re
       )}
       </ReportSheet>
 
-      {!drill && <CareerLoopBar here="review" />}
-      <NextStep session={session} nextOne={nextOne} retry={target && target.weak && !target.latest ? { n: target.n, voice: !import.meta.env.VITE_CC_DEMO && !!target.first.typed, open: () => setRetryOpen(true) } : null} />
+      {!drill && <CareerLoopBar here="review" sessionId={session.id} />}
+      <NextStep session={session} onUpdate={update} nextOne={nextOne} retry={target && (target.weak || !!loopTarget) && !target.latest ? { n: target.n, voice: !import.meta.env.VITE_CC_DEMO && !!target.first.typed, open: () => setRetryOpen(true) } : null} />
       {isDailySession(session) && <DailyNudge />}
       <div className="row" style={{ justifyContent: 'center', marginTop: 24 }}>
         {/* 질문, 내 답, 평가 요약을 글 파일로. 다른 곳에 붙여 두고 고쳐 쓸 때 */}

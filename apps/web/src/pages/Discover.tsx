@@ -10,6 +10,7 @@ import {
   EXPERIENCE_GAP_LINE,
   experienceLoopFocus,
   experienceLoopPick,
+  retryHref,
   joinPicks,
   leadProgress,
   removeDiscoveryCard,
@@ -22,7 +23,7 @@ import {
   type SessionCard,
 } from '@cc/core';
 import { api } from '../lib/api.ts';
-import { getSession, uid } from '../lib/store.ts';
+import { getSession, saveSession, uid } from '../lib/store.ts';
 import { kv } from '../lib/kv.ts';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
@@ -34,7 +35,6 @@ import { Coach } from '../components/Character.tsx';
 import { useBusy } from '../lib/useBusy.ts';
 import '../cards.css';
 import { safeHref } from '../lib/safeHref.ts';
-import { useStartPractice } from './Practice.tsx';
 
 interface Msg {
   role: 'coach' | 'user';
@@ -133,7 +133,6 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
       : undefined;
   const args = useDiscoveryArgs(forDocGoalId, focus);
   const forDoc = !!forDocGoalId;
-  const startPractice = useStartPractice();
   const key = chatKey(forDocGoalId, formItemId ?? (fromSessionId ? `loop-${fromSessionId}` : undefined));
   const [saved] = useState(() => readChat(key));
   const [msgs, setMsgs] = useState<Msg[]>(saved?.msgs ?? []);
@@ -194,6 +193,9 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
         }
       return r.events.length ? { ...r.profile, resumeText, updatedAt: new Date().toISOString() } : prev;
     });
+    // 모의면접 결과에서 왔으면 그 면접의 돌아보기에 "경험을 채웠다"를 남긴다. 다음 할 일이 그 질문 다시 답하기로 넘어간다
+    const s = fromSessionId && events.length ? getSession(fromSessionId) : undefined;
+    if (s && !s.loopReview?.filledAt) saveSession({ ...s, loopReview: { ...s.loopReview, filledAt: new Date().toISOString() } });
     const made = events.filter((e) => e.kind === 'made');
     if (made.length) toast(forDoc ? '서류에 넣었어요' : '경험 카드를 만들었어요', `"${made[0]!.title}"`);
     return events;
@@ -567,9 +569,10 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
             <span className="small">
               {loop.card ? '경험 카드를 채웠어요' : `이번 대화로 카드 ${madeHere}개를 모았어요`}
             </span>
-            <button className="disc-next-link primary" onClick={() => startPractice([loop.q], '채운 경험으로 다시 답하기', 'story')}>
-              그 질문 다시 답하기 <ArrowRight size={14} />
-            </button>
+            {/* 그 면접 결과 안에서 다시 답해야 처음 답과 나란히 비교된다 */}
+            <a className="disc-next-link primary" href={retryHref(fromSessionId, loop.questionId)}>
+              {loop.n}번 질문 다시 답하기 <ArrowRight size={14} />
+            </a>
           </div>
         ) : !forDoc && madeHere > 0 && !busy && !recording && (
           <div className="disc-next">
