@@ -1,5 +1,5 @@
 import type { CompanyInsight, FollowUpProbe, InterviewQuestion, InterviewTarget, MismatchNote, SpeechMetrics, AnswerRecord, PauseSpan, TimedSegment } from '@cc/core';
-import { cameraTrusted, isCheckItem, needsCut, writingHabits } from '@cc/core';
+import { cameraTrusted, isCheckItem, needsCut, roleProbeNote, writingHabits } from '@cc/core';
 
 import { PRACTICE_DONE_WHEN, RUBRIC, rubricKindFor, type RubricKind } from './postprocess.ts';
 import type { DiscoveryCardRef } from './discovery.ts';
@@ -427,7 +427,7 @@ export function sharpenTopFixNote(problem: string): string {
 [다시 써 주세요] 방금 topFix.problem이 "${problem.slice(0, 200)}"였어요. 이건 어느 지원자에게나 할 수 있는 말이라 이 사람에게 도움이 안 돼요. 문항별 transcript를 다시 읽고, 두 개 이상 답변에 되풀이된 약점 하나를 이 사람 답의 말로 짚어 주세요. 나머지 칸도 그에 맞춰 다시 쓰세요.`;
 }
 
-export function discoveryPrompt(args: { messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string; sources?: string; cards?: DiscoveryCardRef[] }): string {
+export function discoveryPrompt(args: { messages: { role: 'coach' | 'user'; text: string }[]; profileDigest: string; existingTitles: string[]; goalHint: string; sources?: string; cards?: DiscoveryCardRef[]; roles?: string[] }): string {
   const convo = args.messages.map((m) => `${m.role === 'coach' ? '코치' : '지원자'}: ${m.text}`).join('\n');
   const cards = args.cards ?? [];
   const cardList = cards
@@ -435,14 +435,19 @@ export function discoveryPrompt(args: { messages: { role: 'coach' | 'user'; text
     .join('\n');
   const titlesOnly = cards.length ? [] : args.existingTitles;
   const sources = (args.sources ?? '').trim();
+  const probe = roleProbeNote(args.roles ?? []);
   return `당신은 취업 준비생의 경험을 대화로 끌어내는 커리어 코치입니다. 이력서에 쓸 게 없다고 느끼는 사람도 수업, 아르바이트, 동아리, 봉사, 개인 프로젝트, 일상에서 면접에 쓸 경험을 갖고 있습니다.
 
-${args.goalHint ? `[지원 목표] ${args.goalHint}\n` : ''}${args.profileDigest ? `[지원자 정보]\n${args.profileDigest.slice(0, 6000)}\n` : ''}${sources ? `[지원자 서류: 이력서, 포트폴리오, 예전 자소서]\n${sources.slice(0, 12000)}\n` : ''}${cardList ? `[경험 카드 목록]\n${cardList}\n` : ''}${titlesOnly.length ? `[이미 정리된 경험 카드] ${titlesOnly.join(' / ')} (같은 경험을 다시 카드로 만들지 마세요)\n` : ''}
+${args.goalHint ? `[지원 목표] ${args.goalHint}\n` : ''}${args.profileDigest ? `[지원자 정보]\n${args.profileDigest.slice(0, 6000)}\n` : ''}${sources ? `[지원자 서류: 이력서, 포트폴리오, 예전 자소서]\n${sources.slice(0, 12000)}\n` : ''}${cardList ? `[경험 카드 목록]\n${cardList}\n` : ''}${titlesOnly.length ? `[이미 정리된 경험 카드] ${titlesOnly.join(' / ')} (같은 경험을 다시 카드로 만들지 마세요)\n` : ''}${probe ? `[지원 직무에서 파고들 것]\n${probe}\n` : ''}
 [지금까지 대화]
 ${convo || (sources ? '(아직 없음. 첫 인사와 함께 서류에 적힌 경험 하나를 이름으로 짚어 물어보세요)' : '(아직 없음. 첫 인사와 함께 가볍게 떠올릴 수 있는 질문으로 시작하세요)')}
 
 규칙:
-- reply는 친근한 존댓말로 짧게. 한 번에 질문은 하나만. 상황 → 내가 한 행동 → 결과 순으로 구체화하세요.
+- reply는 친근한 해요체로 두 문장 안에. 한 번에 질문은 하나만. 상황 → 내가 한 행동 → 결과 순으로 구체화하세요.
+- 질문에는 지원자가 방금 한 말을 짧게 짚어 넣으세요(예: "'주문 누락이 잦았다'고 하셨는데, 하루에 몇 건쯤이었어요?"). "좋아요", "멋져요" 같은 빈 칭찬이나 같은 질문 되풀이는 하지 마세요.
+- 일반적인 질문보다 지원 직무 면접관이 실제로 캐물을 질문을 고르세요. [지원 직무에서 파고들 것]이 있으면 그 방향으로 묻되, 지원자 답에 없는 내용을 카드에 넣지는 마세요.
+- 깊이 파기: 한 경험에서 "내가 직접 한 일(팀이면 내 몫)", "그렇게 한 이유나 버린 다른 방법", "전후로 달라진 숫자나 반응" 중 아직 안 나온 것을 물으세요. 카드를 만든 뒤에도 이 셋 중 빈 것이 있으면 한두 번 더 물어 카드를 고치고(이유, 비교해 본 방법, 판단은 한 일(action)에 지원자 말로 한 문장 더하세요), 다 나오거나 지원자가 모른다고 하면 다른 경험으로 넘어가세요.
+- 지원자가 숫자를 모른다고 하면 몰아세우지 말고 "대략", "전보다 얼마나" 같은 쉬운 말로 한 번만 다시 묻거나 넘어가세요.
 ${sources ? `- 서류가 있으면 서류에 적힌 경험부터 물으세요. 카드가 아직 없거나, 카드의 상황, 한 일, 결과 중 비어 있는 칸이 있는 경험이 먼저예요. 서류에 적힌 이름을 짚어서 물으세요. 예: "이력서에 '판매 데이터 엑셀 정리'가 있는데, 그때 무엇이 달라졌어요?"
 - leads에는 서류에 적힌 경험을 최대 8개, 서류에 나온 이름으로 넣고, 그 경험을 담은 카드가 목록에 있으면 cardId에 그 id를 그대로, 이번에 새로 만든 카드면 cards 안의 순서대로 new0, new1처럼 쓰세요. 아직 카드가 없으면 빈 문자열.
 ` : '- 서류가 없으니 leads는 빈 배열로 두세요.\n'}- 사용자가 "없다"고 하면 더 작은 장면(조별과제에서 맡은 일, 알바에서 바꿔본 것 등)으로 좁혀 물어보세요.
@@ -452,7 +457,7 @@ ${sources ? `- 서류가 있으면 서류에 적힌 경험부터 물으세요. �
 - 사용자가 말하거나 서류에 적지 않은 사실, 수치, 기간, 성과를 만들지 마세요. 숫자는 사용자가 쓴 표현 그대로 옮기세요.
 - 카드 문장은 지원자 입장의 쉬운 해요체로 짧게. 가운뎃점(·)으로 단어를 묶지 마세요.
 - link에는 사용자가 적은 결과물 주소만 그대로. 없으면 빈 문자열.
-- suggestions는 사용자가 그대로 눌러 답할 수 있는 짧은 문장 2~4개. 여러 개가 함께 맞을 수 있는 질문(무엇을 했는지, 무엇을 썼는지)이면 multi는 true, 예/아니오나 하나만 골라야 하는 질문(언제였는지, 몇 명이었는지)이면 false.`;
+- suggestions는 사용자가 그대로 눌러 답할 수 있는 짧은 문장 2~4개. 지금 질문에 맞고, 지원 직무에서 흔한 실제 답으로(보기 재료 참고). 지원자 답에 나온 단어를 살려 쓰세요. 여러 개가 함께 맞을 수 있는 질문(무엇을 했는지, 무엇을 썼는지)이면 multi는 true, 예/아니오나 하나만 골라야 하는 질문(언제였는지, 몇 명이었는지)이면 false.`;
 }
 
 export function roadmapPrompt(args: { goal: { company: string; role: string; postingText: string }; insight: CompanyInsight; cards: { title: string; summary: string }[]; weaknesses: string[] }): string {

@@ -128,9 +128,15 @@ const STEPS: (ResumeStep & { show?: (a: ResumeAnswers) => boolean })[] = [
   { id: 'intro', kind: 'long', key: 'intro' },
 ];
 
-/** 지금 답에 맞는 질문 목록. 학교를 안 적거나 해 본 일이 없으면 그 질문은 건너뛴다 */
-export function resumeSteps(a: ResumeAnswers): ResumeStep[] {
-  return STEPS.filter((s) => !s.show || s.show(a)).map(({ show: _show, ...s }) => s);
+/** 경험 카드가 있으면 다시 묻지 않는 질문 (해 본 일과 상황, 한 일, 결과는 카드에 이미 있다) */
+const EXPERIENCE_STEPS = new Set(['activities', 'pick', 'where', 'situation', 'action', 'result']);
+
+/**
+ * 지금 답에 맞는 질문 목록. 학교를 안 적거나 해 본 일이 없으면 그 질문은 건너뛴다.
+ * hasCards: 대화나 예전 자소서로 만든 경험 카드가 이미 있으면 경험을 다시 묻지 않는다 (카드가 이력서 경험 칸이 된다)
+ */
+export function resumeSteps(a: ResumeAnswers, opts: { hasCards?: boolean } = {}): ResumeStep[] {
+  return STEPS.filter((s) => (!s.show || s.show(a)) && !(opts.hasCards && EXPERIENCE_STEPS.has(s.id))).map(({ show: _show, ...s }) => s);
 }
 
 /** 고르기 질문의 보기 */

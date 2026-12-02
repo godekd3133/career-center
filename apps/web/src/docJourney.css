@@ -1,0 +1,21 @@
+/* 서류 만들기 세 걸음 (components/DocJourneyBar.tsx) */
+.docj { display: flex; flex-direction: column; gap: 10px; margin: 6px 0 14px; padding: 12px 14px; background: var(--surface); border-radius: 18px; box-shadow: var(--shadow); }
+.docj-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; position: relative; }
+.docj-step a { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 12px; text-decoration: none; color: var(--muted); transition: background 0.2s ease; }
+.docj-step a:hover { background: var(--surface-2); }
+.docj-dot { flex: none; width: 20px; height: 20px; border-radius: 999px; border: 2px solid var(--line); background: var(--surface); display: grid; place-items: center; color: var(--on-primary); transition: background 0.3s ease, border-color 0.3s ease, transform 0.3s cubic-bezier(0.22, 1, 0.36, 1); }
+.docj-text { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+.docj-text b { font-size: 0.85rem; color: var(--ink); white-space: nowrap; }
+.docj-text span { font-size: 0.78rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.docj-step.done .docj-dot { background: var(--mint); border-color: var(--mint); }
+.docj-step.now .docj-dot { border-color: var(--primary); box-shadow: 0 0 0 4px var(--primary-soft); animation: docjPulse 2.2s ease-in-out infinite; }
+.docj-step.here a { background: var(--primary-soft); }
+.docj-step.here .docj-text b { color: var(--primary-ink); }
+.docj-next { align-self: flex-start; animation: wizIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; }
+@keyframes docjPulse { 0%, 100% { box-shadow: 0 0 0 3px var(--primary-soft); } 50% { box-shadow: 0 0 0 6px var(--primary-soft); } }
+@media (max-width: 520px) {
+  .docj-step a { flex-direction: column; align-items: flex-start; gap: 4px; padding: 6px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .docj-step.now .docj-dot, .docj-next { animation: none; }
+}

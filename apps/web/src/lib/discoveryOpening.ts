@@ -21,8 +21,11 @@ export function useDiscoveryArgs(forDocGoalId?: string, focus?: string): Discove
   const hintGoal = docGoal ?? j.goals[0];
   // 이력서와 포트폴리오, 예전 자소서는 원문으로 따로 넘겨 거기 적힌 경험부터 묻게 한다
   const sources = discoverySources(j.profile);
+  // 지원 목표 직무를 먼저, 그다음 희망 직무. 직무마다 면접관이 캐묻는 것으로 묻게 한다
+  const roles = [...new Set([docGoal?.role ?? '', ...j.goals.filter((g) => !g.archivedAt).map((g) => g.role), ...j.profile.desiredRoles].map((r) => r.trim()).filter(Boolean))].slice(0, 4);
   return {
     provider: settings.provider,
+    roles,
     profileDigest: digestProfile({ ...j.profile, experiences: [], resumeText: '', portfolioText: '' }),
     sources,
     cards: discoveryCardRefs(j.cards),

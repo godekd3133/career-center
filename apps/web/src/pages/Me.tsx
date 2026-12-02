@@ -9,6 +9,8 @@ import { StatBars } from '../components/StatBars.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
+import { DocJourneyBar } from '../components/DocJourneyBar.tsx';
+import { go } from '../lib/router.ts';
 import { AiPrivacyNote } from '../components/AiPrivacyNote.tsx';
 import { ReadmeSkeletonButton } from '../components/ReadmeSkeleton.tsx';
 import { StandardResumeCard } from '../components/resume/StandardResumeCard.tsx';
@@ -112,7 +114,7 @@ export function CardsPage() {
   const dev = j.profile.desiredRoles.some(isDevRole) || j.goals.some((g) => !g.archivedAt && isDevRole(g.role));
   const add = (card: Experience) => {
     j.setProfile({ ...j.profile, experiences: [...j.cards, card], updatedAt: new Date().toISOString() });
-    toast('경험 카드가 생겼어요', `"${card.title}"`);
+    toast('경험 카드가 생겼어요', `"${card.title}"`, { action: { label: '이력서에서 보기', run: () => go('me/resume') } });
     setMaking(false);
   };
   const save = () => {
@@ -162,6 +164,7 @@ export function CardsPage() {
           </span>
         )}
       </div>
+      {!making && <DocJourneyBar here="experience" />}
       {/* 카드가 거의 없으면 예전 자소서에서 한 번에 뽑는 길을 먼저 권한다 */}
       {!making && j.cards.length <= 1 && (
         <a href="#/me/import" className="card card--link discover-cta me-import">

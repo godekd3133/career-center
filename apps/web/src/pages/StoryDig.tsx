@@ -127,7 +127,7 @@ export function StoryDigPage() {
     const now = new Date().toISOString();
     j.setProfile({ ...j.profile, experiences: [...j.profile.experiences, storyCard(draft, uid(), now)], updatedAt: now });
     setSaved(true);
-    toast('경험 카드에 저장했어요', draft.title || '1분 답으로 정리한 경험');
+    toast('경험 카드에 저장했어요', draft.title || '1분 답으로 정리한 경험', { action: { label: '이력서에서 보기', run: () => go('me/resume') } });
   };
 
   const answered = turns.filter((t) => !isBlankStoryAnswer(t.answer)).length;

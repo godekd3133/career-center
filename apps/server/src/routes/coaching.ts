@@ -18,6 +18,7 @@ export function coachingRoutes(app: Express) {
         profileDigest: z.string().max(60000).default(''),
         existingTitles: z.array(z.string().max(200)).max(100).default([]),
         goalHint: z.string().max(400).default(''),
+        roles: z.array(z.string().max(80)).max(8).default([]),
         sources: z.string().max(40000).default(''),
         cards: z
           .array(

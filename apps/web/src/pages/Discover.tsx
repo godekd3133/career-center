@@ -1,8 +1,10 @@
 import { toast } from '../lib/celebrate.ts';
-import { ArrowLeft, Check, FileText, Pencil, Undo2 } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, FileText, Mic, Pencil, RotateCcw, Square, Undo2 } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import {
   applyDiscoveryCards,
+  goalLetterWritten,
+  nextDocGoal,
   cardInResume,
   discoveryCardRefs,
   joinPicks,
@@ -18,6 +20,10 @@ import {
 } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { uid } from '../lib/store.ts';
+import { kv } from '../lib/kv.ts';
+import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
+import { transcribeAnswer } from '../lib/voice.ts';
+import { DocJourneyBar } from '../components/DocJourneyBar.tsx';
 import { takeOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
 import { useJourney } from '../lib/journey.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
@@ -47,6 +53,47 @@ function swapParagraph(resumeText: string, before: string | undefined, after: st
   return [resumeText.trim(), after].filter(Boolean).join('\n\n');
 }
 
+/** 대화를 이 기기에 둔다. 화면을 떠났다 와도, 앱을 껐다 켜도 하던 데서 이어 간다 */
+const CHAT_KEY = 'cc.discover.chat.v1';
+/** 이보다 오래된 대화는 새로 시작한다 */
+const CHAT_KEEP_MS = 14 * 24 * 60 * 60 * 1000;
+
+interface SavedChat {
+  at: number;
+  msgs: Msg[];
+  suggestions: string[];
+  multi: boolean;
+  leads: ResumeLead[];
+  session: Record<string, SessionCard>;
+  paragraphs: Record<string, string>;
+  undoneTitles: string[];
+}
+
+function chatKey(goalId?: string, itemId?: string) {
+  return [CHAT_KEY, goalId ?? 'me', itemId ?? ''].join(':');
+}
+
+function readChat(key: string): SavedChat | null {
+  try {
+    const raw = kv.getItem(key);
+    if (!raw) return null;
+    const c = JSON.parse(raw) as SavedChat;
+    if (!Array.isArray(c.msgs) || !c.msgs.length || Date.now() - (c.at ?? 0) > CHAT_KEEP_MS) return null;
+    return c;
+  } catch {
+    return null;
+  }
+}
+
+function writeChat(key: string, c: SavedChat | null) {
+  try {
+    if (c) kv.setItem(key, JSON.stringify(c));
+    else kv.removeItem(key);
+  } catch {
+    /* 저장하지 못해도 대화는 이어 간다 */
+  }
+}
+
 const EDIT_FIELDS = [
   ['title', '경험 이름'],
   ['org', '어디서'],
@@ -72,22 +119,43 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
   const formItem = formItemId ? docGoal?.formRewrite?.items.find((it) => it.id === formItemId) : undefined;
   const args = useDiscoveryArgs(forDocGoalId, formItem ? `"${formItem.question.slice(0, 120)}" ${formItem.missing.slice(0, 160)}` : undefined);
   const forDoc = !!forDocGoalId;
-  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const key = chatKey(forDocGoalId, formItemId);
+  const [saved] = useState(() => readChat(key));
+  const [msgs, setMsgs] = useState<Msg[]>(saved?.msgs ?? []);
   const [input, setInput] = useState('');
-  const [suggestions, setSuggestions] = useState<string[]>([]);
-  const [multi, setMulti] = useState(true);
+  const [suggestions, setSuggestions] = useState<string[]>(saved?.suggestions ?? []);
+  const [multi, setMulti] = useState(saved?.multi ?? true);
   const [picked, setPicked] = useState<string[]>([]);
-  const [leads, setLeads] = useState<ResumeLead[]>([]);
+  const [leads, setLeads] = useState<ResumeLead[]>(saved?.leads ?? []);
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Experience | null>(null);
   const { busy, error, run, cancel } = useBusy();
   const endRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+  const pageRef = useRef<HTMLDivElement>(null);
   const started = useRef(false);
+  // 아래에 붙은 입력칸이 보기 때문에 높아져도 코치 질문이 그 뒤에 가리지 않게, 입력칸 높이만큼 띄워서 스크롤한다
+  useEffect(() => {
+    const el = composerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let last = 0;
+    const ro = new ResizeObserver(() => {
+      // 휴대폰에서는 입력칸 아래에 탭 막대가 있어서, 입력칸 위쪽부터 화면 아래까지를 잰다
+      const h = Math.round(Math.max(el.offsetHeight, window.innerHeight - el.getBoundingClientRect().top)) + 12;
+      if (h === last) return;
+      last = h;
+      pageRef.current?.style.setProperty('--composer-h', `${h}px`);
+      // 입력칸이 커져 마지막 질문을 덮으면 그만큼 다시 내린다
+      endRef.current?.scrollIntoView({ block: 'end' });
+    });
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   // 이 대화에서 다룬 카드와, 서류에 넣은 문단
-  const session = useRef<Record<string, SessionCard>>({});
-  const paragraphs = useRef<Record<string, string>>({});
+  const session = useRef<Record<string, SessionCard>>(saved?.session ?? {});
+  const paragraphs = useRef<Record<string, string>>(saved?.paragraphs ?? {});
   // 되돌린 카드 이름: AI가 같은 카드를 다시 만들지 않게
-  const undoneTitles = useRef<Set<string>>(new Set());
+  const undoneTitles = useRef<Set<string>>(new Set(saved?.undoneTitles ?? []));
   // 응답을 기다리는 사이에 바뀐 카드도 넘기도록 지금 카드를 들고 있는다
   const cardsRef = useRef(j.cards);
   cardsRef.current = j.cards;
@@ -147,17 +215,93 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void ask([]);
+    // 이어 하는 대화: 마지막이 내 답이면(답을 기다리다 떠났으면) 다시 묻고, 아니면 그대로 이어 간다
+    if (!msgs.length || msgs[msgs.length - 1]!.role === 'user') void ask(msgs);
   }, []);
+  // 대화가 바뀔 때마다 이 기기에 둔다
+  useEffect(() => {
+    if (!msgs.length) return;
+    writeChat(key, {
+      at: Date.now(),
+      msgs,
+      suggestions,
+      multi,
+      leads,
+      session: session.current,
+      paragraphs: paragraphs.current,
+      undoneTitles: [...undoneTitles.current],
+    });
+  }, [msgs, suggestions, multi, leads, undone]);
+
+  /** 처음부터 다시: 만든 카드는 그대로 두고 대화만 새로 */
+  const restart = () => {
+    cancel();
+    stopVoice(true);
+    writeChat(key, null);
+    session.current = {};
+    paragraphs.current = {};
+    undoneTitles.current = new Set();
+    setMsgs([]);
+    setSuggestions([]);
+    setLeads([]);
+    setPicked([]);
+    setInput('');
+    setUndone(new Set());
+    void ask([]);
+  };
+
+  // 말로 답하기: 받아 적은 말을 입력칸에 넣고, 고친 뒤 보낸다
+  const [recording, setRecording] = useState(false);
+  const [hearing, setHearing] = useState(false);
+  const [micErr, setMicErr] = useState('');
+  const rec = useRef<AnswerRecorder | null>(null);
+  const typedBefore = useRef('');
+  useEffect(() => () => rec.current?.cancel(), []);
+  const startVoice = async () => {
+    setMicErr('');
+    typedBefore.current = input.trim();
+    const join = (said: string) => [typedBefore.current, said.trim()].filter(Boolean).join(' ');
+    const r = new AnswerRecorder((u) => setInput(join(`${u.transcript} ${u.interim}`)), setMicErr);
+    rec.current = r;
+    try {
+      await r.start();
+      setRecording(true);
+    } catch (e) {
+      rec.current = null;
+      setMicErr(`${micErrorMessage(e)} 글로 적어도 돼요.`);
+    }
+  };
+  const stopVoice = async (drop = false) => {
+    const r0 = rec.current;
+    if (!r0) return;
+    rec.current = null;
+    setRecording(false);
+    if (drop) {
+      r0.cancel();
+      return;
+    }
+    setHearing(true);
+    try {
+      const r = await r0.stop();
+      const server = await transcribeAnswer(r.audio).catch(() => null);
+      const heard = (server?.text || r.transcript).trim();
+      if (heard) setInput([typedBefore.current, heard].filter(Boolean).join(' '));
+      else setMicErr('목소리가 잘 들리지 않았어요. 다시 말하거나 글로 적어 주세요.');
+    } catch {
+      setMicErr('받아 적지 못했어요. 다시 말하거나 글로 적어 주세요.');
+    } finally {
+      setHearing(false);
+    }
+  };
   useEffect(() => {
     // 최신 브라우저에서는 scroll 메서드가 Promise를 돌려주므로 반환값을 넘기지 않는다
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
-  }, [msgs, busy]);
+  }, [msgs, busy, suggestions]);
 
   const answer = joinPicks(picked, input);
   const send = () => {
     const t = answer.trim();
-    if (!t || busy) return;
+    if (!t || busy || recording || hearing) return;
     const history = [...msgs, { role: 'user' as const, text: t }];
     setMsgs(history);
     setInput('');
@@ -198,11 +342,31 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
   const toggleResume = (id: string) => j.setProfile((prev: Profile) => ({ ...setCardInResume(prev, id, !cardInResume(prev, id)), updatedAt: new Date().toISOString() }));
 
   const progress = leadProgress(leads, j.cards);
+  // 기다리는 동안 몇 초 지났는지. 길어지면 무엇을 하는 중인지 한 줄로 알린다
+  const [waited, setWaited] = useState(0);
+  useEffect(() => {
+    setWaited(0);
+    if (!busy) return;
+    const t = setInterval(() => setWaited((w) => w + 1), 1000);
+    return () => clearInterval(t);
+  }, [busy]);
+  const lastSaid = [...msgs].reverse().find((m) => m.role === 'user')?.text.trim() ?? '';
+  const waitLine =
+    waited < 4
+      ? ''
+      : !lastSaid
+        ? '내 서류와 카드를 읽고 첫 질문을 고르고 있어요'
+        : waited < 12
+          ? `"${lastSaid.length > 24 ? `${lastSaid.slice(0, 24)}…` : lastSaid}"를 카드에 맞춰 보고 있어요`
+          : '면접관이 더 물어볼 만한 걸 고르고 있어요. 조금만 기다려 주세요';
+  // 이 대화에서 만든 카드 (되돌린 것 빼고). 하나라도 있으면 다음 걸음을 보여 준다
+  const madeHere = Object.keys(session.current).filter((id) => !undone.has(id) && j.cards.some((c) => c.id === id)).length;
+  const docGoal2 = nextDocGoal(j.goals);
   const hasDocs = !!args.sources;
   const lastEventAt = msgs.reduce((at, m, i) => (m.events?.length ? i : at), -1);
 
   return (
-    <div className="page narrow chat-page">
+    <div className="page narrow chat-page" ref={pageRef}>
       {forDoc ? (
         <a href={fromForm ? `#/goal/${forDocGoalId}/form` : `#/goal/${forDocGoalId}`} className="back small">
           <ArrowLeft size={16} /> {fromForm ? '자소서 쓰기' : docGoal ? `${docGoal.company} 면접 연습` : '면접 연습'}
@@ -218,7 +382,16 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
           ? '편하게 답해 주세요. 이야기가 모이면 문단으로 정리해서 이력서와 자기소개서에 바로 넣어 드려요.'
           : '편하게 답해 주세요. 이야기가 모이면 경험 카드를 바로 만들고 이력서에도 넣어 드려요.'}
       </p>
+      {!forDoc && <DocJourneyBar here="experience" />}
       <DemoNote what="내 답에 맞춰 되묻고 경험 카드를 다듬어 드려요" />
+      {saved && msgs.length > 1 && (
+        <div className="row disc-resume-chat">
+          <span className="small muted">지난번 대화에 이어서 물어볼게요.</span>
+          <button className="link-btn small" onClick={restart} disabled={busy && msgs.length === 0}>
+            <RotateCcw size={13} /> 처음부터 하기
+          </button>
+        </div>
+      )}
       {progress.total > 0 && (
         <div className="disc-progress" aria-label={`서류에서 찾은 경험 ${progress.total}개 중 ${progress.filled}개를 채웠어요`}>
           <FileText size={16} />
@@ -248,10 +421,6 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
       <div className="chat">
         {msgs.map((m, i) => (
           <div key={i} className={`bubble-row ${m.role}`}>
-            <div className="bubble-line">
-              {m.role === 'coach' && <Coach pose={m.events?.length ? 'cheer' : 'note'} size={44} />}
-              <div className="bubble">{m.text}</div>
-            </div>
             {m.events?.map((e) => {
               const c = j.cards.find((x) => x.id === e.cardId);
               const gone = undone.has(e.cardId) || !c;
@@ -325,6 +494,11 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
                 </div>
               );
             })}
+            {/* 카드를 먼저, 다음 질문을 그 아래에: 입력칸 바로 위에 지금 답할 질문이 오게 */}
+            <div className="bubble-line">
+              {m.role === 'coach' && <Coach pose={m.events?.length ? 'cheer' : 'note'} size={44} />}
+              <div className="bubble">{m.text}</div>
+            </div>
           </div>
         ))}
         {busy && (
@@ -337,6 +511,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
                 <span />
               </div>
             </div>
+            {waitLine && <p className="small muted disc-wait">{waitLine}</p>}
             <button className="link-btn small" onClick={() => cancel('기다리지 않고 멈췄어요.')}>
               그만두기
             </button>
@@ -347,7 +522,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
             {fromForm ? '양식으로 돌아가 다시 쓰기' : '이 서류로 나올 질문 보러 가기'}
           </a>
         )}
-        <div ref={endRef} />
+        <div ref={endRef} className="disc-end" />
       </div>
       {error && (
         <div className="alert">
@@ -357,7 +532,20 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
           </button>
         </div>
       )}
-      <div className="composer">
+      <div className="composer" ref={composerRef}>
+        {!forDoc && madeHere > 0 && !busy && !recording && (
+          <div className="disc-next">
+            <span className="small">
+              이번 대화로 카드 <b>{madeHere}개</b>를 모았어요
+            </span>
+            <a className="disc-next-link" href="#/me/resume">
+              이력서 보기
+            </a>
+            <a className="disc-next-link primary" href={docGoal2 ? `#/goal/${docGoal2.id}/${goalLetterWritten(docGoal2) ? 'tailor' : 'form'}` : '#/jobs'}>
+              {docGoal2 ? `${docGoal2.company} 자소서에 쓰기` : '공고 골라 맞추기'} <ArrowRight size={14} />
+            </a>
+          </div>
+        )}
         {suggestions.length > 0 && (
           <>
             <p className="small muted disc-hint">{multi ? '맞는 걸 모두 골라 주세요' : '하나만 골라 주세요'}</p>
@@ -380,11 +568,13 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
             </div>
           </>
         )}
+        {micErr && <p className="small alert">{micErr}</p>}
         <div className="row">
           <textarea
             rows={2}
             value={input}
-            placeholder={picked.length ? '더 하고 싶은 말이 있으면 적어 주세요' : '자유롭게 적어 주세요'}
+            readOnly={recording || hearing}
+            placeholder={recording ? '듣고 있어요. 다 말하면 멈춤을 눌러 주세요' : hearing ? '받아 적는 중이에요' : picked.length ? '더 하고 싶은 말이 있으면 적어 주세요' : '말하거나 자유롭게 적어 주세요'}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -393,7 +583,16 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId }: { forDocGoa
               }
             }}
           />
-          <button className="btn btn--primary" disabled={busy || !answer.trim()} onClick={send}>
+          {recording ? (
+            <button className="btn spoken-rec" onClick={() => void stopVoice()} aria-label="다 말했어요">
+              <Square size={15} /> 멈춤
+            </button>
+          ) : (
+            <button className="btn btn--ghost" onClick={() => void startVoice()} disabled={hearing} aria-label="말로 답하기">
+              <Mic size={16} />
+            </button>
+          )}
+          <button className="btn btn--primary" disabled={busy || recording || hearing || !answer.trim()} onClick={send}>
             보내기
           </button>
         </div>

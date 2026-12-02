@@ -1,3 +1,4 @@
+import { DocJourneyBar } from '../components/DocJourneyBar.tsx';
 import { ArrowDown, ArrowLeft, ArrowUp, Camera, Check, Download, FilePenLine, FileText, Mic, Plus, Sparkles, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -194,6 +195,7 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
       </a>
       <h1>이력서 디자인</h1>
       <p className="muted">자유 양식으로 낼 때 쓰는 이력서와 경력기술서예요. 템플릿을 고르면 내 정보와 경험 카드로 채워져요. 내가 적지 않은 내용은 넣지 않아요.</p>
+      {!goal && <DocJourneyBar here="common" />}
       {!goal && (
         <a className="card rd-card rd-ask" href="#/start/resume">
           <FilePenLine size={20} aria-hidden />
@@ -467,7 +469,7 @@ function GoalNext({ goal }: { goal: Goal }) {
     <section className="card rd-card rd-next">
       <h2>{written ? '이 서류로 면접 준비하기' : '자기소개서도 함께 쓰기'}</h2>
       <p className="small muted">
-        {written ? `이력서와 ${goal.company} 자소서에 쓴 문장으로 면접관이 물어볼 질문을 받아요.` : `$고른 경험으로 {goal.company} 자소서를 써 드려요. 받은 양식이 있으면 문항마다 맞춰요.`}
+        {written ? `이력서와 ${goal.company} 자소서에 쓴 문장으로 면접관이 물어볼 질문을 받아요.` : `고른 경험으로 ${goal.company} 자소서를 써 드려요. 받은 양식이 있으면 문항마다 맞춰요.`}
       </p>
       <div className="row">
         {written ? (

@@ -68,7 +68,9 @@ export function ResumeBuilderPage() {
   const name = profile.name.trim();
   const [saved] = useState(readDraft);
   const [a, setA] = useState<ResumeAnswers>(() => saved?.a ?? emptyResumeAnswers());
-  const steps = resumeSteps(a);
+  // 경험 카드가 이미 있으면 경험은 다시 묻지 않는다. 시작할 때 한 번 정한다 (끝에서 카드가 생겨도 단계가 바뀌지 않게)
+  const [hasCards] = useState(() => profile.experiences.length > 0);
+  const steps = resumeSteps(a, { hasCards });
   const [i, setStep] = useState(() => Math.min(saved?.i ?? 0, steps.length - 1));
   const [dir, setDir] = useState<'fwd' | 'back'>('fwd');
   const [phase, setPhase] = useState<'ask' | 'busy' | 'done'>('ask');
@@ -106,7 +108,7 @@ export function ResumeBuilderPage() {
     confetti(40);
   };
   const next = (answers = a) => {
-    const list = resumeSteps(answers);
+    const list = resumeSteps(answers, { hasCards });
     const at = list.findIndex((s) => s.id === step.id);
     if (at < list.length - 1) setI(at + 1);
     else void finish(answers);
@@ -128,7 +130,7 @@ export function ResumeBuilderPage() {
   if (phase === 'done')
     return (
       <div className="start">
-        <Done a={a} card={card} look={look} name={name} roles={profile.desiredRoles} after={after} />
+        <Done a={a} card={card} cards={profile.experiences.length} look={look} name={name} roles={profile.desiredRoles} after={after} />
       </div>
     );
 
@@ -271,10 +273,11 @@ function StepAnswer({ step, a, roles, setA, onPicked }: { step: ResumeStep; a: R
   );
 }
 
-function Done({ a, card, look, name, roles, after }: { a: ResumeAnswers; card: Experience | null; look: string; name: string; roles: string[]; after: string | null }) {
+function Done({ a, card, cards, look, name, roles, after }: { a: ResumeAnswers; card: Experience | null; cards: number; look: string; name: string; roles: string[]; after: string | null }) {
   const lines: { label: string; value: string }[] = [];
   if (a.school.trim()) lines.push({ label: '학력', value: [a.school, a.major, a.status].filter((x) => x.trim()).join(' ') });
   if (card) lines.push({ label: '경험', value: card.title });
+  else if (cards) lines.push({ label: '경험', value: `경험 카드 ${cards}개` });
   if (a.skills.length) lines.push({ label: '기술', value: a.skills.join(', ') });
   if (a.certs.length) lines.push({ label: '자격증', value: a.certs.join(', ') });
   if (a.intro.trim()) lines.push({ label: '자기소개', value: a.intro.trim() });
@@ -314,8 +317,8 @@ function Done({ a, card, look, name, roles, after }: { a: ResumeAnswers; card: E
             맞춤 공고 보기
           </button>
         )}
-        <button className="btn btn--ghost btn--block" onClick={() => open(card ? 'today' : 'me/discover')}>
-          {card ? '오늘 화면으로' : '대화로 경험 찾기'}
+        <button className="btn btn--ghost btn--block" onClick={() => open(card || cards ? 'today' : 'me/discover')}>
+          {card || cards ? '오늘 화면으로' : '대화로 경험 찾기'}
         </button>
       </div>
     </div>

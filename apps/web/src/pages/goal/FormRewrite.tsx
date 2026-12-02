@@ -13,6 +13,7 @@ import { startLetterPractice, useLetterQuestions } from '../../lib/letterPractic
 import './formRewrite.css';
 import '../../probeMap.css';
 import { kv } from '../../lib/kv.ts';
+import { DocJourneyBar } from '../../components/DocJourneyBar.tsx';
 import { savedNote } from '../../lib/sync.ts';
 
 type Ask = { question: string; limit: string; unit: CharUnit; min: string; limitText: string };
@@ -178,6 +179,7 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
       <p className="muted">
         고른 경험으로 {goal.company}에 낼 자소서를 써 드려요. 받은 양식이 있으면 문항마다 맞춰 써요. 내가 적지 않은 경험이나 숫자는 쓰지 않아요.
       </p>
+      <DocJourneyBar here="posting" />
       <p className="small">
         이미 쓴 글을 냈다면 <a href={`#/goal/${goal.id}/letter`}>낸 자소서 붙여 넣기</a>
       </p>

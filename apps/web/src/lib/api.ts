@@ -223,6 +223,8 @@ export const api = {
       profileDigest: string;
       existingTitles: string[];
       goalHint: string;
+      /** 지원 목표 직무와 희망 직무 (직무마다 파고들 것을 고른다) */
+      roles?: string[];
       /** 이력서, 포트폴리오, 예전 자소서 원문 */
       sources?: string;
       /** 경험 카드 (이 대화에서 만든 카드는 thisChat) */
