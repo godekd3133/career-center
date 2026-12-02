@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { Check, ChevronRight, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
 import { AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, AI_PREP_SEC, PT_QNA_COUNT, ptDefaults, questionsWaitText } from '@cc/core';
 import { ANSWER_KIND, FOCUS_TYPE, answeredIn, coverLetterText, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type MockFocus, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
@@ -22,6 +22,8 @@ import { isSalesRole } from '@cc/core';
 import { ENGLISH_INTRO, englishPracticeHint, englishQuestionCount, type EnglishIntroKind } from '@cc/core';
 import { EnglishIntro } from './EnglishIntro.tsx';
 import { useFirstWeek } from '../lib/firstWeek.ts';
+import { InfoSheet } from './unfold/InfoSheet.tsx';
+import { SlideDeck } from './unfold/SlideDeck.tsx';
 import '../focusPick.css';
 
 type Mode = 'mock' | 'answers' | 'doc';
@@ -72,10 +74,19 @@ export function PracticeArea({ goal, update, makeTarget, start }: { goal: Goal; 
           {isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
           <DriveResumeCard goalId={goal.id} />
           <MockSetup goal={goal} makeTarget={makeTarget} />
-          <ToughQuestionsCard goal={goal} makeTarget={makeTarget} />
-          <NumberDrillEntry goalId={goal.id} />
-          <SalaryTalkEntry goalId={goal.id} />
-          {!isSalesRole(goal.role) && <RoleplayCard goal={goal} />}
+          {/* 곁가지 연습은 세로로 쌓지 않고 한 장씩 넘겨 본다 */}
+          <h3 className="other-deck-title">다른 연습</h3>
+          <SlideDeck
+            label="다른 연습"
+            chips
+            className="other-deck"
+            slides={[
+              { key: 'tough', label: '곤란한 질문', body: <ToughQuestionsCard goal={goal} makeTarget={makeTarget} /> },
+              { key: 'numbers', label: '숫자 털기', body: <NumberDrillEntry goalId={goal.id} /> },
+              { key: 'salary', label: '연봉 이야기', body: <SalaryTalkEntry goalId={goal.id} /> },
+              ...(isSalesRole(goal.role) ? [] : [{ key: 'roleplay', label: '영업 롤플레이', body: <RoleplayCard goal={goal} /> }]),
+            ]}
+          />
         </>
       )}
       {mode === 'answers' && <AnswerVersions goal={goal} update={update} makeTarget={makeTarget} />}
@@ -113,7 +124,7 @@ const FOCUS_LABEL: Record<MockFocus, string> = { talent: '인재상 중심', rol
  * - 직무: 공고의 일을 해 봤는지 (직무 이름)
  * - 내 서류: 이력서와 자소서에 쓴 것을 파고든다 (경험 카드 수)
  */
-function FocusPick({ goal, value, onChange, hasDocs, cards }: { goal: Goal; value: MockFocus; onChange: (f: MockFocus) => void; hasDocs: boolean; cards: number }) {
+function FocusPick({ goal, value, onChange, hasDocs, cards, recommended }: { goal: Goal; value: MockFocus; onChange: (f: MockFocus) => void; hasDocs: boolean; cards: number; recommended?: MockFocus }) {
   const traits = (goal.research?.talentTraits ?? []).slice(0, 2).map((t) => t.trait);
   const rows: { key: MockFocus; sub: string; off?: boolean }[] = [
     { key: 'resume', sub: hasDocs ? (cards ? `경험 카드 ${cards}개와 자소서에 쓴 걸 파고들어요` : '이력서와 자소서에 쓴 걸 파고들어요') : '서류를 먼저 만들면 열려요', off: !hasDocs },
@@ -124,7 +135,10 @@ function FocusPick({ goal, value, onChange, hasDocs, cards }: { goal: Goal; valu
     <div className="focus-pick" role="radiogroup" aria-label="무엇을 중심으로 물을까요">
       {rows.map((r) => (
         <button key={r.key} role="radio" aria-checked={value === r.key} disabled={r.off} className={`focus-opt ${value === r.key ? 'on' : ''}`} onClick={() => onChange(r.key)}>
-          <strong>{FOCUS_LABEL[r.key]}</strong>
+          <strong>
+            {FOCUS_LABEL[r.key]}
+            {recommended === r.key && <span className="rec-tag">추천</span>}
+          </strong>
           <span className="small">{r.sub}</span>
         </button>
       ))}
@@ -138,6 +152,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
   // 처음엔 추천 카드와 시작 버튼만 보여 준다. 바꾸고 싶을 때만 선택지를 펼친다
   const [plan] = useState(() => recommendMock(goal, j.sessions));
   const [editing, setEditing] = useState(false);
+  const [pastOpen, setPastOpen] = useState(false);
   const [format, setFormat] = useState<NonNullable<InterviewTarget['format']> | 'debate'>(plan.format);
   const [style, setStyle] = useState<NonNullable<InterviewTarget['interviewerStyle']>>(plan.style);
   const [type, setType] = useState<InterviewTarget['interviewType']>(plan.type);
@@ -172,6 +187,15 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
         : [FORMATS.find(([k]) => k === format)![1], STYLES.find(([k]) => k === style)![1], `${typeLabel} 질문 ${count}개`];
   // 이유는 가장 와닿는 한 줄만: 공고에서 형식을 읽었으면 그걸, 아니면 면접관을 고른 이유
   const why = plan.format !== 'one' ? plan.reasons.format : focus === plan.focus ? plan.reasons.focus : plan.reasons.style;
+
+  // 추천 조합과 이유 (연습 방식 창 맨 위)
+  const recSummary =
+    plan.format === 'debate'
+      ? [FORMATS.find(([k]) => k === plan.format)![1]]
+      : plan.format === 'ai'
+        ? ['AI 면접', `질문 ${plan.count}개`]
+        : [FORMATS.find(([k]) => k === plan.format)![1], STYLES.find(([k]) => k === plan.style)![1], `${FOCUS_LABEL[plan.focus === 'resume' && !hasDocs ? 'role' : plan.focus]} 질문 ${plan.count}개`];
+  const recWhy = [...new Set([plan.format !== 'one' ? plan.reasons.format : '', plan.reasons.focus, plan.reasons.style].filter(Boolean))].slice(0, 3);
 
   const reset = () => {
     setFormat(plan.format);
@@ -210,7 +234,6 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           </button>
         </div>
       )}
-      {focusable && <FocusPick goal={goal} value={focus} onChange={setFocus} hasDocs={hasDocs} cards={j.cards.length} />}
       <div className="mock-plan">
         <span className="opt-label">{asPlanned && !english ? '이렇게 연습해 볼게요' : '직접 고른 방식이에요'}</span>
         <strong className="mock-plan-title">{summary.join(', ')}</strong>
@@ -244,7 +267,34 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           {goal.research?.businessFacts?.length ? '임원 2명이 회사 사업과 실적을 들어 3년 뒤 수익원, 가장 큰 위험 같은 걸 물어요. 답하면 숫자로 다시 파고들어요.' : '임원 2명이 회사 사업을 물어요. 회사를 다시 알아보면 실적과 수익원까지 넣어서 더 깊게 물어요.'}
         </p>
       )}
+      {/* 무엇을 중심으로, 면접 형식, 면접관, 질문 수는 화면에 늘어놓지 않고 아래에서 올라오는 창에서 바꾼다 */}
       {editing && (
+        <InfoSheet title="연습 방식 바꾸기" sub="추천대로 해도 되고, 하나씩 골라도 돼요" onClose={() => setEditing(false)}>
+          {/* 추천을 따로 두지 않고 이 창 맨 위에 합친다: 추천 조합, 고른 이유, 한 번에 되돌리기 */}
+          <div className={`mock-rec ${asPlanned && !english ? 'on' : ''}`}>
+            <span className="rec-tag">추천</span>
+            <strong>{recSummary.join(', ')}</strong>
+            <ul className="mock-rec-why small">
+              {recWhy.map((w) => (
+                <li key={w}>{w}</li>
+              ))}
+            </ul>
+            {asPlanned && !english ? (
+              <span className="small mock-rec-now">
+                <Check size={14} strokeWidth={3} aria-hidden /> 지금 추천대로예요
+              </span>
+            ) : (
+              <button className="btn btn--sm btn--primary" onClick={reset}>
+                추천대로 하기
+              </button>
+            )}
+          </div>
+          {focusable && (
+            <>
+              <span className="opt-label">무엇을 중심으로 물을까요</span>
+              <FocusPick goal={goal} value={focus} onChange={setFocus} hasDocs={hasDocs} cards={j.cards.length} recommended={plan.focus} />
+            </>
+          )}
         <div className="mock-edit">
           <div className="opt">
             <span className="opt-label">답하는 말</span>
@@ -264,6 +314,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
               {FORMATS.map(([k, l]) => (
                 <button key={k} className={`chip ${format === k ? 'selected' : ''}`} onClick={() => setFormat(k)}>
                   {l}
+                  {k === plan.format && <span className="rec-tag">추천</span>}
                 </button>
               ))}
             </div>
@@ -279,6 +330,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
                   {STYLES.map(([k, l]) => (
                     <button key={k} className={`chip ${style === k ? 'selected' : ''}`} onClick={() => setStyle(k)}>
                       {l}
+                      {k === plan.style && <span className="rec-tag">추천</span>}
                     </button>
                   ))}
                 </div>
@@ -292,7 +344,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
                   <select value={count} onChange={(e) => setCount(Number(e.target.value))} aria-label="질문 수">
                     {[3, 5, 7, 10].map((n) => (
                       <option key={n} value={n}>
-                        질문 {n}개
+                        질문 {n}개{n === plan.count ? ' (추천)' : ''}
                       </option>
                     ))}
                   </select>
@@ -302,6 +354,10 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
             </>
           )}
         </div>
+          <button className="btn btn--primary" onClick={() => setEditing(false)}>
+            이대로 할게요
+          </button>
+        </InfoSheet>
       )}
       {(!debate || english) && (
         <AnswerModePick
@@ -316,16 +372,28 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
         <button className="btn btn--primary" onClick={start}>
           <Mic size={18} /> {english ? '영어로 답하기 시작하기' : debate ? '토론 면접 시작하기' : '모의면접 시작하기'}
         </button>
-        <button className="btn btn--ghost btn--sm" onClick={() => setEditing(!editing)} aria-expanded={editing}>
-          {editing ? '접기' : '직접 바꾸기'}
+        <button className="btn btn--ghost btn--sm" onClick={() => setEditing(true)} aria-haspopup="dialog">
+          직접 바꾸기
         </button>
       </div>
       {(goal.debates?.length ?? 0) > 0 && (
         <p className="muted small">지난 토론: {goal.debates!.slice(0, 3).map((d) => `${d.score}점`).join(', ')}</p>
       )}
+      {/* 지난 연습은 한 줄로. 누르면 아래 창에서 전부 본다 */}
       {sessions.length > 0 && (
-        <>
-          <h3>지난 연습</h3>
+        <button type="button" className="rs-open-row mock-past-row" onClick={() => setPastOpen(true)}>
+          <span>
+            <strong>지난 연습 {sessions.length}번</strong>
+            <span className="small muted">
+              최근 {new Date(sessions[0].createdAt).toLocaleDateString('ko-KR')}
+              {sessions[0].summary ? `, ${sessions[0].summary.overallScore}점` : ''}
+            </span>
+          </span>
+          <ChevronRight size={18} aria-hidden />
+        </button>
+      )}
+      {pastOpen && (
+        <InfoSheet title="지난 연습" sub={`${goal.company} 모의면접 기록이에요`} onClose={() => setPastOpen(false)}>
           <ul className="list">
             {sessions.map((s) => (
               <li key={s.id}>
@@ -335,7 +403,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
               </li>
             ))}
           </ul>
-        </>
+        </InfoSheet>
       )}
     </>
   );

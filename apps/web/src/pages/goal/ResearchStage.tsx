@@ -104,7 +104,8 @@ export function ResearchStage({ goal, onPosting, onNext }: { goal: Goal; onPosti
       {!!goal.postingText.trim() && <PostingBox goal={goal} onPosting={onPosting} />}
       {goal.research ? (
         <>
-          <InsightView insight={goal.research} company={goal.company} />
+          {/* 알아본 것은 묶음마다 한 장씩 넘겨 본다 */}
+          <InsightView insight={goal.research} company={goal.company} deck />
           {/* 이 회사 면접을 본 다른 지원자 5명 넘게 받은 질문 (나누기를 켠 사람의 것만) */}
           <PeerQuestions goal={goal} />
           <div className="row">

@@ -10,6 +10,9 @@ import { methodLabel, STORE_MANAGES_SUBSCRIPTION, STORE_NAME, type PayMethod } f
 import '../components/checkout.css';
 import { useSettings } from '../lib/store.ts';
 import { toast } from '../lib/celebrate.ts';
+import { SlideDeck } from '../components/unfold/SlideDeck.tsx';
+import { InfoSheet } from '../components/unfold/InfoSheet.tsx';
+import { MenuList } from '../components/MenuList.tsx';
 
 const PLAN_NOTE: Record<Tier, string> = {
   lite: '면접이 잡힌 한 달, 가볍게 준비할 때',
@@ -139,6 +142,7 @@ export function PlanPage() {
   const [buying, setBuying] = useState<ProductId | null>(null);
   const [busy, setBusy] = useState(false);
   const [askCancel, setAskCancel] = useState(false);
+  const [sheet, setSheet] = useState<'reset' | 'orders' | null>(null);
   const choose = (provider: ProviderId) => setSettings({ ...settings, provider, providerChosen: true });
   const ours = settings.provider === 'anthropic-api';
 
@@ -306,45 +310,57 @@ export function PlanPage() {
           <h2>커리어센터 AI 플랜</h2>
           <p className="muted small">면접이 잡힌 달에만 구독하고, 끝나면 바로 해지해도 돼요. 해지해도 남은 기간은 그대로 써요.</p>
           <p className="muted small">구독하지 않아도 매주 조금씩 무료로 써요.</p>
-          <div className="plan-list">
-            {plan.products.plans.map((p) => {
+          {/* 플랜 셋을 세로로 쌓지 않고 한 장씩 넘겨 본다. 쓰는 중인 플랜, 없으면 추천(플러스)부터 */}
+          <SlideDeck
+            label="커리어센터 AI 플랜"
+            chips
+            className="plan-deck"
+            start={Math.max(0, plan.products.plans.findIndex((p) => (isSubscribed(plan) ? plan.plan === p.id : p.id === 'plus')))}
+            slides={plan.products.plans.map((p) => {
               const mine = plan.plan === p.id;
-              return (
-                <section key={p.id} className={`card plan-card plan-card--${p.id} ${mine ? 'plan-card--on' : ''}`}>
-                  <div className="section-head">
-                    <div>
-                      <h3>
-                        {p.title}
-                        {mine && <span className="plan-badge">쓰는 중</span>}
-                        {!mine && p.id === 'plus' && <span className="plan-badge plan-badge--soft">추천</span>}
-                      </h3>
-                      <p className="muted small">{PLAN_NOTE[p.id]}</p>
-                    </div>
-                    <p className="plan-price">
-                      <small>월</small> {won(p.price)}
-                    </p>
-                  </div>
-                  <div className="plan-meter" aria-hidden>
-                    <span style={{ width: `${Math.max(8, Math.round((p.weeklyTokens / Math.max(...plan.products.plans.map((x) => x.weeklyTokens))) * 100))}%` }} />
-                  </div>
-                  <p className="small">
-                    <Check size={15} className="plan-check" /> 한 주에 <b>{roomLabel(p, plan.products.plans)}</b>
-                  </p>
-                  <button className={`btn ${mine ? '' : 'btn--primary'}`} onClick={() => setBuying(p.id)}>
-                    {mine ? '한 달 더 늘리기' : isSubscribed(plan) ? `${p.title}로 바꾸기` : `${p.title} 시작하기`}
-                  </button>
-                </section>
-              );
+              return {
+                key: p.id,
+                label: p.title,
+                body: (
+            <section className={`card plan-card plan-card--${p.id} ${mine ? 'plan-card--on' : ''}`}>
+              <div className="section-head">
+                <div>
+                  <h3>
+                    {p.title}
+                    {mine && <span className="plan-badge">쓰는 중</span>}
+                    {!mine && p.id === 'plus' && <span className="plan-badge plan-badge--soft">추천</span>}
+                  </h3>
+                  <p className="muted small">{PLAN_NOTE[p.id]}</p>
+                </div>
+                <p className="plan-price">
+                  <small>월</small> {won(p.price)}
+                </p>
+              </div>
+              <div className="plan-meter" aria-hidden>
+                <span style={{ width: `${Math.max(8, Math.round((p.weeklyTokens / Math.max(...plan.products.plans.map((x) => x.weeklyTokens))) * 100))}%` }} />
+              </div>
+              <p className="small">
+                <Check size={15} className="plan-check" /> 한 주에 <b>{roomLabel(p, plan.products.plans)}</b>
+              </p>
+              <button className={`btn ${mine ? '' : 'btn--primary'}`} onClick={() => setBuying(p.id)}>
+                {mine ? '한 달 더 늘리기' : isSubscribed(plan) ? `${p.title}로 바꾸기` : `${p.title} 시작하기`}
+              </button>
+            </section>
+                ),
+              };
             })}
-          </div>
+          />
 
-          <section className="card plan-card">
-            <div className="section-head">
-              <h3>
-                <BatteryCharging size={20} /> {plan.products.reset.title}
-              </h3>
-              <p className="plan-price">{won(plan.products.reset.price)}</p>
-            </div>
+          <p className="muted small">{plan.purchaseOpen ? '지금은 가상 결제예요. 실제로 돈이 나가지 않아요.' : '결제는 곧 열려요.'}</p>
+          {/* 리셋권과 결제 내역은 늘 볼 일이 아니라 한 줄씩만 두고, 누르면 아래 창에서 본다 */}
+          <MenuList
+            rows={[
+              { key: 'reset', title: plan.products.reset.title, sub: '구독 중에 햄스터가 지쳤을 때 이번 주 힘을 바로 채워요', value: `${plan.tickets}장`, icon: <BatteryCharging size={18} />, onClick: () => setSheet('reset') },
+              { key: 'orders', title: '결제 내역', sub: '가장 최근 결제는 7일 안에 취소할 수 있어요', onClick: () => setSheet('orders') },
+            ]}
+          />
+          {sheet === 'reset' && (
+            <InfoSheet title={plan.products.reset.title} sub={won(plan.products.reset.price)} onClose={() => setSheet(null)}>
             <p className="muted">구독 중에 햄스터가 지쳤을 때 쓰면 이번 주 힘이 바로 가득 차요. 면접 바로 전 주에 든든해요.</p>
             <p className="small">갖고 있는 리셋권 {plan.tickets}장</p>
             <div className="row">
@@ -356,10 +372,15 @@ export function PlanPage() {
               </button>
             </div>
             {!isSubscribed(plan) && <p className="muted small">리셋권은 구독 중에 사고 쓸 수 있어요.</p>}
-          </section>
-
-          <p className="muted small">{plan.purchaseOpen ? '지금은 가상 결제예요. 실제로 돈이 나가지 않아요.' : '결제는 곧 열려요.'}</p>
-          <OrderHistory />
+            </InfoSheet>
+          )}
+          {sheet === 'orders' && (
+            <InfoSheet title="결제 내역" onClose={() => setSheet(null)}>
+              <div className="orders-in-sheet">
+                <OrderHistory />
+              </div>
+            </InfoSheet>
+          )}
           {buying && <PurchaseSheet plan={plan} product={buying} onClose={() => setBuying(null)} onBought={onBought} />}
         </div>
       )}

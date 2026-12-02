@@ -217,10 +217,11 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
                 </a>
               )}
             </div>
+            {/* 예전에 내가 한 말 한 줄은 따로 카드로 두지 않고 말풍선 안에 */}
+            <RecallChip screen="goal" className="recall--goal recall--inbubble" ctx={{ screen: 'goal', goalId: goal.id }} />
           </div>
         </section>
       )}
-      <RecallChip screen="goal" className="recall--goal" ctx={{ screen: 'goal', goalId: goal.id }} />
       {deadline && (
         <div className={`deadline-card ${deadline.daysLeft <= 2 ? 'urgent' : ''}`}>
           <div>
@@ -306,8 +307,9 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
               </button>
             )}
           </nav>
-          {!ended && <NotifyNudge goal={goal} />}
-          <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />
+          {/* 알림 켜기와 구독 안내는 지금 단계에서만. 지난 단계와 다음 단계를 넘겨 볼 때는 내용만 */}
+          {!ended && shown === now && <NotifyNudge goal={goal} />}
+          {shown === now && <DemoNote what="이 회사 인재상과 공고에 맞춘 과제와 질문을 받아요" />}
         </section>
       ) : (
         <section key="docs" className="goal-docs" aria-label="서류와 공고">

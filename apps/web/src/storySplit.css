@@ -55,3 +55,10 @@
 @media (prefers-reduced-motion: reduce) {
   .ss-lead, .story-split .ss-hero .coach { animation: none; }
 }
+/* 회사별 카드는 넘겨 보기, 아래 셋은 탭 하나로 (pages/StorySplit.tsx) */
+.ss-deck .ss-lead { margin: 0; }
+.ss-more-tabs { margin: 0; }
+.ss-tab-body { margin-top: 10px; }
+.ss-usage.menu-list { list-style: none; padding: 0; margin: 0; }
+.ss-usage.menu-list .ss-usage-row { padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+.ss-usage.menu-list .ss-usage-row + .ss-usage-row { border-top: 1px solid var(--line); }

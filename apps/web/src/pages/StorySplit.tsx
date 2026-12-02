@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { ArrowLeft, BookOpen, FileText, MessageCircle, Mic, NotebookPen, Plus, Search } from 'lucide-react';
 import { activeGoals, angleLine, withJosa, cardUsage, leadLine, linkReason, storySplit, type CardUsage } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
@@ -7,6 +7,8 @@ import { go } from '../lib/router.ts';
 import { toast } from '../lib/celebrate.ts';
 import { Coach } from '../components/Character.tsx';
 import { CompanyMark } from '../components/Jobs.tsx';
+import { SlideDeck } from '../components/unfold/SlideDeck.tsx';
+import '../menuList.css';
 import '../storySplit.css';
 
 /**
@@ -33,8 +35,16 @@ function UsageTags({ usage }: { usage: CardUsage }) {
   );
 }
 
+const MORE = [
+  ['shared', '같이 쓰는 경험'],
+  ['blanks', '빈 요건'],
+  ['usage', '쓰인 곳'],
+] as const;
+type More = (typeof MORE)[number][0];
+
 export function StorySplitPage() {
   const j = useJourney();
+  const [pickedMore, setMore] = useState<More | null>(null);
   const live = activeGoals(j.goals);
   const split = useMemo(() => storySplit(j.goals, j.cards, j.quests), [j.goals, j.cards, j.quests]);
   const usage = useMemo(() => new Map(j.cards.map((c) => [c.id, cardUsage(c, { profile: j.profile, goals: j.goals, sessions: j.sessions })])), [j.cards, j.profile, j.goals, j.sessions]);
@@ -81,6 +91,9 @@ export function StorySplitPage() {
 
   const firstLead = split.leads.find((l) => l.card);
   const uncompared = split.leads.filter((l) => !l.compared);
+  // 아래 묶음 탭: 내용이 있는 것만, 고른 게 없으면 첫 탭
+  const moreTabs = MORE.filter(([k]) => (k === 'shared' ? split.shared.length > 0 : k === 'blanks' ? split.blanks.length > 0 || uncompared.length > 0 : true));
+  const more: More = pickedMore && moreTabs.some(([k]) => k === pickedMore) ? pickedMore : moreTabs[0][0];
 
   return (
     <div className="page narrow story-split">
@@ -97,51 +110,68 @@ export function StorySplitPage() {
 
       <section className="ss-section">
         <h2>회사별로 이렇게 가요</h2>
-        <ul className="ss-leads">
-          {split.leads.map((l, i) => (
-            <li key={l.goalId} className="card ss-lead" style={{ animationDelay: `${i * 70}ms` }}>
-              <div className="ss-lead-head">
-                <CompanyMark company={l.company} size={40} url={live.find((g) => g.id === l.goalId)?.posting?.url} />
-                <div className="grow">
-                  <a className="ss-company" href={`#/goal/${l.goalId}`}>
-                    {l.company}
-                  </a>
-                  <div className="muted small">{l.role}</div>
-                </div>
-              </div>
-              {l.card && l.link ? (
-                <>
-                  <p className="ss-lead-line">{leadLine(l.company, l.card.title)}</p>
-                  <p className="ss-reason small">{linkReason(l.link)}</p>
-                  {l.link.meaning && l.link.source !== 'trait' && <p className="ss-meaning small muted">{l.link.meaning}</p>}
-                  {l.others.length > 0 && (
-                    <p className="small muted ss-others">이 회사에는 {l.others.map((o) => `"${o.title}"`).join(', ')}도 이어져요</p>
-                  )}
-                  <div className="ss-actions">
-                    <a className="btn btn--sm" href={`#/goal/${l.goalId}/practice`}>
-                      <Mic size={15} /> 이 경험으로 질문 연습하기
-                    </a>
-                    <a className="btn btn--sm btn--ghost" href={`#/goal/${l.goalId}/form`}>
-                      <NotebookPen size={15} /> 자소서에 넣기
-                    </a>
-                  </div>
-                </>
-              ) : (
-                <div className="ss-none">
-                  <p className="small">이 회사 공고와 이어지는 경험 카드가 아직 없어요.</p>
-                  <button className="btn btn--sm" onClick={() => findFor(l.goalId)}>
-                    <Search size={15} /> 이 회사에 맞는 경험 찾기
-                  </button>
-                </div>
+        {/* 회사마다 한 장. 위 칩에서 회사를 고르거나 옆으로 넘겨 본다 */}
+        <SlideDeck
+          label="회사별 앞세울 경험"
+          chips
+          className="ss-deck"
+          slides={split.leads.map((l) => ({
+            key: l.goalId,
+            label: l.company,
+            body: (
+              <div className="card ss-lead">
+          <div className="ss-lead-head">
+            <CompanyMark company={l.company} size={40} url={live.find((g) => g.id === l.goalId)?.posting?.url} />
+            <div className="grow">
+              <a className="ss-company" href={`#/goal/${l.goalId}`}>
+                {l.company}
+              </a>
+              <div className="muted small">{l.role}</div>
+            </div>
+          </div>
+          {l.card && l.link ? (
+            <>
+              <p className="ss-lead-line">{leadLine(l.company, l.card.title)}</p>
+              <p className="ss-reason small">{linkReason(l.link)}</p>
+              {l.link.meaning && l.link.source !== 'trait' && <p className="ss-meaning small muted">{l.link.meaning}</p>}
+              {l.others.length > 0 && (
+                <p className="small muted ss-others">이 회사에는 {l.others.map((o) => `"${o.title}"`).join(', ')}도 이어져요</p>
               )}
-            </li>
-          ))}
-        </ul>
+              <div className="ss-actions">
+                <a className="btn btn--sm" href={`#/goal/${l.goalId}/practice`}>
+                  <Mic size={15} /> 이 경험으로 질문 연습하기
+                </a>
+                <a className="btn btn--sm btn--ghost" href={`#/goal/${l.goalId}/form`}>
+                  <NotebookPen size={15} /> 자소서에 넣기
+                </a>
+              </div>
+            </>
+          ) : (
+            <div className="ss-none">
+              <p className="small">이 회사 공고와 이어지는 경험 카드가 아직 없어요.</p>
+              <button className="btn btn--sm" onClick={() => findFor(l.goalId)}>
+                <Search size={15} /> 이 회사에 맞는 경험 찾기
+              </button>
+            </div>
+          )}
+              </div>
+            ),
+          }))}
+        />
       </section>
 
-      {split.shared.length > 0 && (
-        <section className="ss-section">
-          <h2>여러 회사에 쓰는 경험</h2>
+      {/* 나머지 셋은 한 번에 하나씩: 여러 회사에 쓰는 경험, 비어 있는 요건, 경험이 쓰인 곳 */}
+      <section className="ss-section">
+        <div className="seg seg--wide ss-more-tabs" role="tablist" aria-label="더 보기">
+          {moreTabs.map(([k, label]) => (
+            <button key={k} role="tab" aria-selected={more === k} className={more === k ? 'on' : ''} onClick={() => setMore(k)}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </section>
+      {more === 'shared' && split.shared.length > 0 && (
+        <section className="ss-section ss-tab-body">
           <p className="muted small">같은 경험도 회사마다 꺼낼 쪽을 달리해요.</p>
           {split.shared.map((s) => (
             <div key={s.cardId} className="card ss-shared">
@@ -159,9 +189,8 @@ export function StorySplitPage() {
         </section>
       )}
 
-      {(split.blanks.length > 0 || uncompared.length > 0) && (
-        <section className="ss-section">
-          <h2>경험이 비어 있는 요건</h2>
+      {more === 'blanks' && (split.blanks.length > 0 || uncompared.length > 0) && (
+        <section className="ss-section ss-tab-body">
           {split.blanks.length > 0 && <p className="muted small">과제로 담아 두면 해낸 결과가 경험 카드로 남아요.</p>}
           <ul className="ss-blanks">
             {split.blanks.map((b) => (
@@ -199,14 +228,15 @@ export function StorySplitPage() {
         </section>
       )}
 
-      <section className="ss-section">
-        <h2>내 경험이 쓰인 곳</h2>
-        <ul className="ss-usage">
+      {more === 'usage' && (
+      <section className="ss-section ss-tab-body">
+        {/* 카드마다 한 줄. 카드를 여러 장 쌓지 않고 한 장 안에 줄로 */}
+        <ul className="ss-usage menu-list">
           {j.cards.map((c) => {
             const u = usage.get(c.id)!;
             const idle = split.unused.some((x) => x.id === c.id);
             return (
-              <li key={c.id} className={`card ss-usage-row ${idle ? 'is-idle' : ''}`}>
+              <li key={c.id} className={`ss-usage-row ${idle ? 'is-idle' : ''}`}>
                 <div className="ss-usage-head">
                   <BookOpen size={16} aria-hidden />
                   <strong className="ss-card-title">{c.title}</strong>
@@ -218,6 +248,7 @@ export function StorySplitPage() {
           })}
         </ul>
       </section>
+      )}
 
       {firstLead && (
         <a className="btn btn--primary btn--lg ss-main" href={`#/goal/${firstLead.goalId}/practice`}>

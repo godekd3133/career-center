@@ -107,3 +107,10 @@
   .goal-now-ham, .goal-now-bubble, .goal-stage, .goal-docs, .goal-docs > *, .goal-stage-num, .goal-part, .prep-group, .prep-tab-n { animation: none; }
   .goal-page .btn, .goal-stage-step, .goal-stage-step svg { transition: none; }
 }
+/* 말풍선 안의 내 기록 한 줄 (RecallChip). 따로 카드로 두지 않아 화면 위가 짧아진다 */
+.goal-now-bubble .recall--inbubble { margin: 10px 0 0; padding: 8px 10px; border-left-width: 2px; background: var(--surface-2); font-size: 0.86rem; animation: none; }
+.goal-now-bubble .recall--inbubble .recall-src { font-size: 0.76rem; }
+.goal-now--eve .goal-now-bubble .recall--inbubble { background: rgba(255, 255, 255, 0.16); color: var(--on-primary); border-left-color: var(--on-primary); }
+.goal-now--eve .goal-now-bubble .recall--inbubble .recall-mark, .goal-now--eve .goal-now-bubble .recall--inbubble .recall-src { color: var(--on-primary); }
+.goal-now-bubble .recall--inbubble .recall-src { display: none; }
+.goal-now-bubble .recall--inbubble .recall-body > :first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
