@@ -183,6 +183,13 @@ test('음성도 AI와 같은 한도를 지킨다: 이용권이 없으면 403, �
   assert.equal(freeTts.body?.code, 'need-plan');
   assert.equal(outside.length, 0, '무료 사용자의 음성은 바깥에 보내지 않는다');
   assert.equal(await usedMicros(free.id), 0);
+  // 받아쓰기는 무료 사용자도 바깥 엔진으로 받고, 그 사람의 무료 몫에서 센다
+  process.env.ELEVENLABS_API_KEY = 'y';
+  const freeStt = await stt(Buffer.alloc(2000), free.pass);
+  assert.equal(freeStt.status, 200);
+  assert.ok((await usedMicros(free.id)) > 0, '무료 사용자의 받아쓰기도 무료 몫에서 센다');
+  delete process.env.ELEVENLABS_API_KEY;
+  outside.length = 0;
 
   const { pass, id } = await newPass();
   // 이번 주 몫을 다 써도, 하던 면접은 넘겨 주는 양(모의면접 1.5번 값) 안에서 사람 목소리로 끝까지 마친다
