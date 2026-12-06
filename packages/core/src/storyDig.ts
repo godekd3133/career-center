@@ -10,7 +10,7 @@ import { type StoryGoal, type StoryDraft } from './storyDig.schema.ts';
  */
 
 export const STORY_GOALS: Record<StoryGoal, { label: string; question: string; note: string }> = {
-  intro: { label: '1분 자기소개', question: '1분 동안 자기소개 해 주세요.', note: '어디서 무슨 일을 했고, 그 일로 뭘 할 줄 알게 됐는지' },
+  intro: { label: '1분 자기소개', question: '간단하게 자기소개 해 주세요.', note: '어디서 무슨 일을 했고, 그 일로 뭘 할 줄 알게 됐는지' },
   hardship: { label: '어려운 일을 해결한 경험', question: '일하면서 어려웠던 일을 어떻게 해결했는지 말해 주세요.', note: '뭐가 힘들었고, 내가 뭘 했고, 그 뒤로 뭐가 달라졌는지' },
 };
 
