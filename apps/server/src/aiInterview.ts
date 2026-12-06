@@ -9,7 +9,7 @@ import { aiInterviewMix, aiQuestionKind, AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, A
 export function aiFormatRule(count: number): string {
   const m = aiInterviewMix(count);
   return `- AI 면접: 사람 면접관 대신 화면 속 AI가 정해진 질문을 차례로 묻고, 지원자는 준비 시간 ${AI_PREP_SEC}초 뒤 ${AI_ANSWER_MIN_SEC}~${AI_ANSWER_MAX_SEC}초 안에 답해요. 꼬리질문은 없어요. 아래 수에 맞춰 이 순서로 만드세요.
-  - 자기소개 ${m.intro}개 (category=intro, timeLimitSec 60): "1분 동안 자기소개를 해 주세요"처럼.
+  - 자기소개 ${m.intro}개 (category=intro, timeLimitSec 60): "간단하게 자기소개 부탁드립니다"처럼.
   - 상황 판단 ${m.situation}개 (category=situation, timeLimitSec 90): 이 직무에서 실제로 생길 법한 곤란한 장면 하나를 주고 어떻게 하겠는지 물어요. 예: "마감 하루 전에 팀원이 맡은 일을 못 끝냈다고 알려 왔어요. 어떻게 하시겠어요?" 정답이 하나로 정해지지 않는 장면으로.
   - 가치관 고르기 ${m.values}개 (category=culture, timeLimitSec 60): 둘 다 그럴듯한 두 가치 중 하나를 고르고 이유를 말하게 해요. choices에 두 선택지를 20자 안쪽으로 넣고, text는 "둘 중 더 중요하다고 보는 쪽을 고르고 이유를 말씀해 주세요"처럼 물어요. 예: choices ["빠르게 내놓고 고치기", "늦더라도 완성도 높이기"].
 ${m.personality ? `  - 성격 질문 ${m.personality}개 (category=culture, timeLimitSec 60, choices=null): 짧게 답하는 성격 질문. 예: "주변 사람들은 당신을 어떤 사람이라고 말하나요?"\n` : ''}  - 가치관 고르기가 아닌 질문은 choices=null. askedBy는 null. 지원자 서류의 경험을 짚는 질문은 넣지 않아도 돼요.
