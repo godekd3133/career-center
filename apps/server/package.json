@@ -2,6 +2,7 @@
   "name": "@cc/server",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
@@ -22,6 +23,6 @@
     "@types/web-push": "^3.6.4"
   },
   "optionalDependencies": {
-    "sherpa-onnx-node": "1.13.8"
+    "sherpa-onnx-node": "2.0.3"
   }
 }

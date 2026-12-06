@@ -1,13 +1,17 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { availableParallelism } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isPublic } from './security.ts';
 
 /**
  * 이 서버 안에서 돌리는 음성 엔진. 바깥 서비스로 녹음이나 글을 보내지 않는다.
- * - 받아쓰기: sherpa-onnx 한국어 모델(zipformer). "음", "어" 같은 말버릇과 단어 시간까지 그대로 적는다
+ * - 받아쓰기: Whisper large-v3-turbo(MIT)가 있으면 그것을, 없으면 sherpa-onnx 한국어 모델(zipformer)을 쓴다.
+ *   합성 음성 시험에서 글자 오류율이 Whisper 1.9%, zipformer 21.3%였다 (docs/audits/받아쓰기-엔진-비교-2026-12-01.md 추가 시험).
+ *   Whisper는 메모리를 약 1.8GB 써서 기기 안(데스크톱 앱, 개발 서버)에서만 쓴다. 1GB 운영 서버에는 zipformer만 올린다.
+ *   Whisper는 낱말 시간을 주지 않아 말소리 구간(VAD) 안에 낱말을 소리 길이대로 나눠 놓는다. zipformer는 말버릇과 단어 시간까지 그대로 적는다
  *   CC_STT_MODEL=sensevoice면 SenseVoice-Small을 쓴다 (시험용. 모델 라이선스가 상업적 이용을 분명히 허락하지 않아 기본은 zipformer.
  *   docs/audits/받아쓰기-엔진-비교-2026-12-01.md). SenseVoice는 감정과 소리 사건 표시를 함께 내서 결과의 tags에 담는다
  * - 형태소 분석: Kiwi. 흐린 말끝, 이어 붙인 문장을 낱말 품사로 센다
@@ -21,19 +25,25 @@ const require = createRequire(import.meta.url);
 const modelsRoot = () => process.env.CC_MODELS_DIR || fileURLToPath(new URL('../../../.cache/models', import.meta.url));
 const allowed = () => !isPublic() || !!process.env.CC_MODELS_DIR;
 
-/** 서버 안 받아쓰기 모델. zipformer(기본): 한국어 전용, 말버릇을 지우지 않는다. sensevoice: 여러 언어, 감정과 소리 사건 표시 */
-export type LocalSttModel = 'zipformer' | 'sensevoice';
+/** 서버 안 받아쓰기 모델. whisper(있으면 기본): 가장 정확하다. zipformer: 한국어 전용, 작고 낱말 시간을 준다. sensevoice: 여러 언어, 감정과 소리 사건 표시 */
+export type LocalSttModel = 'whisper' | 'zipformer' | 'sensevoice';
 
 const STT_MODELS: Record<LocalSttModel, { dir: string; files: string[] }> = {
+  // npm run models로 받는다 (약 1GB). 기본 묶음에 들어 있다
+  whisper: { dir: 'whisper-turbo', files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'tokens.txt'] },
   zipformer: { dir: 'sherpa-ko', files: ['encoder.int8.onnx', 'decoder.int8.onnx', 'joiner.int8.onnx', 'tokens.txt'] },
   // npm run models -- sensevoice 로 받는다
   sensevoice: { dir: 'sensevoice', files: ['model.int8.onnx', 'tokens.txt'] },
 };
 
-/** CC_STT_MODEL로 고른 모델. 모르는 값이면 zipformer */
+/** CC_STT_MODEL로 고른 모델. 정하지 않았거나 모르는 값이면 Whisper 모델이 있을 때 whisper, 없으면 zipformer */
 export function localSttModel(): LocalSttModel {
-  return process.env.CC_STT_MODEL === 'sensevoice' ? 'sensevoice' : 'zipformer';
+  const want = process.env.CC_STT_MODEL;
+  if (want === 'sensevoice' || want === 'zipformer' || want === 'whisper') return want;
+  return hasModelFiles('whisper') ? 'whisper' : 'zipformer';
 }
+
+const hasModelFiles = (model: LocalSttModel) => STT_MODELS[model].files.every((f) => existsSync(join(sttDir(model), f)));
 
 /**
  * SenseVoice가 숫자를 아라비아 숫자로 바꾸고 문장부호를 붙이는지 (역 텍스트 정규화). 기본은 켠다.
@@ -69,7 +79,7 @@ export function deviceKiwiBytes(): number {
 }
 
 export function localSttAvailable(model: LocalSttModel = localSttModel()): boolean {
-  return allowed() && STT_MODELS[model].files.every((f) => existsSync(join(sttDir(model), f))) && hasModule('sherpa-onnx-node');
+  return allowed() && hasModelFiles(model) && hasModule('sherpa-onnx-node');
 }
 
 export function morphAvailable(): boolean {
@@ -122,10 +132,14 @@ function loadRecognizer(model: LocalSttModel, itn = senseVoiceItn()): SherpaReco
   const net =
     model === 'sensevoice'
       ? { senseVoice: { model: join(dir, 'model.int8.onnx'), language: 'ko', useInverseTextNormalization: itn ? 1 : 0 } }
-      : { transducer: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), joiner: join(dir, 'joiner.int8.onnx') } };
+      : model === 'whisper'
+        ? { whisper: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), language: 'ko', task: 'transcribe', tailPaddings: -1 } }
+        : { transducer: { encoder: join(dir, 'encoder.int8.onnx'), decoder: join(dir, 'decoder.int8.onnx'), joiner: join(dir, 'joiner.int8.onnx') } };
+  // Whisper는 무거워서 스레드를 4개까지 쓴다 (30초 답에 약 11초, Apple Silicon). 나머지는 2개로 충분하다
+  const numThreads = model === 'whisper' ? Math.max(1, Math.min(4, availableParallelism())) : 2;
   const rec = new sherpa.OfflineRecognizer({
     featConfig: { sampleRate: 16000, featureDim: 80 },
-    modelConfig: { ...net, tokens: join(dir, 'tokens.txt'), numThreads: 2, provider: 'cpu', debug: 0 },
+    modelConfig: { ...net, tokens: join(dir, 'tokens.txt'), numThreads, provider: 'cpu', debug: 0 },
   }) as SherpaRecognizer;
   recognizers.set(key, rec);
   return rec;
@@ -366,13 +380,97 @@ export function splitSpeech(vad: SherpaVad, samples: Float32Array): { start: num
 }
 
 /** 한 조각을 받아쓰고, 낱말 시각은 녹음 처음부터 센 시각으로 옮긴다 */
-async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleRate: number, offsetSec: number): Promise<{ tokens: string[]; timestamps: number[]; tag: AudioTag | null }> {
+async function decodePiece(rec: SherpaRecognizer, samples: Float32Array, sampleRate: number, offsetSec: number): Promise<{ text: string; tokens: string[]; timestamps: number[]; tag: AudioTag | null }> {
   const stream = rec.createStream();
   stream.acceptWaveform({ samples, sampleRate });
   await rec.decodeAsync(stream);
   const r = rec.getResult(stream);
   const tag = r.lang || r.emotion || r.event ? { start: round2(offsetSec), end: round2(offsetSec + samples.length / sampleRate), lang: stripTag(r.lang), emotion: stripTag(r.emotion), event: stripTag(r.event) } : null;
-  return { tokens: r.tokens ?? [], timestamps: (r.timestamps ?? []).map((t) => t + offsetSec), tag };
+  return { text: r.text ?? '', tokens: r.tokens ?? [], timestamps: (r.timestamps ?? []).map((t) => t + offsetSec), tag };
+}
+
+/**
+ * Whisper가 소리 없는 조각에 지어내는 말(영상 자막에서 배운 꼬리말). 조각 전체가 이것뿐일 때만 버린다.
+ * "감사합니다."는 면접 답의 끝인사로 실제로 나오므로 넣지 않는다
+ */
+const WHISPER_PHANTOM = /^(시청(해)? ?주셔서 감사합니다|구독(과|이랑)? ?좋아요|MBC 뉴스|자막 (제공|by)|다음 영상에서 만나요)/;
+
+/** Whisper 조각 글. 지어낸 꼬리말뿐이면 빈 글자, 끝에 앞말을 되풀이한 꼬리가 붙었으면 뗀다 */
+export function cleanWhisperText(text: string): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return WHISPER_PHANTOM.test(t) ? '' : dropRepeatedTail(t);
+}
+
+/**
+ * Whisper는 묶음 끝에서 바로 앞 문장 일부를 한 번 더 적곤 한다 ("…배우는 사람입니다. 음 저는 꾸준히 배").
+ * 마지막 문장부호 뒤의 끝나지 않은 꼬리(두 낱말 이상)가 앞 30낱말 안에 그대로(마지막 낱말은 앞부분만) 있으면 뗀다.
+ * 문장부호로 끝난 꼬리는 실제로 다시 말한 것일 수 있어 둔다
+ */
+export function dropRepeatedTail(text: string): string {
+  if (/[.?!]$/.test(text)) return text;
+  const cut = Math.max(text.lastIndexOf('. '), text.lastIndexOf('? '), text.lastIndexOf('! '));
+  if (cut < 0) return text;
+  const bare = (w: string) => w.replace(/[.,?!]/g, '');
+  const tail = text.slice(cut + 2).split(' ').map(bare).filter(Boolean);
+  if (tail.length < 2) return text;
+  const head = text.slice(0, cut + 1).split(' ').map(bare).slice(-30);
+  for (let i = 0; i + tail.length <= head.length; i++) {
+    const same = tail.every((w, k) => (k === tail.length - 1 ? head[i + k].startsWith(w) : head[i + k] === w));
+    if (same) return text.slice(0, cut + 1);
+  }
+  return text;
+}
+
+/**
+ * 낱말 시간을 주지 않는 모델(Whisper)용. 한 묶음의 글을 낱말로 나눠, 묶음 안 말소리 구간들의 시간을 낱말 소리 길이(문장부호를 뺀 글자 수)대로 나눈다.
+ * 말 빠르기가 고르다고 보고 놓으므로, 구간 사이 쉼은 그대로 남고 구간 안에서는 낱말이 빈틈없이 이어진다
+ */
+export function spreadWords(text: string, spans: SpeechSegment[]): LocalWord[] {
+  const parts = text.split(/\s+/).filter(Boolean);
+  const live = spans.filter((s) => s.end > s.start);
+  if (!parts.length || !live.length) return [];
+  const weight = (w: string) => Math.max(1, w.replace(/[.,?!·…"'()\[\]]/g, '').length);
+  const total = parts.reduce((a, w) => a + weight(w), 0);
+  const speech = live.reduce((a, s) => a + (s.end - s.start), 0);
+  // 말한 시간 안의 위치(0~speech)를 녹음 시각으로. 구간 경계에 걸리면 앞 구간 끝으로 둔다
+  const toTime = (x: number, atStart: boolean) => {
+    let left = x;
+    for (const [i, s] of live.entries()) {
+      const len = s.end - s.start;
+      if (left < len || (!atStart && left <= len) || i === live.length - 1) return s.start + Math.min(left, len);
+      left -= len;
+    }
+    return live[live.length - 1].end;
+  };
+  let at = 0;
+  return parts.map((w) => {
+    const from = at;
+    at += (speech * weight(w)) / total;
+    return { text: w, start: round2(toTime(from, true)), end: round2(toTime(at, false)) };
+  });
+}
+
+/** Whisper는 한 번에 30초까지만 받는다. 말소리 구간을 이 길이 안에서 묶어 넣는다 (짧게 나눠 넣으면 맥락을 잃고 같은 말을 되풀이해 적는다) */
+const WHISPER_WINDOW_SEC = 25;
+
+/**
+ * Whisper 묶음 앞뒤로 더 넣는 길이(초). VAD가 첫소리를 늦게 잡아 첫머리 "음", "어"가 잘리는 것을 막는다.
+ * 합성 음성 시험에서 0(CER 3.4%, 말버릇 15/27), 0.25(2.8%, 14/27), 0.5(1.9%, 19/27), 1.0(0.5와 같음)이었다
+ */
+const WHISPER_PAD_SEC = 0.5;
+
+/** 말소리 구간(샘플 위치)을 WHISPER_WINDOW_SEC 안에서 이어 묶는다. 구간 하나가 더 길면 그대로 한 묶음 */
+export function groupForWhisper(spans: { from: number; to: number }[], sampleRate: number): { from: number; to: number; parts: { from: number; to: number }[] }[] {
+  const max = WHISPER_WINDOW_SEC * sampleRate;
+  const out: { from: number; to: number; parts: { from: number; to: number }[] }[] = [];
+  for (const sp of spans) {
+    const last = out[out.length - 1];
+    if (last && sp.to - last.from <= max) {
+      last.to = sp.to;
+      last.parts.push(sp);
+    } else out.push({ from: sp.from, to: sp.to, parts: [sp] });
+  }
+  return out;
 }
 
 /**
@@ -391,6 +489,32 @@ export async function transcribeLocal(
   const vad = createVad(sampleRate);
   const pieces = vad ? splitSpeech(vad, samples) : [];
   const segments = pieces.map((p) => ({ start: round2(p.start / sampleRate), end: round2((p.start + p.samples.length) / sampleRate) }));
+  const duration = samples.length / sampleRate;
+  if (model === 'whisper') {
+    const words: LocalWord[] = [];
+    // 말소리 구간을 25초 안에서 묶어 한 번에 받아쓴다 (구간 사이 쉼도 함께 넣는다). VAD가 없으면 25초씩 자른다
+    const groups = pieces.length
+      ? groupForWhisper(pieces.map((p) => ({ from: p.start, to: p.start + p.samples.length })), sampleRate)
+      : Array.from({ length: Math.ceil(samples.length / (WHISPER_WINDOW_SEC * sampleRate)) }, (_, i) => {
+          const sp = { from: i * WHISPER_WINDOW_SEC * sampleRate, to: Math.min(samples.length, (i + 1) * WHISPER_WINDOW_SEC * sampleRate) };
+          return { ...sp, parts: [sp] };
+        });
+    const pad = pieces.length ? Math.round(WHISPER_PAD_SEC * sampleRate) : 0;
+    for (const [i, g] of groups.entries()) {
+      if (opts.signal?.aborted) throw new Error('받아쓰기를 멈췄어요.');
+      // zipformer와 같이 앞뒤를 넓히되 이웃 묶음과의 틈 절반까지만
+      const prevEnd = groups[i - 1]?.to;
+      const nextStart = groups[i + 1]?.from;
+      const before = prevEnd == null ? pad : Math.min(pad, Math.max(0, Math.floor((g.from - prevEnd) / 2)));
+      const after = nextStart == null ? pad : Math.min(pad, Math.max(0, Math.floor((nextStart - g.to) / 2)));
+      const from = Math.max(0, g.from - before);
+      const to = Math.min(samples.length, g.to + after);
+      const r = await decodePiece(rec, samples.subarray(from, to), sampleRate, from / sampleRate);
+      const spans = g.parts.map((p) => ({ start: p.from / sampleRate, end: p.to / sampleRate }));
+      words.push(...spreadWords(cleanWhisperText(r.text), spans));
+    }
+    return { text: words.map((w) => w.text).join(' '), words, segments: segments.length ? segments : spansFromWords(words), model, tags };
+  }
   const tokens: string[] = [];
   const timestamps: number[] = [];
   if (pieces.length) {
@@ -418,7 +542,6 @@ export async function transcribeLocal(
     tokens.push(...r.tokens);
     timestamps.push(...r.timestamps);
   }
-  const duration = samples.length / sampleRate;
   const words = groupWords(tokens, timestamps, duration, segments);
   // VAD가 없으면 낱말 시간으로 구간을 대신한다 (0.5초 넘게 비면 끊는다)
   const spans = segments.length ? segments : spansFromWords(words);
