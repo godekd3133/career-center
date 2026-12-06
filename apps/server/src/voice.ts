@@ -641,7 +641,8 @@ async function localSttNow(audio: Buffer, mime: string, signal?: AbortSignal): P
   // 브라우저 압축 녹음(webm, mp4, ogg, flac)은 ffmpeg로 16kHz WAV로 풀어서 넣는다 (디스크에 쓰지 않고 파이프로)
   const wavAudio = mime.includes('wav') ? audio : await decodeToWav(audio);
   const r = await transcribeLocal(wavAudio, { signal });
-  // 서버 안 모델은 SenseVoice(CC_STT_MODEL=sensevoice)도 말버릇을 지우지 않고 적는다 (합성 음성 비교 시험에서 zipformer와 비슷하거나 더 많이 남겼다).
+  // 서버 안 모델(Whisper, zipformer, SenseVoice)은 모두 말버릇을 지우지 않고 적는다 (합성 음성 비교 시험에서 말버릇 27개 중 Whisper 19개, zipformer 18개를 남겼다).
+  // Whisper는 낱말 시간을 주지 않아 r.words의 시간은 말소리 구간 안에 나눠 놓은 어림값이다 (구간 사이 쉼은 실제와 같다).
   // SenseVoice의 감정, 소리 사건 표시(r.tags)는 아직 화면에 넘기지 않는다
   return { text: r.text, words: r.words, engine: 'local', verbatim: true, wordsMs: wordsToMs(r.words), segments: r.segments.map((s) => ({ startMs: toMs(s.start), endMs: toMs(s.end) })) };
 }

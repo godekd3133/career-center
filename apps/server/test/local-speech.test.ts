@@ -1,6 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { groupWords, localSttModel, readWav, splitSpeech, stripTag, type SherpaVad } from '../src/local-speech.ts';
+import { mkdtempSync, mkdirSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { cleanWhisperText, dropRepeatedTail, groupForWhisper, groupWords, localSttModel, readWav, splitSpeech, spreadWords, stripTag, type SherpaVad } from '../src/local-speech.ts';
 
 function wav(samples: number[], sampleRate = 16000, channels = 1): Buffer {
   const data = Buffer.alloc(samples.length * 2 * channels);
@@ -90,19 +93,83 @@ test('말소리 구간 찾기가 낸 조각을 녹음 위치와 함께 차례로
   );
 });
 
-test('받아쓰기 모델 고르기: CC_STT_MODEL=sensevoice만 SenseVoice, 나머지는 zipformer', () => {
-  const before = process.env.CC_STT_MODEL;
+test('받아쓰기 모델 고르기: 정하지 않으면 Whisper 모델이 있을 때 whisper, 없으면 zipformer', () => {
+  const before = { model: process.env.CC_STT_MODEL, dir: process.env.CC_MODELS_DIR };
+  const models = mkdtempSync(join(tmpdir(), 'cc-models-'));
   try {
+    process.env.CC_MODELS_DIR = models;
     delete process.env.CC_STT_MODEL;
+    assert.equal(localSttModel(), 'zipformer');
+    mkdirSync(join(models, 'whisper-turbo'));
+    for (const f of ['encoder.int8.onnx', 'decoder.int8.onnx']) writeFileSync(join(models, 'whisper-turbo', f), '');
+    // 파일이 하나라도 없으면 whisper를 고르지 않는다
+    assert.equal(localSttModel(), 'zipformer');
+    writeFileSync(join(models, 'whisper-turbo', 'tokens.txt'), '');
+    assert.equal(localSttModel(), 'whisper');
+    process.env.CC_STT_MODEL = 'zipformer';
     assert.equal(localSttModel(), 'zipformer');
     process.env.CC_STT_MODEL = 'sensevoice';
     assert.equal(localSttModel(), 'sensevoice');
-    process.env.CC_STT_MODEL = 'whisper';
-    assert.equal(localSttModel(), 'zipformer');
+    process.env.CC_STT_MODEL = 'nope';
+    assert.equal(localSttModel(), 'whisper');
   } finally {
-    if (before === undefined) delete process.env.CC_STT_MODEL;
-    else process.env.CC_STT_MODEL = before;
+    for (const [k, v] of [['CC_STT_MODEL', before.model], ['CC_MODELS_DIR', before.dir]] as const) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
   }
+});
+
+test('Whisper 낱말 시간: 말소리 구간들에 글자 수대로 나눠 놓고, 구간 사이 쉼은 남긴다', () => {
+  const words = spreadWords('음, 저는 개발자입니다.', [
+    { start: 1, end: 2 },
+    { start: 4, end: 5 },
+  ]);
+  assert.deepEqual(
+    words.map((w) => w.text),
+    ['음,', '저는', '개발자입니다.'],
+  );
+  // 글자 수 1, 2, 6 → 말한 2초를 1:2:6으로
+  assert.equal(words[0].start, 1);
+  assert.equal(words[1].start, 1.22);
+  assert.equal(words[1].end, 1.67);
+  // 셋째 낱말은 첫 구간 끝에서 시작해 둘째 구간을 지나 끝난다
+  assert.equal(words[2].end, 5);
+  assert.ok(words.every((w) => w.end >= w.start));
+  assert.deepEqual(spreadWords('', [{ start: 0, end: 1 }]), []);
+  assert.deepEqual(spreadWords('안녕', []), []);
+});
+
+test('Whisper 묶음: 말소리 구간을 25초 안에서 잇는다', () => {
+  const sr = 10;
+  const groups = groupForWhisper(
+    [
+      { from: 0, to: 50 },
+      { from: 60, to: 200 },
+      { from: 210, to: 260 },
+      { from: 270, to: 600 },
+    ],
+    sr,
+  );
+  assert.deepEqual(
+    groups.map((g) => [g.from, g.to, g.parts.length]),
+    [
+      [0, 200, 2],
+      [210, 260, 1],
+      [270, 600, 1],
+    ],
+  );
+});
+
+test('Whisper 글 다듬기: 지어낸 꼬리말과 앞말을 되풀이한 꼬리를 뗀다', () => {
+  assert.equal(cleanWhisperText('시청해 주셔서 감사합니다.'), '');
+  assert.equal(cleanWhisperText('감사합니다.'), '감사합니다.');
+  assert.equal(dropRepeatedTail('그 마지막으로 음 저는 꾸준히 배우는 사람입니다. 음 저는 꾸준히 배'), '그 마지막으로 음 저는 꾸준히 배우는 사람입니다.');
+  assert.equal(dropRepeatedTail('예약 서비스였습니다. 사용자 1200명이 쓰는 예약 서비스였습니다. 사용자 1200명이 쓰는'), '예약 서비스였습니다. 사용자 1200명이 쓰는 예약 서비스였습니다.');
+  // 문장부호로 끝났거나, 앞에 없는 말이면 그대로
+  assert.equal(dropRepeatedTail('저는 개발자입니다. 저는 개발자입니다.'), '저는 개발자입니다. 저는 개발자입니다.');
+  assert.equal(dropRepeatedTail('저는 개발자입니다. 그래서 지원했어요'), '저는 개발자입니다. 그래서 지원했어요');
+  assert.equal(dropRepeatedTail('저는 개발자입니다. 저는'), '저는 개발자입니다. 저는');
 });
 
 test('SenseVoice 표시에서 꺾쇠를 벗긴다', () => {

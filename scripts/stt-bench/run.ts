@@ -7,12 +7,13 @@
  *   CC_MODELS_DIR=/경로/.cache/models npx tsx scripts/stt-bench/run.ts --dir .cache/stt-bench/say-Yuna
  *   ... --engines zipformer,sensevoice,sensevoice-raw,elevenlabs,openai --env /경로/apps/server/.env
  * 엔진 (기본은 서버 안 모델 둘만. 바깥 엔진은 돈이 들어 이름을 줄 때만 부른다):
- *   zipformer       서버 안 기본 모델 (sherpa-onnx zipformer-korean)
+ *   whisper         서버 안 기본 모델 (Whisper large-v3-turbo, 있을 때)
+ *   zipformer       서버 안 작은 모델 (sherpa-onnx zipformer-korean)
  *   sensevoice      서버 안 SenseVoice-Small, 숫자 정규화(ITN) 켬
  *   sensevoice-raw  같은 모델, ITN 끔
  *   elevenlabs      ElevenLabs Scribe (ELEVENLABS_API_KEY)
  *   openai          OpenAI 받아쓰기 (OPENAI_API_KEY, OPENAI_STT_MODEL)
- *   local           zipformer,sensevoice 와 같다
+ *   local           whisper,zipformer,sensevoice 와 같다
  * 결과: <dir>/results/bench-<엔진들>.json, .md (또는 --out 폴더)
  */
 import { execFileSync } from 'node:child_process';
@@ -27,14 +28,14 @@ const loadedKeys = loadSpeechKeys(args.env);
 const dir = resolve(args.dir ?? join(repoRoot, '.cache/stt-bench/say-Yuna'));
 const outDir = resolve(args.out ?? join(dir, 'results'));
 
-const ALL = ['zipformer', 'sensevoice', 'sensevoice-raw', 'elevenlabs', 'openai'] as const;
+const ALL = ['whisper', 'zipformer', 'sensevoice', 'sensevoice-raw', 'elevenlabs', 'openai'] as const;
 type Engine = (typeof ALL)[number];
 const engines = [
   ...new Set(
     (args.engines ?? 'local')
       .split(',')
       .map((e) => e.trim())
-      .flatMap((e) => (e === 'local' ? ['zipformer', 'sensevoice'] : [e])),
+      .flatMap((e) => (e === 'local' ? ['whisper', 'zipformer', 'sensevoice'] : [e])),
   ),
 ] as Engine[];
 for (const e of engines) if (!ALL.includes(e)) throw new Error(`모르는 엔진이에요: ${e} (있는 엔진: ${ALL.join(', ')}, local)`);
@@ -49,13 +50,13 @@ interface EngineOut {
 function unavailable(e: Engine): string | null {
   if (e === 'elevenlabs') return process.env.ELEVENLABS_API_KEY ? null : 'ELEVENLABS_API_KEY가 없어요';
   if (e === 'openai') return process.env.OPENAI_API_KEY ? null : 'OPENAI_API_KEY가 없어요';
-  const model: LocalSttModel = e === 'zipformer' ? 'zipformer' : 'sensevoice';
+  const model: LocalSttModel = e === 'whisper' || e === 'zipformer' ? e : 'sensevoice';
   return localSttAvailable(model) ? null : `${model} 모델이 없어요 (npm run models${model === 'sensevoice' ? ' -- sensevoice' : ''}, 또는 CC_MODELS_DIR)`;
 }
 
 async function run(e: Engine, wav: Buffer): Promise<EngineOut> {
-  if (e === 'zipformer' || e === 'sensevoice' || e === 'sensevoice-raw') {
-    const r = await transcribeLocal(wav, { model: e === 'zipformer' ? 'zipformer' : 'sensevoice', itn: e !== 'sensevoice-raw' });
+  if (e === 'whisper' || e === 'zipformer' || e === 'sensevoice' || e === 'sensevoice-raw') {
+    const r = await transcribeLocal(wav, { model: e === 'whisper' || e === 'zipformer' ? e : 'sensevoice', itn: e !== 'sensevoice-raw' });
     return { text: r.text, words: r.words, tags: r.tags };
   }
   const voice = await import('../../apps/server/src/voice.ts');

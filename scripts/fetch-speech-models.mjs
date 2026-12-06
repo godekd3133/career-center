@@ -1,5 +1,7 @@
 // 서버 안에서 돌리는 음성 모델을 받는다 (apps/server/src/local-speech.ts).
-// - 한국어 받아쓰기: sherpa-onnx zipformer-korean (int8만 남겨 약 76MB)
+// - 한국어 받아쓰기: Whisper large-v3-turbo (sherpa-onnx 변환본 int8, 약 1GB, MIT). 있으면 서버가 이것을 먼저 쓴다.
+//   메모리를 약 1.8GB 써서 1GB 운영 서버에는 올리지 않는다 (scripts/deploy-oracle.sh는 zipformer만 올린다)
+// - 한국어 받아쓰기: sherpa-onnx zipformer-korean (int8만 남겨 약 76MB). Whisper가 없을 때 쓰는 작은 모델
 // - 말소리 구간 찾기: Silero VAD (긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다. 없으면 통째로 받아쓴다)
 // - 형태소 분석: Kiwi base 모델 (약 100MB)
 // - (고를 때만) 받아쓰기 SenseVoice-Small: 한국어, 영어, 일본어, 중국어를 한 모델로. 감정과 소리 사건 표시를 함께 낸다 (int8 약 230MB).
@@ -7,7 +9,7 @@
 //   모델 라이선스(FunASR Model License)가 상업적 이용을 분명히 허락하지 않아 기본으로 받지 않는다
 // 받는 곳: CC_MODELS_DIR, 없으면 .cache/models. 이미 있으면 건너뛴다.
 // 받은 파일은 풀기 전에 SHA-256(고정해 둔 값)과 크기를 확인한다. 다르면 지우고 멈춘다.
-// 쓰기: npm run models (기본 모델만), npm run models -- sensevoice (이름을 주면 그 모델만)
+// 쓰기: npm run models (기본 모델만), npm run models -- sensevoice (이름을 주면 그 모델만), npm run models -- sherpa-ko vad kiwi (Whisper 빼고)
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'node:fs';
@@ -19,6 +21,19 @@ const root = resolve(process.env.CC_MODELS_DIR || '.cache/models');
 const downloads = join(root, '_downloads');
 
 const MODELS = [
+  {
+    name: 'whisper-turbo',
+    url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-whisper-turbo.tar.bz2',
+    file: 'sherpa-onnx-whisper-turbo.tar.bz2',
+    // 2026-12-06에 처음 받아 잰 값 (k2-fsa가 따로 해시를 내지 않아 이 값으로 고정한다)
+    sha256: 'b11acbbcd660b44a8e0df33724feb5aaa709cf65668f2823d59f656312544f22',
+    size: 563790207,
+    pick: {
+      'sherpa-onnx-whisper-turbo/turbo-encoder.int8.onnx': 'encoder.int8.onnx',
+      'sherpa-onnx-whisper-turbo/turbo-decoder.int8.onnx': 'decoder.int8.onnx',
+      'sherpa-onnx-whisper-turbo/turbo-tokens.txt': 'tokens.txt',
+    },
+  },
   {
     name: 'sherpa-ko',
     url: 'https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-korean-2024-06-24.tar.bz2',
