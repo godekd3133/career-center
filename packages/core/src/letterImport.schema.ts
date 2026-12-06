@@ -10,7 +10,7 @@ export const LetterImport = z.object({
         answerEnd: z.string().describe('답의 마지막 문장을 붙여 넣은 글에서 그대로 복사 (20자 안팎)'),
       }),
     )
-    .describe('붙여 넣은 글을 회사와 문항별 답으로 나눈 것. 글에 나오는 순서대로'),
+    .describe('자기소개서 부분을 회사와 문항별 답으로 나눈 것. 글에 나오는 순서대로. 이력서와 포트폴리오는 넣지 않는다'),
   cards: z
     .array(
       z.object({
@@ -26,6 +26,6 @@ export const LetterImport = z.object({
         sameAs: z.string().describe('지원자의 기존 경험 카드와 같은 경험이면 그 카드 제목을 목록에서 그대로. 아니면 빈 문자열'),
       }),
     )
-    .describe('글에 실제로 나온 경험. 같은 경험이 여러 자소서에 나오면 하나로 묶기'),
+    .describe('이력서, 포트폴리오, 자소서에 실제로 나온 경험. 같은 경험이 여러 서류에 나오면 하나로 묶기'),
 });
 export type LetterImport = z.infer<typeof LetterImport>;

@@ -78,7 +78,7 @@ const SCREEN_NAMES: Record<string, string> = {
   me: '나',
   'me/cards': '경험 카드',
   'me/discover': '대화로 경험 찾기',
-  'me/import': '예전 자소서 불러오기',
+  'me/import': '내 서류로 경험 채우기',
   'me/weakness': '약점 지도',
   'me/results': '지원 기록',
   'me/avatar': '햄스터 꾸미기',

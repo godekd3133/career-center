@@ -1,0 +1,143 @@
+/*
+ * 앱 전체 상자 규칙 (2026-12-06). styles.css 다음에 불러온다.
+ * 1. 흰 카드: 얇은 선 + 옅은 그림자. 그림자만 있던 카드가 바탕에 묻혀 글이 떠 보이던 것을 고친다
+ * 2. 색을 칠한 상자: 같은 색의 옅은 선을 안쪽에 둘러 경계를 만든다 (currentColor라 글 색을 따른다)
+ * 3. 상태를 알리는 카드(만들었어요, 고쳤어요): 흰 바탕에 왼쪽 색 줄
+ * 페이지 css가 나중에 불러와져도 이기도록 body를 앞에 붙인다. 두 클래스 이상으로 일부러 바꾼 곳은 그대로 둔다
+ */
+:root {
+  --box-shadow: 0 1px 2px rgba(46, 30, 120, 0.04), 0 4px 14px rgba(46, 30, 120, 0.05);
+  --box-shadow-hover: 0 2px 4px rgba(46, 30, 120, 0.06), 0 10px 24px rgba(46, 30, 120, 0.1);
+  --box-tint-line: color-mix(in srgb, currentColor 12%, transparent);
+}
+html.dark {
+  --box-shadow: 0 1px 0 rgba(255, 255, 255, 0.03) inset, 0 4px 14px rgba(0, 0, 0, 0.25);
+  --box-shadow-hover: 0 1px 0 rgba(255, 255, 255, 0.04) inset, 0 10px 26px rgba(0, 0, 0, 0.4);
+}
+
+/* 1. 흰 카드: .card와, 탭마다 따로 만든 흰 상자(오늘, 목표, 면접, 공고, 나, 성장, 레포트) */
+body .card,
+body .menu-list,
+body .today-focus,
+body .docwait-today,
+body .rail-card,
+body .stage-body,
+body .quest,
+body .job-row,
+body .growth-sec,
+body .report-sheet,
+body .dress-stage,
+body .pills > .pill,
+body .ai-choice,
+body .cloop,
+body .deadline-card,
+body .docj,
+body .docreview-letters li,
+body .docreview-point,
+body .docwait-card,
+body .dress-seeds,
+body .empty-card,
+body .finale-stats li,
+body .gh-steps,
+body .goal-docs li,
+body .inbox-item,
+body .memo,
+body .moments li,
+body .mt-card,
+body .other-practice > summary,
+body .probe-text,
+body .q-text,
+body .rb-summary li,
+body .rd-versions li,
+body .role-sub,
+body .rs-cover,
+body .rs-section,
+body .rs-stat,
+body .sample-card,
+body .sample-stats > div,
+body .score-card,
+body .shop-season,
+body .start-promise li,
+body .summary-wait,
+body .task,
+body .top-retry,
+body .pt-peek,
+body .pt-topic,
+body .start-say,
+body .growth-say {
+  border: 1px solid var(--line);
+  box-shadow: var(--box-shadow);
+}
+body .card {
+  border-radius: 20px;
+}
+body .card--link:hover {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--line));
+  box-shadow: var(--box-shadow-hover);
+}
+body .job-row:hover,
+body .rail-card:hover,
+body .task:hover,
+body .inbox-item:hover {
+  border-color: color-mix(in srgb, var(--primary) 35%, var(--line));
+}
+/* 흰 카드는 모서리를 20px로 맞춘다. 원래 모서리가 다른 큰 상자(레포트 종이, 꾸미기 무대)는 그대로 */
+body .menu-list,
+body .today-focus,
+body .docwait-today,
+body .stage-body,
+body .growth-sec {
+  border-radius: 20px;
+}
+/* 시작 화면 고르기 단추는 고르면 2px 테두리가 생기니 굵기는 두고 색만 준다 */
+body .start-input .choice:not(.selected) { border-color: var(--line); }
+body .card > :first-child { margin-top: 0; }
+body .card > :last-child { margin-bottom: 0; }
+
+/* 2. 색을 칠한 상자 */
+body .note,
+body .skip-note,
+body .archived-note,
+body .alert,
+body .warn-block,
+body .task-warn,
+body .improved,
+body .cheer,
+body .strength-line,
+body .mt-reverse,
+body .rh-rewrite,
+body .fix-rewrite,
+body .rh-remind,
+body .fb-top,
+body .picked,
+body .card-draft,
+body .li-same,
+body .top-retry-q,
+body .rc-bubble,
+body .rv-entry,
+body .disc-num,
+body .disc-draft li.filled,
+body .prep-summary,
+body .notify-nudge,
+body .growth-fit,
+body .verdict-up,
+body .fr-step,
+body .rp-steps > li,
+body .next-weak > li,
+body .recall {
+  box-shadow: inset 0 0 0 1px var(--box-tint-line);
+}
+
+/* 3. 상태를 알리는 카드: 흰 바탕, 왼쪽 색 줄 */
+body .card-preview {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--mint);
+  border-radius: 16px;
+  box-shadow: var(--box-shadow);
+}
+body .card-preview .eyebrow {
+  background: transparent;
+  color: var(--mint-dark);
+  padding: 0;
+}

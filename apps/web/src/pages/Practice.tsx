@@ -6,7 +6,7 @@ import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
 import { AnswerRecorder } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
-import { itemSrc } from '../components/Character.tsx';
+import { assetImg, itemSrc } from '../components/Character.tsx';
 import { TestPrepSection } from '../components/TestPrep.tsx';
 import { ToughQuestionsCard } from '../components/ToughQuestions.tsx';
 import { NumberDrillEntry } from '../components/NumberDrillEntry.tsx';
@@ -139,7 +139,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
     <>
       <div className="grid2">
         <a className="card card--link drill" href="#/me/weakness">
-          <img className="sticker" src={itemSrc('scarf')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <img className="sticker" {...assetImg(itemSrc('scarf'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>내 약점 질문으로 연습하기</strong>
             <span className="muted small">약점 지도에서 자주 나오는 것을 골라 3분 면접으로 고쳐 봐요.</span>
@@ -147,7 +147,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <ChevronRight size={20} />
         </a>
         <button className="card card--link drill" onClick={() => start(unknownSet(), '모르는 질문 받아치기', 'unknown')}>
-          <img className="sticker" src={itemSrc('roundglasses')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <img className="sticker" {...assetImg(itemSrc('roundglasses'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>모르는 질문 받아치기</strong>
             <span className="muted small">모르는 건 인정하고, 아는 것과 연결하고, 어떻게 알아볼지 말하는 연습이에요.</span>
@@ -155,7 +155,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <ChevronRight size={20} />
         </button>
         <a className="card card--link drill" href="#/start/warmup">
-          <img className="sticker" src={itemSrc('headset')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <img className="sticker" {...assetImg(itemSrc('headset'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>1분 말하기 습관 재 보기</strong>
             <span className="muted small">1분 자기소개를 하면 말속도와 멈춘 곳을 바로 알려 드려요. 녹음은 저장하지 않아요.</span>
@@ -163,7 +163,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <ChevronRight size={20} />
         </a>
         <a className="card card--link drill" href="#/practice/pace">
-          <img className="sticker" src={itemSrc('mic')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <img className="sticker" {...assetImg(itemSrc('mic'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>천천히 또박또박 말하기</strong>
             <span className="muted small">긴장하면 말이 빨라져요. 문장을 읽으며 편한 속도를 몸에 익혀요.</span>
@@ -183,7 +183,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
       )}
       <div className="grid2">
         <a className="card card--link drill" href="#/practice/personality">
-          <img className="sticker" src={itemSrc('ribbon')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <img className="sticker" {...assetImg(itemSrc('ribbon'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>인성검사</strong>
             <span className="muted small">40문항, 4분이면 돼요. 한결같이 솔직하게 답하는지 봐요.</span>
@@ -191,7 +191,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <ChevronRight size={20} />
         </a>
         <a className="card card--link drill" href="#/practice/aptitude">
-          <img className="sticker" src={itemSrc('certframe')} alt="" aria-hidden loading="lazy" decoding="async" />
+          <img className="sticker" {...assetImg(itemSrc('certframe'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>적성검사</strong>
             <span className="muted small">수열, 응용 수리, 자료 해석, 언어 추리를 12분 동안 풀어요.</span>

@@ -25,7 +25,7 @@ import { AnswerRecorder, micErrorMessage, type RecorderUpdate } from '../lib/rec
 import { speak, stopSpeaking } from '../lib/voice.ts';
 import { measureAnswer } from '../lib/measure.ts';
 import { prefersTyped } from '../lib/answerMode.ts';
-import { avatarSrc, DEFAULT_AVATAR } from '../components/Character.tsx';
+import { assetImg, avatarSrc, DEFAULT_AVATAR } from '../components/Character.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { Waiting } from '../components/Waiting.tsx';
 import { useBusy } from '../lib/useBusy.ts';
@@ -291,14 +291,14 @@ function RoleplayRoom({ goal, onSave }: { goal?: Goal; onSave: (patch: Partial<G
           <div className="seats">
             <div className={`seat ${customerTalking ? 'talking' : ''} ${thinking ? 'rp-seat-thinking' : ''}`}>
               <div className="seat-img">
-                <img src={avatarSrc(customerLook, 3)} alt="" />
+                <img {...assetImg(avatarSrc(customerLook, 3), 40)} alt="" />
               </div>
               <span className="seat-name">{setup.customerName}</span>
               {phase === 'talk' && <span className={`rp-mood rp-mood--${mood}`}>{MOOD[mood]}</span>}
             </div>
             <div className={`seat me ${recording ? 'talking' : ''}`}>
               <div className="seat-img">
-                <img src={avatarSrc(myLook, 1)} alt="" />
+                <img {...assetImg(avatarSrc(myLook, 1), 40)} alt="" />
               </div>
               <span className="seat-name">나</span>
             </div>

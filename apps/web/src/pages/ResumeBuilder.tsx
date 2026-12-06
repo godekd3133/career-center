@@ -21,7 +21,7 @@ import { api } from '../lib/api.ts';
 import { go } from '../lib/router.ts';
 import { confetti } from '../lib/celebrate.ts';
 import { clearPendingRoute, pendingRoute } from '../lib/startFlow.ts';
-import { avatarSrc, Character, DEFAULT_AVATAR } from '../components/Character.tsx';
+import { assetImg, avatarSrc, Character, DEFAULT_AVATAR } from '../components/Character.tsx';
 import '../start.css';
 import '../resumeBuilder.css';
 import { kv } from '../lib/kv.ts';
@@ -166,7 +166,7 @@ function Ask({ step, a, name, look }: { step: ResumeStep; a: ResumeAnswers; name
   const ask = resumeStepAsk(step, a, name);
   return (
     <div className="start-ask">
-      <img className="start-ham" src={avatarSrc(look, 0)} alt="" />
+      <img className="start-ham" {...assetImg(avatarSrc(look, 0), 100)} alt="" />
       <div className="start-say">
         <span className="rb-kind">{RESUME_STEP_KIND_LABEL[step.kind]}</span>
         <p>{ask.say}</p>

@@ -349,3 +349,12 @@ export function removeDiscoveryCard<P extends DraftHolder>(p: P, cardId: string)
     resumeDraft: (p.resumeDraft ?? []).filter((i) => !(i.kind === 'experience' && i.sourceId === cardId)),
   };
 }
+
+/** 대화로 경험 찾기의 단계 이름. 화면 위 단계 표시에 쓴다 */
+export const DISCOVERY_STAGES: { id: import('./schemas.ts').DiscoveryStage; label: string; hint: string }[] = [
+  { id: 'pick', label: '경험 고르기', hint: '어디서 언제 한 일인지' },
+  { id: 'situation', label: '상황', hint: '왜 시작했고 무엇이 문제였는지' },
+  { id: 'action', label: '한 일', hint: '내가 직접 한 일과 그렇게 한 이유' },
+  { id: 'result', label: '결과', hint: '달라진 것과 숫자' },
+  { id: 'deepen', label: '더 깊이', hint: '세운 기준, 함께한 사람, 버린 방법' },
+];

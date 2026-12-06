@@ -7,6 +7,7 @@ import { useJourney } from '../../lib/journey.ts';
 import { canPickFolder, filesFromDrop, isLetterFile, isTouchDevice, LETTER_ACCEPT, MAX_LETTER_FILES, readLetterFile } from '../../lib/letterFiles.ts';
 import { toast } from '../../lib/celebrate.ts';
 import { go } from '../../lib/router.ts';
+import { clearPendingRoute, pendingRoute } from '../../lib/startFlow.ts';
 import { InlineWaiting } from '../../components/Waiting.tsx';
 import { useBusy } from '../../lib/useBusy.ts';
 import { AiPrivacyNote } from '../../components/AiPrivacyNote.tsx';
@@ -42,11 +43,30 @@ const cardLine = (c: Experience) => ({
   detail: [c.org && `${c.org}${c.period ? `, ${c.period}` : ''}`, c.situation, c.action, c.result].filter(Boolean).join(' / ').slice(0, 600),
 });
 
+/** 이미 있는 경험에 비어 있는 칸만 채운다. 사용자가 적어 둔 글은 덮어쓰지 않는다 */
+function fillBlanks(c: Experience, d: ImportedCardDraft): Experience {
+  const pick = (mine: string | undefined, found: string) => (mine?.trim() ? mine : found.trim());
+  return {
+    ...c,
+    org: pick(c.org, d.org),
+    period: pick(c.period, d.period),
+    situation: pick(c.situation, d.situation),
+    action: pick(c.action, d.action),
+    result: pick(c.result, d.result),
+    skills: [...new Set([...(c.skills ?? []), ...d.skills])],
+  };
+}
+
+/** 같은 경험으로 묶였을 때 실제로 채워지는 칸 수 */
+const blanksFilled = (c: Experience | undefined, d: ImportedCardDraft) =>
+  c ? (['org', 'period', 'situation', 'action', 'result'] as const).filter((k) => !c[k]?.trim() && d[k].trim()).length : 0;
+
 /**
- * 예전 자소서로 경험 카드 만들기 (#/me/import, 공고에 맞춰 고치기에서 오면 #/me/import/<goalId>).
- * 1. 여러 회사에 낸 자소서를 한꺼번에 붙여 넣거나, PDF, 워드, 한글 파일(폴더째도)에서 이 기기 안에서 글을 꺼낸다
- * 2. AI가 글에 적힌 경험만 카드 초안으로 만든다. 카드마다 확인하고 고친 뒤 고른 것만 저장한다
- * 3. 회사, 문항, 답은 프로필에 보관해서 공고에 맞춰 고치기의 "다른 회사에 쓴 답"에서 다시 찾는다
+ * 내 서류로 경험 채우기 (#/me/import, 처음 시작에서 오면 #/me/import/start, 공고에 맞춰 고치기에서 오면 #/me/import/<goalId>).
+ * 1. 이력서, 포트폴리오, 여러 회사에 낸 자소서를 한꺼번에 붙여 넣거나, PDF, 워드, 한글 파일(폴더째도)에서 이 기기 안에서 글을 꺼낸다
+ * 2. AI가 글에 적힌 경험만 초안으로 만든다. 이미 있는 경험과 같으면 그 경험의 빈 칸만 채운다. 확인하고 고친 뒤 고른 것만 저장한다
+ * 3. 자소서의 회사, 문항, 답은 프로필에 보관해서 공고에 맞춰 고치기의 "다른 회사에 쓴 답"에서 다시 찾는다
+ * 4. 내 정보와 서류의 원문 칸이 비어 있으면 넣은 글을 거기에도 둔다 (면접 질문과 대화가 이 글을 본다)
  */
 export function LetterImportPage({ goalId }: { goalId?: string }) {
   const [settings] = useSettings();
@@ -64,8 +84,11 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
   const [folderOk] = useState(canPickFolder);
   const [cards, setCards] = useState<CardRow[] | null>(null);
   const [letters, setLetters] = useState<LetterRow[]>([]);
-  const goal = goalId ? j.goals.find((g) => g.id === goalId) : undefined;
-  const back = goal ? { href: `#/goal/${goal.id}/tailor`, label: goal.company } : { href: '#/me/cards', label: '경험 카드' };
+  const fromStart = goalId === 'start';
+  const goal = goalId && !fromStart ? j.goals.find((g) => g.id === goalId) : undefined;
+  const back = goal ? { href: `#/goal/${goal.id}/tailor`, label: goal.company } : fromStart ? { href: '#/today', label: '오늘' } : { href: '#/me/cards', label: '경험 카드' };
+  const [saved, setSaved] = useState<string | null>(null);
+  const myDocs = [j.profile.resumeText.trim(), j.profile.portfolioText.trim()].filter((t) => t && !text.includes(t.slice(0, 40)));
 
   /** 파일을 이 기기에서 읽어 글 뒤에 붙인다. 파일마다 이름을 머리줄로 달아 AI가 회사별로 나누기 쉽게 한다 */
   const addFiles = async (picked: File[]) => {
@@ -128,16 +151,18 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
       }
       if (parts.length > sendParts.length) setPartNote((n) => n || `글이 길어서 앞 ${(MAX_CHARS * MAX_PARTS).toLocaleString()}자 정도만 보냈어요. 나머지는 저장한 뒤 다시 넣어 주세요.`);
       const r = mergeParts(done);
-      setCards(r.cards.map((c, i) => ({ ...c, key: `c${i}`, on: !c.sameAs })));
+      setCards(r.cards.map((c, i) => ({ ...c, key: `c${i}`, on: !c.sameAs || blanksFilled(sameCard(c.sameAs), c) > 0 })));
       setLetters(r.letters.map((l, i) => ({ ...l, key: `l${i}`, on: true })));
     });
 
+  const sameCard = (title: string) => (title ? j.cards.find((x) => x.title === title) : undefined);
   const pickedCards = (cards ?? []).filter((c) => c.on && c.title.trim());
   const pickedLetters = letters.filter((l) => l.on);
 
   const save = () => {
     const now = new Date().toISOString();
-    const newCards: Experience[] = pickedCards.map((c) => ({
+    const filled = new Map(pickedCards.filter((c) => sameCard(c.sameAs)).map((c) => [sameCard(c.sameAs)!.id, c]));
+    const newCards: Experience[] = pickedCards.filter((c) => !sameCard(c.sameAs)).map((c) => ({
       id: uid(),
       title: c.title.trim(),
       org: c.org.trim(),
@@ -146,14 +171,27 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
       action: c.action.trim(),
       result: c.result.trim(),
       skills: c.skills,
-      origin: 'letter',
+      origin: c.companies.length ? 'letter' : 'resume',
       createdAt: now,
     }));
     const incoming: PastLetter[] = pickedLetters.map((l) => ({ id: uid(), company: l.company.trim(), question: l.question.trim(), text: l.text, importedAt: now }));
     const { list, added } = addPastLetters(j.profile.pastLetters ?? [], incoming);
-    j.setProfile({ ...j.profile, experiences: [...j.cards, ...newCards], pastLetters: list, updatedAt: now });
-    const parts = [newCards.length ? `경험 카드 ${newCards.length}장을 만들었어요` : '', added ? `답 ${added}개를 보관했어요` : ''].filter(Boolean);
-    toast(parts.join(', ') || '새로 저장한 건 없어요', goal ? '이제 공고에 맞춰 고칠 때 꺼내 쓸 수 있어요' : '공고에 맞춰 고치기에서 다시 찾을 수 있어요');
+    const kept = j.cards.map((c) => (filled.has(c.id) ? fillBlanks(c, filled.get(c.id)!) : c));
+    const raw = text.trim();
+    j.setProfile({
+      ...j.profile,
+      experiences: [...kept, ...newCards],
+      pastLetters: list,
+      ...(!j.profile.resumeText.trim() && raw ? { resumeText: raw } : {}),
+      updatedAt: now,
+    });
+    const parts = [newCards.length ? `경험 ${newCards.length}개를 만들었어요` : '', filled.size ? `${filled.size}개는 있던 경험에 더했어요` : '', added ? `자소서 답 ${added}개를 보관했어요` : ''].filter(Boolean);
+    const summary = parts.join(', ') || '새로 저장한 건 없어요';
+    if (fromStart) {
+      setSaved(summary);
+      return;
+    }
+    toast(summary, goal ? '이제 공고에 맞춰 고칠 때 꺼내 쓸 수 있어요' : '빈 곳은 대화로 경험 찾기에서 이어서 물어볼게요');
     go(back.href.slice(2));
   };
 
@@ -165,17 +203,19 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
       <a href={back.href} className="back small">
         <ArrowLeft size={16} /> {back.label}
       </a>
-      <h1>예전 자소서로 경험 카드 만들기</h1>
-      <p className="muted">여러 회사에 낸 자소서를 한꺼번에 넣어 주세요. 글에 적힌 경험만 카드로 만들고, 적지 않은 숫자나 결과는 넣지 않아요.</p>
+      <h1>내 서류로 경험 채우기</h1>
+      <p className="muted">이력서, 포트폴리오, 예전에 낸 자소서를 한꺼번에 넣어 주세요. 글에 적힌 경험만 꺼내고, 적지 않은 숫자나 결과는 넣지 않아요.</p>
 
-      {cards === null ? (
+      {saved !== null ? (
+        <StartDone summary={saved} />
+      ) : cards === null ? (
         <div className="cover-letter">
           <section className="fr-step">
-            <h2>1. 자소서 넣기</h2>
-            <p className="small muted">회사와 문항이 섞여 있어도 괜찮아요. 한글, 워드, PDF 파일은 여러 개를 한 번에 고르거나 폴더째 끌어다 놓으면 돼요. 사람인이나 잡코리아에 낸 자소서는 지원 내역에서 복사해 주세요.</p>
+            <h2>1. 서류 넣기</h2>
+            <p className="small muted">서류가 섞여 있어도 괜찮아요. 한글, 워드, PDF 파일은 여러 개를 한 번에 고르거나 폴더째 끌어다 놓으면 돼요. 사람인이나 잡코리아에 낸 자소서는 지원 내역에서 복사해 주세요.</p>
             {touch && (
               <p className="small li-laptop">
-                <Laptop size={16} aria-hidden /> 자소서가 노트북에 있다면 노트북에서 열어 보세요. 한글 파일을 폴더째 한 번에 넣을 수 있어요.
+                <Laptop size={16} aria-hidden /> 서류가 노트북에 있다면 노트북에서 열어 보세요. 한글 파일을 폴더째 한 번에 넣을 수 있어요.
               </p>
             )}
             <div
@@ -195,9 +235,9 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
                 rows={14}
                 value={text}
                 maxLength={MAX_CHARS * MAX_PARTS}
-                placeholder={'예)\n토끼전자 지원 동기\n저는 카페에서 일하며...\n\n거북상사 성장 과정\n어릴 때부터...'}
+                placeholder={'예)\n경력: 토끼카페 매니저 (2024.03~2025.02)\n- 재고 정리 방식을 바꿔 폐기량 줄임\n\n거북상사 지원 동기\n저는 카페에서 일하며...'}
                 onChange={(e) => setText(e.target.value)}
-                aria-label="예전에 쓴 자소서"
+                aria-label="이력서, 포트폴리오, 자소서"
               />
               {dragging && (
                 <div className="li-drop-hint" aria-hidden>
@@ -224,8 +264,8 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
                   />
                 </label>
               )}
-              {j.profile.resumeText.trim() && !text.includes(j.profile.resumeText.trim().slice(0, 40)) && (
-                <button className="btn btn--ghost btn--sm" onClick={() => setText((t) => `${t.trim()}\n\n${j.profile.resumeText.trim()}`.trim())}>
+              {myDocs.length > 0 && (
+                <button className="btn btn--ghost btn--sm" onClick={() => setText((t) => [t.trim(), ...myDocs].filter(Boolean).join('\n\n'))}>
                   내 서류에 넣어 둔 글 가져오기
                 </button>
               )}
@@ -246,34 +286,38 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
           {error && <div className="alert">{error}</div>}
           {busy ? (
             <InlineWaiting
-              text={sending ? `글이 길어서 나눠 보내고 있어요 (${sending.at}/${sending.of}). 한 번에 1~2분쯤 걸려요.` : '자소서를 회사와 문항별로 나누고 경험을 찾고 있어요. 1~2분쯤 걸려요.'}
+              text={sending ? `글이 길어서 나눠 보내고 있어요 (${sending.at}/${sending.of}). 한 번에 1~2분쯤 걸려요.` : '서류에서 경험을 찾고 있어요. 1~2분쯤 걸려요.'}
               onCancel={() => cancel()}
             />
           ) : (
             <button className="btn btn--primary" disabled={text.trim().length < 50 || !!reading} onClick={extract}>
-              <Sparkles size={16} /> 경험 카드 뽑기
+              <Sparkles size={16} /> 경험 꺼내기
             </button>
           )}
         </div>
       ) : (
         <div className="cover-letter">
           <section className="fr-step">
-            <h2>2. 경험 카드 확인하기</h2>
+            <h2>2. 경험 확인하기</h2>
             {partNote && <p className="small li-dropped">{partNote}</p>}
             {cards.length === 0 ? (
-              <p className="small">글에서 카드로 만들 만한 경험을 찾지 못했어요. 다짐이나 성격 이야기보다 실제로 한 일이 적힌 글을 넣어 주세요.</p>
+              <p className="small">글에서 경험을 찾지 못했어요. 다짐이나 성격 이야기보다 실제로 한 일이 적힌 글을 넣어 주세요.</p>
             ) : (
-              <p className="small muted">카드마다 내용을 확인하고 고쳐 주세요. 고른 카드만 저장해요.</p>
+              <p className="small muted">하나씩 확인하고 고쳐 주세요. 고른 것만 저장해요. 비어 있는 칸은 나중에 대화로 채울 수 있어요.</p>
             )}
             {cards.map((c) => (
               <div key={c.key} className={`li-card ${c.on ? 'on' : ''}`}>
                 <div className="li-card-head">
-                  <button className={`li-check ${c.on ? 'on' : ''}`} aria-pressed={c.on} aria-label={c.on ? '이 카드 빼기' : '이 카드 고르기'} onClick={() => setCard(c.key, { on: !c.on })}>
+                  <button className={`li-check ${c.on ? 'on' : ''}`} aria-pressed={c.on} aria-label={c.on ? '이 경험 빼기' : '이 경험 고르기'} onClick={() => setCard(c.key, { on: !c.on })}>
                     <Check size={16} />
                   </button>
                   <input className="li-title" value={c.title} aria-label="경험 이름" onChange={(e) => setCard(c.key, { title: e.target.value })} />
                 </div>
-                {c.sameAs && <p className="small li-same">이미 있는 '{c.sameAs}' 카드와 같은 경험이에요. 새로 만들지 않아도 돼요.</p>}
+                {sameCard(c.sameAs) && (
+                  <p className="small li-same">
+                    {blanksFilled(sameCard(c.sameAs), c) > 0 ? `이미 있는 '${c.sameAs}'와 같은 경험이에요. 고르면 새로 만들지 않고 그 경험의 빈 칸만 채워요.` : `이미 있는 '${c.sameAs}'와 같은 경험이에요. 더 채울 칸이 없어요.`}
+                  </p>
+                )}
                 {c.companies.length > 1 && <p className="small muted">{c.companies.join(', ')} 자소서에 함께 나와요</p>}
                 {c.on && (
                   <>
@@ -296,15 +340,15 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
                     ).map(([k, label]) => (
                       <label key={k} className="small">
                         {label}
-                        <textarea rows={2} value={c[k]} placeholder={k === 'result' ? '자소서에 결과가 없었어요. 있었다면 적어 주세요' : ''} onChange={(e) => setCard(c.key, { [k]: e.target.value } as Partial<CardRow>)} />
+                        <textarea rows={2} value={c[k]} placeholder={k === 'result' ? '서류에 결과가 없었어요. 있었다면 적어 주세요' : ''} onChange={(e) => setCard(c.key, { [k]: e.target.value } as Partial<CardRow>)} />
                       </label>
                     ))}
                     {c.dropped.length > 0 && (
-                      <p className="small li-dropped">자소서에 없는 내용({c.dropped.slice(0, 3).join(', ')})이 들어가서 그 문장은 뺐어요. 실제로 있었던 일이면 직접 적어 주세요.</p>
+                      <p className="small li-dropped">서류에 없는 내용({c.dropped.slice(0, 3).join(', ')})이 들어가서 그 문장은 뺐어요. 실제로 있었던 일이면 직접 적어 주세요.</p>
                     )}
                     {c.quotes.length > 0 && (
                       <details className="li-quotes">
-                        <summary className="small">자소서에 쓴 문장 보기</summary>
+                        <summary className="small">서류에 쓴 문장 보기</summary>
                         {c.quotes.map((q) => (
                           <p key={q} className="small muted">"{q}"</p>
                         ))}
@@ -316,13 +360,10 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
             ))}
           </section>
 
+          {letters.length > 0 && (
           <section className="fr-step">
-            <h2>3. 보관할 답</h2>
-            {letters.length === 0 ? (
-              <p className="small">회사와 문항별 답으로 나누지 못했어요. 그래도 고른 경험 카드는 저장할 수 있어요.</p>
-            ) : (
-              <p className="small muted">공고에 맞춰 고칠 때 다른 회사에 쓴 답으로 다시 찾을 수 있어요. 회사 이름이 비어 있으면 채워 주세요.</p>
-            )}
+            <h2>3. 보관할 자소서 답</h2>
+            <p className="small muted">공고에 맞춰 고칠 때 다른 회사에 쓴 답으로 다시 찾을 수 있어요. 회사 이름이 비어 있으면 채워 주세요.</p>
             {letters.map((l) => (
               <div key={l.key} className={`li-letter ${l.on ? 'on' : ''}`}>
                 <button className={`li-check ${l.on ? 'on' : ''}`} aria-pressed={l.on} aria-label={l.on ? '이 답 빼기' : '이 답 보관하기'} onClick={() => setLetter(l.key, { on: !l.on })}>
@@ -336,10 +377,11 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
               </div>
             ))}
           </section>
+          )}
 
           <div className="row fr-actions">
             <button className="btn btn--primary" disabled={!pickedCards.length && !pickedLetters.length} onClick={save}>
-              {[pickedCards.length ? `카드 ${pickedCards.length}장 만들기` : '', pickedLetters.length ? `답 ${pickedLetters.length}개 보관하기` : ''].filter(Boolean).join(', ') || '저장할 것을 골라 주세요'}
+              {[pickedCards.length ? `경험 ${pickedCards.length}개 저장하기` : '', pickedLetters.length ? `답 ${pickedLetters.length}개 보관하기` : ''].filter(Boolean).join(', ') || '저장할 것을 골라 주세요'}
             </button>
             <button
               className="btn btn--ghost btn--sm"
@@ -377,6 +419,29 @@ function FileSummary({ lines }: { lines: FileLine[] }) {
           ))}
         </ul>
       )}
+    </div>
+  );
+}
+
+/** 처음 시작에서 서류를 넣고 저장한 뒤: 대화로 더 채우거나 다음으로 */
+function StartDone({ summary }: { summary: string }) {
+  const leave = () => {
+    const after = pendingRoute();
+    clearPendingRoute();
+    go(after ?? 'today');
+  };
+  return (
+    <div className="card li-done">
+      <h2>{summary}</h2>
+      <p className="muted">서류에 짧게 적힌 경험은 햄스터가 몇 가지 물어보고 더 채워 드려요. 나중에 나 탭에서 서류를 더 넣어도 돼요.</p>
+      <div className="row">
+        <button className="btn btn--primary" onClick={() => go('me/discover')}>
+          대화로 더 채우기
+        </button>
+        <button className="btn btn--ghost" onClick={leave}>
+          다음에 할게요
+        </button>
+      </div>
     </div>
   );
 }

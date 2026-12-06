@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { assetImg } from '../Character.tsx';
 import './unfold.css';
 
 export type RailCard = { key: string; title: string; sub?: ReactNode; sticker?: string; icon?: ReactNode; href?: string; onClick?: () => void; tag?: string };
@@ -29,7 +30,7 @@ export function CardRail({ title, cards }: { title?: string; cards: RailCard[] }
           const inner = (
             <>
               {c.tag && <span className="rail-tag">{c.tag}</span>}
-              {c.sticker ? <img className="rail-pic" src={c.sticker} alt="" aria-hidden loading="lazy" decoding="async" /> : c.icon ? <span className="rail-icon" aria-hidden>{c.icon}</span> : null}
+              {c.sticker ? <img className="rail-pic" {...assetImg(c.sticker, 40)} alt="" aria-hidden loading="lazy" decoding="async" /> : c.icon ? <span className="rail-icon" aria-hidden>{c.icon}</span> : null}
               <strong>{c.title}</strong>
               {c.sub && <span className="rail-sub small muted">{c.sub}</span>}
             </>

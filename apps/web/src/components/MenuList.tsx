@@ -1,4 +1,5 @@
 import { ArrowLeft, ChevronRight } from 'lucide-react';
+import { assetImg } from './Character.tsx';
 import type { ReactNode } from 'react';
 import '../menuList.css';
 
@@ -33,7 +34,7 @@ export function MenuList({ title, rows, note }: { title?: string; rows: MenuRow[
           const inner = (
             <>
               {r.sticker ? (
-                <img className="menu-pic" src={r.sticker} alt="" aria-hidden loading="lazy" decoding="async" />
+                <img className="menu-pic" {...assetImg(r.sticker, 36)} alt="" aria-hidden loading="lazy" decoding="async" />
               ) : r.icon ? (
                 <span className="menu-icon" aria-hidden>
                   {r.icon}

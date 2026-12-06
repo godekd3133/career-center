@@ -2,13 +2,14 @@
 
 /* ───── 지금 할 일: 햄스터와 말풍선 ───── */
 .goal-now { display: flex; align-items: flex-end; gap: var(--space-2); margin: 2px 0 14px; }
-.goal-now-ham { flex: none; display: inline-flex; margin: 0 -6px -4px -8px; transform-origin: 50% 100%; animation: goalHamIn 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 0.1s both; }
+/* 햄스터가 말풍선 꼬리에 가리지 않게 앞에 두고 꼬리 자리만큼 띄운다 */
+.goal-now-ham { flex: none; display: inline-flex; position: relative; z-index: 1; margin: 0 6px -4px -8px; transform-origin: 50% 100%; animation: goalHamIn 0.6s cubic-bezier(0.3, 1.5, 0.5, 1) 0.1s both; }
 .goal-now-bubble {
   position: relative; flex: 1; min-width: 0; padding: 14px 16px 14px; border-radius: 22px 22px 22px 8px;
-  background: var(--surface); box-shadow: var(--shadow);
+  background: var(--surface); border: 1px solid var(--line); box-shadow: var(--box-shadow, var(--shadow));
   animation: goalBubbleIn 0.45s cubic-bezier(0.3, 1.4, 0.5, 1) 0.2s both; transform-origin: 0% 100%;
 }
-.goal-now-bubble::before { content: ''; position: absolute; left: -7px; bottom: 14px; width: 16px; height: 16px; background: inherit; transform: rotate(45deg); border-radius: 3px; }
+.goal-now-bubble::before { content: ''; position: absolute; left: -9px; bottom: 14px; width: 16px; height: 16px; background: inherit; border-left: 1px solid var(--line); border-bottom: 1px solid var(--line); transform: rotate(45deg); border-radius: 0 0 0 3px; }
 .goal-now-title { display: block; font-size: 1.15rem; font-weight: 900; line-height: 1.35; letter-spacing: -0.01em; color: var(--ink); }
 .goal-now-sub { margin: 4px 0 0; font-size: var(--fs-sm); color: var(--muted); line-height: 1.5; }
 .goal-now-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

@@ -1,9 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import { ArrowLeft, CalendarClock, FileText, Mic } from 'lucide-react';
+import { ArrowLeft, CalendarClock, FileText, Mic, Upload } from 'lucide-react';
 import { localDay, START_STEPS, type Goal } from '@cc/core';
 import { uid, useAvatar, useGoals, useProfile, useSettings } from '../lib/store.ts';
 import { go } from '../lib/router.ts';
-import { avatarSrc, Character, DEFAULT_AVATAR, LOOKS } from '../components/Character.tsx';
+import { assetImg, avatarSrc, Character, DEFAULT_AVATAR, LOOKS } from '../components/Character.tsx';
 import { hasAnswer, StepInput } from './Onboarding.tsx';
 import { confetti } from '../lib/celebrate.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
@@ -24,8 +24,9 @@ const PROMISES = [
 
 /**
  * 처음 쓰는 사람의 시작 흐름 (전체 화면). 한 화면에 하나씩 묻고, 위에 진행 표시와 뒤로 가기가 있다.
- * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 4개 (이름, 경력 단계, 지금 상황, 관심 분야) → 이력서 초안 같이 만들기 → 준비 완료 → 맞춤 공고.
- * 이력서 초안은 질문에 답하며 만드는 화면(#/start/resume)으로 이어지고, 나중에 하기로 하면 오늘 화면 첫 할 일로 뜬다.
+ * 이 앱으로 얻는 것 → 햄스터 고르기 → 질문 4개 (이름, 경력 단계, 지금 상황, 관심 분야) → 이력서나 포트폴리오 받기 → 준비 완료 → 맞춤 공고.
+ * 그다음 이력서나 포트폴리오가 있는지 묻는다. 있으면 서류에서 경험을 꺼내는 화면(#/me/import/start)으로,
+ * 없으면 질문에 답하며 만드는 화면(#/start/resume)으로 간다. 나중에 하기로 하면 오늘 화면 첫 할 일로 뜬다.
  * AI는 묻지 않는다. 서버에 커리어센터 AI가 있으면 앱이 대신 골라 무료 몫으로 바로 쓰고 (lib/ai.ts),
  * 내 Claude나 ChatGPT 구독 연결은 나 › AI와 구독에서만 한다.
  * 면접이 잡혔다고 하면 준비 완료 대신 면접 볼 회사와 날짜를 바로 받아 목표를 만든다.
@@ -82,6 +83,11 @@ export function StartPage() {
   const buildResume = () => {
     setSettings((s) => ({ ...s, onboarded: true }));
     go('start/resume');
+  };
+  // 이력서나 포트폴리오가 있으면 그 서류에서 경험을 꺼낸다. 저장한 뒤 대화로 더 채울지 고른다
+  const importDocs = () => {
+    setSettings((s) => ({ ...s, onboarded: true }));
+    go('me/import/start');
   };
 
   // 이름은 바로 쓸 수 있게 입력칸에 커서를 둔다
@@ -153,7 +159,7 @@ export function StartPage() {
           <div className="look-row">
             {LOOKS.map((l) => (
               <button key={l.id} className={`look-pick ${look === l.id ? 'on' : ''}`} onClick={() => setAvatar({ ...(avatar ?? DEFAULT_AVATAR), look: l.id })} aria-label={l.label} aria-pressed={look === l.id}>
-                <img src={avatarSrc(l.id, 0)} alt="" decoding="async" />
+                <img {...assetImg(avatarSrc(l.id, 0), 48)} alt="" decoding="async" />
                 <span>{l.label}</span>
               </button>
             ))}
@@ -169,7 +175,7 @@ export function StartPage() {
       {step && (
         <div key={i} ref={bodyRef} className={`start-body start-step ${dir}`}>
           <div className="start-ask">
-            <img className="start-ham" src={avatarSrc(look, 0)} alt="" />
+            <img className="start-ham" {...assetImg(avatarSrc(look, 0), 100)} alt="" />
             <div className="start-say">
               <p>{step.id === 'stage' && name ? `${name}님은 지금 어떤 단계인가요?` : step.title}</p>
               {step.help && <p className="muted small">{step.help}</p>}
@@ -200,13 +206,16 @@ export function StartPage() {
       {i === RESUME && (
         <div key={i} className={`start-body center start-step ${dir}`}>
           <div className="start-say big">
-            <p>{name ? `${name}님, ` : ''}이력서 초안도 같이 만들어 볼까요?</p>
-            <p className="muted">질문에 고르거나 짧게 답하면 학력, 경험, 기술이 이력서 칸에 채워져요. 이력서가 없어도 괜찮아요.</p>
+            <p>{name ? `${name}님, ` : ''}지금 가진 이력서나 포트폴리오가 있나요?</p>
+            <p className="muted">올려 주면 적힌 경험을 꺼내 두고, 비어 있는 곳만 물어볼게요. 없으면 질문에 답하며 처음부터 만들어요.</p>
           </div>
           <Character avatar={{ look }} stage={0} size={220} />
           <div className="start-actions">
-            <button className="btn btn--primary btn--lg btn--block" onClick={buildResume}>
-              같이 만들기
+            <button className="btn btn--primary btn--lg btn--block" onClick={importDocs}>
+              <Upload size={18} aria-hidden /> 서류 올리기
+            </button>
+            <button className="btn btn--block" onClick={buildResume}>
+              없어요, 대화로 만들기
             </button>
             <button className="btn btn--ghost btn--block" onClick={finish}>
               나중에 할게요
@@ -264,7 +273,7 @@ function InterviewTarget({ look, name, defaultRole, onStart, onLater }: { look: 
   return (
     <>
       <div className="start-ask">
-        <img className="start-ham" src={avatarSrc(look, 0)} alt="" />
+        <img className="start-ham" {...assetImg(avatarSrc(look, 0), 100)} alt="" />
         <div className="start-say">
           <p>{name ? `${name}님, ` : ''}어느 회사 면접이에요?</p>
           <p className="muted small">날짜를 넣으면 남은 날에 맞춰 준비 순서를 짜 드려요.</p>

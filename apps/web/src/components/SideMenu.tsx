@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import { useJourney } from '../lib/journey.ts';
-import { avatarSrc, DEFAULT_AVATAR } from './Character.tsx';
+import { assetImg, avatarSrc, DEFAULT_AVATAR } from './Character.tsx';
 import { FOCUSABLE } from './Dialog.tsx';
 
 const WIDE = '(min-width: 1100px)';
@@ -91,7 +91,7 @@ export function SideMenu({ open, onClose, active, path }: { open: boolean; onClo
           <X size={22} />
         </button>
         <a href="#/me/avatar" className="side-me" onClick={onClose}>
-          <img src={avatarSrc(look, j.level.stage)} alt="" />
+          <img {...assetImg(avatarSrc(look, j.level.stage), 54)} alt="" />
           <span>
             <strong>{j.profile.name || '내 햄스터'}</strong>
             <span className="small">

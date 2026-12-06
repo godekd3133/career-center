@@ -1,4 +1,4 @@
-import type { DiscoveryTurn } from '@cc/core';
+import { DISCOVERY_STAGE_IDS, type DiscoveryTurn, type DiscoveryVisual } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
 
 /**
@@ -59,6 +59,55 @@ function keepSupported(field: string, source: string, dropped: string[]): string
     .join(' ');
 }
 
+const NO_VISUAL: DiscoveryVisual = { kind: 'none', title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' } };
+
+/**
+ * 대화 속 그림 다듬기. 지원자가 말하거나 서류에 적지 않은 숫자가 든 칸은 빼고, 남은 게 모자라면 그리지 않는다.
+ * - flow: 2~6칸, compare: 전과 후 값이 둘 다 있고 숫자가 들어 있어야, timeline: 2~8개
+ */
+export function cleanVisual(v: DiscoveryVisual | undefined, source: string): DiscoveryVisual {
+  if (!v || v.kind === 'none') return NO_VISUAL;
+  const ok = (x: string) => !!x && !unsupportedClaims(x, source).length;
+  const short = (x: string | undefined, n: number) => (x ?? '').trim().slice(0, n);
+  const title = short(v.title, 30);
+  if (v.kind === 'flow') {
+    const steps = (v.steps ?? []).map((x) => short(x, 30)).filter(ok).slice(0, 6);
+    return steps.length >= 2 ? { ...NO_VISUAL, kind: 'flow', title, steps } : NO_VISUAL;
+  }
+  if (v.kind === 'compare') {
+    const c = { label: short(v.compare?.label, 30), before: short(v.compare?.before, 20), after: short(v.compare?.after, 20) };
+    const hasNum = (x: string) => /\d/.test(withDigits(x));
+    return c.before && c.after && hasNum(c.before) && hasNum(c.after) && ok(`${c.before} ${c.after}`) && (!c.label || ok(c.label)) ? { ...NO_VISUAL, kind: 'compare', title, compare: c } : NO_VISUAL;
+  }
+  if (v.kind === 'timeline') {
+    const items = (v.items ?? [])
+      .map((x) => ({ when: short(x.when, 20), what: short(x.what, 30) }))
+      .filter((x) => ok(x.what) && (!x.when || ok(x.when)))
+      .slice(0, 8);
+    return items.length >= 2 ? { ...NO_VISUAL, kind: 'timeline', title, items } : NO_VISUAL;
+  }
+  if (v.kind === 'points') {
+    const points = (v.points ?? []).map((x) => short(x, 30)).filter(ok).slice(0, 4);
+    return points.length >= 1 ? { ...NO_VISUAL, kind: 'points', title, points } : NO_VISUAL;
+  }
+  if (v.kind === 'people') {
+    const people = (v.people ?? [])
+      .map((x) => ({ who: short(x.who, 20), did: short(x.did, 30) }))
+      .filter((x) => x.who && ok(x.who) && ok(x.did))
+      .slice(0, 5);
+    return people.length >= 2 ? { ...NO_VISUAL, kind: 'people', title, people } : NO_VISUAL;
+  }
+  if (v.kind === 'draft') {
+    const keep = (x: string | undefined) => {
+      const t = short(x, 120);
+      return t && ok(t) ? t : '';
+    };
+    const draft = { situation: keep(v.draft?.situation), action: keep(v.draft?.action), result: keep(v.draft?.result) };
+    return draft.situation || draft.action || draft.result ? { ...NO_VISUAL, kind: 'draft', title, draft } : NO_VISUAL;
+  }
+  return NO_VISUAL;
+}
+
 const URL_RE = /https?:\/\/[^\s)\]"'<>]+/g;
 
 export function cleanDiscoveryTurn(turn: DiscoveryTurn, a: DiscoveryArgs): DiscoveryTurn & { dropped: string[] } {
@@ -111,5 +160,10 @@ export function cleanDiscoveryTurn(turn: DiscoveryTurn, a: DiscoveryArgs): Disco
     })
     .filter((l) => l.title)
     .slice(0, 8);
-  return { reply: t.reply, cards: cards.map(({ at: _at, ...c }) => c), suggestions, multi: t.multi ?? true, leads, dropped: [...new Set(dropped)] };
+  const stage = DISCOVERY_STAGE_IDS.includes(t.stage) ? t.stage : 'pick';
+  const topic = (t.topic ?? '').trim().slice(0, 40);
+  const visual = cleanVisual(t.visual, source);
+  const input = t.input === 'beforeAfter' ? 'beforeAfter' : 'text';
+  const inputLabel = input === 'beforeAfter' ? (t.inputLabel ?? '').trim().slice(0, 30) : '';
+  return { reply: t.reply, stage, topic, visual, input, inputLabel, cards: cards.map(({ at: _at, ...c }) => c), suggestions, multi: t.multi ?? true, leads, dropped: [...new Set(dropped)] };
 }

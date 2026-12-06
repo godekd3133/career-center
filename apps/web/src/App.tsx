@@ -130,7 +130,7 @@ const TITLES: Record<string, string> = {
   'me/cards': '경험 카드',
   'me/portfolio': '마스터 포트폴리오',
   'me/discover': '대화로 경험 찾기',
-  'me/import': '예전 자소서로 카드 만들기',
+  'me/import': '내 서류로 경험 채우기',
   'me/weakness': '약점 지도',
   'me/results': '지원 기록',
   'me/avatar': '햄스터 꾸미기',

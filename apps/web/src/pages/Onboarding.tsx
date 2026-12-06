@@ -1,4 +1,4 @@
-import { ArrowLeft, MessagesSquare } from 'lucide-react';
+import { ArrowLeft, MessagesSquare, Sparkles } from 'lucide-react';
 import { useState } from 'react';
 import { applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
@@ -275,6 +275,16 @@ function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
       <p className="muted">이미 있는 이력서는 PDF나 텍스트 파일을 고르거나 내용을 붙여 넣어 주세요. 파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 자기소개서도 함께 넣으면 면접 답변과 다른 곳을 짚어 드려요.</p>
       {err && <div className="alert">{err}</div>}
       {note && <p className="note">{note}</p>}
+      {(profile.resumeText.trim() || profile.portfolioText.trim()) && (
+        <a className="card docs-talk" href="#/me/import">
+          <Sparkles size={22} aria-hidden />
+          <span>
+            <strong>넣은 서류로 경험 채우기</strong>
+            <span className="small muted">서류에 적힌 경험을 꺼내 두고, 이미 있는 경험은 빈 칸만 채워요.</span>
+          </span>
+          <span className="btn btn--sm">꺼내기</span>
+        </a>
+      )}
       {(
         [
           ['resumeText', '이력서와 자기소개서'],

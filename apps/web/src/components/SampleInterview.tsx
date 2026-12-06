@@ -3,7 +3,7 @@ import { Mic, Square } from 'lucide-react';
 import type { SpeechMetrics } from '@cc/core';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { measureAnswer } from '../lib/measure.ts';
-import { avatarSrc } from './Character.tsx';
+import { assetImg, avatarSrc } from './Character.tsx';
 
 const QUESTION = '1분 자기소개 부탁드립니다.';
 const LIMIT_SEC = 60;
@@ -65,7 +65,7 @@ export function SampleInterview({ look, onDone }: { look: string; onDone: () => 
   return (
     <div className="start-body">
       <div className="start-ask">
-        <img className="start-ham" src={avatarSrc(look, 0)} alt="" />
+        <img className="start-ham" {...assetImg(avatarSrc(look, 0), 100)} alt="" />
         <div className="start-say">
           {phase === 'done' ? <p>잘했어요! 방금 답을 살펴봤어요.</p> : <p>1분만 면접처럼 말해 볼까요?</p>}
           {phase !== 'done' && <p className="muted small">녹음은 저장하지 않아요. 말하는 습관만 바로 재 드려요.</p>}

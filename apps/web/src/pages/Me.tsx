@@ -4,7 +4,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { habitBook, habitCardLine, activeGoals, aptitudeDrillHref, cardHasFigure, inResume, isDevRole, kindOfWeakness, practiceQuestFor, weaknessQuestion, SLOT_LABEL, STAR_PROMPTS, toggleResume, topWeaknesses, weaknessStanding, MIN_WEAKNESS_SEEN, WEAKNESS_OFTEN_AT, WEAKNESS_TOP_AT, SHOP_ITEMS, WARDROBE, type Experience, type Slot, type WeaknessItem } from '@cc/core';
 import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
-import { avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
+import { assetImg, avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
@@ -63,7 +63,7 @@ export function MePage() {
         title="내 이야기"
         rows={[
           { key: 'portfolio', title: '마스터 포트폴리오', sub: '내 경험을 모두 모아 두고 회사마다 골라 맞춰요', value: `${j.cards.length}개`, sticker: itemSrc('certframe'), href: '#/me/portfolio' },
-          { key: 'cards', title: '경험 카드', sub: j.cards.length <= 1 ? '예전 자소서로 한 번에 만들 수 있어요' : '면접에서 꺼낼 내 이야기', value: `${j.cards.length}장`, sticker: itemSrc('certframe'), href: '#/me/cards' },
+          { key: 'cards', title: '경험 카드', sub: j.cards.length <= 1 ? '이력서나 포트폴리오로 한 번에 채울 수 있어요' : '면접에서 꺼낼 내 이야기', value: `${j.cards.length}장`, sticker: itemSrc('certframe'), href: '#/me/cards' },
           { key: 'results', title: '지원 기록', sub: '결과와 그 전까지 한 연습', value: `${j.goals.filter((g) => (g.debriefs ?? []).length).length}곳`, sticker: itemSrc('gradcap'), href: '#/me/results' },
         ]}
       />
@@ -132,7 +132,7 @@ export function CardsPage() {
           <span className="row">
             {j.cards.length > 1 && (
               <a className="btn btn--ghost btn--sm" href="#/me/import">
-                자소서로 만들기
+                서류로 채우기
               </a>
             )}
             <button
@@ -154,7 +154,7 @@ export function CardsPage() {
       ) : (
         <MenuList
           rows={[
-            ...(j.cards.length <= 1 ? [{ key: 'import', title: '예전 자소서로 경험 카드 만들기', sub: '다른 회사에 낸 자소서를 붙여 넣으면 글에 적힌 경험을 카드로 만들어 드려요', icon: <FileText size={18} />, href: '#/me/import', accent: true }] : []),
+            ...(j.cards.length <= 1 ? [{ key: 'import', title: '내 서류로 경험 채우기', sub: '이력서, 포트폴리오, 예전 자소서를 넣으면 적힌 경험을 꺼내 드려요', icon: <FileText size={18} />, href: '#/me/import', accent: true }] : []),
             { key: 'discover', title: '대화로 경험 찾기', sub: '쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요', sticker: itemSrc('coffee'), href: '#/me/discover' },
             ...(j.cards.length > 0 && activeGoals(j.goals).length >= 2
               ? [{ key: 'split', title: '회사마다 앞세울 경험 보기', sub: `목표 ${activeGoals(j.goals).length}곳에 어떤 카드를 꺼낼지, 카드마다 어디에 썼는지 보여 드려요`, icon: <Shuffle size={18} />, href: '#/goals/split' }]
@@ -482,7 +482,7 @@ export function AvatarPage() {
           <div className="looks" role="radiogroup" aria-label="햄스터 털 색">
             {LOOKS.map((l) => (
               <button key={l.id} role="radio" aria-checked={a.look === l.id} className={`look ${a.look === l.id ? 'on' : ''}`} onClick={() => j.setAvatar({ ...a, look: l.id })}>
-                <img src={avatarSrc(l.id, 0)} alt="" width={64} height={96} loading="lazy" decoding="async" />
+                <img {...assetImg(avatarSrc(l.id, 0), 64)} alt="" width={64} height={96} loading="lazy" decoding="async" />
                 <span className="small">{l.label}</span>
               </button>
             ))}
@@ -514,7 +514,7 @@ export function AvatarPage() {
               return (
                 <button key={w.id} className={`item ${owned ? '' : 'locked'} ${on ? 'on' : ''}`} disabled={!owned} onClick={() => toggle(w.id, w.slot)}>
                   <span className={`item-img ${w.slot === 'bg' ? 'item-bg' : ''}`}>
-                    <img src={w.slot === 'bg' ? bgSrc(w.id) : itemSrc(w.id)} alt="" loading="lazy" decoding="async" />
+                    <img {...assetImg(w.slot === 'bg' ? bgSrc(w.id) : itemSrc(w.id), 72)} alt="" loading="lazy" decoding="async" />
                     {!owned && <Lock size={20} className="item-lock" />}
                   </span>
                   <strong className="small">{w.name}</strong>

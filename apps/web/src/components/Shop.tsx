@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { CalendarClock, ChevronDown, Lock } from 'lucide-react';
 import { SEASON_LABEL, SEED_RULES, withJosa, seasonDaysLeft, seasonOf, SHOP_ITEMS, SLOT_LABEL, type Season, type ShopItem } from '@cc/core';
-import { bgSrc, itemSrc } from './Character.tsx';
+import { assetImg, bgSrc, itemSrc } from './Character.tsx';
 import { confetti, toast } from '../lib/celebrate.ts';
 import type { useJourney } from '../lib/journey.ts';
 import '../shop.css';
@@ -65,7 +65,7 @@ export function Shop({ j, trying, onTry }: { j: J; trying: string | null; onTry:
     return (
       <button key={s.id} className={`shop-item ${trying === s.id ? 'on' : ''} ${owned ? 'owned' : ''} ${locked ? 'later' : ''}`} onClick={() => onTry(trying === s.id ? null : s.id)} aria-pressed={trying === s.id}>
         <span className={`item-img ${s.slot === 'bg' ? 'item-bg' : ''}`}>
-          <img src={s.slot === 'bg' ? bgSrc(s.id) : itemSrc(s.id)} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
+          <img {...assetImg(s.slot === 'bg' ? bgSrc(s.id) : itemSrc(s.id), 72)} alt="" loading="lazy" decoding="async" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />
           {locked && !owned && <Lock size={18} className="item-lock" />}
         </span>
         <strong className="small">{s.name}</strong>

@@ -26,6 +26,29 @@ export function bgSrc(id: string) {
   return `${import.meta.env.BASE_URL}assets/bg/${id}.webp`;
 }
 
+/** 미리 곱게 줄여 둔 작은 판의 가로 폭과 원본 폭 (scripts/asset-sizes.mjs WIDTHS와 같다) */
+const ASSET_WIDTHS: Record<string, { full: number; small: number[] }> = {
+  avatar: { full: 341, small: [86, 171] },
+  item: { full: 384, small: [96, 192] },
+  coach: { full: 171, small: [86] },
+};
+
+/**
+ * 그림의 srcSet. 화면에 보이는 크기(sizes)를 함께 주면 브라우저가 그 크기에 맞는 판을 고른다.
+ * 원본을 4배 넘게 줄여 그리면 움직이는 햄스터의 테두리가 깨져 보여서 작은 판을 쓴다
+ */
+export function assetSrcSet(src: string): string | undefined {
+  const m = /assets\/(avatar|item|coach)\/[^/.]+\.webp$/.exec(src);
+  if (!m) return undefined;
+  const w = ASSET_WIDTHS[m[1]!]!;
+  return [...w.small.map((x) => `${src.replace(/\.webp$/, `.w${x}.webp`)} ${x}w`), `${src} ${w.full}w`].join(', ');
+}
+
+/** img에 넣을 src, srcSet, sizes. width는 화면에 보이는 가로 폭(px) */
+export function assetImg(src: string, width: number) {
+  return { src, srcSet: assetSrcSet(src), sizes: `${Math.max(1, Math.round(width))}px` };
+}
+
 export function avatarSrc(look: string, stage: number) {
   return `${import.meta.env.BASE_URL}assets/avatar/${look}-${Math.max(0, Math.min(4, stage))}.webp`;
 }
@@ -145,17 +168,19 @@ export function Character({ avatar, stage, size = 160, happy = false, still = fa
           <span key={act.n} className={`char-act ${act.name ? `act-${act.name}` : ''}`}>
             <img
               className="character"
-              src={avatarSrc(look, stage)}
+              {...assetImg(avatarSrc(look, stage), size * 0.72)}
               alt={`내 캐릭터, ${STAGE_NAMES[stage] ?? ''}`}
               draggable={false}
               onError={(e) => {
                 const fallback = avatarSrc(look, 0);
-                if (!e.currentTarget.src.endsWith(fallback)) e.currentTarget.src = fallback;
+                if (e.currentTarget.src.endsWith(fallback)) return;
+                e.currentTarget.srcset = '';
+                e.currentTarget.src = fallback;
               }}
             />
             {(['hat', 'eyes', 'neck', 'pin', 'hand'] as const).map((slot) => {
               const id = (equip ?? avatar.equip)?.[slot];
-              return id ? <img key={slot} className={`wear wear-${slot} wear-${id}`} src={itemSrc(id)} alt="" draggable={false} onError={(e) => (e.currentTarget.style.display = 'none')} /> : null;
+              return id ? <img key={slot} className={`wear wear-${slot} wear-${id}`} {...assetImg(itemSrc(id), size * 0.5)} alt="" draggable={false} onError={(e) => (e.currentTarget.style.display = 'none')} /> : null;
             })}
           </span>
         </span>
@@ -189,7 +214,7 @@ export function Coach({ pose = 'wave', size = 72 }: { pose?: 'wave' | 'think' | 
   return (
     <img
       className="coach"
-      src={`${import.meta.env.BASE_URL}assets/coach/${pose}.webp`}
+      {...assetImg(`${import.meta.env.BASE_URL}assets/coach/${pose}.webp`, size * 0.67)}
       alt=""
       width={size}
       height={size}

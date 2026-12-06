@@ -39,3 +39,5 @@
 @media (prefers-reduced-motion: reduce) {
   .letter-import .li-drop-hint { animation: none; }
 }
+.li-done { display: grid; gap: 10px; }
+.li-done h2 { margin: 0; }

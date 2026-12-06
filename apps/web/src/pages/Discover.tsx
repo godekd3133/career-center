@@ -6,6 +6,7 @@ import {
   goalLetterWritten,
   nextDocGoal,
   cardInResume,
+  DISCOVERY_STAGES,
   discoveryCardRefs,
   EXPERIENCE_GAP_LINE,
   experienceLoopFocus,
@@ -17,6 +18,8 @@ import {
   setCardInResume,
   togglePick,
   type CardEvent,
+  type DiscoveryStage,
+  type DiscoveryVisual,
   type Experience,
   type Profile,
   type ResumeLead,
@@ -40,6 +43,8 @@ interface Msg {
   role: 'coach' | 'user';
   text: string;
   events?: CardEvent[];
+  /** 질문과 함께 보여 준 그림 (지원자가 말한 것만) */
+  visual?: DiscoveryVisual;
 }
 
 /** 경험 카드를 자소서에 붙일 문단으로 */
@@ -68,6 +73,9 @@ interface SavedChat {
   suggestions: string[];
   multi: boolean;
   leads: ResumeLead[];
+  stage?: DiscoveryStage;
+  topic?: string;
+  numLabel?: string | null;
   session: Record<string, SessionCard>;
   paragraphs: Record<string, string>;
   undoneTitles: string[];
@@ -141,6 +149,13 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
   const [multi, setMulti] = useState(saved?.multi ?? true);
   const [picked, setPicked] = useState<string[]>([]);
   const [leads, setLeads] = useState<ResumeLead[]>(saved?.leads ?? []);
+  // 지금 묻는 단계와 경험. 한 경험을 경험 고르기 → 상황 → 한 일 → 결과 → 더 깊이 순서로 묻는다
+  const [stage, setStage] = useState<DiscoveryStage | null>(saved?.stage ?? null);
+  const [topic, setTopic] = useState(saved?.topic ?? '');
+  // 결과 단계에서 숫자를 물으면 전과 후 두 칸으로 받는다
+  const [numLabel, setNumLabel] = useState<string | null>(saved?.numLabel ?? null);
+  const [before, setBefore] = useState('');
+  const [after, setAfter] = useState('');
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Experience | null>(null);
   const { busy, error, run, cancel } = useBusy();
@@ -213,10 +228,15 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
         ready ??
         (await api.discovery({ ...args, cards, existingTitles: cards.map((c) => c.title), messages: history.map(({ role, text }) => ({ role, text })) }, signal));
       const events = applyCards((turn.cards ?? []).filter((c) => !undoneTitles.current.has(c.title.trim())));
-      setMsgs([...history, { role: 'coach', text: turn.reply, events }]);
+      setMsgs([...history, { role: 'coach', text: turn.reply, events, visual: turn.visual?.kind && turn.visual.kind !== 'none' ? turn.visual : undefined }]);
+      setNumLabel(turn.input === 'beforeAfter' ? (turn.inputLabel ?? '') : null);
+      setBefore('');
+      setAfter('');
       setSuggestions(turn.suggestions ?? []);
       setMulti(turn.multi ?? true);
       setPicked([]);
+      if (turn.stage) setStage(turn.stage);
+      setTopic(turn.topic ?? '');
       // 이번에 새로 만든 카드를 가리키는 lead(new0, new1)는 저장한 카드 id로 바꾼다
       const fresh = (turn.cards ?? []).filter((c) => !c.updates);
       const made = events.filter((e) => e.kind === 'made');
@@ -244,11 +264,14 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
       suggestions,
       multi,
       leads,
+      stage: stage ?? undefined,
+      topic,
+      numLabel,
       session: session.current,
       paragraphs: paragraphs.current,
       undoneTitles: [...undoneTitles.current],
     });
-  }, [msgs, suggestions, multi, leads, undone]);
+  }, [msgs, suggestions, multi, leads, undone, stage, topic, numLabel]);
 
   /** 처음부터 다시: 만든 카드는 그대로 두고 대화만 새로 */
   const restart = () => {
@@ -261,6 +284,9 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
     setMsgs([]);
     setSuggestions([]);
     setLeads([]);
+    setStage(null);
+    setTopic('');
+    setNumLabel(null);
     setPicked([]);
     setInput('');
     setUndone(new Set());
@@ -315,15 +341,20 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
     endRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [msgs, busy, suggestions]);
 
-  const answer = joinPicks(picked, input);
-  const send = () => {
-    const t = answer.trim();
+  // 전과 후 숫자 칸에 적은 것은 한 문장으로 붙여 보낸다
+  const numLine = numLabel !== null && (before.trim() || after.trim()) ? `${numLabel || '숫자'}: 전 ${before.trim() || '모름'}, 후 ${after.trim() || '모름'}` : '';
+  const answer = [numLine, joinPicks(picked, input)].filter((x) => x.trim()).join('. ');
+  const send = (said?: string) => {
+    const t = (said ?? answer).trim();
     if (!t || busy || recording || hearing) return;
     const history = [...msgs, { role: 'user' as const, text: t }];
     setMsgs(history);
     setInput('');
     setPicked([]);
     setSuggestions([]);
+    setBefore('');
+    setAfter('');
+    setNumLabel(null);
     void ask(history);
   };
 
@@ -437,14 +468,11 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
       {!hasDocs && !forDoc && (
         <div className="card disc-docs">
           <p className="small" style={{ margin: 0 }}>
-            이력서나 예전 자소서가 있으면 거기 적힌 경험부터 물어볼게요.
+            이력서, 포트폴리오, 예전 자소서가 있으면 거기 적힌 경험부터 꺼내 두고 빈 곳만 물어볼게요.
           </p>
           <div className="row">
-            <a className="btn btn--sm" href="#/me/profile/docs">
-              이력서 넣기
-            </a>
-            <a className="btn btn--sm btn--ghost" href="#/me/import">
-              예전 자소서 가져오기
+            <a className="btn btn--sm" href="#/me/import">
+              서류로 경험 채우기
             </a>
           </div>
         </div>
@@ -464,7 +492,12 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
               const isEditing = editing?.id === c.id;
               return (
                 <div key={`${i}-${e.cardId}`} className={`card card-preview disc-card ${e.kind}`}>
-                  <div className="eyebrow">{e.kind === 'made' ? (forDoc ? '서류에 넣었어요' : '경험 카드를 만들었어요') : '카드를 고쳤어요'}</div>
+                  <div className="disc-card-top">
+                    <span className="disc-card-badge" aria-hidden>
+                      {e.kind === 'made' ? <Check size={13} strokeWidth={3} /> : <Pencil size={12} strokeWidth={2.5} />}
+                    </span>
+                    <span className="disc-card-what">{e.kind === 'made' ? (forDoc ? '서류에 넣었어요' : '경험 카드를 만들었어요') : '카드를 고쳤어요'}</span>
+                  </div>
                   {e.kind === 'updated' && e.line && <p className="small disc-line">{e.line}</p>}
                   {isEditing ? (
                     <div className="form disc-edit">
@@ -489,11 +522,9 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
                     </div>
                   ) : (
                     <>
-                      <strong>{c.title}</strong>
+                      <h3 className="disc-card-title">{c.title}</h3>
                       {(c.org || c.period || c.role) && <p className="small muted disc-meta">{[c.org, c.period, c.role].filter(Boolean).join(', ')}</p>}
-                      <p className="small">
-                        {c.situation} {c.action} {c.result}
-                      </p>
+                      <CardStory c={c} />
                       {c.evidenceUrl &&
                         (safeHref(c.evidenceUrl) ? (
                           <a className="small disc-link" href={safeHref(c.evidenceUrl)!} target="_blank" rel="noreferrer">
@@ -526,6 +557,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
               );
             })}
             {/* 카드를 먼저, 다음 질문을 그 아래에: 입력칸 바로 위에 지금 답할 질문이 오게 */}
+            {m.visual && <DiscVisual v={m.visual} onPick={i === msgs.length - 1 && !busy ? (what) => send(`${what} 이야기할게요`) : undefined} />}
             <div className="bubble-line">
               {m.role === 'coach' && <Coach pose={m.events?.length ? 'cheer' : 'note'} size={44} />}
               <div className="bubble">{m.text}</div>
@@ -564,6 +596,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
         </div>
       )}
       <div className="composer" ref={composerRef}>
+        {stage && msgs.length > 0 && <StageBar stage={stage} topic={topic} busy={busy} onNext={() => send('다른 경험 이야기할게요')} />}
         {loop && fromSessionId && madeHere > 0 && !busy && !recording ? (
           <div className="disc-next">
             <span className="small">
@@ -609,6 +642,23 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
             </div>
           </>
         )}
+        {numLabel !== null && (
+          <div className="disc-num">
+            {numLabel && <span className="small">{numLabel}</span>}
+            <div className="disc-num-row">
+              <label>
+                <span className="small muted">바뀌기 전</span>
+                <input value={before} placeholder="예: 하루 20개" onChange={(e) => setBefore(e.target.value)} />
+              </label>
+              <ArrowRight size={18} aria-hidden className="disc-num-arrow" />
+              <label>
+                <span className="small muted">바뀐 뒤</span>
+                <input value={after} placeholder="예: 하루 5개" onChange={(e) => setAfter(e.target.value)} />
+              </label>
+            </div>
+            {(before.trim() || after.trim()) && <CompareBars c={{ label: '', before: before.trim() || '?', after: after.trim() || '?' }} />}
+          </div>
+        )}
         {micErr && <p className="small alert">{micErr}</p>}
         <div className="row">
           <textarea
@@ -633,11 +683,181 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
               <Mic size={16} />
             </button>
           )}
-          <button className="btn btn--primary" disabled={busy || recording || hearing || !answer.trim()} onClick={send}>
+          <button className="btn btn--primary" disabled={busy || recording || hearing || !answer.trim()} onClick={() => send()}>
             보내기
           </button>
         </div>
       </div>
     </div>
+  );
+}
+
+/** 지금 묻는 단계. 한 경험을 다섯 단계로 묻고, 어디쯤인지와 다음에 물을 것을 보여 준다 */
+function StageBar({ stage, topic, busy, onNext }: { stage: DiscoveryStage; topic: string; busy: boolean; onNext: () => void }) {
+  const at = DISCOVERY_STAGES.findIndex((s) => s.id === stage);
+  const now = DISCOVERY_STAGES[at];
+  return (
+    <div className="disc-stages" aria-label={`${topic ? `${topic}, ` : ''}${at + 1}단계 ${now?.label ?? ''}`}>
+      <div className="disc-stages-head">
+        <span className="small">
+          {topic ? <b>{topic}</b> : '어떤 경험을 이야기할지 고르는 중'}
+          {now && <span className="muted"> {now.hint}</span>}
+        </span>
+        {stage !== 'pick' && (
+          <button className="link-btn small" onClick={onNext} disabled={busy}>
+            다른 경험으로
+          </button>
+        )}
+      </div>
+      <ol className="disc-stage-row">
+        {DISCOVERY_STAGES.map((s, i) => (
+          <li key={s.id} className={i < at ? 'done' : i === at ? 'now' : ''} aria-current={i === at ? 'step' : undefined}>
+            <span className="disc-stage-dot">{i < at ? <Check size={11} strokeWidth={3} /> : i + 1}</span>
+            <span className="disc-stage-label">{s.label}</span>
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
+/** 값에서 첫 숫자와 그 뒤 단위. "하루 20개" → 20, "개" */
+function numOf(v: string): { n: number; unit: string } | null {
+  const m = /(-?\d[\d,]*(?:\.\d+)?)\s*([^\d\s]*)/.exec(v);
+  if (!m) return null;
+  const n = Number(m[1]!.replace(/,/g, ''));
+  return Number.isFinite(n) ? { n, unit: m[2] ?? '' } : null;
+}
+
+/** 전과 후. 단위가 같은 숫자면 막대 길이로, 아니면 두 값만 나란히 */
+function CompareBars({ c }: { c: { label: string; before: string; after: string } }) {
+  const a = numOf(c.before);
+  const b = numOf(c.after);
+  const bars = a && b && a.unit === b.unit && Math.max(a.n, b.n) > 0;
+  const max = bars ? Math.max(a!.n, b!.n) : 1;
+  return (
+    <div className={`disc-compare ${bars ? 'bars' : ''}`}>
+      {c.label && <span className="small muted">{c.label}</span>}
+      {(
+        [
+          ['전', c.before, a],
+          ['후', c.after, b],
+        ] as const
+      ).map(([k, v, x]) => (
+        <div key={k} className={`disc-compare-row ${k === '후' ? 'after' : ''}`}>
+          <span className="small muted disc-compare-k">{k}</span>
+          {bars ? (
+            <span className="disc-compare-track">
+              <span className="disc-compare-bar" style={{ width: `${Math.max(6, (x!.n / max) * 100)}%` }} />
+            </span>
+          ) : null}
+          <strong className="disc-compare-v">{v}</strong>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 질문과 함께 그리는 그림: 한 일의 순서, 전과 후 숫자, 경험 연표(눌러서 고르기) */
+function DiscVisual({ v, onPick }: { v: DiscoveryVisual; onPick?: (what: string) => void }) {
+  return (
+    <figure className={`card disc-visual ${v.kind}`}>
+      {v.title && <figcaption className="small muted">{v.title}</figcaption>}
+      {v.kind === 'flow' && (
+        <ol className="disc-flow">
+          {v.steps.map((s, i) => (
+            <li key={`${i}-${s}`} style={{ animationDelay: `${i * 90}ms` }}>
+              <span className="disc-flow-n">{i + 1}</span>
+              <span>{s}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {v.kind === 'compare' && <CompareBars c={v.compare.label === v.title ? { ...v.compare, label: '' } : v.compare} />}
+      {v.kind === 'points' && (
+        <ul className="disc-points">
+          {v.points.map((x, i) => (
+            <li key={`${i}-${x}`} style={{ animationDelay: `${i * 80}ms` }}>
+              {x}
+            </li>
+          ))}
+        </ul>
+      )}
+      {v.kind === 'people' && (
+        <ul className="disc-people">
+          {v.people.map((x, i) => (
+            <li key={`${i}-${x.who}`} className={i === 0 ? 'me' : ''} style={{ animationDelay: `${i * 80}ms` }}>
+              <span className="disc-people-who">{x.who}</span>
+              <span className="disc-people-did">{x.did}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {v.kind === 'draft' && (
+        <ol className="disc-draft">
+          {(
+            [
+              ['상황', v.draft.situation],
+              ['한 일', v.draft.action],
+              ['결과', v.draft.result],
+            ] as const
+          ).map(([k, x], i) => (
+            <li key={k} className={x ? 'filled' : 'empty'} style={{ animationDelay: `${i * 80}ms` }}>
+              <span className="disc-draft-k">
+                {x ? <Check size={12} strokeWidth={3} /> : null}
+                {k}
+              </span>
+              <span className="disc-draft-v">{x || '아직 비어 있어요'}</span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {v.kind === 'timeline' && (
+        <ol className="disc-timeline">
+          {v.items.map((x, i) => (
+            <li key={`${i}-${x.what}`} style={{ animationDelay: `${i * 70}ms` }}>
+              <span className="disc-tl-dot" aria-hidden />
+              {onPick ? (
+                <button className="disc-tl-item" onClick={() => onPick(x.what)}>
+                  {x.when && <span className="small muted">{x.when}</span>}
+                  <strong>{x.what}</strong>
+                </button>
+              ) : (
+                <span className="disc-tl-item">
+                  {x.when && <span className="small muted">{x.when}</span>}
+                  <strong>{x.what}</strong>
+                </span>
+              )}
+            </li>
+          ))}
+        </ol>
+      )}
+    </figure>
+  );
+}
+
+/** 만든 카드를 이야기 순서대로: 상황 → (기준) → 한 일 → (협업) → 결과, 숫자가 있으면 전후 막대 */
+function CardStory({ c }: { c: Experience }) {
+  const rows = (
+    [
+      ['상황', c.situation],
+      ['기준', c.criteria],
+      ['한 일', c.action],
+      ['협업', c.collab],
+      ['결과', c.result],
+    ] as const
+  ).filter(([, v]) => v?.trim());
+  return (
+    <>
+      <ol className="disc-story">
+        {rows.map(([k, v], i) => (
+          <li key={k} className={k === '결과' ? 'result' : ''} style={{ animationDelay: `${120 + i * 80}ms` }}>
+            <span className="disc-story-k">{k}</span>
+            <span className="disc-story-v">{v}</span>
+          </li>
+        ))}
+      </ol>
+      {c.metric?.before && c.metric.after && <CompareBars c={c.metric} />}
+    </>
   );
 }

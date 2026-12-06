@@ -7,7 +7,7 @@ import { useGoalFromJob } from '../lib/goalFromJob.ts';
 import { go } from '../lib/router.ts';
 import { useInbox, type InboxItem } from '../lib/store.ts';
 import { widgetJob } from '../lib/widget.ts';
-import { Coach, itemSrc } from '../components/Character.tsx';
+import { assetImg, Coach, itemSrc } from '../components/Character.tsx';
 import { toast } from '../lib/celebrate.ts';
 
 
@@ -64,7 +64,7 @@ function InboxMark({ item }: { item: InboxItem }) {
   const goal = goalId ? goals.find((g) => g.id === goalId) : undefined;
   if (goal) return <CompanyMark company={goal.company} url={goal.posting?.url || undefined} />;
   const sticker = item.url?.includes('#/jobs') ? 'laptop' : item.kind === 'reminder' ? 'certframe' : 'badge';
-  return <img className="inbox-sticker" src={itemSrc(sticker)} alt="" />;
+  return <img className="inbox-sticker" {...assetImg(itemSrc(sticker), 34)} alt="" />;
 }
 
 /** 알림함: 새 공고, 면접 알림 */

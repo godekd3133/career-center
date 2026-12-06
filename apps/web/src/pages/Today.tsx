@@ -6,7 +6,7 @@ import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
 import { go } from '../lib/router.ts';
 import { useJourney, statDelta, goalStatusLine } from '../lib/journey.ts';
-import { bgSrc, Character, DEFAULT_AVATAR, itemSrc } from '../components/Character.tsx';
+import { assetImg, bgSrc, Character, DEFAULT_AVATAR, itemSrc } from '../components/Character.tsx';
 import { Gift } from 'lucide-react';
 import { Dialog } from '../components/Dialog.tsx';
 import { DemoNote } from '../components/DemoNote.tsx';
@@ -328,7 +328,7 @@ function GiftModal({ item, onWear, onLater }: { item: WardrobeItem; onWear: () =
               <i key={i} style={{ transform: `rotate(${i * 30}deg)` }} />
             ))}
           </div>
-          <img className={`gift-item ${item.slot === 'bg' ? 'gift-item-bg' : ''}`} src={item.slot === 'bg' ? bgSrc(item.id) : itemSrc(item.id)} alt="" />
+          <img className={`gift-item ${item.slot === 'bg' ? 'gift-item-bg' : ''}`} {...assetImg(item.slot === 'bg' ? bgSrc(item.id) : itemSrc(item.id), 150)} alt="" />
           <p className="gift-title">{item.name}</p>
           <p className="gift-story">{item.story}</p>
           <div className="row center">

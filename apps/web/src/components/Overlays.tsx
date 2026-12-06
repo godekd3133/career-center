@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { confetti, type ToastMsg } from '../lib/celebrate.ts';
 import { useJourney } from '../lib/journey.ts';
-import { avatarSrc, Character, DEFAULT_AVATAR, STAGE_NAMES } from './Character.tsx';
+import { assetImg, avatarSrc, Character, DEFAULT_AVATAR, STAGE_NAMES } from './Character.tsx';
 import { Dialog } from './Dialog.tsx';
 import { ArrowLeft } from 'lucide-react';
 import { clearReturnGoal, readReturnGoal } from '../lib/store.ts';
@@ -27,7 +27,7 @@ export function Toaster() {
     <div className="toaster" role="status" aria-live="polite">
       {items.map((t) => (
         <div key={t.id} className={`toast ${t.out ? 'out' : ''}`}>
-          <img src={avatarSrc(look, j.level.stage)} alt="" />
+          <img {...assetImg(avatarSrc(look, j.level.stage), 40)} alt="" />
           <span>
             {t.text}
             {t.sub && <span className="toast-sub">{t.sub}</span>}

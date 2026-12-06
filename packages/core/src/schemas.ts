@@ -300,8 +300,42 @@ export const DiscoveryCard = CardDraft.extend({
 });
 export type DiscoveryCard = z.infer<typeof DiscoveryCard>;
 
+/** 대화로 경험 찾기의 질문 단계. 한 경험을 이 순서로 묻는다 */
+export const DISCOVERY_STAGE_IDS = ['pick', 'situation', 'action', 'result', 'deepen'] as const;
+export type DiscoveryStage = (typeof DISCOVERY_STAGE_IDS)[number];
+
+/** 대화 중 질문 위에 그려 보이는 그림. 지원자가 말한 것만 그린다 */
+export const DiscoveryVisual = z.object({
+  kind: z
+    .enum(['none', 'flow', 'compare', 'timeline', 'points', 'people', 'draft'])
+    .describe('none=그림 없음, flow=지원자가 말한 한 일을 순서대로, compare=지원자가 말한 전과 후 숫자, timeline=서류와 카드에 있는 경험을 시기순으로 (경험 고르기 단계에서 고르게), points=지원자가 말한 문제나 계기를 짧은 조각으로, people=함께한 사람과 나눈 일, draft=지금 경험에서 지금까지 모인 상황, 한 일, 결과'),
+  title: z.string().describe('그림 위 짧은 이름 (예: "재고 정리 순서"). none이면 빈 문자열'),
+  steps: z.array(z.string()).describe('flow일 때 지원자가 말한 일의 순서 2~6개, 각 15자 안팎. 아니면 빈 배열'),
+  compare: z
+    .object({ label: z.string().describe('무엇의 숫자인지 (예: "하루 폐기량")'), before: z.string().describe('바뀌기 전 값, 지원자 말 그대로'), after: z.string().describe('바뀐 뒤 값, 지원자 말 그대로') })
+    .describe('compare일 때만 채우고, 아니면 세 칸 모두 빈 문자열'),
+  items: z
+    .array(z.object({ when: z.string().describe('시기, 서류에 적힌 대로. 없으면 빈 문자열'), what: z.string().describe('경험 이름 20자 안팎') }))
+    .describe('timeline일 때 경험 2~8개, 오래된 것부터. 아니면 빈 배열'),
+  points: z.array(z.string()).describe('points일 때 지원자가 말한 문제나 계기 2~4개, 각 15자 안팎. 아니면 빈 배열'),
+  people: z
+    .array(z.object({ who: z.string().describe('누구 (예: "나", "사장님", "같은 조 2명")'), did: z.string().describe('맡은 일 20자 안팎') }))
+    .describe('people일 때 2~5명(나 포함). 아니면 빈 배열'),
+  draft: z
+    .object({ situation: z.string(), action: z.string(), result: z.string() })
+    .describe('draft일 때 지금까지 지원자가 말한 것만 한 줄씩. 아직 안 나온 칸은 빈 문자열. 아니면 세 칸 모두 빈 문자열'),
+});
+export type DiscoveryVisual = z.infer<typeof DiscoveryVisual>;
+
 export const DiscoveryTurn = z.object({
   reply: z.string().describe('사용자에게 할 다음 말. 짧은 공감 + 구체적인 질문 하나'),
+  stage: z
+    .enum(DISCOVERY_STAGE_IDS)
+    .describe('reply의 질문이 묻는 단계. pick=어떤 경험인지(어디서, 언제, 무슨 일), situation=그때 상황과 계기, action=내가 직접 한 일과 그렇게 한 이유, result=달라진 것과 숫자, deepen=세운 기준, 함께한 사람, 버린 다른 방법'),
+  topic: z.string().describe('지금 묻고 있는 경험의 짧은 이름 (예: "카페 재고 정리"). 아직 경험을 고르기 전이면 빈 문자열'),
+  visual: DiscoveryVisual.describe('질문과 함께 보여 줄 그림. 그릴 것이 없으면 kind none'),
+  input: z.enum(['text', 'beforeAfter']).describe('답하는 칸. beforeAfter=결과 단계에서 전과 후 숫자를 두 칸에 받기, 그 밖에는 text'),
+  inputLabel: z.string().describe('beforeAfter일 때 무엇의 숫자를 받는지 (예: "하루 폐기량"). text면 빈 문자열'),
   cards: z.array(DiscoveryCard).describe('상황, 한 일, 결과가 채워진 새 경험이나, 이번 답으로 내용이 더 채워진 기존 카드. 없으면 빈 배열'),
   suggestions: z.array(z.string()).describe('사용자가 눌러서 답할 수 있는 짧은 보기 2~4개'),
   multi: z.boolean().describe('보기를 여러 개 함께 고를 수 있으면 true. 예/아니오나 하나만 골라야 하는 질문이면 false'),
