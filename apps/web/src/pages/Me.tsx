@@ -354,7 +354,8 @@ function WeaknessSheet({ w, s, onClose, onStart }: { w: WeaknessItem; s: ReturnT
   );
 }
 
-export function WeaknessPage() {
+/** openKey: 주소로 바로 연 약점 (#/me/weakness/<key>). 오늘 할 일과 담아 둔 연습 과제에서 온다 */
+export function WeaknessPage({ openKey: initialKey }: { openKey?: string } = {}) {
   const j = useJourney();
   const start = useStartPractice();
   // 본 수가 적은 약점(MIN_WEAKNESS_SEEN번 아래)은 "아직 더 봐야 해요"로 따로 둔다. 순서는 본 수를 따진 점수(Wilson 아래 끝)로
@@ -364,7 +365,7 @@ export function WeaknessPage() {
     .sort((a, b) => b.s.score - a.s.score || b.w.hits - a.w.hits);
   const settled = ranked.filter((x) => x.s.settled);
   // 줄을 누르면 그 약점을 아래 창에서 자세히 보고, 거기서 연습을 시작한다
-  const [openKey, setOpenKey] = useState<string | null>(null);
+  const [openKey, setOpenKey] = useState<string | null>(initialKey ?? null);
   // 약점 하나가 한 줄: 이름, 지난 답들의 점, 고칠 것 한 줄, 오른쪽에 얼마나 자주 나오는지. 누르면 바로 연습
   const weakRow = (w: (typeof ranked)[number]['w'], s: (typeof ranked)[number]['s']): MenuRowT => {
     const kind = kindOfWeakness(w.key);

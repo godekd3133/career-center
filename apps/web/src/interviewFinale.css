@@ -46,3 +46,9 @@
 .iv-peer-line .small { word-break: keep-all; }
 .finale-peer { margin-top: 8px; max-width: 420px; }
 @media (prefers-reduced-motion: reduce) { .iv-peer-line { animation: none; } }
+
+/* 깐깐한 면접관이나 중간에 그만둔 면접: 박수 없이 차분하게. 고리 퍼짐과 튀어 오름을 빼고 천천히 떠오른다 */
+.finale--strict .finale-ring, .finale--early .finale-ring { display: none; }
+.finale--strict .finale-coach .coach, .finale--early .finale-coach .coach { animation: finale-text 0.9s ease both; }
+.finale--strict .finale-glow, .finale--early .finale-glow { opacity: 0.35; }
+.finale--early .finale-title { font-size: clamp(1.5rem, 5vw, 2rem); }

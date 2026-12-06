@@ -11,6 +11,11 @@ import {
   nextOneTip,
   practiceDoneBy,
   practiceQuestFor,
+  soloPracticeDone,
+  todayTasks,
+  weaknessHref,
+  PRACTICE_GOAL_ID,
+  type Quest,
   sameJob,
   sessionWeaknesses,
   speakingWeakness,
@@ -53,6 +58,28 @@ test('practiceDoneBy: 과제를 담은 뒤 세 문항 이상, 겨냥한 약점�
   assert.ok(!practiceDoneBy(quest, session([answer('a', true), answer('b'), answer('c')])), '약점이 다시 나옴');
   assert.ok(!practiceDoneBy({ ...quest, createdAt: '2026-10-21T00:00:00Z' }, session([answer('a'), answer('b'), answer('c')])), '과제 담기 전 면접');
   assert.ok(practiceDoneBy({ createdAt: quest.createdAt }, session([answer('a', true), answer('b'), answer('c')])), '약점 없는 과제');
+});
+
+const soloQuest = (patch: Partial<Quest> = {}): Quest =>
+  ({ id: 'q1', goalId: PRACTICE_GOAL_ID, title: '결론 먼저 말하기', why: '', doneWhen: '', tier: 'recommended', category: 'practice', target: '답변 시간 초과', sourceQuote: null, links: [], effort: '10분', status: 'accepted', createdAt: '2026-10-19T00:00:00Z', weaknessKey: 'speech:overtime', ...patch }) as Quest;
+
+test('soloPracticeDone: 목표 없이 담은 연습 과제만, 목표 과제와 같은 규칙으로', () => {
+  const s = session([answer('a'), answer('b'), answer('c')]);
+  assert.deepEqual(soloPracticeDone([soloQuest()], s).map((q) => q.id), ['q1']);
+  assert.equal(soloPracticeDone([soloQuest({ goalId: 'g1' })], s).length, 0, '목표 과제는 목표 화면이 맡음');
+  assert.equal(soloPracticeDone([soloQuest({ status: 'done' })], s).length, 0, '이미 끝남');
+  assert.equal(soloPracticeDone([soloQuest()], session([answer('a', true), answer('b'), answer('c')])).length, 0, '약점이 다시 나옴');
+});
+
+test('todayTasks: 목표 없이 담은 연습 과제를 약점 할 일 자리에 띄운다', () => {
+  const tasks = todayTasks({ goals: [], cards: [], quests: [soloQuest()], sessions: [], weakness: {}, today: new Date('2026-10-20T03:00:00Z') });
+  const t = tasks.find((x) => x.kind === 'practice');
+  assert.equal(t?.title, '결론 먼저 말하기');
+  assert.equal(t?.href, '#/me/weakness/speech%3Aovertime');
+});
+
+test('weaknessHref: 말하기 약점은 약점 지도의 그 약점으로', () => {
+  assert.equal(weaknessHref('speech:filler'), '#/me/weakness/speech%3Afiller');
 });
 
 test('nextOneTip: 정해 둔 말, 인재상, 그 밖에는 연습 과제 제목', () => {

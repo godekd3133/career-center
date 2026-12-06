@@ -84,6 +84,7 @@ const StoryDigPage = page(() => import('./pages/StoryDig.tsx'), 'StoryDigPage');
 const GroupInterviewPage = page(() => import('./pages/GroupInterview.tsx'), 'GroupInterviewPage');
 const ResultsPage = page(() => import('./pages/Results.tsx'), 'ResultsPage');
 const InterviewPage = page(() => import('./pages/Interview.tsx'), 'InterviewPage');
+const MockGatePage = page(() => import('./pages/MockGate.tsx'), 'MockGatePage');
 const DebatePage = page(() => import('./pages/Debate.tsx'), 'DebatePage');
 const MorningTenPage = page(() => import('./pages/goal/MorningTen.tsx'), 'MorningTenPage');
 const RoleplayPage = page(() => import('./pages/Roleplay.tsx'), 'RoleplayPage');
@@ -153,7 +154,7 @@ const TITLES: Record<string, string> = {
 function tabOf(page: string): string {
   if (page === 'goals' || page === 'goal' || page === 'report' || page === 'jobs' || page === 'retro') return 'goals';
   // 모의면접, 토론, 역할극 방은 연습 탭 화면이다 (방 안에서는 탭 줄을 숨긴다)
-  if (page === 'practice' || page === 'interview' || page === 'debate' || page === 'roleplay') return 'practice';
+  if (page === 'practice' || page === 'interview' || page === 'mock' || page === 'debate' || page === 'roleplay') return 'practice';
   if (page === 'me' || page === 'legal') return 'me';
   if (page === 'inbox') return '';
   return 'today';
@@ -186,7 +187,7 @@ export function App() {
     document.addEventListener('visibilitychange', onVis);
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [goals, settings.dailyTime, savedKey, docKey, settings.savedDeadlineAlerts, settings.notifyDiscreet, JSON.stringify([settings.quietWork, settings.quietEvening, settings.quietWeekends])]);
-  const inRoom = page === 'interview' || page === 'debate' || page === 'roleplay' || page === 'start' || page === 'morning';
+  const inRoom = page === 'interview' || page === 'mock' || page === 'debate' || page === 'roleplay' || page === 'start' || page === 'morning';
   // 시작 흐름을 끝내기 전에는 언제 열어도 시작 흐름으로 (도중에 닫았으면 이어서 한다).
   // 예전부터 쓰던 사람(목표, 면접 기록, 경험 카드, 이력서가 있으면)은 그대로 둔다
   const fresh = !settings.onboarded && goals.length === 0 && sessions.length === 0 && profile.experiences.length === 0 && !profile.resumeText;
@@ -228,6 +229,10 @@ export function App() {
     case 'interview':
       body = <InterviewPage sessionId={params[0]} />;
       break;
+    case 'mock':
+      // 앱 곳곳의 "면접장 들어가기": 추천대로 질문을 받아 바로 면접장 앞으로
+      body = <MockGatePage key={params[0]} goalId={params[0]} />;
+      break;
     case 'debate':
       body = <DebatePage goalId={params[0]} />;
       break;
@@ -264,7 +269,7 @@ export function App() {
         params[0] === 'resume' ? <ResumeDesignPage key={params.slice(1).join('/')} goalId={params[1]} versionId={params[2]} /> :
         params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :
         params[0] === 'discover' ? <DiscoverPage key={params.join('/')} forDocGoalId={params[1] === 'doc' ? params[2] : undefined} fromForm={params[3] === 'form'} formItemId={params[4]} fromSessionId={params[1] === 'from' ? params[2] : undefined} /> :
-        params[0] === 'weakness' ? <WeaknessPage /> :
+        params[0] === 'weakness' ? <WeaknessPage key={params[1] ?? ''} openKey={params[1] ? decodeURIComponent(params[1]) : undefined} /> :
         params[0] === 'habits' ? <HabitsPage /> :
         params[0] === 'results' ? <ResultsPage /> :
         params[0] === 'avatar' ? <AvatarPage /> :

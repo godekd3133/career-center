@@ -55,6 +55,7 @@ const SCREEN_NAMES: Record<string, string> = {
   goal: '목표',
   'goal/new': '새 목표',
   interview: '모의면접',
+  mock: '모의면접',
   debate: '토론면접',
   roleplay: '상황면접',
   morning: '면접 당일 아침',
@@ -146,7 +147,7 @@ export function useRoute(): string[] {
 }
 
 /** 연습 탭에 속한 방 (모의면접, 토론, 역할극). 방 안에서는 탭 줄을 숨긴다 */
-const PRACTICE_ROOM = /^(interview|debate|roleplay)\//;
+const PRACTICE_ROOM = /^(interview|mock|debate|roleplay)\//;
 
 /**
  * 화면을 옮긴다. force는 이미 떠날지 물어본 뒤라서 다시 묻지 않을 때.

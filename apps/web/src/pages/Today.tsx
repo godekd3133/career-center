@@ -25,7 +25,7 @@ import { useFirstWeek } from '../lib/firstWeek.ts';
 import { CareerLoopBar } from '../components/CareerLoopBar.tsx';
 import { pickToday, type FocusTask } from '../lib/todayFocus.ts';
 import { RecallChip } from '../components/RecallChip.tsx';
-import { MockHero } from '../components/MockHero.tsx';
+import { MockHero, mockSoonGoal } from '../components/MockHero.tsx';
 import '../rehearsal.css';
 import '../todayFocus.css';
 
@@ -117,6 +117,10 @@ export function TodayPage() {
   // 첫 일주일에는 핵심 고리만 (lib/firstWeek.ts). 할 일 고르는 순서는 lib/todayFocus.ts 한곳에 있다
   const week = useFirstWeek();
   const { main, rest: others, quiet } = pickToday(j, week);
+  // 모의면접은 이 앱의 중심이라 늘 큰 입구를 둔다. 지금 할 일이 이미 모의면접이면 겹치지 않게 뺀다
+  const showMock = !quiet && main?.kind !== 'interview' && !main?.href.includes('/practice') && !main?.href.includes('/rehearsal');
+  // 면접이 일주일 안이면 햄스터 무대보다 위, 지금 할 일 바로 아래로 올린다
+  const mockFirst = showMock && !!mockSoonGoal(j.goals);
   const rest = others;
   const grew = Object.values(delta).some((d) => (d ?? 0) > 0);
   // 어제는 아무것도 없었다면 오늘 시작한 것
@@ -137,6 +141,11 @@ export function TodayPage() {
     <div className="today">
       {/* 맨 위에는 지금 할 일 하나와 이유 한 줄, 주 버튼 하나만. 나머지는 모두 그 아래 */}
       <TodayFocus task={main} quiet={quiet} />
+      {mockFirst && (
+        <div className="page today-mock-first">
+          <MockHero place="today" />
+        </div>
+      )}
       {/* 서류, 면접, 돌아보기 중 지금 어디인지. 누를 곳은 위의 지금 할 일 하나라 버튼은 달지 않는다 */}
       {!quiet && (
         <div className="today-loop">
@@ -177,8 +186,7 @@ export function TodayPage() {
       </section>
 
       <div className="page today-body">
-        {/* 모의면접은 이 앱의 중심이라 늘 위쪽에 큰 입구를 둔다. 지금 할 일이 이미 모의면접이면 겹치지 않게 뺀다 */}
-        {!quiet && main?.kind !== 'interview' && !main?.href.includes('/practice') && <MockHero place="today" />}
+        {showMock && !mockFirst && <MockHero place="today" />}
         <div className="pills">
           {(Object.keys(STAT_LABEL) as (keyof GrowthStats)[]).map((k) => (
             <StatPill key={k} k={k} value={j.stats[k]} delta={delta[k]} />

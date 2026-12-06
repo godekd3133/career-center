@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Keyboard, Mic, MicOff } from 'lucide-react';
-import type { InterviewSession } from '@cc/core';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Keyboard, Mic, MicOff, SlidersHorizontal } from 'lucide-react';
+import type { InterviewSession, QuestionCategory } from '@cc/core';
 import { Coach } from './Character.tsx';
 import { AnswerModePick } from './AnswerModePick.tsx';
 import { CameraToggle } from './CameraPractice.tsx';
@@ -8,7 +8,23 @@ import { micErrorMessage, unlockAudio } from '../lib/recorder.ts';
 import '../interviewEntrance.css';
 
 const STYLE_LABEL = { warm: '다정한 면접관', deep: '꼬리를 무는 면접관', poker: '무표정한 면접관', pressure: '압박 면접관' } as const;
+/** 다정한 면접관만 손을 흔든다. 깐깐한 면접관은 인사 없이 서류를 넘겨 본다 */
+const greetPose = (style?: string) => (style === 'poker' || style === 'pressure' ? 'note' : 'wave');
 const reduceMotion = () => typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+
+/** 질문 종류를 면접장 앞에서 보여 줄 짧은 이름으로. 자기소개와 마무리는 어느 면접에나 있어서 세지 않는다 */
+const MIX_LABEL: Partial<Record<QuestionCategory, string>> = { experience: '내 경험', past: '기출', technical: '직무', culture: '인재상', situation: '상황' };
+
+/** 이번 면접에 어떤 질문이 섞였는지. 한 가지뿐이면 보여 주지 않는다 */
+function questionMix(session: InterviewSession): { label: string; n: number }[] {
+  const counts = new Map<string, number>();
+  for (const q of session.questions) {
+    const label = MIX_LABEL[q.category as QuestionCategory];
+    if (label) counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const mix = [...counts].map(([label, n]) => ({ label, n }));
+  return mix.length > 1 ? mix : [];
+}
 
 type MicState = 'unknown' | 'granted' | 'denied' | 'prompt';
 
@@ -60,8 +76,17 @@ export function InterviewEntrance({
   onMode,
   onMicFallback,
   onEntered,
+  options,
+  drive,
+  changeHref,
 }: {
   session: InterviewSession;
+  /** 진행 방식 (질문 읽어 주기, 답 시간, 꼬리질문 깊이). 면접 중에는 꺼내지 않고 여기서만 바꾼다 */
+  options?: ReactNode;
+  /** 운전하면서 하기. 들어가기 전에만 고른다 */
+  drive?: ReactNode;
+  /** 추천 말고 직접 고르기 (목표 연습 화면) */
+  changeHref?: string;
   typed: boolean;
   /** 답하는 방법을 이미 골라 둔 사람이면 고르기 카드 대신 작은 전환 버튼만 */
   chosen: boolean;
@@ -152,7 +177,7 @@ export function InterviewEntrance({
       <div className={`iv-curtain is-${step}`} role="status" aria-live="polite" onClick={finish}>
         <div className="iv-spot" aria-hidden />
         <div className="iv-curtain-coach">
-          <Coach pose="wave" size={220} />
+          <Coach pose={greetPose(t.interviewerStyle)} size={220} />
         </div>
         <p className="iv-curtain-line">{step === 'dim' ? '' : step === 'go' ? '시작할게요' : `${who}이 자리에 앉았어요`}</p>
         <div className="iv-count" key={String(step)} aria-hidden={typeof step !== 'number'}>
@@ -164,19 +189,42 @@ export function InterviewEntrance({
       </div>
     );
 
+  const mix = questionMix(session);
+  const timed = t.format === 'ai';
   return (
     <div className="iv-lobby">
       <div className="iv-lobby-stage">
         <div className="iv-door" aria-hidden />
         <div className="iv-lobby-coach">
-          <Coach pose={picked === null ? 'think' : 'wave'} size={170} />
+          <Coach pose={picked === null ? 'think' : greetPose(t.interviewerStyle)} size={170} />
         </div>
+        <div className="iv-desk" aria-hidden />
+        <span className="iv-plate">{who}</span>
       </div>
-      <span className="iv-lobby-tag">면접장 앞</span>
       <h1 className="iv-lobby-title">{where}</h1>
-      <p className="iv-lobby-sub">
-        {who}과 질문 {count}개, {minutes}분쯤 걸려요
-      </p>
+      <dl className="iv-facts">
+        <div>
+          <dt>질문</dt>
+          <dd>{count}개</dd>
+        </div>
+        <div>
+          <dt>걸리는 시간</dt>
+          <dd>{minutes}분쯤</dd>
+        </div>
+        <div>
+          <dt>{timed ? '준비 시간' : '꼬리질문'}</dt>
+          <dd>{timed ? '30초' : '이어져요'}</dd>
+        </div>
+      </dl>
+      {mix.length > 0 && (
+        <p className="iv-mix">
+          {mix.map((m) => (
+            <span key={m.label}>
+              {m.label} {m.n}
+            </span>
+          ))}
+        </p>
+      )}
 
       {!chosen ? (
         <section className="iv-pick" aria-label="답하는 방법 고르기">
@@ -197,20 +245,20 @@ export function InterviewEntrance({
               <span className="small">소리 내기 어려운 곳이라면 글로 답해요. 내용 평가는 똑같이 받아요.</span>
             </button>
           </div>
-          <p className="muted small iv-pick-note">한 번 고르면 다음부터 이 방법으로 시작해요. 면접 중이나 설정에서 언제든 바꿀 수 있어요.</p>
+          <p className="muted small iv-pick-note">한 번 고르면 다음부터 이 방법으로 시작해요.</p>
         </section>
       ) : (
         <AnswerModePick compact typed={typed} onChange={choose} />
       )}
 
       {picked === false && !micNote && (
-        <p className={`iv-mic ${mic === 'denied' ? 'is-off' : ''}`}>
+        <p className={`iv-mic ${mic === 'denied' ? 'is-off' : mic === 'granted' ? 'is-on' : ''}`}>
           {mic === 'denied' ? <MicOff size={16} aria-hidden /> : <Mic size={16} aria-hidden />}
           {mic === 'granted'
             ? '마이크가 준비됐어요.'
             : mic === 'denied'
               ? '마이크 권한이 꺼져 있어요. 주소창 옆 설정에서 마이크를 허용해 주세요.'
-              : '들어갈 때 마이크를 써도 되는지 물어봐요. 허용을 눌러 주세요. 녹음은 다시 듣기용으로 이 기기에만 남아요.'}
+              : '들어갈 때 마이크를 써도 되는지 물어봐요. 녹음은 다시 듣기용으로 이 기기에만 남아요.'}
         </p>
       )}
       {micNote && <div className="alert iv-mic-alert">{micNote}</div>}
@@ -220,6 +268,23 @@ export function InterviewEntrance({
       <button className="btn btn--primary btn--lg iv-enter" disabled={picked === null || busy} onClick={() => void enter()}>
         {busy ? '마이크를 켜는 중이에요' : picked === null ? '답하는 방법을 골라 주세요' : '면접장 들어가기'}
       </button>
+
+      {(options || drive || changeHref) && (
+        <details className="iv-more">
+          <summary>
+            <SlidersHorizontal size={16} aria-hidden /> 진행 방식
+          </summary>
+          <div className="iv-more-body">
+            {options}
+            {drive}
+            {changeHref && (
+              <a className="link-btn small iv-change" href={changeHref}>
+                면접관과 질문 직접 고르기
+              </a>
+            )}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

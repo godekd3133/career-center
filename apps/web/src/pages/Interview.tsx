@@ -1119,9 +1119,36 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     else if (speakOn) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
   };
 
-  if (!entered)
+  if (!entered) {
+    // 면접 중에는 설정을 꺼내지 않는다. 진행 방식과 운전 모드는 면접장 앞에서만 고른다
+    const lobbyOptions = !driveOn ? (
+      <div className="room-opts-body">
+          <label className="toggle">
+            <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 질문 읽어주기
+          </label>
+          <label className="toggle">
+            <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 (자동 진행)
+          </label>
+          {timing.thinkAlways && <p className="muted small">{timing.thinkLabel} {timing.thinkSec}초가 지나면 녹음이 시작되고, 답 시간이 끝나면 끊겨요</p>}
+          {/* 질문 듣기만 하기, 답 시간, 생각할 시간, 말 막힘과 되풀이 빼기 (이 기기에만) */}
+          <AnswerTimeOptions speakQuestions={settings.speakQuestions} compact />
+          {!aiMode && (
+            <div className="room-opts-row">
+              <span className="small">꼬리질문 깊이</span>
+              <div className="chips">
+                {(Object.keys(FOLLOW_UP_DEPTH_LABEL) as FollowUpDepthSetting[]).map((k) => (
+                  <button key={k} className={`chip ${(settings.followUpDepth ?? 'normal') === k ? 'selected' : ''}`} onClick={() => setSettings({ ...settings, followUpDepth: k })} aria-pressed={(settings.followUpDepth ?? 'normal') === k}>
+                    {FOLLOW_UP_DEPTH_LABEL[k]}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+    ) : null;
+    const canDrive = index === 0 && session.answers.length === 0 && !driveOn && !isPtFlow(session) && !aiMode;
     return (
-      <div className="room">
+      <div className="room room--lobby">
         {session.rehearsal && <RehearsalSteps step="answer" />}
         <div className="room-top">
           <button className="btn btn--ghost btn--sm" onClick={leave}>
@@ -1133,9 +1160,22 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             setPrefersTyped(false);
             setTextModeState(true);
           }}
-          onEntered={onEntered} />
+          onEntered={onEntered}
+          options={lobbyOptions}
+          drive={canDrive ? (
+            <DriveStart
+              questions={session.questions}
+              commandsWork={supported}
+              onStart={() => {
+                setEntered(true);
+                void startDriving();
+              }}
+            />
+          ) : undefined}
+          changeHref={session.goalId && session.kind === 'goal' && !session.rehearsal ? `#/goal/${session.goalId}/practice` : undefined} />
       </div>
     );
+  }
 
   const answeredIds = new Set(session.answers.map((a) => a.questionId));
   // 질문 듣기만 하기: 읽는 동안과 답하는 동안 글을 가리고, 답한 뒤 펼쳐 보면 보여 준다
@@ -1157,9 +1197,17 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     <PtPrep pt={pt} sessionId={session.id} onChange={setPt} />
   ) : null;
   const panel = panelAskers(session.questions).length >= 2;
+  // 본 질문 번호: 꼬리질문은 그 본 질문의 번호를 그대로 쓴다
+  const isFollow = (q: SessionQuestion) => q.id.includes('-f');
+  const mains = session.questions.filter((q) => !isFollow(q));
+  const curMain = [...session.questions.slice(0, index + 1)].reverse().find((q) => !isFollow(q));
+  const mainNo = curMain ? mains.indexOf(curMain) + 1 : mains.length;
+  const mainTotal = mains.length;
+  // 휴대폰에서는 면접관을 줄여 질문과 답하는 자리가 한 화면에 들어오게
+  const narrow = typeof window !== 'undefined' && window.innerWidth < 560;
 
   return (
-    <div className="room">
+    <div className={`room room--stage ${question && isFollow(question) ? 'is-follow' : ''}`}>
       <p className="sr-only" role="status" aria-live="polite">
         {liveMsg}
       </p>
@@ -1172,9 +1220,10 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         <div className="room-title">
           {session.target.company} {session.target.role}
         </div>
-        <div className="progress-dots">
-          {session.questions.map((q, i) => (
-            <span key={q.id} className={`pd ${answeredIds.has(q.id) ? 'done' : ''} ${i === index ? 'cur' : ''} ${q.id.includes('-f') ? 'follow' : ''}`} />
+        {/* 본 질문만 점으로. 꼬리질문이 붙어도 전체 개수가 늘지 않는다 */}
+        <div className="progress-dots" aria-label={`질문 ${mainNo} / ${mainTotal}`}>
+          {mains.map((q) => (
+            <span key={q.id} className={`pd ${answeredIds.has(q.id) && q.id !== curMain?.id ? 'done' : ''} ${q.id === curMain?.id ? 'cur' : ''}`} />
           ))}
         </div>
       </div>
@@ -1232,14 +1281,14 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
             </div>
           ) : (
             <span className="room-coach">
-              <Coach pose={phase === 'recording' || phase === 'thinking' ? 'note' : 'think'} size={150} />
+              <Coach pose={phase === 'recording' || phase === 'thinking' ? 'note' : 'think'} size={narrow ? 92 : 150} />
             </span>
           )}
           {/* 다대일: 면접관 자리와 지금 묻는 사람 */}
           <PanelSeats questions={session.questions} index={index} speaking={phase === 'asking'} />
           {index === 0 && session.answers.length === 0 && <PanelIntro questions={session.questions} />}
           <div className="q-meta q-in" key={`m-${question.id}`}>
-            {isPtPresentation(question) ? '발표' : pt ? `질의응답 ${index} / ${total - 1}` : `질문 ${index + 1} / ${total}`}
+            {isPtPresentation(question) ? '발표' : pt ? `질의응답 ${index} / ${total - 1}` : `질문 ${mainNo} / ${mainTotal}`}
             {question.id.includes('-f') && <span className="badge badge--follow">꼬리질문</span>}
             {question.basis && !isDrill(session) && <span className="badge badge--ok">{session.target.company} 맞춤</span>}
             {question.askedBy && !panel && <span className="badge badge--rec">{question.askedBy}</span>}
@@ -1384,7 +1433,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
           {phase === 'ready' && (
             <AnswerModePick
-              compact={session.answers.length > 0 || answerModeChosen()}
+              compact
               typed={textMode}
               onChange={(typed) => {
                 setTextMode(typed);
@@ -1422,10 +1471,6 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
               <DemoNote what={isDrill(session) ? '답변 내용 평가와 꼬리질문을 받아요' : '이 회사 질문과 꼬리질문을 받아요'} />
             </>
           )}
-          {/* 운전 모드는 첫 질문 전에만, 주요 버튼(마이크) 아래에 접어 둔다 */}
-          {phase === 'ready' && index === 0 && session.answers.length === 0 && !driveOn && !pt && !aiMode && (
-            <DriveStart questions={session.questions} commandsWork={supported} onStart={() => void startDriving()} />
-          )}
           {error && <div className="alert">{error}</div>}
         </div>
       )}
@@ -1435,35 +1480,6 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
           <button className="btn btn--ghost btn--sm" onClick={() => pauseDriving('voice')}>
             <Pause size={16} /> 잠깐 멈추기
           </button>
-        )}
-        {/* 면접에 집중하게 진행 방식은 접어 둔다. 설정에서도 바꿀 수 있다 */}
-        {!driveOn && phase !== 'recording' && phase !== 'pondering' && (
-          <details className="room-opts">
-            <summary>진행 방식</summary>
-            <div className="room-opts-body">
-              <label className="toggle">
-                <input type="checkbox" checked={settings.speakQuestions} onChange={(e) => setSettings({ ...settings, speakQuestions: e.target.checked })} /> 질문 읽어주기
-              </label>
-              <label className="toggle">
-                <input type="checkbox" checked={settings.handsFree} onChange={(e) => setSettings({ ...settings, handsFree: e.target.checked })} /> 핸즈프리 (자동 진행)
-              </label>
-              {timing.thinkAlways && <p className="muted small">{timing.thinkLabel} {timing.thinkSec}초가 지나면 녹음이 시작되고, 답 시간이 끝나면 끊겨요</p>}
-              {/* 질문 듣기만 하기, 답 시간, 생각할 시간, 말 막힘과 되풀이 빼기 (이 기기에만) */}
-              <AnswerTimeOptions speakQuestions={settings.speakQuestions} compact />
-              {!aiMode && (
-                <div className="room-opts-row">
-                  <span className="small">꼬리질문 깊이</span>
-                  <div className="chips">
-                    {(Object.keys(FOLLOW_UP_DEPTH_LABEL) as FollowUpDepthSetting[]).map((k) => (
-                      <button key={k} className={`chip ${(settings.followUpDepth ?? 'normal') === k ? 'selected' : ''}`} onClick={() => setSettings({ ...settings, followUpDepth: k })} aria-pressed={(settings.followUpDepth ?? 'normal') === k}>
-                        {FOLLOW_UP_DEPTH_LABEL[k]}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-          </details>
         )}
         {session.answers.length > 0 && question && phase === 'ready' && (
           <button className="btn btn--ghost btn--sm" onClick={finish}>

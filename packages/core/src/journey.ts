@@ -779,7 +779,26 @@ export function topWeaknesses(map: WeaknessMap, n = 5): WeaknessItem[] {
     .slice(0, n);
 }
 
-/** 약점에서 바로 만들 수 있는 연습 퀘스트 (AI 없이) */
+/**
+ * 목표 없이 담은 연습 과제의 goalId. 연습 탭 면접 결과에서 약점을 과제로 담으면 여기로 간다.
+ * 목표 화면에는 나오지 않고, 연습 탭과 오늘 할 일에 나온다
+ */
+export const PRACTICE_GOAL_ID = 'practice';
+
+/** 약점 하나를 연습하러 가는 주소. 인적성 약점은 그 유형 다시 풀기, 나머지는 약점 지도에서 그 약점을 연다 */
+export function weaknessHref(key: string): string {
+  const kind = kindOfWeakness(key);
+  return kind ? aptitudeDrillHref([kind]) : `#/me/weakness/${encodeURIComponent(key)}`;
+}
+
+/**
+ * 목표 없이 담은 연습 과제 중 이번 면접으로 끝난 것. 목표 과제와 같은 규칙(practiceDoneBy)인데,
+ * 어느 면접이든(연습 탭이든 목표 모의면접이든) 담은 뒤에 본 것이면 센다
+ */
+export function soloPracticeDone(quests: Quest[], session: InterviewSession): Quest[] {
+  return quests.filter((q) => q.goalId === PRACTICE_GOAL_ID && q.status === 'accepted' && q.category === 'practice' && practiceDoneBy(q, session));
+}
+
 /**
  * 연습 과제(약점 고치기)를 끝낼 수 있는 모의면접인지: 과제를 담은 뒤 세 문항 이상 답했고,
  * 과제가 겨냥한 약점이 그 면접에서 다시 나오지 않았을 때. 약점을 잴 수 없는 답변뿐이면(기기 받아쓰기의 말버릇 등) 세 문항 답한 것으로 본다.
@@ -1145,7 +1164,13 @@ export function todayTasks(args: {
   const takenTitles = new Set(perGoal.flat().map((t) => t.title));
   const w = topWeaknesses(weakness, 5).find((x) => !taken.has(x.key) && !takenTitles.has(practiceQuestFor(x).title));
   const drillKind = w && kindOfWeakness(w.key);
-  const practice: TodayTask[] = w ? [{ kind: 'practice', title: practiceQuestFor(w).title, detail: `약점: ${w.label}`, href: drillKind ? aptitudeDrillHref([drillKind]) : '#/me/weakness' }] : [];
+  // 목표 없이 담아 둔 연습 과제가 있으면 그게 먼저 (내가 고른 것이라). 하나만
+  const solo = quests.find((q) => q.goalId === PRACTICE_GOAL_ID && q.status === 'accepted' && q.weaknessKey);
+  const practice: TodayTask[] = solo
+    ? [{ kind: 'practice', title: solo.title, detail: `담아 둔 연습 과제예요. 약점: ${solo.target}`, href: weaknessHref(solo.weaknessKey!) }]
+    : w
+      ? [{ kind: 'practice', title: practiceQuestFor(w).title, detail: `약점: ${w.label}`, href: drillKind ? aptitudeDrillHref([drillKind]) : '#/me/weakness' }]
+      : [];
   // 첫 목표의 할 일 다음에 약점 할 일을 둔다. 목표가 여러 개여도 약점 연습이 밀려나지 않게
   tasks.push(...(perGoal[0] ?? []), ...practice, ...perGoal.slice(1).flat());
   // 면접이 일주일 안이면 D-day 할 일을 가장 먼저
@@ -1812,6 +1837,23 @@ export interface DdayPlanOptions {
 }
 
 /** 당일 아침 워밍업으로 한 면접인지 (아침 10분은 m1부터, 옛 워밍업은 w1부터 묻는다) */
+/** 본 질문(꼬리질문 빼고) 몇 개 중 몇 개에 답했는지 */
+export function mainAnswered(s: Pick<InterviewSession, 'questions' | 'answers'>): { answered: number; total: number } {
+  const mains = s.questions.filter((q) => !q.id.includes('-f'));
+  const said = new Set(s.answers.filter((a) => a.transcript.trim()).map((a) => a.questionId));
+  return { answered: mains.filter((q) => said.has(q.id)).length, total: mains.length };
+}
+
+/**
+ * 면접관 판정을 내릴 만큼 답했는지. 본 질문의 절반 넘게, 그리고 셋 이상(질문이 셋보다 적으면 전부).
+ * 한두 개 답하고 그만둔 면접에 합격, 불합격 도장을 찍지 않는다
+ */
+export function verdictReady(s: Pick<InterviewSession, 'questions' | 'answers'>): boolean {
+  const { answered, total } = mainAnswered(s);
+  if (!total) return false;
+  return answered >= Math.min(3, total) && answered * 2 > total;
+}
+
 export function isWarmupSession(s: Pick<InterviewSession, 'questions'>): boolean {
   const id = s.questions[0]?.id ?? '';
   return id === 'w1' || /^m\d/.test(id);
@@ -1852,8 +1894,8 @@ export interface MockPlan {
   format: NonNullable<InterviewTarget['format']> | 'debate';
   style: NonNullable<InterviewTarget['interviewerStyle']>;
   type: InterviewTarget['interviewType'];
-  /** 세 갈래 중 무엇을 중심으로: 인재상, 직무, 내 서류 */
-  focus: MockFocus;
+  /** 세 갈래 중 무엇을 중심으로: 인재상, 직무, 내 서류. null이면 세 갈래를 섞어 골고루 (기본) */
+  focus: MockFocus | null;
   count: number;
   /** 항목마다 왜 이렇게 골랐는지 한 줄 */
   reasons: { format: string; style: string; focus: string };
@@ -1926,8 +1968,8 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
   const count = format === 'ai' ? (soon ? 7 : 5) : soon ? 7 : done.length === 0 ? 3 : 5;
   if (format === 'ai') type = 'personality';
 
-  // 세 갈래: 공고가 인성이나 직무 면접을 밝혔으면 그쪽, 아니면 처음엔 내 서류부터 하고 안 해 본 갈래를 차례로
-  let focus: MockFocus;
+  // 세 갈래: 공고가 인성이나 직무 면접을 밝혔으면 그쪽, 아니면 실제 면접처럼 서류, 직무, 인재상을 섞어 골고루
+  let focus: MockFocus | null = null;
   if (type === 'personality') {
     focus = 'talent';
     reasons.focus = '인성 면접이라 회사 인재상으로 사람을 보는 질문을 받아요.';
@@ -1935,10 +1977,7 @@ export function recommendMock(goal: Goal, sessions: InterviewSession[], today = 
     focus = 'role';
     reasons.focus = '직무 면접이라 공고의 일을 해 봤는지 묻는 질문을 받아요.';
   } else {
-    const tried = new Set(done.map((s) => s.target.focus).filter(Boolean));
-    focus = (['resume', 'role', 'talent'] as const).find((f) => !tried.has(f)) ?? 'resume';
-    reasons.focus = focus === 'resume' ? '면접관이 가장 먼저 보는 건 내 서류라 서류에 쓴 경험부터 파고들어요.' : focus === 'role' ? `서류 질문은 해 봤으니 이번엔 ${goal.role} 일을 해 봤는지 물어요.` : `이번엔 ${goal.company} 인재상에 맞는 사람인지 봐요.`;
-    type = FOCUS_TYPE[focus];
+    reasons.focus = `실제 면접처럼 내 서류, ${goal.role} 일, ${goal.company} 인재상을 섞어서 물어요.`;
   }
   return { format, style, type, focus, count, reasons };
 }

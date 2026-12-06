@@ -3,6 +3,8 @@ import {
   dailyStreak,
   hasInterest,
   jobInterest,
+  localDay,
+  PRACTICE_GOAL_ID,
   profileCompleteness,
   queuedPracticeQuestions,
   rehearsalGoal,
@@ -162,6 +164,13 @@ function whyOf(t: TodayTask, j: Journey, now: Date): string {
     case 'research':
       return goal ? `${goal.company} 목표를 만들었어요. 회사부터 알아보면 질문이 이 회사에 맞춰져요.` : t.detail;
     case 'practice': {
+      // 연습 결과에서 직접 담은 과제면 담은 날과 끝나는 조건을 짚는다
+      const solo = j.quests.find((q) => q.goalId === PRACTICE_GOAL_ID && q.status === 'accepted' && q.title === t.title);
+      if (solo) {
+        const ago = -daysUntil(localDay(solo.createdAt), now);
+        const when = ago <= 0 ? '오늘' : ago === 1 ? '어제' : `${ago}일 전`;
+        return `${when} 연습 결과에서 담은 과제예요. 다음 면접에서 ${withJosa(solo.target, '이', '가')} 안 나오면 끝나요.`;
+      }
       const w = topWeaknesses(j.weakness, 1)[0];
       return w ? `약점 지도에서 ${withJosa(w.label, '이', '가')} 자주 보여요.` : t.detail;
     }

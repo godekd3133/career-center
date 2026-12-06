@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, Mic, Presentation, RotateCcw, Square, Timer, Users } from 'lucide-react';
-import { dailyDoneToday, dailyQuestions, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
+import { dailyDoneToday, dailyQuestions, dailyStreak, inTargetPace, paceStatusOf, retryDue, retryHref, weaknessHref, PRACTICE_GOAL_ID, spokenSyllables, GENERIC_INSIGHT, PACE_SENTENCES, TARGET_SPM, UNKNOWN_QUESTIONS, updateWeaknessFromPace, type InterviewQuestion, type InterviewSession } from '@cc/core';
 import { readWeakness, saveSession, uid, usePaceLog, useSettings, writeWeakness } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
 import { go } from '../lib/router.ts';
@@ -264,6 +264,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
       <CareerLoopBar here="interview" />
       <MockHero place="practice" />
       {retryCard}
+      <SoloQuests />
       <NeededNow week={week} />
       {!focus && dailyCard}
       {/* 지금 쓸 일이 없는 연습은 묶음 줄로만 두고, 눌러서 들어가 본다 */}
@@ -275,6 +276,20 @@ export function PracticeHub({ section }: { section?: string } = {}) {
         ]}
       />
     </div>
+  );
+}
+
+/** 연습 면접 결과에서 담아 둔 연습 과제. 다음 면접에서 그 약점이 나오지 않으면 끝난다 (report/NextStep.tsx) */
+function SoloQuests() {
+  const j = useJourney();
+  const list = j.quests.filter((q) => q.goalId === PRACTICE_GOAL_ID && q.status === 'accepted' && q.weaknessKey);
+  if (!list.length) return null;
+  return (
+    <MenuList
+      title="담아 둔 연습 과제"
+      rows={list.map((q) => ({ key: q.id, title: q.title, sub: `약점: ${q.target}`, sticker: itemSrc('scarf'), href: weaknessHref(q.weaknessKey!) }))}
+      note="다음 모의면접에서 이 약점이 나오지 않으면 끝나요."
+    />
   );
 }
 

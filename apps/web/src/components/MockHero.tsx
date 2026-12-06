@@ -1,5 +1,5 @@
 import { ChevronRight } from 'lucide-react';
-import { localDay, type Goal, type InterviewSession } from '@cc/core';
+import { daysUntil, localDay, type Goal, type InterviewSession } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { Coach } from './Character.tsx';
 import '../interviewEntrance.css';
@@ -10,6 +10,12 @@ function pickGoal(goals: Goal[]): Goal | undefined {
   const live = goals.filter((g) => !g.archivedAt);
   const soon = live.filter((g) => g.interviewDate && g.interviewDate >= today).sort((a, b) => a.interviewDate.localeCompare(b.interviewDate));
   return soon[0] ?? live[0];
+}
+
+/** 면접이 일주일 안으로 다가온 목표. 오늘 화면이 모의면접 입구를 맨 위로 올린다 */
+export function mockSoonGoal(goals: Goal[], now = new Date()): Goal | undefined {
+  const g = pickGoal(goals);
+  return g?.interviewDate && daysUntil(g.interviewDate, now) >= 0 && daysUntil(g.interviewDate, now) <= 7 ? g : undefined;
 }
 
 /** 멈춘 모의면접이 있으면 그 자리에서 이어 본다 (운전 연습은 따로 이어 하기 카드가 있다) */
@@ -37,8 +43,10 @@ export function MockHero({ place }: { place: 'today' | 'practice' }) {
     why = `질문 ${paused.questions.length}개 중 ${paused.answers.length}개에 답하고 멈췄어요. 남은 질문부터 이어 가요.`;
     go = '이어서 들어가기';
   } else if (goal) {
-    href = `#/goal/${goal.id}/practice`;
-    title = `${goal.company} 모의면접`;
+    // 회사를 알아봤으면 설정 화면을 거치지 않고 추천대로 바로 면접장 앞으로 간다
+    href = goal.research ? `#/mock/${goal.id}` : `#/goal/${goal.id}/practice`;
+    const left = goal.interviewDate ? daysUntil(goal.interviewDate, new Date()) : -1;
+    title = left >= 0 && left <= 7 ? `${goal.company} 면접 ${left === 0 ? '오늘' : `D-${left}`}, 실전처럼 한 번` : `${goal.company} 모의면접`;
     why = last?.summary
       ? `지난번 ${last.summary.overallScore}점이었어요. ${goal.company} 질문으로 다시 처음부터 끝까지 봐요.`
       : `${goal.company} ${goal.role} 질문으로 처음부터 끝까지 실제처럼 봐요. 답하면 꼬리질문이 이어져요.`;
