@@ -158,11 +158,8 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
   const [numLabel, setNumLabel] = useState<string | null>(saved?.numLabel ?? null);
   const [before, setBefore] = useState('');
   const [after, setAfter] = useState('');
-  // 글 말고 다른 방법으로 답하기: 객관식, 순서 놓기, 다섯 칸 눈금, 내 몫 비율
-  const [how, setHow] = useState<HowAsk | null>(saved?.how ?? null);
-  const [order, setOrder] = useState<string[]>([]);
-  const [level, setLevel] = useState<number | null>(null);
-  const [share, setShare] = useState<number | null>(null);
+  // 객관식으로 묻는 질문이면 보기를 큰 단추로 보여 주고, 누르면 바로 답한다
+  const [how, setHow] = useState<HowAsk | null>(saved?.how?.input === 'choice' ? saved.how : null);
   const [undone, setUndone] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<Experience | null>(null);
   const { busy, error, run, cancel } = useBusy();
@@ -240,7 +237,6 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
       setBefore('');
       setAfter('');
       setHow(howOf(turn));
-      clearHow();
       setSuggestions(turn.suggestions ?? []);
       setMulti(turn.multi ?? true);
       setPicked([]);
@@ -354,13 +350,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
 
   // 전과 후 숫자 칸에 적은 것은 한 문장으로 붙여 보낸다
   const numLine = numLabel !== null && (before.trim() || after.trim()) ? `${numLabel || '숫자'}: 전 ${before.trim() || '모름'}, 후 ${after.trim() || '모름'}` : '';
-  const howLine = how ? howAnswer(how, { order, level, share }) : '';
-  const answer = [numLine, howLine, joinPicks(picked, input)].filter((x) => x.trim()).join('. ');
-  function clearHow() {
-    setOrder([]);
-    setLevel(null);
-    setShare(null);
-  }
+  const answer = [numLine, joinPicks(picked, input)].filter((x) => x.trim()).join('. ');
   const send = (said?: string) => {
     const t = (said ?? answer).trim();
     if (!t || busy || recording || hearing) return;
@@ -373,7 +363,6 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
     setAfter('');
     setNumLabel(null);
     setHow(null);
-    clearHow();
     void ask(history);
   };
 
@@ -678,18 +667,7 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
             {(before.trim() || after.trim()) && <CompareBars c={{ label: '', before: before.trim() || '?', after: after.trim() || '?' }} />}
           </div>
         )}
-        {how && !busy && (
-          <HowPanel
-            how={how}
-            order={order}
-            level={level}
-            share={share}
-            onChoose={(x) => send(x)}
-            onOrder={setOrder}
-            onLevel={setLevel}
-            onShare={setShare}
-          />
-        )}
+        {how && !busy && <ChoicePanel how={how} onChoose={(x) => send(x)} />}
         {micErr && <p className="small alert">{micErr}</p>}
         <div className="row">
           <textarea
@@ -723,128 +701,42 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
   );
 }
 
-/** 글 말고 다른 방법으로 답하기 */
+/** 객관식으로 묻는 질문 */
 interface HowAsk {
-  input: 'choice' | 'order' | 'scale' | 'share';
+  input: 'choice';
   label: string;
   options: string[];
-  low: string;
-  high: string;
 }
 
-function howOf(t: { input?: string; inputLabel?: string; options?: string[]; scale?: { low: string; high: string } }): HowAsk | null {
-  const input = t.input;
-  if (input !== 'choice' && input !== 'order' && input !== 'scale' && input !== 'share') return null;
-  return { input, label: t.inputLabel ?? '', options: t.options ?? [], low: t.scale?.low ?? '', high: t.scale?.high ?? '' };
+function howOf(t: { input?: string; inputLabel?: string; options?: string[] }): HowAsk | null {
+  return t.input === 'choice' && (t.options?.length ?? 0) >= 2 ? { input: 'choice', label: t.inputLabel ?? '', options: t.options! } : null;
 }
 
-/** 고른 것을 코치에게 보낼 한 문장으로. 객관식은 누르면 바로 보내서 여기 없다 */
-function howAnswer(h: HowAsk, v: { order: string[]; level: number | null; share: number | null }): string {
-  if (h.input === 'order' && v.order.length) return `순서는 ${v.order.join(' → ')}${v.order.length < h.options.length ? ' (나머지는 잘 모르겠어요)' : ''}`;
-  if (h.input === 'scale' && v.level) return `${h.label || '정도'}: 다섯 칸 중 ${v.level}칸 (${v.level <= 2 ? h.low : v.level >= 4 ? h.high : '중간쯤'})`;
-  if (h.input === 'share' && v.share !== null) return `${h.label || '내 몫'}: ${v.share}%쯤`;
-  return '';
-}
-
-function HowPanel({
-  how,
-  order,
-  level,
-  share,
-  onChoose,
-  onOrder,
-  onLevel,
-  onShare,
-}: {
-  how: HowAsk;
-  order: string[];
-  level: number | null;
-  share: number | null;
-  onChoose: (x: string) => void;
-  onOrder: (x: string[]) => void;
-  onLevel: (x: number) => void;
-  onShare: (x: number) => void;
-}) {
+/** 객관식 보기. 누르면 그 보기로 바로 답한다 */
+function ChoicePanel({ how, onChoose }: { how: HowAsk; onChoose: (x: string) => void }) {
   return (
-    <div className={`disc-how ${how.input}`}>
+    <div className="disc-how choice">
       {how.label && <span className="small disc-how-label">{how.label}</span>}
-      {how.input === 'choice' && (
-        <div className="disc-choices" role="radiogroup">
-          {how.options.map((x, i) => (
-            <button key={x} className="disc-choice" role="radio" aria-checked={false} style={{ animationDelay: `${i * 60}ms` }} onClick={() => onChoose(x)}>
-              <span className="disc-choice-n">{String.fromCharCode(65 + i)}</span>
-              <span>{x}</span>
-            </button>
-          ))}
-        </div>
-      )}
-      {how.input === 'order' && (
-        <>
-          <span className="small muted">먼저 한 일부터 눌러 주세요</span>
-          <ol className="disc-order-set" aria-label="정한 순서">
-            {how.options.map((_, i) => (
-              <li key={i} className={order[i] ? 'on' : ''}>
-                <span className="disc-flow-n">{i + 1}</span>
-                <span>{order[i] ?? ''}</span>
-              </li>
-            ))}
-          </ol>
-          <div className="disc-order-left">
-            {how.options
-              .filter((x) => !order.includes(x))
-              .map((x) => (
-                <button key={x} className="chip" onClick={() => onOrder([...order, x])}>
-                  {x}
-                </button>
-              ))}
-            {order.length > 0 && (
-              <button className="link-btn small" onClick={() => onOrder(order.slice(0, -1))}>
-                하나 되돌리기
-              </button>
-            )}
-          </div>
-        </>
-      )}
-      {how.input === 'scale' && (
-        <div className="disc-scale">
-          <div className="disc-scale-dots" role="radiogroup">
-            {[1, 2, 3, 4, 5].map((n) => (
-              <button key={n} role="radio" aria-checked={level === n} aria-label={`다섯 칸 중 ${n}칸`} className={`disc-scale-dot ${level !== null && n <= level ? 'on' : ''} ${level === n ? 'at' : ''}`} onClick={() => onLevel(n)}>
-                {n}
-              </button>
-            ))}
-          </div>
-          <div className="disc-scale-ends small muted">
-            <span>{how.low}</span>
-            <span>{how.high}</span>
-          </div>
-        </div>
-      )}
-      {how.input === 'share' && (
-        <div className="disc-share-ask">
-          <ShareRing parts={[{ label: '나', n: share ?? 50 }, { label: '함께한 사람', n: 100 - (share ?? 50) }]} faded={share === null} />
-          <label className="disc-share-slider">
-            <span className="small muted">밀어서 골라 주세요</span>
-            <input type="range" min={0} max={100} step={5} value={share ?? 50} onChange={(e) => onShare(Number(e.target.value))} aria-label={how.label || '내 몫'} />
-            <span className="disc-share-ends small muted">
-              <span>함께한 사람이 거의 다</span>
-              <span>거의 나 혼자</span>
-            </span>
-          </label>
-        </div>
-      )}
+      <div className="disc-choices" role="group">
+        {how.options.map((x, i) => (
+          <button key={x} className="disc-choice" style={{ animationDelay: `${i * 60}ms` }} onClick={() => onChoose(x)}>
+            <span className="disc-choice-n">{String.fromCharCode(65 + i)}</span>
+            <span>{x}</span>
+          </button>
+        ))}
+      </div>
     </div>
   );
 }
 
 /** 몫을 고리로. 첫 칸이 나 */
-function ShareRing({ parts, faded = false }: { parts: { label: string; n: number }[]; faded?: boolean }) {
+function ShareRing({ parts }: { parts: { label: string; n: number }[] }) {
   const total = parts.reduce((a, p) => a + p.n, 0) || 1;
   const r = 34;
   const len = 2 * Math.PI * r;
   let at = 0;
   return (
-    <div className={`disc-ring ${faded ? 'faded' : ''}`}>
+    <div className="disc-ring">
       <svg viewBox="0 0 88 88" width="88" height="88" aria-hidden>
         <circle cx="44" cy="44" r={r} className="disc-ring-bg" />
         {parts.map((p, i) => {

@@ -17,7 +17,7 @@ const args = (over: Partial<DiscoveryArgs> = {}): DiscoveryArgs => ({
 });
 
 const NONE = { kind: 'none' as const, title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' }, parts: [], picked: { what: '', why: '' }, dropped: [] };
-const plain = { visual: NONE, input: 'text' as const, inputLabel: '', options: [], scale: { low: '', high: '' } };
+const plain = { visual: NONE, input: 'text' as const, inputLabel: '', options: [] };
 
 const card = (over: Record<string, unknown> = {}) => ({ title: '데이터 정리 자동화', org: '', period: '', situation: '손으로 했어요.', action: '자동화했어요.', result: '', skills: [], traits: [], role: '', link: '', updates: '', ...over });
 
@@ -69,7 +69,8 @@ test('새 카드는 상황과 한 일이 남아야 하고, 같은 카드를 한 
 test('프롬프트가 한 경험을 다섯 단계로 묻게 한다', () => {
   const p = discoveryPrompt(args());
   ['pick', 'situation', 'action', 'result', 'deepen'].forEach((s, i) => assert.ok(p.includes(`${i + 1}. ${s}:`), s));
-  assert.match(p, /앞 단계로 돌아가지 마세요/);
+  assert.match(p, /같은 것을 되묻지 마세요/);
+  assert.match(p, /결과가 아직 없어도 바로 cards에/);
 });
 
 test('서류가 있으면 프롬프트에 서류와 카드 id를 넣고 서류에 적힌 경험부터 묻게 한다', () => {
@@ -128,15 +129,21 @@ test('내 몫 비율과 고른 방법도 말한 것만 그린다', () => {
   assert.equal(cleanVisual({ ...NONE, kind: 'tradeoff', picked: { what: '엑셀', why: '' }, dropped: [] }, src).kind, 'none');
 });
 
-test('답하는 방법: 보기가 모자라면 글로, 순서 정하기는 말한 일만', () => {
-  const src = discoverySource(args());
-  const base = { input: 'text' as const, inputLabel: '', options: [] as string[], scale: { low: '', high: '' } };
-  assert.equal(cleanInput({ ...base, input: 'choice', options: ['동아리'] }, src).input, 'text');
-  const ch = cleanInput({ ...base, input: 'choice', inputLabel: '어디서', options: ['동아리', '동아리', '알바', ' 수업 '] }, src);
+test('답하는 방법: 객관식 보기가 모자라면 글로, 겹치는 보기는 하나로', () => {
+  const base = { input: 'text' as const, inputLabel: '', options: [] as string[] };
+  assert.equal(cleanInput({ ...base, input: 'choice', options: ['동아리'] }).input, 'text');
+  const ch = cleanInput({ ...base, input: 'choice', inputLabel: '어디서', options: ['동아리', '동아리', '알바', ' 수업 '] });
   assert.deepEqual(ch.options, ['동아리', '알바', '수업']);
-  assert.equal(cleanInput({ ...base, input: 'order', options: ['정리', '자동화', '90% 줄이기'] }, src).input, 'text');
-  assert.equal(cleanInput({ ...base, input: 'scale', scale: { low: '쉬웠어요', high: '' } }, src).input, 'text');
-  const sc = cleanInput({ ...base, input: 'scale', options: ['x'], scale: { low: '쉬웠어요', high: '아주 어려웠어요' } }, src);
-  assert.deepEqual([sc.input, sc.options.length], ['scale', 0]);
-  assert.equal(cleanInput({ ...base, input: 'share', inputLabel: '내 몫' }, src).input, 'share');
+  // 모르는 방법은 글로
+  assert.equal(cleanInput({ ...base, input: 'scale' as never }).input, 'text');
+  const ba = cleanInput({ ...base, input: 'beforeAfter', inputLabel: '폐기량', options: ['x'] });
+  assert.deepEqual([ba.input, ba.options.length], ['beforeAfter', 0]);
+});
+
+test('연표 그림이 있으면 같은 경험을 객관식으로 또 묻지 않는다', () => {
+  const src = args({ sources: '이력서: 카페 아르바이트, 동아리 회장' });
+  const tl = { ...NONE, kind: 'timeline' as const, items: [{ when: '', what: '카페 아르바이트' }, { when: '', what: '동아리 회장' }] };
+  const out = cleanDiscoveryTurn({ reply: '', stage: 'pick', topic: '', ...plain, visual: tl, input: 'choice', inputLabel: '경험', options: ['카페 아르바이트', '동아리 회장'], cards: [], suggestions: [], multi: false, leads: [] }, src);
+  assert.equal(out.visual.kind, 'timeline');
+  assert.equal(out.input, 'text');
 });

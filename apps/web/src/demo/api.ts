@@ -155,7 +155,7 @@ function debriefReview(b: { told: string }): DebriefReview {
 }
 
 const NO_VISUAL = { kind: 'none' as const, title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' }, parts: [], picked: { what: '', why: '' }, dropped: [] };
-const PLAIN = { visual: NO_VISUAL, input: 'text' as const, inputLabel: '', options: [], scale: { low: '', high: '' } };
+const PLAIN = { visual: NO_VISUAL, input: 'text' as const, inputLabel: '', options: [] };
 
 function discovery(b: { messages: { role: string }[]; goalHint?: string }): DiscoveryTurn {
   const turns = b.messages.filter((m) => m.role === 'user').length;

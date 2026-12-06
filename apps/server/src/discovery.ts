@@ -123,27 +123,16 @@ export function cleanVisual(v: DiscoveryVisual | undefined, source: string): Dis
   return NO_VISUAL;
 }
 
-/**
- * 답하는 방법 다듬기. 보기가 모자라거나 순서를 정할 일에 지원자가 말하지 않은 숫자가 있으면 글로 답하게 돌린다
- * - choice: 보기 2~5개, order: 3~6개(지원자가 말한 것만), scale: 양 끝 말이 둘 다 있어야
- */
-export function cleanInput(t: Pick<DiscoveryTurn, 'input' | 'inputLabel' | 'options' | 'scale'>, source: string): Pick<DiscoveryTurn, 'input' | 'inputLabel' | 'options' | 'scale'> {
-  const text = { input: 'text' as const, inputLabel: '', options: [], scale: { low: '', high: '' } };
+/** 답하는 방법 다듬기. 객관식 보기가 둘이 안 되면 글로 답하게 돌린다 */
+export function cleanInput(t: Pick<DiscoveryTurn, 'input' | 'inputLabel' | 'options'>): Pick<DiscoveryTurn, 'input' | 'inputLabel' | 'options'> {
+  const text = { input: 'text' as const, inputLabel: '', options: [] };
   const input = DISCOVERY_INPUTS.includes(t.input) ? t.input : 'text';
   if (input === 'text') return text;
   const inputLabel = (t.inputLabel ?? '').trim().slice(0, 30);
+  if (input === 'beforeAfter') return { ...text, input, inputLabel };
   const seen = new Set<string>();
   const options = (t.options ?? []).map((x) => x.trim().slice(0, 40)).filter((x) => x && !seen.has(x) && seen.add(x));
-  if (input === 'choice') return options.length >= 2 ? { ...text, input, inputLabel, options: options.slice(0, 5) } : text;
-  if (input === 'order') {
-    const real = options.filter((x) => !unsupportedClaims(x, source).length).slice(0, 6);
-    return real.length >= 3 ? { ...text, input, inputLabel, options: real } : text;
-  }
-  if (input === 'scale') {
-    const scale = { low: (t.scale?.low ?? '').trim().slice(0, 16), high: (t.scale?.high ?? '').trim().slice(0, 16) };
-    return scale.low && scale.high ? { ...text, input, inputLabel, scale } : text;
-  }
-  return { ...text, input, inputLabel };
+  return options.length >= 2 ? { ...text, input, inputLabel, options: options.slice(0, 5) } : text;
 }
 
 const URL_RE = /https?:\/\/[^\s)\]"'<>]+/g;
@@ -201,6 +190,7 @@ export function cleanDiscoveryTurn(turn: DiscoveryTurn, a: DiscoveryArgs): Disco
   const stage = DISCOVERY_STAGE_IDS.includes(t.stage) ? t.stage : 'pick';
   const topic = (t.topic ?? '').trim().slice(0, 40);
   const visual = cleanVisual(t.visual, source);
-  const { input, inputLabel, options, scale } = cleanInput(t, source);
-  return { reply: t.reply, stage, topic, visual, input, inputLabel, options, scale, cards: cards.map(({ at: _at, ...c }) => c), suggestions, multi: t.multi ?? true, leads, dropped: [...new Set(dropped)] };
+  // 눌러 고르는 연표가 있으면 같은 경험을 객관식으로 또 보이지 않는다
+  const { input, inputLabel, options } = visual.kind === 'timeline' && t.input === 'choice' ? cleanInput({ ...t, input: 'text' }) : cleanInput(t);
+  return { reply: t.reply, stage, topic, visual, input, inputLabel, options, cards: cards.map(({ at: _at, ...c }) => c), suggestions, multi: t.multi ?? true, leads, dropped: [...new Set(dropped)] };
 }

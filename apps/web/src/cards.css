@@ -195,7 +195,7 @@ button.disc-tl-item:hover { border-color: var(--primary); background: var(--prim
 .chat-page .disc-card .disc-compare { background: var(--bg); }
 .chat-page .composer { border-top: 1px solid var(--line); box-shadow: 0 -10px 16px -8px var(--bg); }
 
-/* 글 말고 다른 방법으로 답하기: 객관식, 순서 놓기, 다섯 칸 눈금, 내 몫 */
+/* 객관식으로 답하기 */
 .disc-how { display: grid; gap: 8px; margin-bottom: 8px; padding: 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); animation: disc-in .3s ease both; }
 .disc-how-label { font-weight: 800; color: var(--ink); }
 .disc-choices { display: grid; gap: 8px; }
@@ -203,20 +203,6 @@ button.disc-tl-item:hover { border-color: var(--primary); background: var(--prim
 .disc-choice:hover { border-color: var(--primary); background: var(--primary-soft); }
 .disc-choice:active { transform: scale(.98); }
 .disc-choice-n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); font-size: 13px; font-weight: 900; }
-.disc-order-set { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
-.disc-order-set li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 12px; border: 1.5px dashed var(--line); color: var(--muted); }
-.disc-order-set li.on { border-style: solid; border-color: color-mix(in srgb, var(--primary) 40%, var(--line)); background: var(--primary-soft); color: var(--ink); font-weight: 700; animation: disc-pop .3s ease both; }
-.disc-order-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.disc-scale { display: grid; gap: 6px; }
-.disc-scale-dots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
-.disc-scale-dot { height: 42px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); font: inherit; font-weight: 800; color: var(--muted); cursor: pointer; transition: background .2s ease, color .2s ease, border-color .2s ease; }
-.disc-scale-dot.on { background: color-mix(in srgb, var(--primary) 18%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); color: var(--primary); }
-.disc-scale-dot.at { background: var(--primary); border-color: var(--primary); color: #fff; animation: disc-pop .3s ease both; }
-.disc-scale-ends, .disc-share-ends { display: flex; justify-content: space-between; gap: 12px; }
-.disc-share-ask { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
-.disc-share-slider { display: grid; gap: 6px; }
-.disc-share-slider input[type='range'] { width: 100%; accent-color: var(--primary); }
-
 /* 몫 고리 */
 .disc-ring { position: relative; display: flex; align-items: center; gap: 14px; }
 .disc-ring svg { transform: rotate(-90deg); flex: none; }
@@ -228,7 +214,6 @@ button.disc-tl-item:hover { border-color: var(--primary); background: var(--prim
 .disc-ring .s2 { stroke: #f2b84b; }
 .disc-ring .s3 { stroke: var(--muted); }
 .disc-ring-n { position: absolute; left: 0; top: 0; width: 88px; height: 88px; display: grid; place-items: center; font-size: 17px; font-weight: 900; }
-.disc-ring.faded svg, .disc-ring.faded .disc-ring-n { opacity: .45; }
 .disc-ring-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
 .disc-ring-legend li { display: flex; align-items: center; gap: 6px; }
 .disc-ring-key { width: 10px; height: 10px; border-radius: 3px; }
@@ -236,7 +221,6 @@ button.disc-tl-item:hover { border-color: var(--primary); background: var(--prim
 .disc-ring-key.s1 { background: var(--mint, #3cb98a); }
 .disc-ring-key.s2 { background: #f2b84b; }
 .disc-ring-key.s3 { background: var(--muted); }
-.disc-share-ask .disc-ring-legend { display: none; }
 
 /* 고른 방법과 버린 방법 */
 .disc-tradeoff { display: grid; gap: 8px; }
