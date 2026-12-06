@@ -15,8 +15,9 @@
 ![데스크톱](https://img.shields.io/badge/데스크톱-Electron-47848F)
 ![TypeScript](https://img.shields.io/badge/TypeScript-5.7-3178C6)
 ![React](https://img.shields.io/badge/React-18-61DAFB)
+![라이선스](https://img.shields.io/badge/라이선스-AGPL--3.0-A42E2B)
 
-[위키](https://github.com/godekd3133/career-center/wiki) | [시작하기](docs/wiki/시작하기.md) | [기능 지도](docs/wiki/기능-지도.md) | [제품 원칙](docs/wiki/제품-원칙.md) | [변경 기록](CHANGELOG.md)
+[위키](https://github.com/godekd3133/career-center/wiki) | [시작하기](docs/wiki/시작하기.md) | [기능 지도](docs/wiki/기능-지도.md) | [제품 원칙](docs/wiki/제품-원칙.md) | [변경 기록](CHANGELOG.md) | [라이선스](#라이선스)
 
 </div>
 
@@ -154,13 +155,50 @@ VITE_CC_PERSONA=1 npx vite apps/web --host 127.0.0.1 --port 4450 --strictPort
 
 ## 시작하기
 
-Node 22 이상이 필요해요.
+### 준비물
+
+- Node 22 이상과 npm, Git
+- 선택: AI 키 하나(OpenRouter, DeepSeek, Claude API 중 하나). 키가 없어도 앱은 열리고, 공고 보기와 말하기 훈련, 인성과 적성검사는 AI 없이 돼요
+
+### macOS
 
 ```bash
+brew install node git
+git clone https://github.com/godekd3133/career-center.git
+cd career-center
 npm install
 cp .env.example apps/server/.env   # 필요한 키만 채우기
 npm run dev                        # 웹 http://127.0.0.1:4410, API http://127.0.0.1:4411
 ```
+
+### Linux (Ubuntu 22.04, 24.04)
+
+```bash
+sudo apt-get update && sudo apt-get install -y git curl ca-certificates
+curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash -
+sudo apt-get install -y nodejs
+git clone https://github.com/godekd3133/career-center.git
+cd career-center
+npm ci
+cp .env.example apps/server/.env
+npm run dev
+```
+
+브라우저에서 http://127.0.0.1:4410 을 열면 돼요.
+
+### 잘 깔렸는지 확인하기
+
+CI(GitHub Actions, `ubuntu-latest`)가 푸시마다 도는 순서와 같아요.
+
+```bash
+npm run typecheck                          # 타입 검사
+npm test                                   # 단위 테스트
+npm run build                              # 웹 빌드
+npx playwright install --with-deps chromium
+npm run test:e2e                           # 웹 화면 E2E (AI 응답은 테스트가 정해 둔 값으로 바꿔 줘요)
+```
+
+서버 안 한국어 받아쓰기와 형태소 분석까지 쓰려면 `npm run models`로 모델(약 1.2GB, Whisper turbo 포함)을 받아 두면 서버가 저절로 써요. Whisper 없이 작은 모델만 받으려면 `npm run models -- sherpa-ko vad kiwi`예요.
 
 ### 명령어
 
@@ -172,7 +210,7 @@ npm run dev                        # 웹 http://127.0.0.1:4410, API http://127.0
 | `npm start` | API 서버 실행 (빌드한 웹 포함) |
 | `npm run typecheck` | core, server, web 타입 검사 |
 | `npm test` | core, posting-reader, server 테스트 |
-| `npm run models` | 서버 안 한국어 받아쓰기(sherpa-onnx)와 형태소 분석(Kiwi) 모델 받기 |
+| `npm run models` | 서버 안 한국어 받아쓰기(Whisper turbo, zipformer)와 형태소 분석(Kiwi) 모델 받기 |
 
 ### 환경 변수
 
@@ -227,3 +265,48 @@ career-center/
 - 이력서 PDF와 예전 자소서 파일(워드, 한글)은 기기에서 글자만 뽑고 파일은 올리지 않아요. 녹음 오디오도 저장하지 않아요.
 - 채용공고는 읽기만 하고, 원문 읽기 서버는 `robots.txt`를 따르며 사이트마다 간격을 둬요.
 - 저장 위치는 [docs/wiki/데이터와-개인정보.md](docs/wiki/데이터와-개인정보.md)에, 개인정보처리방침과 이용약관 초안은 [docs/legal](docs/legal/)에 있어요.
+
+---
+
+## 쓰는 오픈소스
+
+주요 오픈소스와 쓰는 곳이에요. 전체 목록, 버전, 모델 라이선스는 [오픈소스 고지](docs/wiki/오픈소스.md)에 있어요.
+
+| 이름 | 라이선스 | 쓰는 곳 |
+|---|---|---|
+| [React](https://github.com/facebook/react), [Vite](https://github.com/vitejs/vite) | MIT | 웹 화면과 빌드 |
+| [Capacitor](https://github.com/ionic-team/capacitor) | MIT | iOS, Android 앱 |
+| [Express](https://github.com/expressjs/express) | MIT | API 서버 |
+| [Zod](https://github.com/colinhacks/zod) | MIT | AI 답을 정해 둔 JSON 모양으로 검사 |
+| [Dexie.js](https://github.com/dexie/Dexie.js) | Apache-2.0 | 경험 카드, 이력서, 면접 기록을 기기 안(IndexedDB)에 저장 |
+| [Silero VAD](https://github.com/snakers4/silero-vad) ([vad-web](https://github.com/ricky0123/vad)) | MIT (ISC) | 녹음에서 말한 구간과 쉰 구간 나누기 |
+| [ONNX Runtime Web](https://github.com/microsoft/onnxruntime) | MIT | 기기 안에서 VAD 모델 돌리기 |
+| [pitchy](https://github.com/ianprime0509/pitchy) | MIT | 목소리 높낮이와 떨림 |
+| [Kiwi](https://github.com/bab2min/Kiwi) | Apache-2.0 | 한국어 형태소 분석으로 말버릇과 군말 찾기 |
+| [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) | Apache-2.0 | 서버 안 한국어 받아쓰기 |
+| [pdf.js](https://github.com/mozilla/pdf.js) | Apache-2.0 | 이력서 PDF에서 글자 뽑기 |
+| [ts-fsrs](https://github.com/open-spaced-repetition/ts-fsrs) | MIT | 아쉬웠던 질문을 다시 물을 날 정하기 |
+| [docx](https://github.com/dolanmiu/docx), [html2canvas-pro](https://github.com/yorickshan/html2canvas-pro) | MIT | 이력서를 Word와 PDF로 내보내기 |
+| [jsdiff](https://github.com/kpdecker/jsdiff) | BSD-3-Clause | 다시 답한 답에서 바뀐 곳 보여 주기 |
+| [web-push](https://github.com/web-push-libs/web-push) | MPL-2.0 | 웹 푸시 알림 |
+| [Pretendard](https://github.com/orioncactus/pretendard) | OFL-1.1 | 글꼴 |
+
+---
+
+## 만든 사람
+
+오픈소스 기초설계 공통반 2조
+
+| 이름 | 맡은 일 |
+|---|---|
+| 김민규 | 전체 설계, 말하기 분석, 대화로 경험과 자소서 만들기, 서버 배포 |
+| 지민혁 | 같은 질문 다시 답하기, 기기 저장소, Word 내보내기, AI 결과 점검, 보안 보완, 내 말버릇 화면 |
+| 김건주 | 공고 고르기, 기기 동기화, 면접 리허설, 내 코드로 기술면접, 서비스 조사 |
+
+---
+
+## 라이선스
+
+[GNU Affero General Public License v3.0](LICENSE) (AGPL-3.0-only)를 따라요. 고쳐서 배포하거나 고친 버전을 서버로 남에게 서비스하면, 그 소스도 같은 라이선스로 공개해야 해요.
+
+함께 쓰는 오픈소스는 각자의 라이선스를 따르고, 목록은 [쓰는 오픈소스](#쓰는-오픈소스)와 [오픈소스 고지](docs/wiki/오픈소스.md)에 있어요. 햄스터 캐릭터와 앱 그림은 이 프로젝트를 위해 만든 것이에요.
