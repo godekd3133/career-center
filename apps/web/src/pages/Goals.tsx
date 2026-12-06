@@ -71,7 +71,7 @@ function GoalRow({ g }: { g: Goal }) {
       </div>
       <div className="goal-facts small">
         {!g.archivedAt && dday !== null && <span className={`dday ${dday >= 0 && dday <= 3 ? 'urgent' : ''}`}>{dday > 0 ? `D-${dday}` : dday === 0 ? 'D-Day' : '면접 끝'}</span>}
-        {qs.length > 0 && <QuestDots done={done} active={active} />}
+        {done + active > 0 && <QuestDots done={done} active={active} />}
         <span>모의면접 {sessions}번</span>
       </div>
     </a>
@@ -110,7 +110,7 @@ export function GoalsPage() {
         <div className="empty card">
           <Coach pose="wave" size={110} />
           <h2>어느 회사를 준비하고 있나요?</h2>
-          <p className="muted">회사와 직무를 정하면 그 회사에 맞춘 준비 여정이 시작돼요.</p>
+          <p className="muted">회사와 직무를 정하면 그 회사에 맞춰 준비를 시작해요.</p>
           <a className="btn btn--primary" href="#/goal/new">
             {archived.length ? '새 목표 정하기' : '첫 목표 정하기'}
           </a>
@@ -226,7 +226,7 @@ export function GoalNewPage() {
         </label>
       </div>
       <button className="btn btn--primary btn--lg" disabled={!ready} onClick={create}>
-        여정 시작하기
+        목표 만들기
       </button>
     </div>
   );

@@ -430,3 +430,15 @@ test('다른 분야 세부 직무: 데이터 분석, 임베디드, 풀스택, �
     assert.ok(!roleSynonyms(role).some((w) => /게임/.test(w)), role);
   }
 });
+
+test('찾는 직무가 여럿이면 공고 제목과 가장 가까운 직무로 이유를 단다', () => {
+  const j = (role: string): JobPosting => ({ id: role, company: 'A', role, location: '', employment: '', career: '', fields: [], skills: [], source: '', url: '', deadline: null, postedAt: '', collectedAt: '', color: '', postingText: '', hasDetail: false });
+  const roles = (...r: string[]): JobInterest => ({ roles: r, skills: [], careerStage: 'new-grad', location: '' });
+  const why = (title: string, i: JobInterest) => scoreJob(j(title), i).reasons[0];
+  const mkt = roles('브랜드 마케팅', '콘텐츠 마케팅', '마케팅');
+  assert.equal(why('태국 콘텐츠 마케터 (계약직)', mkt), '찾고 있는 콘텐츠 마케팅 자리예요');
+  assert.equal(why('글로벌 마케팅 외국인 인턴', mkt), '찾고 있는 마케팅 자리예요');
+  assert.equal(why('브랜드 마케터 (화장품)', mkt), '찾고 있는 브랜드 마케팅 자리예요');
+  // 브랜드 마케팅만 찾을 때 콘텐츠 마케터는 "그 자리"가 아니라 가까운 일
+  assert.equal(why('콘텐츠 마케터', roles('브랜드 마케팅')), '찾고 있는 브랜드 마케팅 일과 가까워요');
+});

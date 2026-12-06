@@ -201,8 +201,7 @@ export function PlanPage() {
       <h1>AI와 구독</h1>
 
       <section className={`card ai-now ${ours ? 'ai-now--ours' : ''}`}>
-        <span className="eyebrow">지금 쓰는 AI</span>
-        <strong className="ai-now-name">{settings.provider === 'demo' ? 'AI 없이 쓰는 중' : current?.label ?? '확인하고 있어요'}</strong>
+        <strong className="ai-now-name">{settings.provider === 'demo' ? 'AI 없이 쓰는 중' : current ? `${current.label} 쓰는 중` : '확인하고 있어요'}</strong>
         {ours && plan && plan.limitTokens > 0 && <EnergyGauge plan={plan} big />}
         {ours && plan && (
           <p className="muted small">
@@ -221,8 +220,7 @@ export function PlanPage() {
         <section className="card plan-card my-sub">
           <div className="section-head">
             <div>
-              <span className="eyebrow">내 구독</span>
-              <h3>{mySub.title} 플랜</h3>
+              <h3>{mySub.title} 플랜 쓰는 중</h3>
             </div>
             <p className="plan-price">
               <small>월</small> {won(mySub.price)}
@@ -309,7 +307,8 @@ export function PlanPage() {
         <div className={`ai-plans ${ours ? '' : 'ai-plans--dim'}`}>
           <h2>커리어센터 AI 플랜</h2>
           <p className="muted small">면접이 잡힌 달에만 구독하고, 끝나면 바로 해지해도 돼요. 해지해도 남은 기간은 그대로 써요.</p>
-          <p className="muted small">구독하지 않아도 매주 조금씩 무료로 써요.</p>
+          {/* 커리어센터 AI를 쓰는 중이면 위 카드에 같은 말이 있다 */}
+          {!ours && <p className="muted small">구독하지 않아도 매주 조금씩 무료로 써요.</p>}
           {/* 플랜 셋을 세로로 쌓지 않고 한 장씩 넘겨 본다. 쓰는 중인 플랜, 없으면 추천(플러스)부터 */}
           <SlideDeck
             label="커리어센터 AI 플랜"

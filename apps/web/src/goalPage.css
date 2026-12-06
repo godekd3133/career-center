@@ -42,10 +42,6 @@
 .goal-stage--now .goal-stage-num { background: var(--primary-fill); color: var(--on-primary); box-shadow: 0 3px 0 var(--primary-dark), 0 0 0 6px var(--primary-soft); }
 .goal-stage--done .goal-stage-num { background: var(--mint-fill); color: #fff; box-shadow: 0 3px 0 #065a3f; }
 .goal-stage--doing .goal-stage-num { background: var(--mint-soft); color: var(--mint-dark); box-shadow: inset 0 0 0 3px var(--mint); }
-.goal-stage-state { display: inline-block; padding: 2px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 850; background: var(--surface-2); color: var(--muted); }
-.goal-stage-state--now { background: var(--primary-soft); color: var(--primary-ink); }
-.goal-stage-state--done { background: var(--mint-soft); color: var(--mint-dark); }
-.goal-stage-state--doing { background: var(--mint-soft); color: var(--mint-dark); }
 /* 예전 세로 목록의 들여쓰기 없이 화면 너비로 */
 .goal-stage .stage-body { margin: 0; animation: none; }
 .goal-stage .stage-body > .seg:first-child { margin-top: 0; }
@@ -114,4 +110,4 @@
 .goal-now--eve .goal-now-bubble .recall--inbubble { background: rgba(255, 255, 255, 0.16); color: var(--on-primary); border-left-color: var(--on-primary); }
 .goal-now--eve .goal-now-bubble .recall--inbubble .recall-mark, .goal-now--eve .goal-now-bubble .recall--inbubble .recall-src { color: var(--on-primary); }
 .goal-now-bubble .recall--inbubble .recall-src { display: none; }
-.goal-now-bubble .recall--inbubble .recall-body > :first-child { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.goal-now-bubble .recall--inbubble .recall-body > :first-child { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }

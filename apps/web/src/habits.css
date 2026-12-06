@@ -75,3 +75,8 @@ html.dark .habits {
 /* 약점 지도 항목 아래의 "내가 자주 쓰는 말 보기" */
 .weak .habit-link { display: inline-block; margin-top: 8px; color: var(--link); }
 .habit-deck { margin-top: 14px; } .habit-deck .habit-card { margin-top: 0; }
+
+/* 나 화면: 이름 옆 레벨 (제목 위 칩 대신) */
+.me-name-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; }
+.me-name-row h1 { margin: 0; }
+.me-level { font-size: 0.9rem; font-weight: 800; color: var(--primary); white-space: nowrap; }

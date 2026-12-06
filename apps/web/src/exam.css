@@ -28,7 +28,7 @@
 .exam-hero { display: flex; align-items: center; gap: 16px; margin: 8px 0; }
 .exam-hero h1 { margin: 6px 0; }
 .exam-hero .lead { margin: 0; }
-.exam-tag, .prep-for { display: inline-block; font-size: 0.78rem; font-weight: 800; color: var(--primary); background: var(--primary-soft); padding: 3px 10px; border-radius: 999px; }
+.exam-tag { display: inline-block; font-size: 0.78rem; font-weight: 800; color: var(--primary); background: var(--primary-soft); padding: 3px 10px; border-radius: 999px; }
 .exam-plan { display: flex; flex-direction: column; gap: 10px; }
 .exam-plan-row { display: flex; align-items: center; gap: 10px; }
 .exam-plan-row strong { flex: 1; }
@@ -72,25 +72,23 @@
 
 /* ───── 연습 탭 ───── */
 .prep-picks { margin: 18px 0 0; }
-.card.prep-goal { display: flex; align-items: center; gap: 12px; border: 2px solid var(--primary); background: var(--primary-soft); }
+.card.prep-goal { display: flex; align-items: center; gap: 12px; }
 .prep-goal > svg:first-child { color: var(--primary); flex: none; }
-.prep-goal .task-body strong { margin-top: 4px; }
-.prep-weak-icon { color: var(--pink); flex: none; }
+.prep-weak-icon { color: var(--primary); flex: none; }
 .prep-note { margin: -6px 0 10px; }
 .prep-scroll { display: flex; gap: 12px; overflow-x: auto; padding: 4px 2px 10px; margin: 0 -2px; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .prep-scroll::-webkit-scrollbar { display: none; }
-.prep-exam { flex: none; width: 150px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 20px; background: var(--surface); border: 2px solid var(--line); box-shadow: var(--shadow); text-decoration: none; color: var(--ink); transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
-.prep-exam:hover { transform: translateY(-3px); border-color: var(--primary); }
+.prep-exam { flex: none; width: 150px; scroll-snap-align: start; display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 20px; background: var(--surface); border: 2px solid transparent; box-shadow: var(--shadow); text-decoration: none; color: var(--ink); transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.prep-exam:hover { transform: translateY(-3px); }
 .prep-exam strong { font-size: 1.02rem; }
 .prep-exam .small { color: var(--muted); }
-.prep-exam.mine { border-color: var(--primary); background: var(--primary-soft); }
-.prep-group { font-size: 0.75rem; font-weight: 800; color: var(--primary); }
+.prep-exam.mine { border-color: var(--primary); }
 .prep-games { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
-.prep-game { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 22px; text-decoration: none; color: #fff; background: var(--primary-fill); box-shadow: 0 6px 0 var(--primary-dark); transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
+.prep-game { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: 22px; text-decoration: none; color: var(--ink); background: var(--surface); box-shadow: var(--shadow); transition: transform 0.2s cubic-bezier(0.3, 1.6, 0.5, 1); }
 .prep-game:hover { transform: translateY(-3px); }
-.prep-game:active { transform: translateY(3px); box-shadow: 0 3px 0 var(--primary-dark); }
-.prep-game .small { opacity: 0.85; }
-.prep-game-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; }
+.prep-game:active { transform: translateY(1px); }
+.prep-game .small { color: var(--muted); }
+.prep-game-icon { display: inline-grid; place-items: center; width: 44px; height: 44px; margin-bottom: 6px; color: var(--primary); }
 
 /* ───── AI 역량검사 게임: 보라색 학습앱 화면 ───── */
 .game-back { margin-bottom: 6px; }
@@ -185,5 +183,5 @@
 }
 .exam-bars .bar-row { grid-template-columns: 76px 1fr auto; }
 .exam-bars .bar-row .num { white-space: nowrap; font-size: 0.88rem; }
-.card.prep-weak { display: flex; align-items: center; gap: 12px; border: 2px solid var(--pink); background: var(--pink-soft); }
+.card.prep-weak { display: flex; align-items: center; gap: 12px; }
 .game-history { margin: 4px 0 0; color: var(--muted); font-size: 0.92rem; text-align: center; }

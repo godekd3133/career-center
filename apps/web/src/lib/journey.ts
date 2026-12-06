@@ -98,7 +98,7 @@ export function stageProgress(goal: Goal, args: { questsDone: number; questsActi
 export function goalStatusLine(goal: Goal, args: { questsDone: number; questsActive: number; sessionsDone: number }): string {
   // 서류를 냈으면 따로 바꾸지 않아도 결과 기다리는 중으로 보인다
   if (isWaitingDoc(goal)) return '결과 기다리는 중';
-  if (!goal.research) return '여정 시작 전';
+  if (!goal.research) return '아직 시작 전';
   const total = args.questsDone + args.questsActive;
   if (total) return `준비 과제 ${args.questsDone}/${total}`;
   const now = STAGES.find((s) => s.key === currentStage(goal, args))!;

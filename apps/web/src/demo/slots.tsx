@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { PenLine } from 'lucide-react';
 import { go } from '../lib/router.ts';
 import { readSettings, updateProfile, useAvatar, writeSettings } from '../lib/store.ts';
 import { DEBRIEF_SAMPLE, demoProfile, QUEST_SAMPLE, sampleAnswer } from './script.ts';
@@ -15,7 +15,7 @@ export function DemoStartSkip() {
   };
   return (
     <button className="btn btn--ghost btn--block demo-skip" onClick={skip}>
-      <Sparkles size={16} /> 예시 프로필로 바로 체험하기
+      <PenLine size={16} /> 예시 프로필로 바로 체험하기
     </button>
   );
 }
@@ -24,7 +24,7 @@ export function DemoAnswerFill({ question, retry = false, onFill }: { question?:
   return (
     <div className="demo-fill">
       <button type="button" className="btn btn--ghost btn--sm" onClick={() => onFill(sampleAnswer(question, retry))}>
-        <Sparkles size={14} /> {retry ? '나아진 답 예시 넣기' : '예시 답 넣기'}
+        <PenLine size={14} /> {retry ? '나아진 답 예시 넣기' : '예시 답 넣기'}
       </button>
       <span className="muted small">직접 써도 돼요. 체험판은 마이크를 쓰지 않아요.</span>
     </div>
@@ -34,7 +34,7 @@ export function DemoAnswerFill({ question, retry = false, onFill }: { question?:
 export function DemoQuestFill({ onFill }: { onFill: (text: string) => void }) {
   return (
     <button type="button" className="btn btn--ghost btn--sm demo-fill-one" onClick={() => onFill(QUEST_SAMPLE)}>
-      <Sparkles size={14} /> 예시 결과물 넣기
+      <PenLine size={14} /> 예시 결과물 넣기
     </button>
   );
 }
@@ -42,7 +42,7 @@ export function DemoQuestFill({ onFill }: { onFill: (text: string) => void }) {
 export function DemoDebriefFill({ onFill }: { onFill: (text: string) => void }) {
   return (
     <button type="button" className="btn btn--ghost btn--sm demo-fill-one" onClick={() => onFill(DEBRIEF_SAMPLE)}>
-      <Sparkles size={14} /> 예시 질문 넣기
+      <PenLine size={14} /> 예시 질문 넣기
     </button>
   );
 }

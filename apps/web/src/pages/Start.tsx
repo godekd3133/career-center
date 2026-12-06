@@ -17,8 +17,8 @@ const SampleInterview = lazy(() => import('../components/SampleInterview.tsx').t
 
 /** 첫 화면에서 약속하는 것 세 가지. 앱이 실제로 해 주는 일만 적는다 */
 const PROMISES = [
-  { icon: FileText, title: '나만을 위한 이력서 준비', detail: '내 경험으로 내 이력서와 자소서를 써요. 내가 적지 않은 경험과 숫자는 넣지 않아요.' },
-  { icon: Mic, title: '나만을 위한 면접 준비', detail: '내 자소서 문장에서 나올 질문에 내 말로 답하고, 서류와 다르게 말한 곳을 짚어 드려요.' },
+  { icon: FileText, title: '이력서 준비', detail: '내 경험으로 내 이력서와 자소서를 써요. 내가 적지 않은 경험과 숫자는 넣지 않아요.' },
+  { icon: Mic, title: '면접 준비', detail: '내 자소서 문장에서 나올 질문에 내 말로 답하고, 서류와 다르게 말한 곳을 짚어 드려요.' },
   { icon: CalendarClock, title: '모든 과정을 먼저 챙겨요', detail: '공고, 일정, 과제를 내 남은 날에 맞춰 알려 드려요.' },
 ];
 

@@ -97,8 +97,8 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <strong className="daily-q">{due.first.question.text}</strong>
           {/* 내가 한 말과 잰 값을 그대로 짚는다 */}
           {(due.quote || due.reason) && <span className="small">{[due.quote && `"${due.quote}"라고 답했어요`, due.reason].filter(Boolean).join('. ')}.</span>}
-          <span className="muted small">{due.first.typed ? '글로 답했던 질문이에요. 이번엔 소리 내어 답하면 첫 시도와 나란히 비교해 드려요.' : '같은 질문에 다시 답하면 첫 시도와 나란히 비교해 드려요.'}</span>
-          <span className="btn btn--primary btn--sm daily-go">
+          {due.first.typed && <span className="muted small">글로 답했던 질문이에요. 이번엔 소리 내어 답해 봐요.</span>}
+          <span className="btn btn--ghost btn--sm daily-go">
             <Mic size={15} /> 다시 답하기
           </span>
         </a>
@@ -122,11 +122,10 @@ export function PracticeHub({ section }: { section?: string } = {}) {
         <button className="daily card" onClick={() => start(dailySet.questions, '오늘의 3분 면접', 'daily')}>
           <span className="daily-tag">
             <Timer size={16} /> 오늘의 3분 면접
-            {streak > 0 && <span className="daily-streak">{streak}일째 이어 가는 중</span>}
+            {streak > 1 && <span className="daily-streak">{streak}일째 이어 가는 중</span>}
           </span>
           <strong className="daily-q">{daily.question.text}</strong>
           <span className="muted small">{daily.reason}</span>
-          {dailySet.questions.length > 1 && <span className="muted small">이 질문 말고 {dailySet.questions.length - 1}개가 더 이어져요.</span>}
           {/* 다시 답할 질문이 위에 있으면 주 버튼은 그쪽 하나만 */}
           <span className={`btn ${due || focus ? 'btn--ghost' : 'btn--primary'} btn--sm daily-go`}>
             <Mic size={15} /> 답해 보기
@@ -136,7 +135,6 @@ export function PracticeHub({ section }: { section?: string } = {}) {
     </>
   );
   const speakingDrills = (
-    <>
       <div className="grid2">
         <a className="card card--link drill" href="#/me/weakness">
           <img className="sticker" {...assetImg(itemSrc('scarf'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
@@ -150,7 +148,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <img className="sticker" {...assetImg(itemSrc('roundglasses'), 40)} alt="" aria-hidden loading="lazy" decoding="async" />
           <span className="task-body">
             <strong>모르는 질문 받아치기</strong>
-            <span className="muted small">모르는 건 인정하고, 아는 것과 연결하고, 어떻게 알아볼지 말하는 연습이에요.</span>
+            <span className="muted small">모르는 건 인정하고, 아는 것과 이어서 어떻게 알아볼지 말해 봐요.</span>
           </span>
           <ChevronRight size={20} />
         </button>
@@ -171,7 +169,6 @@ export function PracticeHub({ section }: { section?: string } = {}) {
           <ChevronRight size={20} />
         </a>
       </div>
-    </>
   );
   const aptitude = (
     <section className="aptitude-block">
@@ -234,7 +231,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
         )}
         {sec === 'situations' && (
           <>
-            <SubHead back="#/practice" backLabel="연습" title="직무와 상황별 연습" lead="곤란한 질문, 숫자 말하기, 연봉 이야기, 직무별 면접을 따로 연습해요." />
+            <SubHead back="#/practice" backLabel="연습" title="직무와 상황별 연습" lead="면접에서 막히기 쉬운 상황을 골라 연습해요." />
             {situations}
           </>
         )}
@@ -252,7 +249,7 @@ export function PracticeHub({ section }: { section?: string } = {}) {
   const moreRows: MenuRow[] = [
     { key: 'speaking', title: '말하기 습관 훈련', sub: '약점 질문, 모르는 질문 받아치기, 말속도', sticker: itemSrc('mic'), href: '#/practice/speaking' },
     { key: 'situations', title: '직무와 상황별 연습', sub: jobFit ? `${jobFit}부터 보여 드려요` : '곤란한 질문, 숫자 말하기, 연봉 이야기', sticker: itemSrc('laptop'), href: '#/practice/situations' },
-    { key: 'tests', title: '인적성 검사 준비', sub: publicGoal ? '인성검사와 적성검사. NCS는 따로 준비해요' : '인성검사 4분, 적성검사 12분', sticker: itemSrc('certframe'), href: '#/practice/tests' },
+    { key: 'tests', title: '인적성 검사 준비', sub: publicGoal ? 'NCS는 따로 준비하고, 여기서는 인성검사와 적성검사를 풀어요' : '인성검사 4분, 적성검사 12분', sticker: itemSrc('certframe'), href: '#/practice/tests' },
   ];
 
   // 연습 탭은 큰 고리의 두 번째 단계(모의면접)다. 모의면접과 돌아보기를 앞에 두고,
@@ -335,7 +332,7 @@ function NeededNow({ week }: { week: FirstWeek }) {
         </section>
       )}
       {/* 전형 일정에 인적성이 있으면 검사 준비를 맨 위 묶음으로 꺼내 둔다 */}
-      {n.aptitude && <MenuList title="곧 볼 인적성 검사" rows={[{ key: 'tests', title: '인적성 검사 준비', sub: '전형 일정에 인적성 검사가 있어요', sticker: itemSrc('certframe'), href: '#/practice/tests', accent: true }]} />}
+      {n.aptitude && <MenuList title="곧 볼 인적성 검사" rows={[{ key: 'tests', title: '인적성 검사 준비', sub: `${n.aptitude.company} 전형에 인적성 검사가 있어요`, sticker: itemSrc('certframe'), href: '#/practice/tests', accent: true }]} />}
     </>
   );
 }

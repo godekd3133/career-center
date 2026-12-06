@@ -111,7 +111,7 @@ export function ToughQuestionsCard({ goal, makeTarget }: { goal?: Goal; makeTarg
         </span>
         <div>
           <strong className="tough-title">내 이력에서 나올 곤란한 질문</strong>
-          <p className="small muted">공백기, 이직 이유, 실적이 안 좋았던 때, 지방 발령처럼 막히기 쉬운 질문을 내 이력과 지원하는 직무에서 골라, 면접 전에 먼저 연습해요.</p>
+          <p className="small muted">공백기, 이직 이유처럼 막히기 쉬운 질문을 내 이력과 지원 직무에서 골라 먼저 연습해요.</p>
         </div>
       </div>
 

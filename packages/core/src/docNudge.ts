@@ -145,7 +145,7 @@ export function resumeBlankQuests(goal: Goal, profile: Pick<Profile, 'skills' | 
   // 공고 기술이 모두 비어 있을 때만 (하나라도 있으면 기술 칸은 이어진 것으로 본다)
   if (!taken.has('skills') && skills.length && skills.length === asked.length) {
     const names = skills.slice(0, 3).join(', ') + (skills.length > 3 ? ` 외 ${skills.length - 3}개` : '');
-    out.push({ ...base, links: [], resumeBlank: 'skills', title: '이력서 기술 칸 채우기', target: names, why: `공고에 적힌 ${names}, 이력서 기술 칸에는 아직 없어요. 써 본 기술이면 넣어 두세요.`, doneWhen: '써 본 기술을 기술 칸에 넣기', sourceQuote: null });
+    out.push({ ...base, links: [], resumeBlank: 'skills', title: '이력서 기술 칸 채우기', target: names, why: `이력서 기술 칸에 공고 기술이 아직 없어요. ${names} 중 써 본 것이 있으면 넣어 두세요.`, doneWhen: '써 본 기술을 기술 칸에 넣기', sourceQuote: null });
   }
   const line = educationLine(goal.postingText);
   if (!taken.has('education') && line && !educationFilled(profile)) {

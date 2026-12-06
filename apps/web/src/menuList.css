@@ -15,7 +15,7 @@
 .menu-row:active { background: var(--primary-soft); }
 .menu-row:focus-visible { outline: 3px solid var(--primary); outline-offset: -3px; }
 .menu-pic { width: 36px; height: 36px; object-fit: contain; flex: none; }
-.menu-icon { width: 36px; height: 36px; border-radius: 12px; display: grid; place-items: center; flex: none; background: var(--primary-soft); color: var(--primary-ink); }
+.menu-icon { width: 36px; height: 36px; border-radius: 0; display: grid; place-items: center; flex: none; background: none; color: var(--primary-ink); }
 .menu-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .menu-text strong { font-weight: 800; font-size: 1rem; }
 .menu-sub { color: var(--muted); font-size: 0.86rem; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -30,12 +30,17 @@
 .set-block > h2 { font-size: 0.95rem; font-weight: 800; color: var(--muted); margin: 0 4px 8px; }
 .set-block > .card { margin: 0; display: flex; flex-direction: column; gap: 14px; }
 .set-block .set-note { margin: 8px 6px 0; }
+/* 설명 줄이 붙은 체크 상자가 줄어들지 않게, 시간 칸은 좁으면 다음 줄로 */
+.set-block .toggle { flex-wrap: wrap; }
+.set-block .toggle > input[type='checkbox'] { flex: none; }
+.set-block .toggle:has(> .toggle-text) > input[type='checkbox'] { align-self: flex-start; margin-top: 2px; }
+.set-block .toggle > .toggle-text { flex: 1; min-width: 0; }
+.set-block .toggle > .time-inline { flex: none; }
 .set-legal { display: flex; gap: 16px; justify-content: center; margin: 28px 0 8px; }
 .set-legal a { color: var(--muted); font-size: 0.86rem; }
 
 
 /* 약점 지도 줄 (pages/Me.tsx WeaknessPage) */
-.weak-hint { margin: 4px 4px 0; }
 .weak-dots { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0 6px; }
 .menu-value .sev { white-space: nowrap; }
 .weak-habit { display: inline-block; margin: 10px 6px 0; }

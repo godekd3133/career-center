@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, BookmarkPlus, Check, Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, BookmarkPlus, Check, Mic, RotateCcw, MessageCircle } from 'lucide-react';
 import {
   isBlankStoryAnswer,
   isProductionRole,
@@ -250,7 +250,7 @@ export function StoryDigPage() {
                 <>
                   <p className="small">{answered ? '들은 것만으로는 1분 답을 만들기 어려웠어요. 한 번 더 해 볼까요?' : '답을 하나도 못 들었어요. 생각나는 일 하나만 떠올려 다시 해 봐요.'}</p>
                   <button className="btn btn--sm" onClick={() => begin(goal)}>
-                    <Sparkles size={15} /> 다시 하기
+                    <RotateCcw size={15} /> 다시 하기
                   </button>
                 </>
               )}
@@ -267,7 +267,7 @@ export function StoryDigPage() {
 export function StoryDigEntry({ highlight = false }: { highlight?: boolean }) {
   return (
     <a className={`card card--link story-entry ${highlight ? 'story-entry--on' : ''}`} href="#/practice/story">
-      <Sparkles size={22} aria-hidden />
+      <MessageCircle size={22} aria-hidden />
       <span className="task-body">
         <strong>내 경험을 1분 말로</strong>
         <span className="muted small">"그때 뭐가 제일 힘들었어요?"처럼 짧게 물어요. 답을 모아 면접에서 할 1분 답을 만들어 드려요.</span>

@@ -1,17 +1,9 @@
-/* 모의면접 보고서 등장 연출 (pages/Report.tsx). 표지 글이 차례로 또렷해지고, 칸들이 하나씩 올라온다. PDF 캡처(.rs-capture)는 report-sheet.css가 움직임을 끈다 */
+/* 모의면접 보고서 등장 연출 (pages/Report.tsx). 표지 글이 차례로 또렷해지고, 면접관 판정 도장이 찍힌다(reportPaper.css). 본문 칸은 움직이지 않는다. PDF 캡처(.rs-capture)는 report-sheet.css가 움직임을 끈다 */
 .interview-report .rs-cover-text > * { animation: rr-text 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
 .interview-report .rs-cover-text > :nth-child(2) { animation-delay: 0.08s; }
 .interview-report .rs-cover-text > :nth-child(3) { animation-delay: 0.16s; }
 .interview-report .rs-cover-text > :nth-child(n + 4) { animation-delay: 0.24s; }
 .interview-report .rs-hamster { animation: rr-hamster 0.8s cubic-bezier(0.25, 1.5, 0.45, 1) 0.15s both, rs-bob 3.4s ease-in-out 1s infinite; }
-
-/* 본문 칸: 위에서부터 0.12초씩 늦게 */
-.interview-report .rs-body > * { animation: rs-rise 0.55s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.interview-report .rs-body > :nth-child(1) { animation-delay: 0.25s; }
-.interview-report .rs-body > :nth-child(2) { animation-delay: 0.37s; }
-.interview-report .rs-body > :nth-child(3) { animation-delay: 0.49s; }
-.interview-report .rs-body > :nth-child(4) { animation-delay: 0.61s; }
-.interview-report .rs-body > :nth-child(n + 5) { animation-delay: 0.73s; }
 
 /* 종합 점수: 정리가 오면 톡 튀어나오며 세어 올라간다 */
 .rs-score-pop { display: inline-block; font: inherit; color: inherit; animation: rr-pop 0.6s cubic-bezier(0.25, 1.6, 0.45, 1) both; }
@@ -24,14 +16,14 @@
 .summary-wait-bar { position: relative; height: 6px; margin-top: 4px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
 .summary-wait-bar i { position: absolute; inset: 0 auto 0 0; width: 40%; border-radius: 99px; background: linear-gradient(90deg, transparent, var(--primary), transparent); animation: rr-flow 1.6s ease-in-out infinite; }
 
-@keyframes rr-text { from { opacity: 0; filter: blur(6px); transform: translateY(8px); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes rr-text { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes rr-hamster { from { opacity: 0; transform: translateY(24px) scale(0.8); } to { opacity: 1; transform: none; } }
 @keyframes rr-pop { 0% { opacity: 0; transform: scale(0.5); } 100% { opacity: 1; transform: none; } }
 @keyframes rr-flow { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 
 @media (prefers-reduced-motion: reduce) {
-  .interview-report .rs-cover-text > *, .interview-report .rs-hamster, .interview-report .rs-body > *, .rs-score-pop, .summary-wait-coach .coach, .summary-wait-bar i { animation: none; }
+  .interview-report .rs-cover-text > *, .interview-report .rs-hamster, .rs-score-pop, .summary-wait-coach .coach, .summary-wait-bar i { animation: none; }
 }
 @media print {
-  .interview-report .rs-cover-text > *, .interview-report .rs-hamster, .interview-report .rs-body > *, .rs-score-pop { animation: none !important; }
+  .interview-report .rs-cover-text > *, .interview-report .rs-hamster, .rs-score-pop { animation: none !important; }
 }

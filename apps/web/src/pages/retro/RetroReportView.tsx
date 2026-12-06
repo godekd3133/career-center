@@ -53,15 +53,14 @@ export function RetroReportView({ goal, retro, onRedo }: { goal: Goal; retro: Re
         <ArrowLeft size={16} /> {goal.company}
       </a>
       <ReportSheet
-        kicker="이번 지원 돌아보기"
-        title={`${goal.company} ${goal.role}`}
-        subtitle={pass ? '최종 합격까지 걸어온 길' : `${lastRound ?? '마지막 전형'}까지 걸어온 길`}
+        title={`${goal.company} ${goal.role} 돌아보기`}
+        subtitle={pass ? '최종 합격' : `${lastRound ?? '마지막 전형'}까지 갔어요`}
         date={retro.createdAt}
         hamsterHappy={pass}
         cover={<p className="retro-headline">{report.headline}</p>}
         share={{ fileName: `${goal.company}-돌아보기`, text: `${goal.company} 지원을 돌아봤어요. ${report.headline}` }}
       >
-        <ReportSection eyebrow="준비해 온 길" title="앱에 남은 기록이에요">
+        <ReportSection title="준비한 기록">
           <ol className="retro-timeline">
             {timeline.map((t, i) => (
               <li key={i} className={`rt-${t.kind}`}>
@@ -80,7 +79,7 @@ export function RetroReportView({ goal, retro, onRedo }: { goal: Goal; retro: Re
         </ReportSection>
 
         {(report.gaps.length > 0 || report.worked.length > 0) && (
-          <ReportSection eyebrow="연습과 실제" title={report.gaps.length ? '연습과 실제는 이렇게 달랐어요' : '연습이 이렇게 통했어요'} tone="bare">
+          <ReportSection title={report.gaps.length ? '연습과 실제가 달랐던 곳' : '연습이 통한 곳'} tone="bare">
             {report.gaps.map((g, i) => (
               <div key={i} className="card retro-gap">
                 <div className="retro-gap-cols">
@@ -111,7 +110,7 @@ export function RetroReportView({ goal, retro, onRedo }: { goal: Goal; retro: Re
           </ReportSection>
         )}
 
-        <ReportSection eyebrow="다음 지원에 가져갈 것" title={pass ? '이렇게 하면 또 통해요' : '다음엔 이것만 바꿔 봐요'} tone="sun">
+        <ReportSection title="다음 지원에 가져갈 것" tone="sun">
           <ol className="retro-takeaways">
             {report.takeaways.map((t, i) => (
               <li key={i}>
@@ -126,7 +125,7 @@ export function RetroReportView({ goal, retro, onRedo }: { goal: Goal; retro: Re
         </ReportSection>
 
         {report.nextQuestions.length > 0 && (
-          <ReportSection eyebrow="바로 연습하기" title="다음 공고에서 나올 만한 질문이에요">
+          <ReportSection title="다음 공고에서 나올 만한 질문">
             <ul className="retro-next">
               {report.nextQuestions.map((q) => (
                 <li key={q.question}>

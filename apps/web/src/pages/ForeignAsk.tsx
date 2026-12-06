@@ -100,7 +100,7 @@ export function ForeignAskPage() {
         <Coach pose="wave" size={110} />
         <div>
           <h1>외국인 지원자 질문 연습</h1>
-          <p className="lead">한국 면접에서 외국인 지원자가 자주 받는 질문이에요. 질문마다 면접관이 진짜 걱정하는 것을 알면 답이 쉬워져요.</p>
+          <p className="lead">한국 면접에서 외국인 지원자가 자주 받는 질문이에요. 질문마다 면접관이 실제로 걱정하는 것을 알면 답이 쉬워져요.</p>
         </div>
       </div>
 
@@ -122,7 +122,6 @@ export function ForeignAskPage() {
                     {on && <Check size={16} strokeWidth={3} />}
                   </span>
                   <span className="foreign-q-body">
-                    <span className="foreign-label">{q.label}</span>
                     <strong>{q.text}</strong>
                     <span className="muted small">{q.worry}</span>
                   </span>
@@ -161,7 +160,7 @@ export function ForeignAskPage() {
       </div>
 
       <button className="btn btn--primary btn--lg foreign-start" disabled={!picked.length} onClick={start}>
-        {picked.length}개 질문으로 연습 시작
+        {picked.length}개 질문으로 연습 시작하기
       </button>
 
       <div className="card foreign-tip">

@@ -190,5 +190,5 @@ export function morningClosing(goal: Goal, cards: Experience[], sessions: Interv
     ? `가장 자신 있는 이야기는 "${story.title}"이에요.${trait ? ` ${withJosa(goal.company, '이', '가')} 찾는 ${withJosa(trait, '과', '와')} 이어 말해 보세요.` : ''}`
     : '어젯밤까지 준비한 그대로 말하면 돼요.';
   const reverse = eve.reverse[0] ?? goal.reverseQuestions?.[0]?.question ?? '입사하면 처음 석 달 동안 어떤 일을 맡게 되나요?';
-  return { strength, reverse, speech: `마지막으로 기억할 두 가지예요. ${strength} 그리고 궁금한 점을 물으면 이렇게 물어봐요. ${reverse} 잘 다녀와요.` };
+  return { strength, reverse, speech: `${strength} 궁금한 점을 물어볼 기회가 오면 이렇게 물어봐요. ${reverse} 잘 다녀와요.` };
 }

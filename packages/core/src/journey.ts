@@ -37,7 +37,7 @@ export function joinWithJosa(items: string[], batchim: string, none: string): st
 export type AnswerKind = 'intro30' | 'intro60' | 'intro120' | 'motivation';
 export const ANSWER_KIND: Record<AnswerKind, { label: string; seconds: number; question: string }> = {
   intro30: { label: '30초 자기소개', seconds: 30, question: '30초 안에 간단히 자기소개 해 주세요.' },
-  intro60: { label: '1분 자기소개', seconds: 60, question: '1분 동안 자기소개 부탁드립니다.' },
+  intro60: { label: '1분 자기소개', seconds: 60, question: '간단하게 자기소개 부탁드립니다.' },
   intro120: { label: '2분 자기소개', seconds: 120, question: '2분 정도로 자기소개를 해 주세요.' },
   motivation: { label: '지원 동기', seconds: 90, question: '우리 회사에 지원하신 이유는 무엇인가요?' },
 };
@@ -181,7 +181,7 @@ export function deadlineGuide(goal: Goal, today = new Date()): { daysLeft: numbe
   const time = deadlineTimeOf({ deadline, postingText: goal.postingText });
   const at = earlyDeadline(time) ? `${koreanTime(time)} ` : '';
   if (left < 0) return { daysLeft: left, title: `${goal.company} 서류 마감이 지났어요`, detail: '지원했나요? 표시해 두면 다음 할 일을 알려 드려요.' };
-  if (left === 0) return { daysLeft: 0, title: `오늘 ${at}${goal.company} 서류 마감`, detail: at ? `밤 12시가 아니라 ${at.trim()}에 닫혀요. 냈다면 지원했다고 표시해 주세요.` : '마감 시각 전에 제출하고, 냈다면 지원했다고 표시해 주세요.' };
+  if (left === 0) return { daysLeft: 0, title: `오늘 ${at}${goal.company} 서류 마감`, detail: at ? `${at.trim()}에 일찍 닫혀요. 냈다면 지원했다고 표시해 주세요.` : '마감 시각 전에 제출하고, 냈다면 지원했다고 표시해 주세요.' };
   if (left <= 2) return { daysLeft: left, title: `서류 마감 D-${left} 제출 마무리`, detail: `${goal.company} 자소서를 마지막으로 읽고 미리 제출해 두세요. 마감 날은 접속이 몰려요.` };
   if (left <= 7) return { daysLeft: left, title: `서류 마감 D-${left} 자소서 다듬기`, detail: `${goal.company} 공고의 자격요건에 맞춰 자소서와 이력서를 다듬어요.` };
   return { daysLeft: left, title: `서류 마감 D-${left}`, detail: '마감 전에 자소서를 이 공고에 맞춰 다듬어 두세요.' };
@@ -826,9 +826,9 @@ export function practiceQuestFor(w: WeaknessItem): Pick<Quest, 'title' | 'why' |
     case 'speech:pause':
       return { ...base, title: '대표 경험 3개를 키워드로 정리하고 소리 내어 말하기', why: '꺼낼 이야기가 정리돼 있으면 말이 끊기지 않아요.' };
     case 'speech:stutter':
-      return { ...base, title: '첫 낱말 떠올리고 한 박자 쉬었다 말하기, 경험 답변 2개', why: '말이 막힐 때 같은 말을 되풀이하는 대신 1초 쉬면 훨씬 차분하게 들려요.' };
+      return { ...base, title: '경험 답변 2개를 첫 낱말 떠올리고 한 박자 쉬었다 말하기', why: '말이 막힐 때 같은 말을 되풀이하지 말고 1초 쉬어 보세요. 차분하게 들려요.' };
     case 'speech:hesitate':
-      return { ...base, title: '결론, 이유, 예시 순서를 정하고 60초 답변 3번 말하기', why: '말할 순서가 정해져 있으면 중간에 머뭇거리는 일이 줄어요.' };
+      return { ...base, title: '결론부터 꺼내는 60초 답변 3번 말하기', why: '말할 순서가 정해져 있으면 중간에 머뭇거리는 일이 줄어요.' };
     case 'writing:filler':
       return { ...base, title: '"음", "뭐랄까" 없이 경험 답변 2개 쓰고 소리 내어 읽기', why: '글에 쓰는 군말은 말할 때 더 자주 나와요. 생각을 정리한 뒤 첫 문장을 쓰면 줄어요.' };
     case 'speech:hedge':
@@ -1125,7 +1125,7 @@ export function todayTasks(args: {
   const discovery: TodayTask = { kind: 'discovery', title: '대화로 경험 찾기', detail: '대화하듯 답하면 면접에서 꺼낼 경험 카드가 만들어져요.', href: '#/me/discover' };
   const goal: TodayTask = args.hasJobInterest
     ? { kind: 'goal', title: '나에게 맞는 공고로 목표 정하기', detail: '희망 직무에 맞는 공고를 골라 두었어요. 하나 골라 준비를 시작해요.', href: '#/jobs' }
-    : { kind: 'goal', title: '목표 회사 정하기', detail: '회사와 직무를 정하면 여정이 시작돼요.', href: '#/goal/new' };
+    : { kind: 'goal', title: '목표 회사 정하기', detail: '회사와 직무를 정하면 할 일을 알려 드려요.', href: '#/goal/new' };
   // 경험 카드가 하나도 없으면 경험 찾기부터, 하나라도 있으면 목표 정하기를 먼저 권한다.
   // AI 없이 체험 중이면 경험 찾기가 예시로만 돌아서, 공고로 목표 정하기를 먼저 권한다
   const goalFirst = !cards.length && args.provider === 'demo';

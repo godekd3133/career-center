@@ -1,4 +1,4 @@
-import { AlertCircle } from 'lucide-react';
+import { AlertCircle, ArrowLeft } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { PERSONALITY_ITEMS, scorePersonality, rng, type PersonalityResult } from '@cc/core';
 import { addTest, uid, useTests } from '../lib/store.ts';
@@ -34,7 +34,6 @@ export function PersonalityPage() {
   if (result)
     return (
       <div className="page">
-        <div className="eyebrow">인성검사 결과</div>
         <h1>솔직하게 답한 정도 {result.consistency}점</h1>
         <p className="lead">실제 인성검사는 좋은 성향보다 솔직하고 한결같이 답했는지를 먼저 봐요.</p>
         {result.warnings.length > 0 && (
@@ -80,6 +79,9 @@ export function PersonalityPage() {
   if (i < 0)
     return (
       <div className="page center narrow">
+        <a href="#/practice/tests" className="back small" style={{ alignSelf: 'flex-start' }}>
+          <ArrowLeft size={16} /> 인적성 검사 준비
+        </a>
         <h1>인성검사 연습</h1>
         <p className="lead">{items.length}문항이에요. 깊게 고민하지 말고 3~5초 안에 떠오르는 대로 답해 주세요. 비슷한 문항이 섞여 있어요.</p>
         <button
@@ -89,7 +91,7 @@ export function PersonalityPage() {
             setI(0);
           }}
         >
-          시작
+          시작하기
         </button>
         <TestHistory match={isPersonality} />
       </div>

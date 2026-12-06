@@ -16,7 +16,6 @@ export function ResultsPage() {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>지원 기록</h1>
-      <p className="muted">회사마다 결과와, 그 면접 전까지 얼마나 연습했는지 함께 봐요.</p>
       {list.length === 0 ? (
         <div className="empty card">
           <Coach pose="wave" size={100} />
@@ -47,7 +46,7 @@ export function ResultsPage() {
             ))}
           </div>
           <section className="card">
-            <h2>붙은 면접과 아쉬웠던 면접, 무엇이 달랐을까요</h2>
+            <h2>붙은 면접과 아쉬웠던 면접 비교</h2>
             {cmp.ready ? (
               <table className="compare">
                 <thead>
@@ -76,9 +75,9 @@ export function ResultsPage() {
                 </tbody>
               </table>
             ) : (
-              <p className="muted">붙은 면접과 아쉬웠던 면접이 두 번씩 쌓이면 비교해 드려요. 앞으로 {cmp.need}번 더 기록하면 볼 수 있어요.</p>
+              <p className="muted">면접 결과를 {cmp.need}번 더 기록하면 볼 수 있어요.</p>
             )}
-            <p className="muted small">면접 결과는 연습 말고도 많은 것에 달려 있어요. 참고로만 봐 주세요.</p>
+            {cmp.ready && <p className="muted small">면접 결과는 연습 말고도 많은 것에 달려 있어요. 참고로만 봐 주세요.</p>}
           </section>
         </>
       )}

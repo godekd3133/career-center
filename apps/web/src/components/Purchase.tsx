@@ -108,7 +108,6 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
         {step === 'pick' && (
           <>
             <div className="buy-title">
-              <span className="eyebrow">{current ? '플랜 바꾸기' : '월 구독'}</span>
               <h2>어떤 플랜으로 할까요?</h2>
             </div>
             <div className="co-tiers" role="radiogroup" aria-label="플랜">
@@ -138,8 +137,8 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
         {step === 'method' && (
           <>
             <div className="buy-title">
-              <span className="eyebrow">{title}</span>
               <h2>무엇으로 결제할까요?</h2>
+              <p className="muted">{title}</p>
             </div>
             <div className="co-methods" role="radiogroup" aria-label="결제 수단">
               {PAY_METHODS.map((m) => {
@@ -172,7 +171,6 @@ export function PurchaseSheet({ plan: given, product, onClose, onBought }: { pla
         {step === 'confirm' && (
           <>
             <div className="buy-title">
-              <span className="eyebrow">{isReset ? '한 번 쓰는 아이템' : extend ? '구독 늘리기' : current ? '플랜 바꾸기' : '월 구독'}</span>
               <h2>{title}</h2>
               <p className="buy-price">{isReset ? won(price) : <>월 {won(price)}</>}</p>
             </div>

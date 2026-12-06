@@ -92,9 +92,9 @@ export function PeerStrengths() {
           <Users size={20} aria-hidden />
           <h2>다른 지원자와 견준 내 강점</h2>
         </div>
-        <p className="small muted">같은 직군 지원자보다 내가 잘하는 점을 짚어 드려요.</p>
+        <p className="small muted">같은 직군 지원자보다 내가 잘하는 점을 알 수 있어요.</p>
         <div className="row">
-          <button className="btn btn--primary btn--sm" disabled={busy} onClick={() => void turnOn()}>
+          <button className="btn btn--sm" disabled={busy} onClick={() => void turnOn()}>
             나누고 내 강점 보기
           </button>
           {/* 무엇을 나누는지는 긴 설명이라 아래에서 올라오는 창으로 */}
@@ -184,7 +184,7 @@ export function PeerStrengths() {
           )}
           {weak && (
             <>
-              <h3>하나만 보강하면 좋아요</h3>
+              <h3>더 채우면 좋은 것</h3>
               <ul className="peer-strength-list">{item(weak, 'weak')}</ul>
             </>
           )}
@@ -203,8 +203,8 @@ export function PeerStrengths() {
           )}
           {result.rival && <RivalRace values={profile.values} rival={result.rival} />}
           <p className="small muted">
-            {result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 견줬어요.` : '나누기를 켠 지원자 전체와 견줬어요.'} 합격 여부가 아니라 답하는 습관과 준비해 둔
-            경험만 견줘요.
+            {result.scope === 'family' && familyLabel ? `${familyLabel} 직군을 고른 지원자끼리 견줬어요.` : '나누기를 켠 지원자 전체와 견줬어요.'} 답하는 습관과 준비해 둔 경험만
+            견줘요.
           </p>
           <StrengthShareButton
             input={{

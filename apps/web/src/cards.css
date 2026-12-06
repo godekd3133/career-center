@@ -7,7 +7,7 @@
 .wiz-bar span { display: block; height: 100%; border-radius: inherit; background: var(--primary-fill); transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
 
 .wiz-body { transition: opacity 0.22s ease, transform 0.22s ease, filter 0.22s ease; }
-.wiz-body.leaving { opacity: 0; transform: translateY(-8px); filter: blur(2px); pointer-events: none; }
+.wiz-body.leaving { opacity: 0; transform: translateY(-8px); pointer-events: none; }
 .wiz-q h2 { margin: 0 0 6px; font-size: 1.4rem; line-height: 1.35; }
 .wiz-q > p { margin: 0 0 6px; }
 
@@ -15,7 +15,7 @@
 .wiz-in { animation: wizIn 0.42s cubic-bezier(0.22, 1, 0.36, 1) backwards; animation-delay: calc(80ms + var(--i, 0) * 45ms); }
 .wiz-q h2.wiz-in { animation-delay: 0ms; }
 .wiz-q > p.wiz-in { animation-delay: 50ms; }
-@keyframes wizIn { from { opacity: 0; transform: translateY(10px); filter: blur(3px); } to { opacity: 1; transform: none; filter: none; } }
+@keyframes wizIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: none; } }
 
 .wiz .choice { transition: border-color 0.15s, background 0.15s, color 0.15s; }
 .choice--ghost { border-style: dashed; box-shadow: none; color: var(--muted); font-weight: 700; }

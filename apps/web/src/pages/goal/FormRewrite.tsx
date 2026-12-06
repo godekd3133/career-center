@@ -1,4 +1,4 @@
-import { ArrowLeft, Camera, Check, ClipboardList, Copy, Crosshair, Download, FileText, Mic, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, Camera, Check, ClipboardList, Copy, Crosshair, Download, FileText, Mic, Plus, RotateCcw, X, Search, PenLine } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { answeredIn, countBytes, countChars, coverLetterText, followUpsIn, letterQuote, nextLetterQuestion, isByteLimit, digestProfile, formRewriteText, type CharUnit, type Experience, type FormQuestionInput, type FormRewriteItem, type Goal, withJosa } from '@cc/core';
 import { api } from '../../lib/api.ts';
@@ -177,7 +177,7 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
         <>
       <h1>자소서 쓰기</h1>
       <p className="muted">
-        고른 경험으로 {goal.company}에 낼 자소서를 써 드려요. 받은 양식이 있으면 문항마다 맞춰 써요. 내가 적지 않은 경험이나 숫자는 쓰지 않아요.
+        고른 경험으로 {goal.company}에 낼 자소서를 써 드려요. 내가 적지 않은 경험이나 숫자는 쓰지 않아요.
       </p>
       <DocJourneyBar here="posting" />
       <p className="small">
@@ -189,7 +189,7 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
           <div className="seg seg--wide fr-mode" role="group" aria-label="쓰는 방식">
             {(['free', 'form'] as const).map((m) => (
               <button key={m} className={mode === m ? 'on' : ''} aria-pressed={mode === m} disabled={!!busy} onClick={() => setMode(m)}>
-                {m === 'free' ? <Sparkles size={15} /> : <ClipboardList size={15} />} {m === 'free' ? '경험으로 쓰기' : '양식에 맞춰 쓰기'}
+                {m === 'free' ? <PenLine size={15} /> : <ClipboardList size={15} />} {m === 'free' ? '경험으로 쓰기' : '양식에 맞춰 쓰기'}
               </button>
             ))}
           </div>
@@ -302,11 +302,11 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
             <InlineWaiting text={mode === 'free' ? '고른 경험으로 자소서를 쓰고 있어요. 1분쯤 걸려요.' : '내 자료로 문항마다 쓰고 있어요. 1~2분 걸려요.'} onCancel={() => cancel()} />
           ) : mode === 'free' ? (
             <button className="btn btn--primary" disabled={thin || !!busy} onClick={() => write([freeQuestion()])}>
-              <Sparkles size={16} /> 자소서 쓰기
+              <PenLine size={16} /> 자소서 쓰기
             </button>
           ) : (
             <button className="btn btn--primary" disabled={!validAsks.length || !!busy} onClick={() => write(validAsks.map(inputOf))}>
-              <Sparkles size={16} /> 문항마다 쓰기
+              <PenLine size={16} /> 문항마다 쓰기
             </button>
           )}
         </div>
@@ -343,8 +343,8 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
                   {it.missing} <a href={`#/me/discover/doc/${goal.id}/form/${it.id}`}>대화로 채우기</a>
                   {/* 답을 쓴 뒤에 경험을 더 넣었으면 그걸로 다시 쓰게 한다 */}
                   {freshSince(it.writtenAt ?? goal.formRewrite?.updatedAt) && (
-                    <button className="btn btn--primary btn--sm fr-refill" disabled={!!busy} onClick={() => write([{ question: it.question, limit: it.limit, unit: it.unit, min: it.min, limitText: it.limitText }], it.id)}>
-                      <Sparkles size={14} /> 새로 넣은 경험으로 다시 쓰기
+                    <button className="btn btn--sm fr-refill" disabled={!!busy} onClick={() => write([{ question: it.question, limit: it.limit, unit: it.unit, min: it.min, limitText: it.limitText }], it.id)}>
+                      <RotateCcw size={14} /> 새로 넣은 경험으로 다시 쓰기
                     </button>
                   )}
                 </p>
@@ -376,15 +376,8 @@ export function FormRewritePage({ goal, update }: { goal: Goal; update: (patch: 
             </button>
           </div>
           <p className="small">
-            <a href={`#/goal/${goal.id}/tailor`}>공고에 맞춰 고치기</a>에서 문항마다 {withJosa(goal.company, '이', '가')} 보는 것이 잘 드러나는지 보고 고칠 곳을 고를 수 있어요.
+            <a href={`#/goal/${goal.id}/tailor`}>공고에 맞춰 고치기</a>에서 문항마다 고칠 곳을 고를 수 있어요.
           </p>
-          <a className="card card--link probe-entry" href={`#/goal/${goal.id}/probe`}>
-            <Crosshair size={20} aria-hidden />
-            <span>
-              <strong>면접관이 찌를 곳 보기</strong>
-              <span className="small muted"> 숫자, 큰 말, "우리가 했다"처럼 면접관이 파고들 문장에 밑줄을 쳐 드려요. 내기 전에 메워 봐요.</span>
-            </span>
-          </a>
           <p className="muted small">{savedNote()} 내 말로 한 번 더 고친 뒤에 내 주세요.</p>
           <LetterNextCard goal={goal} update={update} />
         </div>
@@ -527,7 +520,7 @@ function LetterNextCard({ goal, update }: { goal: Goal; update: (patch: Partial<
       <strong>{list.length ? `내 자소서에서 나올 질문 ${list.length}개` : '면접관은 자소서에 쓴 문장부터 물어요'}</strong>
       <p className="small muted">
         {!list.length
-          ? '내가 쓴 숫자와 "주도했다" 같은 말을 먼저 찾아 드릴게요. 문항마다 나올 질문이 붙어요.'
+          ? '내가 쓴 숫자와 "주도했다" 같은 말에 붙을 질문을 찾아 드려요.'
           : next
             ? `${next.total}개 중 ${next.answered}개에 말로 답했어요. 다음은 "${letterQuote(next.item.sentence)}" 문장이에요.`
             : '모두 말로 답했어요. 글을 고쳤다면 질문을 다시 뽑아 봐요.'}
@@ -539,7 +532,7 @@ function LetterNextCard({ goal, update }: { goal: Goal; update: (patch: Partial<
         <div className="row">
           {!list.length ? (
             <button className="btn btn--primary btn--sm" onClick={make}>
-              <Sparkles size={15} /> 나올 질문 찾기
+              <Search size={15} /> 나올 질문 찾기
             </button>
           ) : next ? (
             <button className="btn btn--primary btn--sm" onClick={() => startLetterPractice(goal, [next], settings.provider)}>
@@ -550,6 +543,9 @@ function LetterNextCard({ goal, update }: { goal: Goal; update: (patch: Partial<
               <RotateCcw size={15} /> 질문 다시 뽑기
             </button>
           )}
+          <a className="btn btn--ghost btn--sm" href={`#/goal/${goal.id}/probe`}>
+            <Crosshair size={15} /> 면접관이 파고들 문장 보기
+          </a>
           <a className="btn btn--ghost btn--sm" href={`#/me/resume/${goal.id}`}>
             <FileText size={15} /> {goal.company}용 이력서도 만들기
           </a>

@@ -528,7 +528,7 @@ function RoleplayResult({ setup, lines, review, elapsedMs, answers }: { setup: R
       </section>
 
       <section className="rp-sec rp-fix">
-        <h3>다음엔 이것 하나만</h3>
+        <h3>다음에 고칠 점</h3>
         <p>{review.fix.point}</p>
         {review.fix.before && (
           <p className="small">

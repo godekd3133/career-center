@@ -10,6 +10,12 @@ test('서류 말투: AI 티 나는 말투를 찾는다', () => {
   assert.deepEqual(docToneHits('기획, 운영, 그리고 분석까지 맡았습니다.'), ['triad']);
 });
 
+test('서류 말투: 취준 자소서에서 지적받은 말투도 찾는다', () => {
+  assert.deepEqual(docToneHits('협력사가 답을 빨리 원한다고 봤습니다.'), ['word']);
+  assert.deepEqual(docToneHits('혼자 맡고 있어서 순서를 정했습니다.'), ['word']);
+  assert.deepEqual(docToneHits('해석은 지원자 의견입니다.'), ['word']);
+});
+
 test('서류 말투: 평범한 문장과 지원자가 원래 쓴 말은 넘어간다', () => {
   assert.deepEqual(docToneHits('카페 재고표를 매일 정리해 버리는 우유를 주 12팩에서 4팩으로 줄였습니다.'), []);
   assert.deepEqual(docToneHits('리스크 관리 업무를 맡았습니다.', '인턴 때 리스크 관리 업무를 맡았다'), []);

@@ -211,9 +211,6 @@ export function HabitsPage() {
             <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={124} equip={j.equip} />
             <p className="habit-bubble">{headline ?? '말하는 습관을 모아 봤어요. 눈에 띄는 버릇은 아직 없어요.'}</p>
           </section>
-          <p className="small muted habit-range">
-            최근 {book.range.weeks}주, 말로 답한 답변 {book.counts.spoken}개
-          </p>
           {book.counts.verbatim === 0 && <p className="small muted">'음', '어' 같은 말은 꼼꼼한 받아쓰기를 켜면 셀 수 있어요.</p>}
           {/* 습관마다 한 장. 책처럼 옆으로 넘겨 본다 */}
           <SlideDeck

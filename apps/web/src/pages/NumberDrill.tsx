@@ -125,10 +125,10 @@ export function NumberDrillPage({ cardId, goalId }: { cardId?: string; goalId?: 
             <Coach pose="note" size={120} />
             <div>
               <h1>성과 숫자 털기</h1>
-              <p className="lead">경력 면접은 "그 숫자 정말 직접 만든 거 맞아요?"를 확인하는 자리예요. 이력서 한 줄을 골라 주시면 어떤 품목이었는지 같은 쉬운 것부터 묻고, 숫자는 마지막에 물을게요.</p>
+              <p className="lead">경력 면접은 "그 숫자 정말 직접 만든 거 맞아요?"를 확인하는 자리예요. 한 줄을 고르면 쉬운 것부터 묻고 숫자는 마지막에 물을게요.</p>
             </div>
           </div>
-          <p className="small muted numbers-note">회사 자료나 엑셀은 필요 없어요. 기억나는 만큼 대충 말해도 되고, 모르면 "몰라요"를 누르면 회사에서 확인할 숫자로 남겨 둘게요.</p>
+          <p className="small muted numbers-note">회사 자료나 엑셀은 필요 없어요. 기억나는 만큼 말하고, 모르면 "몰라요"를 눌러 회사에서 확인할 숫자로 남겨 두세요.</p>
           {lines.length === 0 ? (
             <div className="card numbers-empty">
               <p className="small">파고들 숫자가 있는 줄을 찾지 못했어요. 경험 카드 결과에 "매출 12% 성장"이나 "반품률 개선"처럼 해낸 일을 적어 주세요.</p>
@@ -146,7 +146,7 @@ export function NumberDrillPage({ cardId, goalId }: { cardId?: string; goalId?: 
               {lines.map((l) => (
                 <li key={l.id}>
                   <button className="card card--link numbers-line" onClick={() => start(l)}>
-                    <span className={`numbers-tag ${l.hasNumber ? 'on' : ''}`}>{l.hasNumber ? '숫자 있는 줄' : '숫자 없이 크게 말한 줄'}</span>
+                    {!l.hasNumber && <span className="numbers-tag">숫자 없이 크게 말한 줄</span>}
                     <strong>{l.text}</strong>
                     {l.context && <span className="small muted">{l.context}</span>}
                   </button>

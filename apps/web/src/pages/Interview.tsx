@@ -1522,8 +1522,8 @@ function DriveStart({ questions, commandsWork, onStart }: { questions: SessionQu
       </ul>
       <p className="drive-start-note small">
         {lockOk
-          ? '출발 전에 시작하세요. 화면이 잠기거나 다른 앱을 열어도 질문이 이어져요.'
-          : `출발 전에 시작하고, 화면을 켜 둔 채 거치대에 두세요.${canKeepScreenOn() ? '' : ' 이 기기는 화면이 저절로 꺼질 수 있어요. 자동 잠금을 꺼 두면 끊기지 않아요.'}`}
+          ? '출발 전에 시작해 주세요. 화면이 잠기거나 다른 앱을 열어도 질문이 이어져요.'
+          : `출발 전에 시작하고, 화면을 켜 둔 채 거치대에 놓아 주세요.${canKeepScreenOn() ? '' : ' 이 기기는 화면이 저절로 꺼질 수 있어요. 자동 잠금을 꺼 두면 끊기지 않아요.'}`}
       </p>
       <button className="btn" onClick={onStart}>
         <Car size={18} /> 운전 모드로 시작

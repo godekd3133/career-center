@@ -15,7 +15,7 @@ export function TaskCheckpoints({ event, onChange }: { event: GoalEvent; onChang
   if (!task?.start) {
     return (
       <div className="task-check task-check--off">
-        <p className="small">과제를 받은 날을 넣으면 마감까지 세 번 멈춰 볼 곳을 알려 드려요. 과제 내용은 같이 만들지 않아요.</p>
+        <p className="small">과제를 받은 날을 넣으면 마감 전에 중간 점검할 때를 알려 드려요. 과제 내용은 같이 만들지 않아요.</p>
         <div className="row">
           <input type="date" value={start} max={event.date} onChange={(e) => setStart(e.target.value)} aria-label="과제를 받은 날" />
           <button className="btn btn--sm" disabled={!start || start > event.date} onClick={() => onChange({ start })}>

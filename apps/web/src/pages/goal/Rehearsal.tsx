@@ -106,7 +106,7 @@ export function RehearsalPage({ goal }: { goal: Goal }) {
         <ArrowLeft size={16} /> {goal.company}
       </a>
       <h1>{goal.company} 면접 연습</h1>
-      <p className="muted">30분이면 끝나요. 단계대로 따라오기만 하면 돼요.</p>
+      <p className="muted">30분이면 끝나요.</p>
       <RehearsalSteps step={step} />
       {!goal.research ? (
         <ResearchFirst goal={goal} />
@@ -215,7 +215,7 @@ function Brief({ goal, session, onGo }: { goal: Goal; session: InterviewSession 
       </section>
 
       <section className="card rh-card">
-        <h2>면접에서 나올 만한 질문 {REHEARSAL_QUESTION_COUNT}개</h2>
+        <h2>면접에서 나올 만한 질문</h2>
         {session ? (
           <ol className="rh-questions">
             {session.questions.map((q) => (
@@ -261,7 +261,7 @@ function Result({ session, onNext }: { session: InterviewSession; onNext: (quest
   return (
     <>
       <section className="card rh-card rh-fix">
-        <span className="rh-eyebrow">이것 하나만 고쳐 봐요</span>
+        <span className="rh-eyebrow">먼저 고칠 점</span>
         {fix ? (
           <>
             {fix.quote && (
@@ -332,7 +332,6 @@ function Retry({ session, onDone }: { session: InterviewSession; onDone: (s: Int
   if (!base) return <p className="muted">다시 답할 질문을 찾지 못했어요.</p>;
   return (
     <section className="card rh-card">
-      <span className="rh-eyebrow">한 번 더</span>
       <h2 className="rh-q">{base.question.text}</h2>
       {fix && fix.questionId === base.questionId && (
         <p className="small rh-remind">
@@ -372,7 +371,6 @@ function Done({ goal, session, onAgain }: { goal: Goal; session: InterviewSessio
   return (
     <>
       <section className="card rh-card rh-done">
-        <span className="rh-eyebrow">오늘 연습 끝</span>
         <h2>{head?.text ?? '같은 질문을 한 번 더 답해 봤어요'}</h2>
         {rest.length > 0 && (
           <ul className="rh-changes">

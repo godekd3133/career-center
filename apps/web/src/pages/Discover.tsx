@@ -30,7 +30,6 @@ import { getSession, saveSession, uid } from '../lib/store.ts';
 import { kv } from '../lib/kv.ts';
 import { AnswerRecorder, micErrorMessage } from '../lib/recorder.ts';
 import { transcribeAnswer } from '../lib/voice.ts';
-import { DocJourneyBar } from '../components/DocJourneyBar.tsx';
 import { takeOpening, useDiscoveryArgs } from '../lib/discoveryOpening.ts';
 import { useJourney } from '../lib/journey.ts';
 import { DemoNote } from '../components/DemoNote.tsx';
@@ -444,14 +443,13 @@ export function DiscoverPage({ forDocGoalId, fromForm, formItemId, fromSessionId
             ? '편하게 답해 주세요. 새로 나온 이야기는 이 경험 카드에 바로 고쳐 넣어 드려요.'
             : '편하게 답해 주세요. 이야기가 모이면 경험 카드를 바로 만들고 이력서에도 넣어 드려요.'}
       </p>
-      {loop ? (
+      {/* 대화 화면에서는 서류 진행 띠를 빼서 주 버튼이 입력칸 하나만 남게 한다 */}
+      {loop && (
         <div className="card disc-loop">
           <span className="small muted">모의면접 {loop.n}번 답</span>
           <strong>{EXPERIENCE_GAP_LINE[loop.gap]}</strong>
           <span className="small muted">{loop.card ? '이 경험에서 빈 곳부터 물어볼게요. 채우면 카드가 고쳐지고, 다음 서류와 면접에 그대로 쓰여요.' : '이 질문에 쓸 경험 카드가 없었어요. 대화로 하나 만들어 둬요.'}</span>
         </div>
-      ) : (
-        !forDoc && <DocJourneyBar here="experience" />
       )}
       <DemoNote what="내 답에 맞춰 되묻고 경험 카드를 다듬어 드려요" />
       {saved && msgs.length > 1 && (

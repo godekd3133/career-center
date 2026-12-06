@@ -1,4 +1,4 @@
-import { ArrowLeft, ArrowRight, Check, Copy, Crosshair, FilePlus2, FileText, MessageCircle, Plus, RotateCcw, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Check, Copy, Crosshair, FilePlus2, FileText, MessageCircle, Plus, RotateCcw, X, ArrowLeftRight } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import {
   applyTailorEdits,
@@ -108,7 +108,7 @@ function LetterTailor({ goal, update }: { goal: Goal; update: (patch: Partial<Go
         <ArrowLeft size={16} /> {goal.company}
       </a>
       <h1>공고에 맞춰 고치기</h1>
-      <p className="muted">내가 쓴 자소서를 {withJosa(goal.company, '이', '가')} 보는 것에 맞춰 고칠 곳만 골라 드려요. 내 문장은 최대한 그대로 두고, 내가 적지 않은 경험이나 숫자는 넣지 않아요.</p>
+      <p className="muted">내가 쓴 자소서에서 {withJosa(goal.company, '이', '가')} 보는 것에 맞춰 고칠 곳만 골라 드려요. 내가 적지 않은 경험이나 숫자는 넣지 않아요.</p>
       <a className="card card--link probe-entry" href={`#/goal/${goal.id}/tailor/resume`}>
         <FileText size={20} aria-hidden />
         <span>
@@ -116,7 +116,7 @@ function LetterTailor({ goal, update }: { goal: Goal; update: (patch: Partial<Go
           <span className="small muted"> 표준 이력서 줄 중 이 공고에 맞춰 고칠 곳만 골라 드려요.</span>
         </span>
       </a>
-      {!saved.length && (
+      {!saved.length && !goal.formRewrite?.items.some((it) => it.text.trim()) && (
         <p className="small muted">
           아직 쓴 글이 없다면 <a href={`#/goal/${goal.id}/form`}>자소서 쓰기</a>부터 해 보세요.
         </p>
@@ -153,7 +153,7 @@ function LetterTailor({ goal, update }: { goal: Goal; update: (patch: Partial<Go
             <InlineWaiting text="공고와 내 글을 맞춰 보고 있어요. 1분쯤 걸려요." onCancel={() => cancel()} />
           ) : (
             <button className="btn btn--primary" disabled={draft.original.trim().length < 20} onClick={check}>
-              <Sparkles size={16} /> 공고와 맞춰 보기
+              <ArrowLeftRight size={16} /> 공고와 맞춰 보기
             </button>
           )}
         </>
@@ -249,13 +249,16 @@ function ResumeTailor({ goal, update }: { goal: Goal; update: (patch: Partial<Go
         ) : (
           (!saved || changed) && (
             <button className="btn btn--primary" disabled={source.length < 20} onClick={check}>
-              <Sparkles size={16} /> {saved ? '다시 맞춰 보기' : '공고와 맞춰 보기'}
+              <ArrowLeftRight size={16} /> {saved ? '다시 맞춰 보기' : '공고와 맞춰 보기'}
             </button>
           )
         ))}
     </div>
   );
 }
+
+/** 미리 보기 글: 자른 자리에 말줄임표를 붙인다 */
+const clip = (t: string, n: number) => (t.length > n ? `${t.slice(0, n).trimEnd()}…` : t);
 
 /** 1단계: 고칠 글 고르기 */
 function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraft: (d: Draft) => void }) {
@@ -291,7 +294,7 @@ function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraf
                   onClick={() => set({ question: it.question, limit: it.limit ? String(it.limit) : '', unit: it.unit, original: it.text, formItemId: it.id })}
                 >
                   <strong>{it.question}</strong>
-                  <span className="small muted">{it.text.slice(0, 60)}</span>
+                  <span className="small muted">{clip(it.text, 60)}</span>
                 </button>
               ))}
             </div>
@@ -317,7 +320,7 @@ function PickStep({ goal, draft, setDraft }: { goal: Goal; draft: Draft; setDraf
                   <strong>
                     {a.company} <span className="muted">{a.question}</span>
                   </strong>
-                  <span className="small muted">{a.text.slice(0, 60)}</span>
+                  <span className="small muted">{clip(a.text, 60)}</span>
                 </button>
               ))}
             </div>

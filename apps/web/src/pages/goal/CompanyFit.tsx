@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Copy, Plus, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Plus, RotateCcw, ArrowLeftRight } from 'lucide-react';
 import { useState } from 'react';
 import {
   companyFitArgs,
@@ -60,7 +60,7 @@ export function CompanyFitPage({ goal, update }: { goal: Goal; update: (patch: P
         <ArrowLeft size={16} /> {goal.company}
       </a>
       <h1>이 회사에 맞추기</h1>
-      <p className="muted">{withJosa(goal.company, '이', '가')} 바라는 것과 내 스펙을 견줘 볼게요. 모자란 곳을 채울 할 일을 골라 담으면, 끝낸 만큼 진행도가 올라가요.</p>
+      <p className="muted">{withJosa(goal.company, '이', '가')} 바라는 것과 내 스펙을 견줘 보고, 모자란 곳을 채울 할 일을 골라 담아요.</p>
 
       <ol className="cf-steps" aria-label="순서">
         {FIT_STEPS.map((s, i) => (
@@ -85,7 +85,7 @@ export function CompanyFitPage({ goal, update }: { goal: Goal; update: (patch: P
             <InlineWaiting text="회사가 바라는 것과 내 스펙을 견줘 보고 있어요. 30초쯤 걸려요." onCancel={() => cancel()} />
           ) : (
             <button className="btn btn--primary" onClick={start}>
-              <Sparkles size={16} /> 나와 견줘 보기
+              <ArrowLeftRight size={16} /> 나와 견줘 보기
             </button>
           )}
           {!hasMine && (

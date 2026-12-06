@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Users } from 'lucide-react';
 import { docFitScore, peerEveLines, peerReqRows, PEER_EVE_TITLE, type PeerEveWhen, prepCounts, ROLE_FAMILIES, strengthFamily, strengthProfile, type Goal, type PeerEveLine as Line, type PeerReqShare, type StrengthResult } from '@cc/core';
 import { submitPrep, submitStrength, usePeerConsent } from '../lib/peer.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -65,7 +65,7 @@ export function PeerEveLine({ goal, className = '', when = 'tomorrow' }: { goal:
   return (
     <section className={`card peer-eve ${className}`.trim()} aria-label={PEER_EVE_TITLE[when]}>
       <span className="peer-eve-eyebrow">
-        <Sparkles size={14} aria-hidden /> {PEER_EVE_TITLE[when]}
+        <Users size={14} aria-hidden /> {PEER_EVE_TITLE[when]}
       </span>
       {lines.map((l) => (
         <div key={l.kind} className={`peer-eve-line peer-eve-line--${l.kind}`}>

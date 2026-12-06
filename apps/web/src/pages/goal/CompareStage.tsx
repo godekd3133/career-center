@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { ThumbsUp } from 'lucide-react';
 import { experienceFor, type Experience, type Goal } from '@cc/core';
 import { setReturnGoal } from '../../lib/store.ts';
 import { go } from '../../lib/router.ts';
@@ -35,10 +35,9 @@ export function CompareStage({ goal, cards }: { goal: Goal; cards: Experience[] 
         <>
           {strength && (
             <p className="strength-line">
-              <Sparkles size={15} /> "{strength.title}" 경험을 살릴 수 있어요
+              <ThumbsUp size={15} /> "{strength.title}" 경험을 살릴 수 있어요
             </p>
           )}
-          <p className="muted small">공고 문장이 실제로 원하는 것을 풀어 보고, 내 경험과 맞춰 봤어요.</p>
           {!goal.roadmap.gaps.some((g) => g.tier === 'required') && goal.roadmap.gaps.length > 0 && (
             <p className="small muted">공고에 자격요건이 따로 적혀 있지 않아 모두 권장으로 보여 드려요.</p>
           )}

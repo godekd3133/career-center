@@ -52,7 +52,7 @@ function DocReviewStart({ goal, update, onDone }: { goal: Goal; update: (patch: 
         signal,
       );
       update({ docReview: { ...goal.docReview, review, letters, createdAt: new Date().toISOString() } });
-      toast('돌아보기를 정리했어요', '다음 공고에서 바꿀 것 하나를 담아 뒀어요');
+      toast('돌아보기를 정리했어요', '다음 공고에서 바꿀 점을 담아 뒀어요');
       onDone();
     });
 
@@ -64,7 +64,7 @@ function DocReviewStart({ goal, update, onDone }: { goal: Goal; update: (patch: 
           <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={180} equip={j.equip} />
         </div>
         <h1>떨어진 서류 돌아보기</h1>
-        <p className="docreview-lead">떨어진 이유는 회사만 알아요. 그래도 공고와 낸 서류를 나란히 놓으면, 덜 보였던 것과 다음에 바꿀 것 하나는 찾을 수 있어요.</p>
+        <p className="docreview-lead">공고와 낸 서류를 나란히 놓고 덜 보였던 것과 다음에 바꿀 점을 찾아봐요.</p>
       </div>
 
       <section className="docreview-input">
@@ -178,7 +178,7 @@ function DocReviewView({ goal, review, onRedo }: { goal: Goal; review: DocReview
       {next.title && (
         <section className="docreview-next">
           <span className="docreview-next-label small">
-            <Lightbulb size={16} aria-hidden /> 다음 지원에서 바꿀 것 하나
+            <Lightbulb size={16} aria-hidden /> 다음 지원에서 바꿀 점
           </span>
           <strong>{next.title}</strong>
           {next.how && <p>{next.how}</p>}

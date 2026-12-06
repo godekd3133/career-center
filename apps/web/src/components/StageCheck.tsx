@@ -203,7 +203,7 @@ export function StageCheckSheet({ check, goal, onClose }: { check: StageCheck; g
               <p className="muted">{silent ? `연락 없이 끝나는 곳도 많아요. ${goal.company} 목표는 보관해 둘게요.` : `${goal.company} 목표는 보관해 둘게요. 쌓은 경험은 그대로 남아 있어요.`}</p>
             </div>
           </div>
-          <p className="small stage-review-note">떨어진 이유는 회사만 알아요. 그래도 공고와 낸 서류를 나란히 놓으면 다음에 바꿀 것 하나는 찾을 수 있어요.</p>
+          <p className="small stage-review-note">공고와 낸 서류를 나란히 놓고 다음에 바꿀 점을 찾아봐요.</p>
           <div className="stage-actions">
             <button className="btn btn--primary grow" onClick={() => onClose(true)}>
               내일 아침에 같이 봐요

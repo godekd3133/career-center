@@ -1,5 +1,5 @@
 import { DocJourneyBar } from '../components/DocJourneyBar.tsx';
-import { ArrowDown, ArrowLeft, ArrowUp, Camera, Check, Download, FilePenLine, FileText, Mic, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Camera, Check, Download, FilePenLine, FileText, Mic, Plus, X, ListOrdered } from 'lucide-react';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   commonLayout,
@@ -215,7 +215,7 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
           <p className="small muted">
             {goal
               ? `여기서 바꾼 템플릿과 경험 순서는 ${goal.company}용에만 들어가요. PDF나 Word로 받거나 지원했다고 표시하면 그때 모습이 남아요.`
-              : '회사를 고르면 그 회사 공고에 맞춰 경험 순서를 바꾸고, 어떤 버전을 냈는지 남겨 둘 수 있어요.'}
+              : '회사를 고르면 그 공고에 맞춰 경험 순서를 바꾸고, 낸 버전을 남겨 둘 수 있어요.'}
           </p>
           {goal && (
             <a className="link-btn small" href={`#/goal/${goal.id}/tailor/resume`}>
@@ -453,7 +453,6 @@ export function ResumeDesignPage({ goalId, versionId }: { goalId?: string; versi
         <div className="rd-preview" ref={preview}>
           <div className="rd-preview-head">
             <strong>{tpl.name}</strong>
-            <span className="muted small">{tpl.desc}</span>
           </div>
           {empty && <p className="small muted">아직 들어갈 내용이 없어요. 자기소개나 경험 카드를 채워 주세요.</p>}
           <div className="rd-paper">
@@ -590,7 +589,7 @@ function GoalExperienceOrder({ goal, layout, setLayout, career }: { goal: Goal; 
       {changed && (
         <div className="rd-suggest">
           <div className="rd-suggest-head">
-            <Sparkles size={16} />
+            <ListOrdered size={16} />
             <strong>{goal.company} 공고에 가까운 순서</strong>
           </div>
           <ol>

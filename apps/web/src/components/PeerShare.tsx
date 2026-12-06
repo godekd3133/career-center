@@ -328,7 +328,6 @@ export function PrepStanding({ goal, quests }: { goal: Goal; quests: Quest[] }) 
           {fitLine && <p className="prep-rank-line">{fitLine}</p>}
           <div className="xp" role="progressbar" aria-label="서류가 요건을 채운 점수" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fit.score}>
             <div className="xp-row">
-              <span className="xp-tag">서류</span>
               <div className="xp-bar">
                 <div className="xp-fill" style={{ width: `${fit.score}%` }} />
                 <span className="xp-num">{fit.score} / 100</span>
