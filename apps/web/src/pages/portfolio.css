@@ -334,3 +334,5 @@
 .pf-concept dt{font-size:13px;color:var(--muted, #6b6f80);font-weight:600}
 .pf-concept dd{margin:0;font-size:13.5px;line-height:1.6;display:flex;flex-direction:column;gap:4px}
 .pf-concept dd a{color:var(--primary, #5b3df5);word-break:break-all}
+.pf-swatches{display:flex;gap:6px}
+.pf-swatches i{width:18px;height:18px;border-radius:5px;border:1px solid rgba(0,0,0,.08)}

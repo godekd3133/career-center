@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { addPortfolioVersion, currentVersionId, pickPortfolioVersion, portfolioVersions, removePortfolioVersion, type PortfolioArgs, type PortfolioDraft } from '@cc/core';
 import { cleanDeckCss, cleanDeckHtml, deckBlocks, pageClaims } from '../src/portfolioDeck.ts';
 import { cleanConcept, conceptPrompt, conceptQueries, conceptText } from '../src/portfolioConcept.ts';
+import { lookOfHtml, lookUrls, withLook } from '../src/productLook.ts';
 import { asMaster, cleanDesign, cleanMasterPortfolio, revisePortfolioPrompt, rowLabel, cleanPortfolio, fitVisual, fromMaster, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, withPortfolioSentences } from '../src/portfolio.ts';
 
 const args: PortfolioArgs = {
@@ -341,4 +342,22 @@ test('덱 장: 자료에 없는 연월일 날짜는 걸러 낸다', () => {
   const src = '2024.06 - 2024.09 페이히어';
   assert.deepEqual(pageClaims('<section class="page"><p>2026-11-08</p></section>', src, 9), ['2026-11-08']);
   assert.deepEqual(pageClaims('<section class="page"><p>2024.06.01</p></section>', src, 9), []);
+});
+
+test('상품 벤치마크: 사이트 색과 화면 그림을 뽑고, 실제 화면을 봤을 때만 물건과 색을 바꾼다', () => {
+  const html = `<title>식권대장</title><meta name="theme-color" content="#1db53a"><meta property="og:image" content="/res/og.png">
+    <style>.a{color:#1DB53A}.b{color:#ffffff}.c{color:#ff6b00}</style><img src="/res/main_app_01.png"><img src="/res/logo.png"><img src="http://x.com/a.png">`;
+  const look = lookOfHtml(html, 'https://sikdae.com/');
+  assert.equal(look.title, '식권대장');
+  assert.deepEqual(look.colors, ['#1db53a', '#ff6b00']);
+  assert.deepEqual(look.pictures, ['https://sikdae.com/res/og.png', 'https://sikdae.com/res/main_app_01.png']);
+  const base = cleanConcept({ industry: '', trend: '', products: [{ name: '식권대장', what: '', looks: '', site: 'https://sikdae.com', app: 'javascript:x' }], customers: '', brandLook: '', roleFocus: '', contentAngle: [], motif: '', motifPlan: '', objects: [{ name: '식권', parts: '' }], colors: ['#000080'], sources: ['https://play.google.com/store/apps/details?id=a'] });
+  assert.deepEqual(lookUrls(base), ['https://sikdae.com', 'https://play.google.com/store/apps/details?id=a']);
+  const seen = withLook(base, { colors: ['#1DB53A', 'green'], shapes: '둥근 카드', screen: '위 잔액', type: '굵은 숫자', signature: ['잔액 카드'], objects: [{ name: '결제 화면', parts: '초록 버튼' }], seen: true }, [look]);
+  assert.deepEqual(seen.colors, ['#1db53a']);
+  assert.deepEqual(seen.objects.map((o) => o.name), ['결제 화면']);
+  assert.match(conceptText(seen), /상품 화면 벤치마크[\s\S]*잔액 카드/);
+  const notSeen = withLook(base, { colors: [], shapes: '', screen: '', type: '', signature: [], objects: [], seen: false }, [look]);
+  assert.equal(notSeen.look, undefined);
+  assert.deepEqual(notSeen.colors, ['#000080']);
 });

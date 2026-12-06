@@ -887,6 +887,11 @@ function DeckFrame({ deck, photo, company, url }: { deck: PortfolioDeck; photo?:
         for (let k = 0.95; page.scrollHeight > 796 && k >= 0.7; k -= 0.05) {
           kids.forEach((c) => (c.style.zoom = k.toFixed(2)));
         }
+        // 장 안의 칸(overflow를 막은 상자)에서 잘린 글은 그 칸 안만 줄인다. 칸 크기는 그대로 둔다
+        for (const box of clippingBoxes(page)) {
+          const inner = [...box.children] as HTMLElement[];
+          for (let k = 0.95; clipped(box) > 2 && k >= 0.6; k -= 0.05) inner.forEach((c) => (c.style.zoom = k.toFixed(2)));
+        }
       });
     };
     el.addEventListener('load', fit);
@@ -916,6 +921,7 @@ function ConceptCard({ c }: { c: PortfolioConcept }) {
     ['이 직무', c.roleFocus],
     ['앞세운 경험', c.contentAngle.length ? c.contentAngle.map((x) => <span key={x}>{x}</span>) : ''],
     ['디자인', c.motif],
+    ['벤치마크', c.look ? [<span key="s">{c.look.signature.join(', ')}</span>, c.colors.length ? <span key="c" className="pf-swatches">{c.colors.map((x) => <i key={x} style={{ background: x }} title={x} />)}</span> : null] : ''],
     ['찾아본 곳', c.sources.length ? c.sources.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer">{host(u)}</a>) : ''],
   ];
   return (
@@ -931,6 +937,30 @@ function ConceptCard({ c }: { c: PortfolioConcept }) {
       </dl>
     </details>
   );
+}
+
+/** 칸 안에서 잘려 안 보이는 글이 몇 px인지 (그 칸이나 안쪽 overflow 칸 끝을 넘은 만큼, 화면 px) */
+function clipped(root: HTMLElement): number {
+  const win = root.ownerDocument.defaultView;
+  if (!win) return 0;
+  const bottom = root.getBoundingClientRect().bottom;
+  let worst = 0;
+  root.querySelectorAll<HTMLElement>('*').forEach((el) => {
+    if (el.children.length || !el.textContent?.trim()) return;
+    let edge = bottom;
+    for (let a = el.parentElement; a && a !== root; a = a.parentElement) {
+      if (win.getComputedStyle(a).overflowY !== 'visible') edge = Math.min(edge, a.getBoundingClientRect().bottom);
+    }
+    worst = Math.max(worst, el.getBoundingClientRect().bottom - edge);
+  });
+  return worst;
+}
+
+/** 장 안에서 글을 잘라 먹는 칸들 (overflow를 막았고 안쪽 글이 넘친 상자) */
+function clippingBoxes(page: HTMLElement): HTMLElement[] {
+  const win = page.ownerDocument.defaultView;
+  if (!win) return [];
+  return [...page.querySelectorAll<HTMLElement>('*')].filter((el) => win.getComputedStyle(el).overflowY !== 'visible' && el.scrollHeight > el.clientHeight + 2 && el.textContent?.trim());
 }
 
 /** rgb(a) 글을 [r, g, b, a]로 */
