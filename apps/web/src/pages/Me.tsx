@@ -51,8 +51,12 @@ export function MePage() {
           <MeHeadTitle />
         </div>
         <div className="grow">
-          <div className="eyebrow">Lv.{j.level.level} {j.level.stageName}</div>
-          <h1>{j.profile.name || '나'}</h1>
+          <div className="me-name-row">
+            <h1>{j.profile.name || '나'}</h1>
+            <span className="me-level">
+              Lv.{j.level.level} {j.level.stageName}
+            </span>
+          </div>
           <StatBars stats={j.stats} />
         </div>
       </section>
@@ -156,9 +160,9 @@ export function CardsPage() {
         <MenuList
           rows={[
             ...(j.cards.length <= 1 ? [{ key: 'import', title: '내 서류로 경험 채우기', sub: '이력서, 포트폴리오, 예전 자소서를 넣으면 적힌 경험을 꺼내 드려요', icon: <FileText size={18} />, href: '#/me/import', accent: true }] : []),
-            { key: 'discover', title: '대화로 경험 찾기', sub: '쓸 게 없다고 느껴도 괜찮아요. 몇 가지 질문에 답하면 카드가 만들어져요', sticker: itemSrc('coffee'), href: '#/me/discover' },
+            { key: 'discover', title: '대화로 경험 찾기', sub: '질문에 답하다 보면 카드가 만들어져요', sticker: itemSrc('coffee'), href: '#/me/discover' },
             ...(j.cards.length > 0 && activeGoals(j.goals).length >= 2
-              ? [{ key: 'split', title: '회사마다 앞세울 경험 보기', sub: `목표 ${activeGoals(j.goals).length}곳에 어떤 카드를 꺼낼지, 카드마다 어디에 썼는지 보여 드려요`, icon: <Shuffle size={18} />, href: '#/goals/split' }]
+              ? [{ key: 'split', title: '회사마다 앞세울 경험 보기', sub: `목표 ${activeGoals(j.goals).length}곳마다 꺼낼 카드와 카드를 쓴 곳`, icon: <Shuffle size={18} />, href: '#/goals/split' }]
               : []),
           ]}
         />
@@ -335,7 +339,7 @@ function WeaknessSheet({ w, s, onClose, onStart }: { w: WeaknessItem; s: ReturnT
       )}
       {HABIT_KEYS.has(w.key) && (
         <a className="small habit-link" href="#/me/habits">
-          내가 자주 쓰는 말 보기
+          내 말버릇 보기
         </a>
       )}
     </InfoSheet>
@@ -398,11 +402,10 @@ export function WeaknessPage({ openKey: initialKey }: { openKey?: string } = {})
         </div>
       ) : (
         <>
-          <p className="small muted weak-hint">줄을 누르면 어디서 걸렸는지 보고, 그 약점 질문으로 바로 연습할 수 있어요.</p>
           <MenuList rows={settled.map(({ w, s }) => weakRow(w, s))} />
           {settled.some(({ w }) => HABIT_KEYS.has(w.key)) && (
             <a className="small habit-link weak-habit" href="#/me/habits">
-              말버릇은 내가 자주 쓰는 말에서 더 자세히 볼 수 있어요
+              내 말버릇 자세히 보기
             </a>
           )}
           <MenuList
@@ -513,7 +516,6 @@ export function AvatarPage() {
           </div>
         </>
       )}
-      {tab !== 'shop' && <p className="muted small">아이템과 해바라기씨는 결과물을 내거나 연습을 끝내는 것처럼 실제로 해냈을 때만 생겨요.</p>}
     </div>
   );
 }

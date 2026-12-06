@@ -139,7 +139,7 @@ export function roadmap(cardTitles: string[]): RoadmapPlan {
   const has = (t: string) => (cardTitles.includes(t) ? [t] : []);
   return {
     requirements: [
-      { text: REQ.data, kind: 'requirement', sourceQuote: '데이터로 문제를 찾아 개선한 경험이 있는 분', meaning: '느낌이 아니라 숫자로 문제를 찾고, 고친 뒤 달라진 숫자까지 말할 수 있기를 원해요.' },
+      { text: REQ.data, kind: 'requirement', sourceQuote: '데이터로 문제를 찾아 개선한 경험이 있는 분', meaning: '문제를 숫자로 찾고, 고친 뒤 달라진 숫자까지 말할 수 있기를 원해요.' },
       { text: REQ.doc, kind: 'requirement', sourceQuote: '화면 설계서나 기획 문서를 직접 써 본 분', meaning: '머릿속 아이디어를 개발자가 만들 수 있는 문서로 옮겨 본 경험을 원해요.' },
       { text: REQ.team, kind: 'requirement', sourceQuote: '다른 직군과 협업해 결과를 낸 경험이 있는 분', meaning: '의견이 다를 때 어떻게 맞췄는지, 그중 내 몫이 무엇인지 듣고 싶어 해요.' },
       { text: REQ.sql, kind: 'requirement', sourceQuote: 'SQL로 데이터를 직접 뽑아 본 분', meaning: '누구에게 부탁하지 않고 궁금한 숫자를 직접 꺼내 보기를 바라요.' },
@@ -211,7 +211,7 @@ const q = (id: string, category: InterviewQuestion['category'], ask: (c: string)
 });
 
 export const QUESTIONS: Scripted[] = [
-  q('demo-q1', 'intro', () => '1분 안에 자기소개를 부탁드려요.', '이 직무에 맞는 이야기를 먼저 꺼내는지', ['끝까지 챙기기'], 60, null,
+  q('demo-q1', 'intro', () => '간단하게 자기소개 부탁드려요.', '이 직무에 맞는 이야기를 먼저 꺼내는지', ['끝까지 챙기기'], 60, null,
     '안녕하세요. 저는 기획에 관심이 많고 성실한 지원자입니다. 동아리도 하고 아르바이트도 하면서 다양한 경험을 쌓았던 것 같습니다.',
     '안녕하세요, 작은 불편을 숫자로 찾아 고치는 지원자입니다. 제가 동아리 신청 폼의 문항을 12개에서 5개로 줄여 신청 완료를 30명에서 52명으로 늘렸고, 공모전에서는 화면 설계서 20장을 직접 써서 시연까지 마쳤습니다.'),
   q('demo-q2', 'experience', () => '데이터를 보고 문제를 찾아 고친 경험을 말씀해 주세요.', '문제를 숫자로 찾았는지, 고친 뒤 결과까지 확인했는지', ['숫자로 판단하기'], 90, '이 질문은 공고의 자격요건에서 나왔어요.',

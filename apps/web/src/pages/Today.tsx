@@ -1,6 +1,6 @@
 import { confetti } from '../lib/celebrate.ts';
 import { useEffect, useRef, useState } from 'react';
-import { CalendarClock, ChevronRight, ClipboardPen, FileCheck, Compass, Flag, MessagesSquare, Mic, NotebookPen, Repeat, RotateCcw, Search, SquareCheckBig, Timer, UserRound } from 'lucide-react';
+import { ChevronRight, NotebookPen } from 'lucide-react';
 import { hasInterest, jobInterest, STAT_LABEL, weekPractice, type GrowthStats, type TodayTask } from '@cc/core';
 import { JobRow, JobSheet, type AnyJob } from '../components/Jobs.tsx';
 import { useRecommended } from '../lib/jobs.ts';
@@ -29,30 +29,14 @@ import { MockHero, mockSoonGoal } from '../components/MockHero.tsx';
 import '../rehearsal.css';
 import '../todayFocus.css';
 
-const TASK_ICON: Record<TodayTask['kind'], typeof Mic> = {
-  profile: UserRound,
-  discovery: MessagesSquare,
-  goal: Flag,
-  research: Search,
-  roadmap: Compass,
-  quest: SquareCheckBig,
-  interview: Mic,
-  practice: Repeat,
-  debrief: ClipboardPen,
-  daily: Timer,
-  dday: CalendarClock,
-  deadline: FileCheck,
-  retry: RotateCcw,
-};
-
 /** 햄스터 말풍선: 할 일은 맨 위 카드가 말하니, 여기서는 짧게 곁들이는 말만 */
 function hamsterLine(t: TodayTask | null, name: string, quiet: boolean): string {
   const you = name ? `${name}님, ` : '';
   if (quiet) return `${you}오늘은 받은 질문만 적어 두면 돼요.`;
   if (!t) return `${you}오늘 할 일은 다 했어요. 짧게 연습만 해도 충분해요.`;
-  if (t.kind === 'dday' || t.kind === 'deadline') return `${you}날짜가 다가와요. 위에 있는 것 하나만 하면 돼요.`;
+  if (t.kind === 'dday' || t.kind === 'deadline') return `${you}날짜가 다가와요. 위 카드부터 해 봐요.`;
   if (t.kind === 'retry') return `${you}같은 질문에 다시 답하면 얼마나 나아졌는지 바로 보여요.`;
-  return `${you}오늘은 위에 있는 것 하나면 충분해요.`;
+  return `${you}오늘은 위 카드부터 해 봐요.`;
 }
 
 /** 숫자가 0에서부터 차오르는 연출 */
@@ -193,7 +177,7 @@ export function TodayPage() {
           ))}
         </div>
         <WeekRow />
-        {grew && !quiet && <p className="grew-line">{firstDay ? '시작한 첫날부터 자랐어요. 이 기세로 하나만 더 해 봐요!' : '어제보다 자랐어요. 이 기세로 하나만 더 해 봐요!'}</p>}
+        {grew && !quiet && <p className="grew-line">{firstDay ? '시작한 첫날부터 자랐어요.' : '어제보다 자랐어요.'}</p>}
         <DemoNote />
         <EveNotice />
         <TodayDocCard />
@@ -248,7 +232,6 @@ function TodayFocus({ task, quiet }: { task: FocusTask | null; quiet: boolean })
   if (!task)
     return (
       <section className="today-focus" aria-label="지금 할 일">
-        <span className="today-focus-tag">지금 할 일</span>
         <strong className="today-focus-title">오늘 할 일은 다 했어요</strong>
         <p className="today-focus-why">3분 면접 한 문제로 감을 이어 가요.</p>
         <a className="btn btn--primary today-focus-go" href="#/practice">
@@ -256,12 +239,8 @@ function TodayFocus({ task, quiet }: { task: FocusTask | null; quiet: boolean })
         </a>
       </section>
     );
-  const Icon = TASK_ICON[task.kind] ?? Mic;
   return (
     <section className={`today-focus ${quiet ? 'today-focus--quiet' : ''}`} aria-label="지금 할 일" key={task.href}>
-      <span className="today-focus-tag">
-        <Icon size={15} aria-hidden /> 지금 할 일
-      </span>
       <strong className="today-focus-title">{task.title}</strong>
       <p className="today-focus-why">{task.why}</p>
       {!quiet && <RecallChip screen="today" ctx={{ screen: 'today', href: task.href }} />}

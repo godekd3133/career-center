@@ -84,7 +84,7 @@ const SCREEN_NAMES: Record<string, string> = {
   'me/avatar': '햄스터 꾸미기',
   'me/profile': '내 정보와 서류',
   'me/resume': '이력서 디자인',
-  'me/growth': '성장 기록',
+  'me/growth': '나의 성장',
   'me/settings': '설정',
   'me/settings/interview': '면접 진행',
   'me/settings/notify': '알림',

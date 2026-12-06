@@ -1,4 +1,4 @@
-import { Archive, Compass, FilePenLine, MoreHorizontal, Trash2, LayoutPanelTop, WandSparkles } from 'lucide-react';
+import { Archive, Compass, FilePenLine, MoreHorizontal, Trash2, LayoutPanelTop, ArrowLeftRight } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Goal } from '@cc/core';
 import { toast } from '../../lib/celebrate.ts';
@@ -67,7 +67,7 @@ export function GoalMenu({ goal }: { goal: Goal }) {
               go(`goal/${goal.id}/tailor`);
             }}
           >
-            <WandSparkles size={17} /> 공고에 맞춰 고치기
+            <ArrowLeftRight size={17} /> 공고에 맞춰 고치기
           </button>
           <button
             role="menuitem"

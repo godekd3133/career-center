@@ -146,7 +146,6 @@ export function LevelUp() {
   };
   return (
     <Dialog backdrop="levelup-backdrop" className="levelup" label="햄스터가 자랐어요" onClose={close}>
-      <span className="eyebrow">새로운 모습</span>
       <h2>{STAGE_NAMES[stage]}가 되었어요!</h2>
       <p className="muted">준비한 만큼 햄스터도 자랐어요. 옷차림이 바뀌었어요.</p>
       <div className="lv-hamster">

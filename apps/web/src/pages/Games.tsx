@@ -130,7 +130,7 @@ export function GamePage({ id }: { id: string }) {
           {past.length > 1 && (
             <p className="game-history">
               {past[0].score - past[1].score > 0 ? `지난번보다 ${past[0].score - past[1].score}점 올랐어요. ` : past[0].score === past[1].score ? '지난번과 같은 점수예요. ' : ''}
-              지금까지 {past.length}번 했고, 최근 기록은 {past
+              그동안 받은 점수는 {past
                 .slice(0, 5)
                 .map((t) => t.score)
                 .join(', ')}

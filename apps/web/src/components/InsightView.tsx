@@ -43,7 +43,7 @@ export function ProductList({ products, company }: { products: CompanyInsight['p
   const fresh = products.filter((p) => p.isNew);
   return (
     <>
-      <h3>{company} 제품, 이 정도는 알고 가요</h3>
+      <h3>알고 갈 {company} 제품</h3>
       {main.length > 0 && (
         <ul className="list small">
           {main.map((p) => (
@@ -136,10 +136,10 @@ export function InsightView({ insight, company, compact = false, deck = false }:
   if (!compact && insight.roleExpectations.length > 0)
     parts.push({
       key: 'role',
-      label: '직무 역량',
+      label: '직무',
       node: (
         <>
-          <h3>직무에서 기대하는 역량</h3>
+          <h3>이 직무에 기대하는 것</h3>
           <div className="chips">
             {insight.roleExpectations.map((r) => (
               <span key={r} className="chip static">

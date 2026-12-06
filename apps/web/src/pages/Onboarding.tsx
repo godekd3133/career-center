@@ -1,4 +1,4 @@
-import { ArrowLeft, MessagesSquare, Sparkles } from 'lucide-react';
+import { ArrowLeft, MessagesSquare, FileText } from 'lucide-react';
 import { useState } from 'react';
 import { applyOnboardingAnswer, broadRoleFamily, resumeStarted, familiesOf, motivationExample, ONBOARDING_STEPS, profileCompleteness, profileStart, resumeLines, ROLE_FAMILIES, toolSuggestions, type OnboardingStep, type Profile } from '@cc/core';
 import { useProfile } from '../lib/store.ts';
@@ -25,7 +25,7 @@ export function OnboardingPage({ tab: start }: { tab?: string }) {
         <ArrowLeft size={16} /> 나
       </a>
       <h1>내 정보와 서류</h1>
-      <p className="lead">공고마다 이력서와 자소서를 맞추고, 면접 질문을 나에게 맞추는 데 써요. {savedNote()}</p>
+      <p className="lead">공고마다 이력서와 자소서를 고치고 면접 질문을 만들 때 써요. {savedNote()}</p>
       <div className="meter">
         <div className="meter-fill" style={{ width: `${comp.percent}%` }} />
       </div>
@@ -34,7 +34,7 @@ export function OnboardingPage({ tab: start }: { tab?: string }) {
           나에 대해
         </button>
         <button className={tab === 'docs' ? 'active' : ''} onClick={() => setTab('docs')}>
-          이력서와 포트폴리오
+          내 서류
         </button>
         <button className={tab === 'resume' ? 'active' : ''} onClick={() => setTab('resume')}>
           이력서 초안
@@ -277,7 +277,7 @@ function Docs({ profile, setProfile }: { profile: Profile; setProfile: (p: Profi
       {note && <p className="note">{note}</p>}
       {(profile.resumeText.trim() || profile.portfolioText.trim()) && (
         <a className="card docs-talk" href="#/me/import">
-          <Sparkles size={22} aria-hidden />
+          <FileText size={22} aria-hidden />
           <span>
             <strong>넣은 서류로 경험 채우기</strong>
             <span className="small muted">서류에 적힌 경험을 꺼내 두고, 이미 있는 경험은 빈 칸만 채워요.</span>

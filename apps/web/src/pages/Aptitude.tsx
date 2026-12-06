@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { ArrowLeft } from 'lucide-react';
 import { APTITUDE_LABEL, generateAptitudeSet, scoreAptitude, updateWeaknessFromAptitude, type AptitudeKind, type AptitudeQuestion, type AptitudeResult } from '@cc/core';
 import { addTest, uid, useTests, useWeakness } from '../lib/store.ts';
 import { TestHistory } from '../components/TestHistory.tsx';
@@ -61,10 +62,13 @@ function GeneralAptitude() {
   if (!questions)
     return (
       <div className="page center narrow">
+        <a href="#/practice/tests" className="back small" style={{ alignSelf: 'flex-start' }}>
+          <ArrowLeft size={16} /> 인적성 검사 준비
+        </a>
         <h1>적성검사 연습</h1>
         <p className="lead">수열 추리, 응용 수리, 자료 해석, 언어 추리를 3문제씩 12분 동안 풀어요. 문제는 매번 새로 나와요.</p>
         <button className="btn btn--primary btn--lg" onClick={start}>
-          시작
+          시작하기
         </button>
         <TestHistory match={isGeneralAptitude} />
       </div>
@@ -73,9 +77,8 @@ function GeneralAptitude() {
   if (result)
     return (
       <div className="page">
-        <div className="eyebrow">적성검사 결과</div>
         <h1>
-          {result.correct} / {result.total} 정답
+          적성검사 {result.correct} / {result.total} 정답
         </h1>
         <div className="card">
           {result.byKind.map((k) => (

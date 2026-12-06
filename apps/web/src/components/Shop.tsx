@@ -114,7 +114,6 @@ export function Shop({ j, trying, onTry }: { j: J; trying: string | null; onTry:
       <section className={`shop-season shop-season--${season}`}>
         <div className="shop-season-head">
           <div>
-            <span className="eyebrow">{SEASON_LABEL[season]} 한정</span>
             <h3>{SEASON_LABEL[season]}에만 살 수 있어요</h3>
           </div>
           <span className="shop-left small">

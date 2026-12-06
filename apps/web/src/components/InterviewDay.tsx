@@ -145,7 +145,7 @@ function EveCardView({ goal }: { goal: Goal }) {
       <div className="row spread">
         <div>
           <h3>면접 전날 핵심 카드</h3>
-          <p className="muted small">외울 문장 대신 꼭 떠올릴 키워드만 한 장에 모았어요.</p>
+          <p className="muted small">꼭 떠올릴 키워드를 한 장에 모았어요.</p>
         </div>
         <button className="btn btn--sm" onClick={() => setOpen(true)}>
           카드 보기
@@ -173,7 +173,7 @@ function EveCardView({ goal }: { goal: Goal }) {
         </div>
       )}
       <div className="eve-block">
-        <h4>꺼낼 이야기 세 개</h4>
+        <h4>꺼낼 이야기</h4>
         {eve.stories.length ? (
           <ol>
             {eve.stories.map((s) => (
@@ -241,7 +241,7 @@ function ReverseQuestionsView({ goal, update }: { goal: Goal; update: (patch: Pa
       {error && <div className="alert">{error}</div>}
       {list.length === 0 ? (
         <>
-          <p className="muted small">면접 마지막 질문도 준비해 두면 좋은 인상을 남길 수 있어요.</p>
+          <p className="muted small">면접 끝에 물어볼 질문을 미리 골라 둘 수 있어요.</p>
           {busy ? (
             waiting
           ) : (
@@ -348,7 +348,7 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
   const save = () => {
     if (!draft) return;
     update({ debriefs: [draft, ...debriefs.filter((d) => d.id !== draft.id)] });
-    toast('복기를 저장했어요', '다음 면접은 더 수월할 거예요');
+    toast('복기를 저장했어요', '받은 질문은 내 기출에 남아요');
     afterSave(draft);
     setDraft(null);
     setLines('');
@@ -512,7 +512,7 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
             <div className="seg" role="radiogroup" aria-label="결과">
               {(
                 [
-                  ['waiting', '기다리는 중'],
+                  ['waiting', '기다려요'],
                   ['pass', '붙었어요'],
                   ['fail', '떨어졌어요'],
                 ] as const
@@ -523,9 +523,12 @@ function DebriefView({ goal, update, quick = false }: { goal: Goal; update: (pat
               ))}
             </div>
           </div>
-          <div className="small muted">
-            질문 {d.questions.length}개, 아쉬웠던 질문 {d.questions.filter((q) => q.felt === 'meh').length}개
-          </div>
+          {/* 가장 최근 탈락은 아래 AfterReject가 같은 수를 세어 보여 준다 */}
+          {!(d.outcome === 'fail' && i === 0) && (
+            <div className="small muted">
+              질문 {d.questions.length}개, 아쉬웠던 질문 {d.questions.filter((q) => q.felt === 'meh').length}개
+            </div>
+          )}
           <PracticedMatch goal={goal} debrief={d} update={update} />
           {d.told ? (
             <details className="told-saved">
@@ -616,10 +619,10 @@ function Recovery({ goal, hasRetry, onRetry }: { goal: Goal; hasRetry: boolean; 
 }
 
 const WHERE: Record<string, string> = {
-  research: '① 회사 알아보기와 ② 나와 비교하기에서',
-  answers: '④ 면접 연습의 "내 답변 만들기"에서',
-  deep: '④ 면접 연습에서 "꼬리를 무는 면접관"으로',
-  doc: '④ 면접 연습의 "자소서에서 나올 질문"에서',
+  research: '1단계 회사 알아보기와 2단계 나와 비교하기에서',
+  answers: '4단계 면접 연습의 "내 답변 만들기"에서',
+  deep: '4단계 면접 연습에서 "꼬리를 무는 면접관"으로',
+  doc: '4단계 면접 연습의 "자소서에서 나올 질문"에서',
   eve: '아래 핵심 카드와 역질문에서',
   rehearsal: '',
   warmup: '',
@@ -654,7 +657,7 @@ function DdayView({ goal }: { goal: Goal }) {
   const steps = showDone ? plan.steps : plan.steps.filter((s) => !pastDone.includes(s));
   return (
     <>
-      <h3>{plan.daysLeft === 0 ? '오늘이 면접이에요' : `면접까지 ${plan.daysLeft}일`}</h3>
+      <h3>{plan.daysLeft === 0 ? '오늘 할 일' : '면접 전 할 일'}</h3>
       {pastDone.length > 0 && (
         <button type="button" className="link-btn small dday-done-toggle" onClick={() => setShowDone((v) => !v)}>
           <Check size={14} strokeWidth={3} aria-hidden /> {showDone ? '끝낸 일 접기' : `지난 할 일 ${pastDone.length}개를 끝냈어요`}

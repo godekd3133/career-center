@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ArrowLeft, Mic, PenLine, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Mic, PenLine, RotateCcw, Search } from 'lucide-react';
 import {
   cardProbeText,
   GENERIC_INSIGHT,
@@ -71,7 +71,7 @@ export function ProbeMapPage({ goalId, letterKey }: { goalId: string; letterKey?
         <Coach pose="note" size={84} />
         <div>
           <h1>면접관이 찌를 곳</h1>
-          <p className="muted">내기 전에 한 번 읽어 봐요. 면접관이 파고들 문장에 밑줄을 쳤어요. 밑줄을 누르면 나올 질문과 채울 재료를 볼 수 있어요.</p>
+          <p className="muted">면접관이 파고들 문장에 밑줄을 쳤어요. 밑줄을 누르면 나올 질문과 채울 재료가 보여요.</p>
         </div>
       </div>
       {!letter ? (
@@ -178,9 +178,7 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
           {probes.length === 0 ? (
             <p>지금 글에서는 면접관이 파고들 곳이 보이지 않아요.</p>
           ) : (
-            <p>
-              면접관이 파고들 곳이 {probes.length}곳 있어요.
-            </p>
+            <p>면접관이 파고들 곳</p>
           )}
           {fixed > 0 && state?.baseline && (
             <p className="probe-fixed small">
@@ -242,7 +240,7 @@ function LetterMap({ goal, letter, others }: { goal: Goal; letter: ProbeLetter; 
         </p>
       ) : (
         <button className="btn btn--ghost btn--sm probe-ai" onClick={check}>
-          {state?.aiAt ? <RotateCcw size={15} /> : <Sparkles size={15} />} {state?.aiAt ? '고친 글로 다시 읽기' : '어긋나는 곳과 꼬리질문까지 찾기'}
+          {state?.aiAt ? <RotateCcw size={15} /> : <Search size={15} />} {state?.aiAt ? '고친 글로 다시 읽기' : '어긋나는 곳과 꼬리질문까지 찾기'}
         </button>
       )}
 

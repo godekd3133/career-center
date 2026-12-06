@@ -64,7 +64,8 @@ export function SlideDeck({ slides, label, chips = false, start = 0, printAll = 
           {cur.body}
         </div>
       </div>
-      {slides.length > 1 && (
+      {/* 위 칩이 있으면 넘기는 방법은 칩과 밀기만 둔다 */}
+      {slides.length > 1 && !chips && (
         <div className="deck-nav">
           <button className="deck-arrow" aria-label="이전" disabled={i === 0} onClick={() => goTo(i - 1)}>
             <ChevronLeft size={20} />

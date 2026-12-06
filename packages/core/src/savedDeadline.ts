@@ -139,7 +139,7 @@ export function savedDeadlineCopy(today: SavedDeadlineItem[], tomorrow: SavedDea
   if (main.length > 1) parts.push(`${names(main)}.`);
   const withExp = main.find((i) => i.experience);
   if (withExp) parts.push(`${withExp.company} 공고는 ${withExp.experience}.`);
-  else if (main.length === 1 && first.time) parts.push(`밤 12시가 아니라 ${koreanTime(first.time)}에 닫혀요.`);
+  else if (main.length === 1 && first.time) parts.push(`${koreanTime(first.time)}에 일찍 닫혀요.`);
   else if (main.length === 1) parts.push(pickBy([`저장해 둔 ${first.role} 공고예요.`, `${first.role}, 저장해 둔 공고예요.`], seed));
   if (today.length && tomorrow.length) parts.push(`내일 마감도 ${tomorrow.length}개 있어요.`);
 

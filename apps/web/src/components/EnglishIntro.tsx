@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { Mic, RotateCcw, Languages } from 'lucide-react';
 import { digestProfile, ENGLISH_INTRO, type EnglishIntroKind, type Goal } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { useSettings } from '../lib/store.ts';
@@ -106,7 +106,7 @@ export function EnglishIntro({ goal, update, onPractice }: { goal: Goal; update:
                 </>
               ) : busy && making === kind ? null : (
                 <button className="btn btn--sm" disabled={busy} onClick={() => make(kind)}>
-                  <Sparkles size={15} /> 영어 초안 만들기
+                  <Languages size={15} /> 영어 초안 만들기
                 </button>
               )}
             </div>

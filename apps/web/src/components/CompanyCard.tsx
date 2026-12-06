@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Building2, ExternalLink, Sparkles } from 'lucide-react';
+import { Building2, ExternalLink, FileSearch } from 'lucide-react';
 import { companyCacheKey } from '@cc/core';
 import { useCompanyPicks, useSettings } from '../lib/store.ts';
 import { api } from '../lib/api.ts';
@@ -335,14 +335,14 @@ function CompanyReportBox({ company, pick, location, role, posting }: { company:
   if (!open)
     return (
       <button className="btn btn--primary btn--sm co-report-btn" onClick={() => (state.report ? setOpen(true) : void write())}>
-        <Sparkles size={16} /> {state.report ? 'AI 회사 보고서 보기' : 'AI로 회사 보고서 쓰기'}
+        <FileSearch size={16} /> {state.report ? 'AI 회사 보고서 보기' : 'AI로 회사 보고서 쓰기'}
       </button>
     );
   const r = state.report;
   return (
     <section className="co-report" aria-label="AI 회사 보고서" aria-busy={state.busy}>
       <h4>
-        <Sparkles size={16} /> AI 회사 보고서
+        <FileSearch size={16} /> AI 회사 보고서
       </h4>
       {state.busy && (
         <div className="co-report-wait" role="status">

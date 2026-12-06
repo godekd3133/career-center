@@ -311,7 +311,7 @@ function MorningTen({ goal }: { goal: Goal }) {
 
         {(phase === 'closing' || phase === 'done') && (
           <section className="mt-card" aria-live="polite">
-            <span className="mt-eyebrow">{phase === 'done' ? '오늘 아침 10분 끝' : '마지막으로 기억할 두 가지'}</span>
+            <span className="mt-eyebrow">{phase === 'done' ? '오늘 아침 10분 끝' : '기억할 것'}</span>
             <p className="mt-strength">{closing.strength}</p>
             <div className="mt-reverse">
               <strong>궁금한 점을 물으면</strong>

@@ -171,14 +171,13 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   const nowIdx = STAGES.findIndex((s) => s.key === now);
   const allDone = now === 'interview' && progress.interview === 'done';
   const say: { title: string; sub: string } = ended
-    ? { title: '이 목표는 여기까지 왔어요', sub: '지나온 단계마다 기록이 남아 있어요. 받은 질문은 다음 면접 연습에 이어져요.' }
+    ? { title: '이 목표는 여기까지 왔어요', sub: '지나온 단계마다 기록이 남아 있어요.' }
     : rehearsalMain
       ? { title: dday === 0 ? '오늘 면접이에요' : '내일 면접이에요', sub: '이 회사 질문으로 30분만 소리 내어 연습하고 가요.' }
       : allDone
         ? { title: '다섯 단계를 모두 지나왔어요', sub: summary.interview || STAGES[4].hint }
         : { title: `지금은 ${STAGES[nowIdx].title} 차례예요`, sub: summary[now] || STAGES[nowIdx].hint };
   const stageState = (key: StageKey) => (key === now && !allDone ? 'now' : progress[key] === 'done' ? 'done' : progress[key] === 'doing' ? 'doing' : 'next');
-  const STATE_LABEL = { now: '지금 단계', done: '끝낸 단계', doing: '하는 중', next: '다음에 할 단계' } as const;
   const prev = STAGES[shownIdx - 1];
   const next = STAGES[shownIdx + 1];
   const showing = STAGES[shownIdx];
@@ -274,9 +273,9 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
               {shownIdx + 1}
             </span>
             <div className="grow">
-              <span className={`goal-stage-state goal-stage-state--${stageState(shown)}`}>{STATE_LABEL[stageState(shown)]}</span>
               <h2>{showing.title}</h2>
-              <p className="muted small">{summary[shown] || showing.hint}</p>
+              {/* 위 말풍선과 같은 줄이면 한 번만 */}
+              {(summary[shown] || showing.hint) !== say.sub && <p className="muted small">{summary[shown] || showing.hint}</p>}
             </div>
           </header>
           <div className="stage-body">

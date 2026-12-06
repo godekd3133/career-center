@@ -15,14 +15,30 @@ export interface SearchFilters {
 }
 
 // 공고 서버 상태는 1분 동안 나눠 쓴다 (여러 화면이 거의 동시에 물어도 요청은 한 번)
-let statusMemo: { at: number; promise: Promise<boolean> } | null = null;
+// 실패는 5초만 기억한다. 서버가 잠깐 다시 켜지는 사이에 물었다고 1분 내내 막히지 않게
+let statusMemo: { at: number; ttl: number; promise: Promise<boolean> } | null = null;
 export function jobsAvailable(): Promise<boolean> {
-  if (statusMemo && Date.now() - statusMemo.at < 60_000) return statusMemo.promise;
-  const promise = fetch('/api/jobs/status')
-    .then(async (r) => ((await r.json()) as { available: boolean }).available)
-    .catch(() => false);
-  statusMemo = { at: Date.now(), promise };
-  return promise;
+  if (statusMemo && Date.now() - statusMemo.at < statusMemo.ttl) return statusMemo.promise;
+  const memo = { at: Date.now(), ttl: 60_000, promise: Promise.resolve(false) };
+  // 서버가 다시 켜지는 몇 초 동안은 실패하니 2초 간격으로 세 번 더 물어본다
+  const ask = (): Promise<boolean> =>
+    fetch('/api/jobs/status')
+      .then(async (r) => ((await r.json()) as { available: boolean }).available)
+      .catch(() => false);
+  const askAgain = async (): Promise<boolean> => {
+    for (let i = 0; i < 4; i++) {
+      if (i) await new Promise((r) => setTimeout(r, 2_000));
+      if (await ask()) return true;
+    }
+    return false;
+  };
+  memo.promise = askAgain()
+    .then((ok) => {
+      if (!ok) memo.ttl = 5_000;
+      return ok;
+    });
+  statusMemo = memo;
+  return memo.promise;
 }
 
 async function json<T>(res: Response): Promise<T> {

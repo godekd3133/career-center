@@ -190,7 +190,7 @@ export function ScreenAskPage() {
                   </li>
                 ))}
               </ol>
-              <p className="small muted screen-note">답하면 면접관이 내 말을 집어 "그건 확인해 보셨어요?"처럼 한 번 더 물어요. 디자인이 좋은지는 따지지 않고, 내 결정을 내 말로 설명했는지를 봐요.</p>
+              <p className="small muted screen-note">답하면 면접관이 내 말을 집어 "그건 확인해 보셨어요?"처럼 한 번 더 물어요. 내 결정을 내 말로 설명했는지 봐요.</p>
               <button className="btn btn--primary btn--lg" onClick={start}>
                 면접 시작하기
               </button>

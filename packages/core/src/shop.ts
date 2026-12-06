@@ -43,7 +43,7 @@ const shop = (id: string, name: string, slot: Slot, price: number, story: string
   price,
   season,
   story,
-  how: season ? `${SEASON_LABEL[season]}에 상점에서 살 수 있어요` : `상점에서 해바라기씨 ${price}개로 살 수 있어요`,
+  how: season ? `${SEASON_LABEL[season]} 상점 한정` : `해바라기씨 ${price}개`,
   unlocked: () => false,
 });
 

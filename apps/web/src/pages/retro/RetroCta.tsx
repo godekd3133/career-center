@@ -28,7 +28,7 @@ export function RetroCta({ goal, debrief, update, quiet = false }: { goal: Goal;
   return (
     <div className="retro-cta">
       <Coach pose={pass ? 'cheer' : 'wave'} size={56} />
-      <p>{done ? '이번 지원 돌아보기를 정리해 뒀어요.' : pass ? '어떻게 붙었는지 같이 정리해 둘까요?' : '다음엔 무엇만 바꾸면 될지 같이 돌아봐요.'}</p>
+      <p>{done ? '돌아보기를 정리해 뒀어요.' : pass ? '어떻게 붙었는지 같이 정리해 둘까요?' : '다음엔 무엇만 바꾸면 될지 같이 돌아봐요.'}</p>
       <button className={quiet ? 'btn btn--sm' : 'btn btn--primary btn--sm'} onClick={() => go(`retro/${goal.id}`)}>
         {done ? '리포트 보기' : '이번 지원 돌아보기'}
       </button>

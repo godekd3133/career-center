@@ -158,7 +158,7 @@ export function SalaryTalkPage({ goalId }: { goalId?: string }) {
                 <input value={offer} maxLength={40} placeholder="비워 두면 금액 없이 낮춰 말해요" onChange={(e) => setOffer(e.target.value)} />
               </label>
             )}
-            <p className="small muted">적은 금액은 이번 연습의 면접관 말에만 쓰고 저장하지 않아요. 면접관은 여기 적은 금액과 내가 말한 금액 말고는 숫자를 꺼내지 않아요.</p>
+            <p className="small muted">적은 금액은 이번 연습에만 쓰고 저장하지 않아요. 면접관은 내가 적거나 말한 금액만 꺼내요.</p>
             <button className="btn btn--primary" onClick={begin}>
               {who}와 이야기 시작하기
             </button>
@@ -281,7 +281,7 @@ function Lookups() {
       <h3>
         <Search size={16} aria-hidden /> 비슷한 회사 연봉은 직접 찾아봐요
       </h3>
-      <p className="small muted">비슷한 규모와 지역 회사 연봉은 저희도 확실한 자료가 없어서 숫자로 보여 드리지 않아요. 아래에서 찾아보고 범위를 정해 가세요.</p>
+      <p className="small muted">확실한 자료가 없어서 숫자는 보여 드리지 않아요. 아래에서 찾아보고 범위를 정해 가세요.</p>
       <ul className="small">
         {SALARY_LOOKUPS.map((l) => (
           <li key={l.name}>

@@ -105,7 +105,7 @@ export function GrowthPage() {
             </button>
           )}
         </div>
-        <p className="muted small">서류가 공고 요건을 얼마나 채웠는지 점수예요. 경험 카드가 늘거나 과제를 끝내면 다시 재요.</p>
+        <p className="muted small">경험 카드가 늘거나 과제를 끝내면 점수를 다시 재요.</p>
         {adding && <WatchPicker role={common.role} onClose={() => setAdding(false)} />}
         {targets.length === 0 && !adding && <p className="growth-empty">지금 지원하지 않아도 언젠가 가고 싶은 공고를 세 개까지 담을 수 있어요. 경력 2~3년 차 공고도 괜찮아요.</p>}
         {/* 공고마다 한 장. 위 칩에서 회사를 고르거나 옆으로 넘겨 본다 */}
@@ -248,7 +248,6 @@ function WeekOne({ quest, targets, before, primary, role }: { quest: Quest | nul
   const best = rises.sort((a, b) => b.to - b.from - (a.to - a.from))[0];
   return (
     <section className="growth-sec growth-week">
-      <span className="growth-tag">이번 주 하나</span>
       <h2>{quest.title}</h2>
       <p className="small">{quest.why}</p>
       {quest.status === 'done' ? (
@@ -398,7 +397,7 @@ function CommonGaps({ common, hasWeek, primary, targets }: { common: ReturnType<
   if (common.loading && !common.gaps.length)
     return (
       <section className="growth-sec">
-        <h2>여러 공고에 자주 나오는데 나에게 없는 것</h2>
+        <h2>나에게 없는 공고 요건</h2>
         <p className="muted small">내 관심 공고를 읽고 있어요.</p>
       </section>
     );
@@ -411,8 +410,7 @@ function CommonGaps({ common, hasWeek, primary, targets }: { common: ReturnType<
   };
   return (
     <section className="growth-sec">
-      <h2>여러 공고에 자주 나오는데 나에게 없는 것</h2>
-      <p className="muted small">자격요건과 우대사항에 나온 말을 세고, 내 이력서와 경험 카드에 없는 것만 골랐어요.</p>
+      <h2>나에게 없는 공고 요건</h2>
       <ol className="growth-gaps">
         {common.gaps.map((g, i) => (
           <li key={g.term} className="growth-gap">

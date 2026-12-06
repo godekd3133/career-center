@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Check, ChevronRight, FileText, MessageCircle, Mic, RotateCcw, Sparkles } from 'lucide-react';
+import { Check, ChevronRight, FileText, MessageCircle, Mic, RotateCcw, PenLine } from 'lucide-react';
 import { AI_ANSWER_MAX_SEC, AI_ANSWER_MIN_SEC, AI_PREP_SEC, PT_QNA_COUNT, ptDefaults, questionsWaitText } from '@cc/core';
 import { ANSWER_KIND, FOCUS_TYPE, answeredIn, coverLetterText, digestProfile, withCoverLetter, recommendMock, topWeaknesses, type AnswerKind, type MockFocus, type Goal, type InterviewQuestion, type InterviewTarget } from '@cc/core';
 import { api } from '../lib/api.ts';
@@ -227,7 +227,6 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
         </div>
       )}
       <div className="mock-plan">
-        <span className="opt-label">{asPlanned && !english ? '이렇게 연습해 볼게요' : '직접 고른 방식이에요'}</span>
         <strong className="mock-plan-title">{summary.join(', ')}</strong>
         {english ? (
           <>
@@ -369,7 +368,7 @@ function MockSetup({ goal, makeTarget }: { goal: Goal; makeTarget: (extra: Parti
           <span>
             <strong>지난 연습 {sessions.length}번</strong>
             <span className="small muted">
-              최근 {new Date(sessions[0].createdAt).toLocaleDateString('ko-KR')}
+              {new Date(sessions[0].createdAt).toLocaleDateString('ko-KR', { month: 'long', day: 'numeric' })}
               {sessions[0].summary ? `, ${sessions[0].summary.overallScore}점` : ''}
             </span>
           </span>
@@ -467,7 +466,7 @@ function AnswerVersions({ goal, update, makeTarget }: { goal: Goal; update: (pat
                 </>
               ) : busy === kind ? null : (
                 <button className="btn btn--sm" disabled={!!busy} onClick={() => make(kind)}>
-                  <Sparkles size={15} /> 만들기
+                  <PenLine size={15} /> 만들기
                 </button>
               )}
             </div>

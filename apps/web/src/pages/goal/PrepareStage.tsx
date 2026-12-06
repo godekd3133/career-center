@@ -131,7 +131,6 @@ export function PrepareStage({ goal, quests }: { goal: Goal; quests: Quest[] }) 
       {shownGroup === 'pick' && blanks.length > 0 && (
         <>
           <h3>이력서에서 채울 칸</h3>
-          <p className="small muted">공고에 적힌 것과 이어지는데 표준 이력서에서 비어 있어요.</p>
           <div className="quests">
             {blanks.map((b) => (
               <QuestCard key={b.resumeBlank} q={{ ...b, id: b.resumeBlank, goalId: goal.id, status: 'suggested', createdAt: '' }}>

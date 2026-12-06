@@ -161,7 +161,7 @@
 .pf-band { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--pf-ink); }
 .pf-no { font-weight: 900; color: var(--pf-brand-text); font-variant-numeric: tabular-nums; }
 .pf-meta { margin-left: auto; color: var(--pf-muted); font-size: 0.88rem; }
-.pf-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; align-items: start; }
+.pf-raw .pf-cols { display: grid; flex: none; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; align-items: start; }
 .pf-item { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pf-item h3 { margin: 0; font-size: 1.08rem; }
 .pf-scope { margin: 0; color: var(--pf-muted); font-size: 0.88rem; }

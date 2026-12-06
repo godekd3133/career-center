@@ -155,7 +155,7 @@ function SettingsHub() {
         rows={[
           { key: 'interview', title: '면접 진행', sub: `${TONE_LABEL[settings.coachTone ?? 'cheer']} 코치, ${prefersTyped() ? '글로 답하기' : '말로 답하기'}`, icon: <Mic size={19} />, href: '#/me/settings/interview' },
           { key: 'notify', title: '알림', sub: notifyOn ? (settings.dailyTime ? `매일 ${settings.dailyTime}에 3분 면접` : '면접 전후와 새 공고') : '앱을 닫아 둬도 받으려면 켜 주세요', value: notifyOn ? '켜짐' : '꺼짐', icon: <Bell size={19} />, href: '#/me/settings/notify' },
-          { key: 'growth', title: '나의 성장', sub: '한 주에 한 번 알림, 일하는 중인지', icon: <Sprout size={19} />, href: '#/me/settings/growth' },
+          { key: 'growth', title: '나의 성장', sub: '매주 알림, 지금 일하는 중인지', icon: <Sprout size={19} />, href: '#/me/settings/growth' },
         ]}
       />
       <MenuList

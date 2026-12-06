@@ -35,6 +35,7 @@ export function MockHero({ place }: { place: 'today' | 'practice' }) {
 
   let href: string;
   let title: string;
+  let dday = '';
   let why: string;
   let go: string;
   if (paused) {
@@ -46,7 +47,8 @@ export function MockHero({ place }: { place: 'today' | 'practice' }) {
     // 회사를 알아봤으면 설정 화면을 거치지 않고 추천대로 바로 면접장 앞으로 간다
     href = goal.research ? `#/mock/${goal.id}` : `#/goal/${goal.id}/practice`;
     const left = goal.interviewDate ? daysUntil(goal.interviewDate, new Date()) : -1;
-    title = left >= 0 && left <= 7 ? `${goal.company} 면접 ${left === 0 ? '오늘' : `D-${left}`}, 실전처럼 한 번` : `${goal.company} 모의면접`;
+    title = `${goal.company} 모의면접`;
+    if (left >= 0 && left <= 7) dday = left === 0 ? '오늘' : `D-${left}`;
     why = last?.summary
       ? `지난번 ${last.summary.overallScore}점이었어요. ${goal.company} 질문으로 다시 처음부터 끝까지 봐요.`
       : `${goal.company} ${goal.role} 질문으로 처음부터 끝까지 실제처럼 봐요. 답하면 꼬리질문이 이어져요.`;
@@ -61,15 +63,17 @@ export function MockHero({ place }: { place: 'today' | 'practice' }) {
   return (
     <a className={`mock-hero mock-hero--${place}`} href={href}>
       <span className="mock-hero-body">
-        <span className="mock-hero-tag">모의면접</span>
-        <strong className="mock-hero-title">{title}</strong>
+        <strong className="mock-hero-title">
+          {title}
+          {dday && <span className="mock-hero-dday">{dday}</span>}
+        </strong>
         <p className="mock-hero-why">{why}</p>
         <span className="mock-hero-go">
           {go} <ChevronRight size={18} aria-hidden />
         </span>
       </span>
       <span className="mock-hero-coach" aria-hidden>
-        <Coach pose="wave" size={place === 'today' ? 120 : 140} />
+        <Coach pose="wave" size={112} />
       </span>
     </a>
   );

@@ -125,7 +125,7 @@ html:has(.room--stage), html:has(.room--lobby), body:has(.room--stage), body:has
 /* 들어가기: 화면이 어두워지고 면접관이 들어온 뒤 3, 2, 1 */
 .iv-curtain { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; background: #15122a; color: #fff; text-align: center; padding: 24px; animation: iv-dim 0.45s ease both; cursor: pointer; }
 .iv-curtain.is-go { animation: iv-lift 0.6s ease 0.1s forwards; }
-.iv-spot { position: absolute; left: 50%; top: 18%; width: min(520px, 120vw); height: min(520px, 120vw); transform: translateX(-50%) scale(0.6); border-radius: 50%; background: radial-gradient(circle, rgba(170, 150, 255, 0.35) 0%, rgba(108, 78, 246, 0.12) 45%, transparent 70%); opacity: 0; transition: opacity 0.6s ease, transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
+.iv-spot { position: absolute; left: 50%; top: 18%; width: min(520px, 120vw); height: min(520px, 120vw); transform: translateX(-50%) scale(0.6); border-radius: 50%; background: rgba(170, 150, 255, 0.14); opacity: 0; transition: opacity 0.6s ease, transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1); pointer-events: none; }
 .iv-curtain:not(.is-dim) .iv-spot { opacity: 1; transform: translateX(-50%) scale(1); }
 .iv-curtain-coach { position: relative; opacity: 0; transform: translateY(40px) scale(0.85); transition: opacity 0.5s ease, transform 0.7s cubic-bezier(0.25, 1.4, 0.4, 1); }
 .iv-curtain:not(.is-dim) .iv-curtain-coach { opacity: 1; transform: none; }
@@ -151,14 +151,13 @@ html:has(.room--stage), html:has(.room--lobby), body:has(.room--stage), body:has
 .room-opts-body { display: flex; gap: 18px; flex-wrap: wrap; justify-content: center; }
 
 /* 앱 곳곳의 모의면접 입구 */
-.mock-hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 6px 12px; padding: 18px 18px 18px 20px; margin: 0 0 16px; border-radius: 24px; background: linear-gradient(160deg, #2a2153 0%, #15122a 100%); color: #fff; text-decoration: none; overflow: hidden; box-shadow: var(--shadow-lg); animation: iv-rise 0.4s ease both; }
-.mock-hero::after { content: ''; position: absolute; right: -40px; bottom: -60px; width: 240px; height: 240px; border-radius: 50%; background: radial-gradient(circle, rgba(170, 150, 255, 0.35) 0%, transparent 65%); pointer-events: none; }
-.mock-hero-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
-.mock-hero-tag { align-self: flex-start; font-size: 0.78rem; font-weight: 800; padding: 3px 10px; border-radius: 999px; background: rgba(255, 255, 255, 0.14); }
-.mock-hero-title { font-size: 1.3rem; font-weight: 900; line-height: 1.3; word-break: keep-all; }
-.mock-hero-why { margin: 0; font-size: 0.9rem; line-height: 1.5; opacity: 0.85; word-break: keep-all; }
-.mock-hero-go { margin-top: 8px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: #fff; color: #2a2153; font-weight: 850; }
-.mock-hero-coach { position: relative; z-index: 1; margin: -6px -6px -18px 0; }
+.mock-hero { position: relative; display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 6px 8px; padding: 20px 14px 0 20px; margin: 0 0 16px; border-radius: 24px; background: var(--surface); color: var(--ink); text-decoration: none; overflow: hidden; box-shadow: var(--shadow); animation: iv-rise 0.4s ease both; }
+.mock-hero-body { position: relative; z-index: 1; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding-bottom: 20px; }
+.mock-hero-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: 1.25rem; font-weight: 900; line-height: 1.3; word-break: keep-all; }
+.mock-hero-dday { flex: none; white-space: nowrap; font-size: 0.85rem; font-weight: 900; padding: 2px 9px; border-radius: 999px; background: var(--red-soft); color: var(--red); }
+.mock-hero-why { margin: 0; font-size: 0.9rem; line-height: 1.5; color: var(--muted); word-break: keep-all; }
+.mock-hero-go { margin-top: 8px; align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 10px 16px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-ink, var(--primary)); font-weight: 850; }
+.mock-hero-coach { position: relative; z-index: 1; align-self: end; margin: 0 -4px -6px 0; }
 .mock-hero-coach .coach { display: block; animation: breathe 3s ease-in-out infinite; transform-origin: 50% 100%; }
 .mock-hero:active { transform: scale(0.99); }
 
@@ -173,7 +172,7 @@ html:has(.room--stage), html:has(.room--lobby), body:has(.room--stage), body:has
 .q-text.q-in { animation-duration: 0.75s; animation-delay: 0.08s; }
 .follow-heard.q-in { animation-delay: 0.2s; }
 .q-text--follow { box-shadow: var(--shadow), inset 0 0 0 2px var(--primary-soft); }
-@keyframes q-in { from { opacity: 0; filter: blur(8px); transform: translateY(14px) scale(0.985); } to { opacity: 1; filter: none; transform: none; } }
+@keyframes q-in { from { opacity: 0; transform: translateY(14px) scale(0.985); } to { opacity: 1; transform: none; } }
 
 /* 답을 보낸 뒤: 면접관이 받아 적는 동안 점 세 개가 차례로 뛴다 */
 .iv-hearing { animation: q-in 0.4s ease both; }

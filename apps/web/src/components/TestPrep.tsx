@@ -32,9 +32,8 @@ export function TestPrepSection({ goals, weakness }: { goals: Goal[]; weakness: 
             <a className="card card--link prep-goal" href={`#/practice/aptitude/exam/${match.format.id}`}>
               <Target size={22} />
               <span className="task-body">
-                <span className="prep-for">{match.goal.company} 목표</span>
-                <strong>이 회사 인적성 연습: {match.format.name}</strong>
-                <span className="muted small">{match.format.sections.map((s) => s.title).join(', ')} 순서로 시간을 재며 풀어요.</span>
+                <strong>{match.goal.company} 인적성 연습</strong>
+                <span className="muted small">{match.format.name}이에요. {match.format.sections.map((s) => s.title).join(', ')} 순서로 시간을 재며 풀어요.</span>
               </span>
               <ChevronRight size={20} />
             </a>
@@ -57,8 +56,7 @@ export function TestPrepSection({ goals, weakness }: { goals: Goal[]; weakness: 
       <div className="prep-scroll">
         {EXAM_FORMATS.map((f) => (
           <a key={f.id} className={`prep-exam ${match?.format.id === f.id ? 'mine' : ''}`} href={`#/practice/aptitude/exam/${f.id}`}>
-            <span className="prep-group">{f.group ?? '그림 문제'}</span>
-            <strong>{f.name}</strong>
+            <strong>{f.group && !f.name.startsWith(f.group) ? `${f.group} ${f.name}` : f.name}</strong>
             <span className="small">
               {f.sections.reduce((s, x) => s + x.count, 0)}문항, {f.sections.reduce((s, x) => s + x.minutes, 0)}분
             </span>
@@ -67,7 +65,6 @@ export function TestPrepSection({ goals, weakness }: { goals: Goal[]; weakness: 
       </div>
 
       <h2>AI 역량검사 게임</h2>
-      <p className="muted small prep-note">기억, 전환, 감정 읽기, 보상 판단을 짧은 게임으로 연습해요.</p>
       <div className="prep-games">
         {GAMES.map((g) => {
           const Icon = GAME_ICON[g.id];

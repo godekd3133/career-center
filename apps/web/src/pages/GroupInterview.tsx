@@ -264,7 +264,7 @@ export function GroupInterviewPage() {
       {!setup ? (
         <div className="room-center">
           {!prep.error ? (
-            <Waiting text="같이 볼 지원자 넷과 질문을 준비하고 있어요. 1분쯤 걸려요." size={90} onCancel={() => prep.cancel('준비를 멈췄어요.')} />
+            <Waiting text="같이 볼 지원자 넷과 질문을 준비하고 있어요. 1분쯤 걸려요." size={140}onCancel={() => prep.cancel('준비를 멈췄어요.')} />
           ) : (
             <div className="stack center">
               <div className="alert">{prep.error}</div>
@@ -441,7 +441,7 @@ function GroupResult({ stats, maxSec, line, review }: { stats: ReturnType<typeof
           )}
           {review.fix && (
             <div className="group-fix">
-              <b>다음엔 이것 하나만</b>
+              <b>다음에 고칠 점</b>
               <p>{review.fix}</p>
               {review.example && <p className="group-example">예: {review.example}</p>}
             </div>

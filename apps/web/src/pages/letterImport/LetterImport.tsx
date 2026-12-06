@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, FileText, FolderOpen, Laptop, RotateCcw, Sparkles } from 'lucide-react';
+import { ArrowLeft, Check, FileText, FolderOpen, Laptop, RotateCcw, FileSearch } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 import { addPastLetters, fileHeading, splitForImport, type Experience, type ImportedCardDraft, type ImportedLetterDraft, type PastLetter } from '@cc/core';
 import { api } from '../../lib/api.ts';
@@ -212,7 +212,7 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
         <div className="cover-letter">
           <section className="fr-step">
             <h2>1. 서류 넣기</h2>
-            <p className="small muted">서류가 섞여 있어도 괜찮아요. 한글, 워드, PDF 파일은 여러 개를 한 번에 고르거나 폴더째 끌어다 놓으면 돼요. 사람인이나 잡코리아에 낸 자소서는 지원 내역에서 복사해 주세요.</p>
+            <p className="small muted">한글, 워드, PDF 파일을 여러 개 고르거나 폴더째 끌어다 놓으면 돼요. 사람인이나 잡코리아에 낸 자소서는 지원 내역에서 복사해 주세요.</p>
             {touch && (
               <p className="small li-laptop">
                 <Laptop size={16} aria-hidden /> 서류가 노트북에 있다면 노트북에서 열어 보세요. 한글 파일을 폴더째 한 번에 넣을 수 있어요.
@@ -280,7 +280,7 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
             </div>
             {fileLines.length > 0 && <FileSummary lines={fileLines} />}
             {fileNote && <p className="small muted">{fileNote}</p>}
-            <p className="small muted">파일은 이 기기에서만 읽고 어디에도 올리지 않아요. 경험을 찾을 때만 글을 AI에 보내요.</p>
+            <p className="small muted">파일은 이 기기에서만 읽고 어디에도 올리지 않아요.</p>
             <AiPrivacyNote />
           </section>
           {error && <div className="alert">{error}</div>}
@@ -291,7 +291,7 @@ export function LetterImportPage({ goalId }: { goalId?: string }) {
             />
           ) : (
             <button className="btn btn--primary" disabled={text.trim().length < 50 || !!reading} onClick={extract}>
-              <Sparkles size={16} /> 경험 꺼내기
+              <FileSearch size={16} /> 경험 꺼내기
             </button>
           )}
         </div>

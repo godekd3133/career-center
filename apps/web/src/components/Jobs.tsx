@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Award, Bookmark, BookmarkCheck, Clock, ExternalLink, MapPin, Search, Sparkles, X } from 'lucide-react';
+import { Award, Bookmark, BookmarkCheck, Clock, ExternalLink, MapPin, Search, X, Check } from 'lucide-react';
 import { careerFits, companyName, deadlineLabel, dedupeJobs, preferredCerts, withExperienceReason, dday, postingPeriod, sortJobs, type CompanySize, type JobSort, type PostingFromImage, filled, type JobPosting, type ScoredJob } from '@cc/core';
 import { useJourney } from '../lib/journey.ts';
 import { useSavedJobs, useSettings } from '../lib/store.ts';
@@ -132,7 +132,7 @@ export function JobRow({ job, onOpen }: { job: AnyJob; onOpen: (j: AnyJob) => vo
         <DueTime job={job} />
         {job.reasons?.[0] && (
           <span className="job-why">
-            <Sparkles size={13} /> {job.reasons[0]}
+            <Check size={13} /> {job.reasons[0]}
           </span>
         )}
       </span>
@@ -224,7 +224,7 @@ export function JobSheet({ job: base, onClose, action }: { job: AnyJob; onClose:
         <ul className="why-list">
           {job.reasons.map((r) => (
             <li key={r}>
-              <Sparkles size={15} /> {r}
+              <Check size={15} /> {r}
             </li>
           ))}
         </ul>

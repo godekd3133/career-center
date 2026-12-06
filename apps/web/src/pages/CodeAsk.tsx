@@ -230,7 +230,7 @@ export function CodeAskPage() {
           {url.trim() && !ref && <p className="small code-warn">GitHub 저장소 주소를 넣어 주세요. 예: github.com/아이디/저장소</p>}
           <label className="code-field">
             <span>내 GitHub 아이디</span>
-            <input value={login} autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder={ref ? ref.owner : '팀 저장소면 적어 주세요'} onChange={(e) => setLogin(e.target.value)} />
+            <input value={login} autoCapitalize="off" autoCorrect="off" spellCheck={false} placeholder={ref ? ref.owner : '예: my-github-id'} onChange={(e) => setLogin(e.target.value)} />
             <small className="muted">팀 저장소면 적어 주세요. 내 커밋이 닿은 파일만 먼저 보여 드리고, 팀원이 짠 코드는 묻지 않아요.</small>
           </label>
           <button className="btn btn--primary" disabled={!ref || busy} onClick={() => void open()}>
@@ -460,7 +460,7 @@ function StructurePractice({ role }: { role: string }) {
 
   return (
     <section className="card code-step">
-      <p className="small">면접에서 막히는 건 그림보다 "화살표를 왜 그렇게 그었는지" 말하는 거예요. 클래스와 누가 누구를 부르는지를 한 줄에 하나씩 적어 주세요.</p>
+      <p className="small">클래스와 누가 누구를 부르는지를 한 줄에 하나씩 적어 주세요. 면접관은 화살표를 왜 그렇게 그었는지 물어요.</p>
       <label className="code-field">
         <span>프로젝트 이름</span>
         <input value={project} maxLength={100} placeholder="졸업 작품 이름 (안 적어도 돼요)" onChange={(e) => setProject(e.target.value)} />

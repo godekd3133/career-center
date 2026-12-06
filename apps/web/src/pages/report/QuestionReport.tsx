@@ -282,7 +282,7 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
           <p>{fb.summary}</p>
           {split.fixes[0] && (
             <p className="fb-top">
-              <strong>먼저 고칠 것</strong> {split.fixes[0]}
+              <strong>먼저 고칠 점</strong> {split.fixes[0]}
             </p>
           )}
           {split.checks.length > 0 && (

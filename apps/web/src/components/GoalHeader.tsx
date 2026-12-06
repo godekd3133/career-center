@@ -101,7 +101,7 @@ export function GoalHeader({ goal, now, progress, shown, onPick }: { goal: Goal;
       </div>
       <div className="gh-steps">
         {/* 몇 단계를 지나왔는지는 막대가 보여 줘서 글줄은 두지 않는다 (화면 위를 짧게) */}
-        <ol className="gh-bar" aria-label={allDone ? '목표 여정, 다섯 단계를 모두 지나왔어요' : `목표 여정, 다섯 단계 중 ${doneCount}단계를 지나왔어요. 눌러서 단계별로 봐요`}>
+        <ol className="gh-bar" aria-label={allDone ? '다섯 단계를 모두 지나왔어요' : `다섯 단계 중 ${doneCount}단계를 지나왔어요. 눌러서 단계별로 봐요`}>
           {STAGES.map((s, i) => {
             const state = allDone || i < nowIdx ? 'past' : i === nowIdx ? 'now' : 'next';
             const isShown = shown === s.key;

@@ -132,7 +132,7 @@
 .rv-t-free .rv-body { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; align-items: start; }
 .rv-t-free .rv-sec { background: #fff; border-radius: 18px; padding: 18px 20px; break-inside: avoid; }
 .rv-t-free .rv-sec.rv-wide { grid-column: 1 / -1; }
-.rv-t-free .rv-sec h2 { display: inline-block; background: var(--rv-soft); color: color-mix(in srgb, var(--rv-accent) 85%, #000); border-radius: 999px; padding: 2px 12px; font-size: 12.5px; }
+.rv-t-free .rv-sec h2 { display: block; color: color-mix(in srgb, var(--rv-accent) 85%, #000); padding: 0 0 4px; border-bottom: 1.5px solid var(--rv-soft); font-size: 13.5px; }
 .rv-t-free .rv-tags li { background: var(--rv-soft); }
 
 /* 9 경력기술서: 프로젝트마다 표 */

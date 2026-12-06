@@ -556,14 +556,28 @@ export function scoreJob(job: JobPosting, i: JobInterest, now = new Date()): Sco
   if (/알바|아르바이트|파트타임|파트타이머|라벨링|단기\s?근무/.test(job.role) && !i.roles.some((r) => /알바|아르바이트|파트|라벨링/.test(r))) return { ...job, score: 0, reasons: [] };
   // 학원 강사나 튜터 자리는 가르치는 일을 찾는 사람에게만 ("게임원화 강사"는 원화 자리가 아니다)
   if (teachingJob(job) && !wantsTeaching(i.roles)) return { ...job, score: 0, reasons: [] };
+  // 찾는 직무 여럿이 다른 이름(마케터)으로 함께 맞을 수 있어서, 제목과 가장 가까운 직무를 고른다.
+  // 직무 이름이 제목에 그대로 있거나 낱말이 모두 있으면 "그 자리", 다른 이름으로만 맞으면 "가까운 일"
+  let best: { role: string; strength: number; whole: boolean } | null = null;
   for (const role of i.roles) {
-    const r = role.toLowerCase().trim();
-    if (r && titleHasRole(job.role, role)) {
-      score += 45;
-      reasons.push(`찾고 있는 ${role} 자리예요`);
-      roleHit = true;
-      break;
-    }
+    if (!role.trim() || !titleHasRole(job.role, role)) continue;
+    const flatTitle = squashSpace(job.role);
+    const ws = roleWords(role);
+    const inTitle = (w: string) => flatTitle.includes(squashSpace(w));
+    // "브랜드 마케팅"의 마케팅처럼 다른 이름 목록에 든 낱말은 빼고, 직무를 가르는 낱말(브랜드)만 제목에 있는지 본다
+    const syn = roleSynonyms(role).slice(1).map(squashSpace);
+    const marks = ws.filter((w) => !syn.some((x) => x.includes(squashSpace(w))));
+    const exact = inTitle(role);
+    // 직무 이름 그대로가 든 다른 이름 묶음(프로덕트 디자인 = Product Designer)은 번역이라 그 이름이 있으면 그 자리다
+    const same = ROLE_SYNONYMS.find((g) => g.some((w) => squashSpace(w) === squashSpace(role)));
+    const whole = exact || marks.every(inTitle) || !!same?.some((w) => titleHasRole(job.role, w) && inTitle(w));
+    const strength = (exact ? 3 : 0) + (whole ? 2 : 0) + (ws.length ? ws.filter(inTitle).length / ws.length : 0);
+    if (!best || strength > best.strength) best = { role, strength, whole };
+  }
+  if (best) {
+    score += best.whole ? 45 : 35;
+    reasons.push(best.whole ? `찾고 있는 ${best.role} 자리예요` : `찾고 있는 ${best.role} 일과 가까워요`);
+    roleHit = true;
   }
   // 세부 직무와 가까운 일 (게임 서버 개발 → 백엔드). 게임 쪽에서만 가까운 말(시스템 기획, Unity)은 게임 회사나 게임 공고일 때만
   if (!roleHit) {
