@@ -6,7 +6,7 @@ import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { assetImg, avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
-import { CardFill, CardGlance, CardStory } from '../components/CardPicture.tsx';
+import { CardFill, CardStory } from '../components/CardPicture.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
@@ -35,6 +35,7 @@ function MyPlanBadge() {
   return <span className="plan-badge me-plan-badge">{title} 구독 중</span>;
 }
 import '../habits.css';
+import '../expList.css';
 
 export function MePage() {
   const j = useJourney();
@@ -90,8 +91,6 @@ export function MePage() {
     </div>
   );
 }
-
-const ORIGIN_LABEL: Record<string, string> = { discovery: '대화로 찾음', quest: '과제로 만듦', manual: '직접 씀', resume: '서류에서', letter: '자소서에서' };
 
 export function CardsPage() {
   const j = useJourney();
@@ -168,61 +167,75 @@ export function CardsPage() {
         />
       )}
       <AiPrivacyNote />
-      <div className="card-grid" style={making ? { display: 'none' } : undefined}>
-        {j.cards.map((c) =>
-          editing?.id === c.id ? (
-            <div key={c.id} className="card form xcard">
-              <label>
-                경험 이름
-                <input value={editing.title} placeholder="카페 아르바이트 재고 정리 방식 바꾸기" onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
-              </label>
-              <div className="grid2">
-                <label>
-                  어디서
-                  <input value={editing.org} onChange={(e) => setEditing({ ...editing, org: e.target.value })} />
-                </label>
-                <label>
-                  언제
-                  <input value={editing.period} placeholder="2025년 봄" onChange={(e) => setEditing({ ...editing, period: e.target.value })} />
-                </label>
+      <div className="xgroups" style={making ? { display: 'none' } : undefined}>
+        {groupByOrg(j.cards).map((g) => {
+          // 묶음 안 기간이 모두 같으면 머리에 한 번만 쓴다
+          const samePeriod = g.cards.every((c) => c.period === g.cards[0].period) ? g.cards[0].period : '';
+          return (
+            <section key={g.org || '-'} className="xgroup">
+              <header className="xgroup-head">
+                <h2>{g.org || '어디서 했는지 안 적은 경험'}</h2>
+                <span className="muted small">{samePeriod || `${g.cards.length}개`}</span>
+              </header>
+              <div className="xgroup-box">
+                {g.cards.map((c) =>
+                  editing?.id === c.id ? (
+                    <div key={c.id} className="form xrow-edit">
+                    <label>
+                      경험 이름
+                      <input value={editing.title} placeholder="카페 아르바이트 재고 정리 방식 바꾸기" onChange={(e) => setEditing({ ...editing, title: e.target.value })} />
+                    </label>
+                    <div className="grid2">
+                      <label>
+                        어디서
+                        <input value={editing.org} onChange={(e) => setEditing({ ...editing, org: e.target.value })} />
+                      </label>
+                      <label>
+                        언제
+                        <input value={editing.period} placeholder="2025년 봄" onChange={(e) => setEditing({ ...editing, period: e.target.value })} />
+                      </label>
+                    </div>
+                    {(['situation', 'criteria', 'action', 'collab', 'result'] as const).map((k) => (
+                      <label key={k}>
+                        {k === 'criteria' ? '일하며 세운 기준이나 순서가 있었나요?' : k === 'collab' ? '누구와 어떻게 나눠서 했나요?' : STAR_PROMPTS[k]}
+                        <textarea rows={k === 'criteria' || k === 'collab' ? 2 : 3} value={editing[k] ?? ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
+                      </label>
+                    ))}
+                    <label>
+                      맡은 범위
+                      <input value={editing.scope ?? ''} placeholder="가맹점 약 100곳 관리" onChange={(e) => setEditing({ ...editing, scope: e.target.value })} />
+                    </label>
+                    <div className="grid3">
+                      <label>
+                        숫자 이름
+                        <input value={editing.metric?.label ?? ''} placeholder="제안 성공률" onChange={(e) => setEditing({ ...editing, metric: { before: '', after: '', ...editing.metric, label: e.target.value } })} />
+                      </label>
+                      <label>
+                        바뀌기 전
+                        <input value={editing.metric?.before ?? ''} placeholder="12%" onChange={(e) => setEditing({ ...editing, metric: { label: '', after: '', ...editing.metric, before: e.target.value } })} />
+                      </label>
+                      <label>
+                        바뀐 뒤
+                        <input value={editing.metric?.after ?? ''} placeholder="82.3%" onChange={(e) => setEditing({ ...editing, metric: { label: '', before: '', ...editing.metric, after: e.target.value } })} />
+                      </label>
+                    </div>
+                    <div className="row">
+                      <button className="btn btn--primary" disabled={!editing.title.trim()} onClick={save}>
+                        저장하기
+                      </button>
+                      <button className="btn btn--ghost" onClick={() => setEditing(null)}>
+                        취소
+                      </button>
+                    </div>
+                    </div>
+                  ) : (
+                    <ExperienceRow key={c.id} c={c} dev={dev} hidePeriod={!!samePeriod} onEdit={() => setEditing(c)} onRemove={() => remove(c.id)} />
+                  ),
+                )}
               </div>
-              {(['situation', 'criteria', 'action', 'collab', 'result'] as const).map((k) => (
-                <label key={k}>
-                  {k === 'criteria' ? '일하며 세운 기준이나 순서가 있었나요?' : k === 'collab' ? '누구와 어떻게 나눠서 했나요?' : STAR_PROMPTS[k]}
-                  <textarea rows={k === 'criteria' || k === 'collab' ? 2 : 3} value={editing[k] ?? ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
-                </label>
-              ))}
-              <label>
-                맡은 범위
-                <input value={editing.scope ?? ''} placeholder="가맹점 약 100곳 관리" onChange={(e) => setEditing({ ...editing, scope: e.target.value })} />
-              </label>
-              <div className="grid3">
-                <label>
-                  숫자 이름
-                  <input value={editing.metric?.label ?? ''} placeholder="제안 성공률" onChange={(e) => setEditing({ ...editing, metric: { before: '', after: '', ...editing.metric, label: e.target.value } })} />
-                </label>
-                <label>
-                  바뀌기 전
-                  <input value={editing.metric?.before ?? ''} placeholder="12%" onChange={(e) => setEditing({ ...editing, metric: { label: '', after: '', ...editing.metric, before: e.target.value } })} />
-                </label>
-                <label>
-                  바뀐 뒤
-                  <input value={editing.metric?.after ?? ''} placeholder="82.3%" onChange={(e) => setEditing({ ...editing, metric: { label: '', before: '', ...editing.metric, after: e.target.value } })} />
-                </label>
-              </div>
-              <div className="row">
-                <button className="btn btn--primary" disabled={!editing.title.trim()} onClick={save}>
-                  저장하기
-                </button>
-                <button className="btn btn--ghost" onClick={() => setEditing(null)}>
-                  취소
-                </button>
-              </div>
-            </div>
-          ) : (
-            <ExperienceCard key={c.id} c={c} dev={dev} onEdit={() => setEditing(c)} onRemove={() => remove(c.id)} />
-          ),
-        )}
+            </section>
+          );
+        })}
       </div>
       {!making && (j.profile.certifications?.length ?? 0) > 0 && (
         <div className="card me-certs">
@@ -242,66 +255,87 @@ export function CardsPage() {
   );
 }
 
-/** 경험 카드 한 장. 평소엔 제목과 결과만, 펼치면 상황과 한 일, 고치기까지 */
-function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: boolean; onEdit: () => void; onRemove: () => void }) {
+/** "2024.06 - 2024.09"에서 앞 날짜를 숫자로 (최근 것이 위로 오게) */
+function periodKey(period: string): number {
+  const m = period.match(/(\d{4})\D?(\d{1,2})?/);
+  return m ? Number(m[1]) * 100 + Number(m[2] ?? 0) : 0;
+}
+
+/** 경험을 회사(어디서)별로 묶는다. 묶음 안과 묶음끼리 모두 최근 것이 위, 회사를 안 적은 것은 맨 아래 */
+function groupByOrg(cards: Experience[]): { org: string; cards: Experience[] }[] {
+  const map = new Map<string, Experience[]>();
+  for (const c of cards) {
+    const k = c.org.trim();
+    map.set(k, [...(map.get(k) ?? []), c]);
+  }
+  const groups = [...map].map(([org, list]) => ({ org, cards: [...list].sort((a, b) => periodKey(b.period) - periodKey(a.period)) }));
+  return groups.sort((a, b) => (!a.org ? 1 : !b.org ? -1 : periodKey(b.cards[0].period) - periodKey(a.cards[0].period)));
+}
+
+/** 경험 한 줄. 접으면 제목, 결과 한 줄, 오른쪽 숫자. 펼치면 이야기와 버튼 */
+function ExperienceRow({ c, dev, hidePeriod, onEdit, onRemove }: { c: Experience; dev: boolean; hidePeriod?: boolean; onEdit: () => void; onRemove: () => void }) {
   const j = useJourney();
   const [open, setOpen] = useState(false);
   const inRes = inResume(j.profile, 'experience', c.id);
+  const m = c.metric;
+  const showPeriod = !!c.period && !hidePeriod;
   return (
-    <div className={`card xcard ${open ? 'open' : ''}`}>
-      <button className="xcard-head" onClick={() => setOpen(!open)} aria-expanded={open}>
-        <span className="grow">
-          <strong className="xcard-title">{c.title}</strong>
-          <span className="muted small">{[c.org, c.period, ORIGIN_LABEL[c.origin ?? 'manual']].filter(Boolean).join(', ')}</span>
+    <div className={`xrow ${open ? 'open' : ''}`}>
+      <button className="xrow-head" onClick={() => setOpen(!open)} aria-expanded={open}>
+        <span className="xrow-text">
+          <strong className="xrow-title">{c.title}</strong>
+          {/* 대부분 이력서에 들어가 있으니 안 넣은 것만 짚는다 */}
+          {(showPeriod || !inRes) && (
+            <span className="xrow-sub">
+              {showPeriod && <span>{c.period}</span>}
+              {!inRes && <span className="xrow-out">이력서에 안 넣었어요</span>}
+            </span>
+          )}
+          {!open && <span className="xrow-result">{c.result || '결과를 채우면 더 설득력 있어요'}</span>}
         </span>
-        <ChevronDown size={20} className="xcard-chev" aria-hidden />
+        {m?.after && (
+          <span className="xrow-num">
+            <strong>{m.after}</strong>
+            {m.label && <span>{m.label}</span>}
+          </span>
+        )}
+        <ChevronDown size={18} className="xrow-chev" aria-hidden />
       </button>
-      {open ? (
-        <>
+      {open && (
+        <div className="xrow-body">
           <CardStory c={c} />
           <CardFill c={c} />
-        </>
-      ) : (
-        <>
-          <p className="xcard-result small">{c.result ? c.result : <span className="muted">결과를 채우면 더 설득력 있어요</span>}</p>
-          <CardGlance c={c} />
-        </>
-      )}
-      {open && c.traits && c.traits.length > 0 && (
-        <div className="chips">
-          {c.traits.map((t) => (
-            <span key={t} className="chip static">
-              {t}
-            </span>
-          ))}
-        </div>
-      )}
-      <div className="xcard-actions">
-        <button className={`resume-toggle ${inRes ? 'on' : ''}`} onClick={() => j.setProfile(toggleResume(j.profile, 'experience', c.id))}>
-          {inRes ? '이력서에 들어갔어요' : '이력서에 넣기'}
-        </button>
-        {cardHasFigure(c) && (
-          <a className="link-btn small numbers-card-link" href={`#/practice/numbers/card/${c.id}`}>
-            <TrendingUp size={14} /> 이 숫자 파고들기
-          </a>
-        )}
-      </div>
-      {open && (
-        <div className="xcard-more">
-          {safeHref(c.evidenceUrl) && (
-            <a className="small" href={safeHref(c.evidenceUrl)!} target="_blank" rel="noreferrer">
-              내가 낸 결과물 보기 <ExternalLink size={14} />
-            </a>
+          {c.traits && c.traits.length > 0 && (
+            <div className="chips">
+              {c.traits.map((t) => (
+                <span key={t} className="chip static">
+                  {t}
+                </span>
+              ))}
+            </div>
           )}
-          {dev && <ReadmeSkeletonButton card={c} />}
-          <span className="row">
+          <div className="xrow-actions">
+            <button className={`btn btn--sm ${inRes ? '' : 'btn--primary'}`} onClick={() => j.setProfile(toggleResume(j.profile, 'experience', c.id))}>
+              {inRes ? '이력서에서 빼기' : '이력서에 넣기'}
+            </button>
             <button className="btn btn--sm" onClick={onEdit}>
               고치기
             </button>
-            <button className="link-btn small xcard-remove" onClick={onRemove}>
+            {cardHasFigure(c) && (
+              <a className="link-btn small" href={`#/practice/numbers/card/${c.id}`}>
+                <TrendingUp size={14} /> 이 숫자 파고들기
+              </a>
+            )}
+            {safeHref(c.evidenceUrl) && (
+              <a className="link-btn small" href={safeHref(c.evidenceUrl)!} target="_blank" rel="noreferrer">
+                내가 낸 결과물 보기 <ExternalLink size={14} />
+              </a>
+            )}
+            {dev && <ReadmeSkeletonButton card={c} />}
+            <button className="link-btn small xrow-remove" onClick={onRemove}>
               지우기
             </button>
-          </span>
+          </div>
         </div>
       )}
     </div>
