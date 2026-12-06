@@ -34,7 +34,17 @@ function masterLine(m: MasterCase): string {
   return `- cardId=${m.cardId} | ${m.title} | 그림 ${pic} | ${m.rows.map((r) => `${r.label ? `[${r.label}] ` : ''}${r.text}`).join(' / ').slice(0, 900)}${table}${ex}`;
 }
 
-export function portfolioPrompt(a: PortfolioArgs, brandHint = ''): string {
+/** 1단계 회사 분석(portfolioConcept.ts)을 내용 프롬프트에 넣는 칸 */
+function conceptBlock(concept: string): string {
+  if (!concept) return '';
+  return `
+[회사 분석]
+AI가 웹에서 이 회사의 주력 상품, 산업, 직무를 찾아 정리한 거예요. 사례를 고르고 순서와 title을 정할 때 "이 회사에서 이 직무"와 "앞세울 점"을 따르고, 지원동기(motive.why)는 주력 상품과 산업 흐름에 닿게 쓰세요. 회사 숫자는 출처가 있는 [회사 자료]에서만 가져오세요.
+${concept}
+`;
+}
+
+export function portfolioPrompt(a: PortfolioArgs, brandHint = '', concept = ''): string {
   const cards = a.cards.map((c) => `- id=${c.id} | ${c.title} | ${c.detail}`).join('\n');
   const master = (a.master ?? []).map(masterLine).join('\n');
   const co = a.company || '지원하는 회사';
@@ -45,7 +55,7 @@ ${a.postingText ? untrusted('posting', a.postingText, 8000) : '(없음)'}
 
 [회사 자료]
 ${a.research || '(없음)'}
-
+${conceptBlock(concept)}
 [경험 목록]
 ${cards || '(없음)'}
 ${
@@ -137,7 +147,7 @@ ${DOC_TONE_RULE}`;
  * 만든 포트폴리오에 지원자가 피드백을 주면 그 말대로 고친 판을 다시 만든다.
  * 지금 판 전체를 보여 주고, 말한 곳만 고치게 한다. 고친 판도 같은 거름망(cleanPortfolio)을 거친다
  */
-export function revisePortfolioPrompt(a: PortfolioArgs, current: unknown, feedback: string, master: boolean): string {
+export function revisePortfolioPrompt(a: PortfolioArgs, current: unknown, feedback: string, master: boolean, concept = ''): string {
   const cards = a.cards.map((c) => `- id=${c.id} | ${c.title} | ${c.detail}`).join('\n');
   const co = a.company || '지원하는 회사';
   return `지원자가 ${master ? '마스터 포트폴리오' : `${co}${a.role ? ` ${a.role}` : ''} 맞춤 포트폴리오`}를 보고 피드백을 줬어요. 피드백대로 고친 포트폴리오 전체를 같은 모양으로 다시 주세요.
@@ -159,7 +169,7 @@ ${a.postingText ? untrusted('posting', a.postingText, 6000) : '(없음)'}
 
 [회사 자료]
 ${a.research || '(없음)'}
-`
+${conceptBlock(concept)}`
 }
 고치는 법:
 1. 피드백이 말한 곳만 고치고, 말하지 않은 칸은 지금 글 그대로 두세요. 사례 순서, 빼기, 나누기, 제목, 그림 종류, 줄 문장, 지원동기, 회사 색 모두 피드백이 말하면 바꿀 수 있어요.

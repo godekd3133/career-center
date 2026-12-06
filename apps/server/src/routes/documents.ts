@@ -1,10 +1,12 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFitPlan, DocReview, LetterImport, MasterPortfolioDraft, PortfolioDraft } from '@cc/core';
+import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFitPlan, DocReview, LetterImport, MasterPortfolioDraft, PortfolioDraft, type PortfolioConcept } from '@cc/core';
 import { cleanFormQuestions, cleanFormRewrite } from '../postprocess.ts';
 import { cleanTailor, tailorPrompt } from '../tailor.ts';
 import { fixDocTone, ToneRewrite } from '../writingTone.ts';
 import { DeckFacts, buildDeck } from '../portfolioDeck.ts';
+import { CompanyConcept, cleanConcept, conceptPrompt, conceptQueries, conceptText } from '../portfolioConcept.ts';
+import { ProductLook, gatherLook, lookPrompt, withLook } from '../productLook.ts';
 import { MasterCaseSchema, asMaster, cleanMasterPortfolio, cleanPortfolio, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, revisePortfolioPrompt, withPortfolioSentences } from '../portfolio.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from '../docReview.ts';
 import { cleanProbeMap, probeMapPrompt } from '../probeMap.ts';
@@ -161,11 +163,38 @@ export function documentsRoutes(app: Express) {
       async (b, p) => {
         // 회사 로고와 홈페이지에서 찾은 색을 AI에게 보여 주고, AI가 회사 브랜드 색을 고른다 (못 찾아도 만들기는 그대로)
         const found = b.company ? ((await Promise.race([findBrand(b.company), new Promise<null>((r) => setTimeout(() => r(null), 12_000))]))?.color ?? '') : '';
-        const draft = cleanPortfolio(await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: portfolioPrompt(b, found), schema: PortfolioDraft, input: b }), b, found);
+        // 1단계: 회사, 주력 상품, 산업을 웹에서 찾아 분석하고 컨셉을 정한다. 못 하면 분석 없이 이어 간다
+        let concept: PortfolioConcept | undefined;
+        if (b.company) {
+          try {
+            const raw = await p.run({ kind: 'portfolioConcept', system: SYSTEM_COACH, prompt: conceptPrompt({ ...b, brand: found }), schema: CompanyConcept, web: true, webQueries: conceptQueries(b.company), input: { ...b, target: { company: b.company, role: b.role } } });
+            concept = cleanConcept(raw);
+          } catch (err) {
+            if ((err as Error).name === 'AbortError') throw err;
+            console.error('회사 분석 실패', (err as Error).message);
+          }
+        }
+        // 1-2단계: 주력 상품 사이트와 앱 화면을 직접 열어 보고 디자인 코드를 벤치마크한다. 못 가져오면 분석만으로 간다
+        if (concept) {
+          try {
+            const { pages, images } = await gatherLook(concept);
+            if (images.length) {
+              const look = await p.run({ kind: 'portfolioConcept', system: SYSTEM_COACH, prompt: lookPrompt(concept, pages, b.company), schema: ProductLook, images, input: b });
+              concept = withLook(concept, look, pages);
+            }
+            console.log(`상품 벤치마크 ${b.company}: 사이트 ${pages.length}곳, 그림 ${images.length}장, 화면 ${concept.look ? '봄' : '못 봄'}`);
+          } catch (err) {
+            if ((err as Error).name === 'AbortError') throw err;
+            console.error('상품 벤치마크 실패', (err as Error).message);
+          }
+        }
+        // 2단계: 분석을 보고 마스터를 이 회사와 직무에 맞춰 다시 쓴다
+        const draft = cleanPortfolio(await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: portfolioPrompt(b, found, conceptText(concept)), schema: PortfolioDraft, input: b }), b, found);
         // 사례 제목과 문장에 AI 말투가 걸리면 그 문장만 한 번 다시 쓰게 한다 (writingTone.ts)
         const source = [b.postingText, b.research, ...b.cards.map((c) => `${c.title} ${c.detail}`)].join('\n');
         const rewrite = (prompt: string) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
-        return withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+        const done = withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+        return concept ? { ...done, concept } : done;
       },
     ),
   );
@@ -207,13 +236,16 @@ export function documentsRoutes(app: Express) {
       async (b, p) => {
         const a = { company: b.master ? '' : b.company, role: b.role, postingText: b.master ? '' : b.postingText, research: b.master ? '' : b.research, cards: b.cards };
         // 덱(HTML)은 빼고 내용만 보여 준다. 덱은 앱이 /api/portfolio/deck으로 다시 그린다
-        const { deck: _deck, ...content } = b.draft;
-        const raw = await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: revisePortfolioPrompt(a, content, b.feedback, b.master), schema: PortfolioDraft, input: b });
+        const { deck: _deck, concept: kept, ...content } = b.draft;
+        // 처음 만들 때 한 회사 분석은 고칠 때도 그대로 쓴다
+        const concept = !b.master && kept && typeof kept === 'object' ? (kept as PortfolioConcept) : undefined;
+        const raw = await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: revisePortfolioPrompt(a, content, b.feedback, b.master, conceptText(concept)), schema: PortfolioDraft, input: b });
         const cleaned = cleanPortfolio(raw, a, '', b.master ? 60 : 12);
         const draft = b.master ? asMaster(cleaned) : cleaned;
         const source = [a.postingText, a.research, ...b.cards.map((c) => `${c.title} ${c.detail}`)].join('\n');
         const rewrite = (prompt: string) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
-        return withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+        const done = withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+        return concept ? { ...done, concept } : done;
       },
     ),
   );

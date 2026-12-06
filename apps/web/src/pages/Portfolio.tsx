@@ -1,6 +1,6 @@
 import { ArrowLeft, ArrowRight, Download, FileStack, MessageSquareText, PenLine, RotateCcw, Sparkles, Trash2 } from 'lucide-react';
-import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { addPortfolioVersion, brandPalette, caseCard, commonLayout, currentResumeInfo, docForLayout, masterGroups, masterHeadline, masterPortfolioArgs, pickPortfolioVersion, portfolioArgs, portfolioVersions, currentVersionId, removePortfolioVersion, type Experience, type Goal, type MasterPortfolioDraft, type PortfolioCase, type PortfolioDeck, type PortfolioDoc, type PortfolioDraft, type Profile } from '@cc/core';
+import { Fragment, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { addPortfolioVersion, brandPalette, caseCard, commonLayout, currentResumeInfo, docForLayout, masterGroups, masterHeadline, masterPortfolioArgs, pickPortfolioVersion, portfolioArgs, portfolioVersions, currentVersionId, removePortfolioVersion, type Experience, type Goal, type MasterPortfolioDraft, type PortfolioCase, type PortfolioConcept, type PortfolioDeck, type PortfolioDoc, type PortfolioDraft, type Profile } from '@cc/core';
 import { api } from '../lib/api.ts';
 import { useSettings } from '../lib/store.ts';
 import { useJourney } from '../lib/journey.ts';
@@ -843,8 +843,13 @@ function MasterDeck({ d, cards, profile, name }: { d: MasterPortfolioDraft | Por
 const DECK_BASE = `html,body{margin:0;padding:0;background:transparent}
 .deck{display:flex;flex-direction:column;gap:20px;font-family:'Pretendard Variable',Pretendard,'Apple SD Gothic Neo','Noto Sans KR',sans-serif;color:#15181e;word-break:keep-all;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .deck .page{width:1123px;height:794px;overflow:hidden;position:relative;box-sizing:border-box;flex:none;border-radius:10px;box-shadow:0 6px 24px rgba(20,20,40,.08)}
-@page{size:297mm 210mm;margin:0}
-@media print{body{zoom:1!important}.deck{gap:0}.deck .page{border-radius:0;box-shadow:none;break-after:page;page-break-after:always}}`;
+.deck img[data-slot=photo]{object-fit:cover}
+@page{size:1123px 794px;margin:0}`;
+/** AI CSS 뒤에 붙여 장 크기와 간격은 바꾸지 못하게 한다. 화면 높이 계산과 PDF 쪽 나눔이 이 값에 기대요 */
+const DECK_LOCK = `.deck{display:flex!important;flex-direction:column!important;align-items:flex-start!important;gap:20px!important;padding:0!important;margin:0!important;border:0!important;background:transparent!important;width:1123px!important;transform:none!important}
+.deck .page{width:1123px!important;height:794px!important;min-height:0!important;max-height:none!important;margin:0!important;flex:none!important;overflow:hidden!important;transform:none!important}
+.deck img[data-slot=logo]{width:auto!important;min-height:36px!important;max-width:260px!important;object-fit:contain!important}
+@media print{html,body{background:none!important}body{zoom:1!important}.deck{gap:0!important}.deck .page{border-radius:0!important;box-shadow:none!important;break-after:page;page-break-after:always}.deck .page:last-child{break-after:auto;page-break-after:auto}}`;
 const DECK_GAP = 20;
 
 /**
@@ -856,7 +861,7 @@ function DeckFrame({ deck, photo, company, url }: { deck: PortfolioDeck; photo?:
   const [height, setHeight] = useState(600);
   const html = useMemo(
     () =>
-      `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: http: https:; font-src data:"><style>${DECK_BASE}\n${deck.css}</style></head><body><div class="deck">${deck.pages.join('')}</div></body></html>`,
+      `<!doctype html><html lang="ko"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data: blob: http: https:; font-src data:"><style>${DECK_BASE}\n${deck.css}\n${DECK_LOCK}</style></head><body><div class="deck">${deck.pages.join('')}</div></body></html>`,
     [deck],
   );
   useEffect(() => {
@@ -874,6 +879,7 @@ function DeckFrame({ deck, photo, company, url }: { deck: PortfolioDeck; photo?:
         if (src) img.src = src;
         else img.style.visibility = 'hidden';
       });
+      fixContrast(doc);
       // AI가 글을 넘치게 그린 쪽은 잘리지 않게 내용을 조금씩 줄인다
       doc.querySelectorAll<HTMLElement>('.page:not([data-fit])').forEach((page) => {
         page.dataset.fit = '1';
@@ -893,6 +899,85 @@ function DeckFrame({ deck, photo, company, url }: { deck: PortfolioDeck; photo?:
     };
   }, [deck, photo, company, url]);
   return <iframe ref={frame} className="pf-frame" title={`${company} 맞춤 포트폴리오`} sandbox="allow-same-origin allow-modals" srcDoc={html} style={{ height }} />;
+}
+
+/** 만들기 전에 AI가 웹에서 찾아본 회사, 주력 상품, 산업과 거기서 잡은 방향 */
+function ConceptCard({ c }: { c: PortfolioConcept }) {
+  const host = (u: string) => {
+    try {
+      return new URL(u).hostname.replace(/^www\./, '');
+    } catch {
+      return u;
+    }
+  };
+  const rows: [string, ReactNode][] = [
+    ['주력 상품', c.products.length ? c.products.map((p) => <span key={p.name}><b>{p.name}</b> {p.what}</span>) : ''],
+    ['산업', [c.industry, c.trend].filter(Boolean).join(' ')],
+    ['이 직무', c.roleFocus],
+    ['앞세운 경험', c.contentAngle.length ? c.contentAngle.map((x) => <span key={x}>{x}</span>) : ''],
+    ['디자인', c.motif],
+    ['찾아본 곳', c.sources.length ? c.sources.map((u) => <a key={u} href={u} target="_blank" rel="noreferrer">{host(u)}</a>) : ''],
+  ];
+  return (
+    <details className="pf-concept">
+      <summary>회사 분석 {c.products[0] ? <span className="muted">{c.products.map((p) => p.name).join(', ')}</span> : null}</summary>
+      <dl>
+        {rows.filter(([, v]) => (Array.isArray(v) ? v.length : v)).map(([k, v]) => (
+          <div key={k}>
+            <dt>{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+    </details>
+  );
+}
+
+/** rgb(a) 글을 [r, g, b, a]로 */
+function rgba(c: string): number[] | null {
+  const m = /rgba?\(([^)]+)\)/.exec(c);
+  if (!m) return null;
+  const v = m[1].split(/[ ,/]+/).filter(Boolean).map(Number);
+  return [v[0], v[1], v[2], v[3] ?? 1];
+}
+const lum = ([r, g, b]: number[]) => {
+  const f = (x: number) => ((x /= 255) <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4);
+  return 0.2126 * f(r) + 0.7152 * f(g) + 0.0722 * f(b);
+};
+const ratio = (a: number[], b: number[]) => {
+  const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p);
+  return (x + 0.05) / (y + 0.05);
+};
+
+/**
+ * AI가 흰 카드 안에 흰 글자를 쓰는 일이 있어서, 글자 바로 밑 단색 바탕과 거의 같은 색인 글은 진하거나 밝게 바꾼다.
+ * 그라데이션 바탕은 색을 알 수 없어 그대로 둔다
+ */
+function fixContrast(doc: Document) {
+  const win = doc.defaultView;
+  if (!win) return;
+  doc.querySelectorAll<HTMLElement>('.page *').forEach((el) => {
+    if (el.dataset.cfix || ![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent?.trim())) return;
+    const fg = rgba(win.getComputedStyle(el).color);
+    if (!fg) return;
+    let bg: number[] | null = null;
+    for (let p: HTMLElement | null = el; p; p = p.parentElement) {
+      const cs = win.getComputedStyle(p);
+      if (cs.backgroundImage !== 'none') return;
+      const c = rgba(cs.backgroundColor);
+      if (c && c[3] > 0.6) {
+        bg = c;
+        break;
+      }
+      if (p.classList.contains('page')) break;
+    }
+    bg ??= [255, 255, 255, 1];
+    if (ratio(fg, bg) >= 1.8) return;
+    el.dataset.cfix = '1';
+    // 작은 칸 이름은 흐린 색을 살려 두고, 값과 큰 글은 진하게
+    const small = parseFloat(win.getComputedStyle(el).fontSize) < 15;
+    el.style.color = lum(bg) > 0.4 ? (small ? '#5b6170' : '#15181e') : small ? '#d5d9e4' : '#ffffff';
+  });
 }
 
 /** 덱을 그릴 때 보내는 지원자 사실 */
@@ -1218,7 +1303,7 @@ export function GoalPortfolioPage({ goal, update }: { goal: Goal; update: (patch
         </div>
       ) : !d ? (
         busy ? (
-          <InlineWaiting text="마스터를 바탕으로 내용을 다시 짜고, 회사 컨셉으로 장을 그리고 있어요. 2~3분 걸려요." onCancel={() => cancel()} />
+          <InlineWaiting text="회사와 주력 상품을 찾아보고, 마스터를 바탕으로 내용을 다시 짜고, 회사 컨셉으로 장을 그리고 있어요. 3~5분 걸려요." onCancel={() => cancel()} />
         ) : (
           <>
             <button className="btn btn--primary" onClick={start}>
@@ -1235,6 +1320,7 @@ export function GoalPortfolioPage({ goal, update }: { goal: Goal; update: (patch
       ) : (
         <>
           {goal.portfolio && !busy && <PortfolioVersions doc={goal.portfolio} setDoc={(next) => update({ portfolio: next })} deck={ref} fileName={`${name}_${goal.company}_포트폴리오`} revise={revise} />}
+          {d.concept && <ConceptCard c={d.concept} />}
           <div className={deckClass(d)} ref={ref} style={brandStyle(d)}>
             {d.deck?.pages.length ? (
               <DeckFrame deck={d.deck} photo={currentResumeInfo(j.profile).photo} company={goal.company} url={goal.posting?.url} />
@@ -1244,7 +1330,7 @@ export function GoalPortfolioPage({ goal, update }: { goal: Goal; update: (patch
           </div>
           <div className="cf-again">
             {busy ? (
-              <InlineWaiting text="내용을 다시 짜고 회사 컨셉으로 다시 그리고 있어요. 2~3분 걸려요." onCancel={() => cancel()} />
+              <InlineWaiting text="회사를 다시 찾아보고 내용과 디자인을 새로 짜고 있어요. 3~5분 걸려요." onCancel={() => cancel()} />
             ) : (
               <button className="link-btn small" onClick={start}>
                 <RotateCcw size={14} /> 다시 만들기

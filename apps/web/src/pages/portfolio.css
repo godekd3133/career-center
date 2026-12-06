@@ -324,3 +324,13 @@
 
 /* 회사 컨셉 덱 (AI가 그린 HTML, Portfolio.tsx DeckFrame) */
 .pf-frame { display: block; width: 100%; border: 0; background: transparent; }
+
+/* 회사 분석 (만들기 전에 AI가 찾아본 회사, 주력 상품, 산업) */
+.pf-concept{margin:0 0 14px;border:1px solid var(--line, #e6e6ef);border-radius:14px;background:var(--card, #fff);padding:12px 16px}
+.pf-concept summary{cursor:pointer;font-weight:700;font-size:14px;display:flex;gap:8px;align-items:baseline}
+.pf-concept summary .muted{font-weight:500;font-size:13px}
+.pf-concept dl{margin:12px 0 2px;display:grid;gap:10px}
+.pf-concept dl>div{display:grid;grid-template-columns:84px 1fr;gap:10px}
+.pf-concept dt{font-size:13px;color:var(--muted, #6b6f80);font-weight:600}
+.pf-concept dd{margin:0;font-size:13.5px;line-height:1.6;display:flex;flex-direction:column;gap:4px}
+.pf-concept dd a{color:var(--primary, #5b3df5);word-break:break-all}

@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addPortfolioVersion, currentVersionId, pickPortfolioVersion, portfolioVersions, removePortfolioVersion, type PortfolioArgs, type PortfolioDraft } from '@cc/core';
 import { cleanDeckCss, cleanDeckHtml, deckBlocks, pageClaims } from '../src/portfolioDeck.ts';
+import { cleanConcept, conceptPrompt, conceptQueries, conceptText } from '../src/portfolioConcept.ts';
 import { asMaster, cleanDesign, cleanMasterPortfolio, revisePortfolioPrompt, rowLabel, cleanPortfolio, fitVisual, fromMaster, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, withPortfolioSentences } from '../src/portfolio.ts';
 
 const args: PortfolioArgs = {
@@ -296,4 +297,48 @@ test('포트폴리오 판: 쌓고, 고르고, 지우고, 예전 모양도 첫 �
   const left = removePortfolioVersion(two, two.current!);
   assert.equal(left.draft.claim, '하나');
   assert.equal(removePortfolioVersion(left, 'v1'), left);
+});
+
+test('회사 분석: 상품은 3개까지, 출처는 URL만 남기고, 내용 프롬프트에 들어간다', () => {
+  const c = cleanConcept({
+    industry: ' 기업 복지 솔루션 ',
+    trend: '식대 복지 도입이 늘어요',
+    products: [
+      { name: '식권대장', what: '모바일 식권', looks: '앱 속 식권 카드와 바코드' },
+      { name: '복지대장', what: '복지 포인트', looks: '포인트 잔액 화면' },
+      { name: '', what: '이름 없음', looks: '' },
+      { name: 'A', what: '', looks: '' },
+      { name: 'B', what: '', looks: '' },
+    ],
+    customers: '기업 인사팀·총무팀 — 대기업',
+    brandLook: '초록과 주황',
+    roleFocus: '기업 고객에게 도입 제안',
+    contentAngle: ['가맹점 100곳 업셀링 제안'],
+    motif: '모바일 식권 카드',
+    motifPlan: '표지는 식권 카드',
+    objects: [{ name: '식권 카드', parts: '위쪽 초록 띠와 바코드' }, { name: '', parts: '빈 이름' }],
+    colors: ['#0A8F5B', 'red', '#123'],
+    sources: ['https://vendys.co.kr', 'https://www.vendys.co.kr/a', 'javascript:alert(1)', '그냥 글'],
+    // 가운뎃점과 줄표는 바뀐다
+  });
+  assert.equal(c.industry, '기업 복지 솔루션');
+  assert.deepEqual(c.objects.map((o) => o.name), ['식권 카드']);
+  assert.deepEqual(c.colors, ['#0a8f5b']);
+  assert.equal(c.customers, '기업 인사팀, 총무팀: 대기업');
+  assert.deepEqual(c.products.map((p) => p.name), ['식권대장', '복지대장', 'A']);
+  assert.deepEqual(c.sources, ['https://vendys.co.kr']);
+  const text = conceptText(c);
+  assert.match(text, /식권대장: 모바일 식권 \(고객이 보는 모양: 앱 속 식권 카드와 바코드\)/);
+  assert.match(text, /디자인 컨셉: 모바일 식권 카드/);
+  assert.equal(conceptText(undefined), '');
+  assert.match(portfolioPrompt(args, '', text), /\[회사 분석\][\s\S]*식권대장/);
+  assert.doesNotMatch(portfolioPrompt(args), /\[회사 분석\]/);
+  assert.ok(conceptQueries('현대벤디스').every((q) => q.startsWith('현대벤디스 ')));
+  assert.match(conceptPrompt({ company: '현대벤디스', role: '', postingText: '', research: '', cards: [{ title: '가맹점 관리', detail: '' }] }), /- 가맹점 관리/);
+});
+
+test('덱 장: 자료에 없는 연월일 날짜는 걸러 낸다', () => {
+  const src = '2024.06 - 2024.09 페이히어';
+  assert.deepEqual(pageClaims('<section class="page"><p>2026-11-08</p></section>', src, 9), ['2026-11-08']);
+  assert.deepEqual(pageClaims('<section class="page"><p>2024.06.01</p></section>', src, 9), []);
 });

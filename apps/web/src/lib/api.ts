@@ -277,7 +277,7 @@ export const api = {
   ) => post<{ probes: Probe[] }>('/api/probe-map', args, signal, LONG_TIMEOUT_MS),
   /** 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄 */
   companyFit: (args: CompanyFitArgs & { provider: ProviderId }, signal?: AbortSignal) => post<CompanyFitPlan>('/api/company-fit', args, signal, LONG_TIMEOUT_MS),
-  portfolio: (args: PortfolioArgs & { provider: ProviderId }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio', args, signal, LONG_TIMEOUT_MS),
+  portfolio: (args: PortfolioArgs & { provider: ProviderId }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio', args, signal, DECK_TIMEOUT_MS),
   masterPortfolio: (args: { provider: ProviderId; role: string; cards: PortfolioArgs['cards'] }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio/master', args, signal, LONG_TIMEOUT_MS),
   /** 만든 포트폴리오(맞춤본이나 마스터)를 지원자 피드백대로 고친 새 판 */
   revisePortfolio: (args: Omit<PortfolioArgs, 'master' | 'masterWhy'> & { provider: ProviderId; master: boolean; feedback: string; draft: PortfolioDraft }, signal?: AbortSignal) =>
