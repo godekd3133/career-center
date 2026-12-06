@@ -1,8 +1,10 @@
 import { join } from 'node:path';
 import { z } from 'zod';
-import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFitPlan, DocReview, LetterImport } from '@cc/core';
+import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, TailorReview, CompanyFitPlan, DocReview, LetterImport, MasterPortfolioDraft, PortfolioDraft } from '@cc/core';
 import { cleanFormQuestions, cleanFormRewrite } from '../postprocess.ts';
 import { cleanTailor, tailorPrompt } from '../tailor.ts';
+import { fixDocTone, ToneRewrite } from '../writingTone.ts';
+import { cleanMasterPortfolio, cleanPortfolio, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, withPortfolioSentences } from '../portfolio.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from '../docReview.ts';
 import { cleanProbeMap, probeMapPrompt } from '../probeMap.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from '../letterImport.ts';
@@ -11,6 +13,7 @@ import { cleanGapAnswer, GapAnswer, gapPrompt, SYSTEM_GAP } from '../gapAnswer.t
 import { cleanCompanyFit, companyFitPrompt, SYSTEM_FIT } from '../companyFit.ts';
 import { formRewritePrompt, formSplitPrompt, SYSTEM_COACH } from '../prompts.ts';
 import type { Express } from 'express';
+import { findBrand } from '../brand.ts';
 import { CONTINUES, ProviderIdSchema, route, sliceTall, RetroProvider, FormImage } from './shared.ts';
 
 /** 서류 (양식 다시 쓰기, 자소서 고치기, 찌를 곳 지도, 회사 맞추기, 곤란한 질문, 떨어진 서류 돌아보기) */
@@ -60,7 +63,10 @@ export function documentsRoutes(app: Express) {
         const draft = await p.run({ kind: 'formRewrite', system: SYSTEM_COACH, prompt: formRewritePrompt(b), schema: FormRewriteDraft, input: b });
         // 공고에 적힌 숫자(경력 3년 이상 등)는 지원자의 사실이 아니라서 넣지 않는다
         const source = [b.profileDigest, b.pastWriting, b.extraFacts, ...b.questions.map((q) => q.question)].join('\n');
-        return cleanFormRewrite(draft, b.questions, source);
+        // AI 말투가 걸린 문장만 한 번 다시 쓰게 한 뒤, 지어낸 사실과 글자 수를 거른다 (writingTone.ts)
+        const rewrite = (prompt: string) => p.run({ kind: 'formRewrite', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
+        const texts = await fixDocTone(draft.items.map((it) => it.text), source, rewrite);
+        return cleanFormRewrite({ items: draft.items.map((it, i) => ({ ...it, text: texts[i] })) }, b.questions, source);
       },
     ),
   );
@@ -83,7 +89,14 @@ export function documentsRoutes(app: Express) {
         // resume: 표준 이력서 줄을 이 공고에 맞춰 고친다
         doc: z.enum(['letter', 'resume']).default('letter'),
       }),
-      async (b, p) => cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b),
+      async (b, p) => {
+        const review = cleanTailor(await p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt: tailorPrompt(b), schema: TailorReview, input: b }), b);
+        // 고친 문장에 AI 말투가 걸리면 그 문장만 한 번 다시 쓰게 한다 (writingTone.ts)
+        const source = [b.text, ...b.cards.map((c) => `${c.title} ${c.detail}`)].join('\n');
+        const rewrite = (prompt: string) => p.run({ kind: 'tailor', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
+        const revised = await fixDocTone(review.edits.map((e) => e.revised), source, rewrite, b.doc);
+        return { ...review, edits: review.edits.map((e, i) => ({ ...e, revised: revised[i] })) };
+      },
     ),
   );
 
@@ -125,6 +138,49 @@ export function documentsRoutes(app: Express) {
         portfolio: z.string().max(10000).default(''),
       }),
       async (b, p) => cleanCompanyFit(await p.run({ kind: 'companyFit', system: SYSTEM_FIT, prompt: companyFitPrompt(b), schema: CompanyFitPlan, input: b }), b),
+    ),
+  );
+
+  // 공고 맞춤 포트폴리오: 마스터(경험 목록)에서 사례를 골라 공고 순서로 (프롬프트와 다듬기는 portfolio.ts)
+  app.post(
+    '/api/portfolio',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        research: z.string().max(8000).default(''),
+        cards: z.array(z.object({ id: z.string().min(1).max(80), title: z.string().min(1).max(200), detail: z.string().max(2500) })).min(1, '경험을 하나 이상 넣어 주세요.').max(40),
+      }),
+      async (b, p) => {
+        // 회사 로고와 홈페이지에서 찾은 색을 AI에게 보여 주고, AI가 회사 브랜드 색을 고른다 (못 찾아도 만들기는 그대로)
+        const found = b.company ? ((await Promise.race([findBrand(b.company), new Promise<null>((r) => setTimeout(() => r(null), 12_000))]))?.color ?? '') : '';
+        const draft = cleanPortfolio(await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: portfolioPrompt(b, found), schema: PortfolioDraft, input: b }), b, found);
+        // 사례 제목과 문장에 AI 말투가 걸리면 그 문장만 한 번 다시 쓰게 한다 (writingTone.ts)
+        const source = [b.postingText, b.research, ...b.cards.map((c) => `${c.title} ${c.detail}`)].join('\n');
+        const rewrite = (prompt: string) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
+        return withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+      },
+    ),
+  );
+
+  // 마스터 포트폴리오: 공고 없이 경험 전부를 맞춤본과 같은 사례 모양으로 다듬는다
+  app.post(
+    '/api/portfolio/master',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        role: z.string().max(200).default(''),
+        cards: z.array(z.object({ id: z.string().min(1).max(80), title: z.string().min(1).max(200), detail: z.string().max(2500) })).min(1, '경험을 하나 이상 넣어 주세요.').max(40),
+      }),
+      async (b, p) => {
+        const a = { ...b, company: '', postingText: '', research: '' };
+        const draft = cleanMasterPortfolio(await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: masterPortfolioPrompt(a), schema: MasterPortfolioDraft, input: b }), a);
+        const source = b.cards.map((c) => `${c.title} ${c.detail}`).join('\n');
+        const rewrite = (prompt: string) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
+        return withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+      },
     ),
   );
 

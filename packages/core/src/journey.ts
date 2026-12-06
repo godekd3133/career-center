@@ -109,6 +109,8 @@ export interface Goal {
   tailoredResume?: TailoredLetter;
   /** 이 회사에 맞추기: 회사가 바라는 것과 내 스펙 견주기, 추천 할 일 (companyFit.ts). 예전 기록에는 첫 문단이 있다 */
   fit?: import('./companyFit.ts').CompanyFitDoc;
+  /** 이 공고에 맞춘 포트폴리오 (portfolio.ts) */
+  portfolio?: import('./portfolio.ts').PortfolioDoc;
   docFollowUps?: { sentence: string; question: string; prepare: string }[];
   /** 위 질문을 뽑을 때 AI가 함께 본 서류 완성도. 덜 채워졌으면 대화로 채우기를 권한다 */
   docReadiness?: { complete: boolean; note: string; missing: string[]; docKey: string };

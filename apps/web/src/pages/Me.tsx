@@ -62,6 +62,7 @@ export function MePage() {
       <MenuList
         title="내 이야기"
         rows={[
+          { key: 'portfolio', title: '마스터 포트폴리오', sub: '내 경험을 모두 모아 두고 회사마다 골라 맞춰요', value: `${j.cards.length}개`, sticker: itemSrc('certframe'), href: '#/me/portfolio' },
           { key: 'cards', title: '경험 카드', sub: j.cards.length <= 1 ? '예전 자소서로 한 번에 만들 수 있어요' : '면접에서 꺼낼 내 이야기', value: `${j.cards.length}장`, sticker: itemSrc('certframe'), href: '#/me/cards' },
           { key: 'results', title: '지원 기록', sub: '결과와 그 전까지 한 연습', value: `${j.goals.filter((g) => (g.debriefs ?? []).length).length}곳`, sticker: itemSrc('gradcap'), href: '#/me/results' },
         ]}
@@ -180,12 +181,30 @@ export function CardsPage() {
                   <input value={editing.period} placeholder="2025년 봄" onChange={(e) => setEditing({ ...editing, period: e.target.value })} />
                 </label>
               </div>
-              {(['situation', 'action', 'result'] as const).map((k) => (
+              {(['situation', 'criteria', 'action', 'collab', 'result'] as const).map((k) => (
                 <label key={k}>
-                  {STAR_PROMPTS[k]}
-                  <textarea rows={3} value={editing[k]} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
+                  {k === 'criteria' ? '일하며 세운 기준이나 순서가 있었나요?' : k === 'collab' ? '누구와 어떻게 나눠서 했나요?' : STAR_PROMPTS[k]}
+                  <textarea rows={k === 'criteria' || k === 'collab' ? 2 : 3} value={editing[k] ?? ''} onChange={(e) => setEditing({ ...editing, [k]: e.target.value })} />
                 </label>
               ))}
+              <label>
+                맡은 범위
+                <input value={editing.scope ?? ''} placeholder="가맹점 약 100곳 관리" onChange={(e) => setEditing({ ...editing, scope: e.target.value })} />
+              </label>
+              <div className="grid3">
+                <label>
+                  숫자 이름
+                  <input value={editing.metric?.label ?? ''} placeholder="제안 성공률" onChange={(e) => setEditing({ ...editing, metric: { before: '', after: '', ...editing.metric, label: e.target.value } })} />
+                </label>
+                <label>
+                  바뀌기 전
+                  <input value={editing.metric?.before ?? ''} placeholder="12%" onChange={(e) => setEditing({ ...editing, metric: { label: '', after: '', ...editing.metric, before: e.target.value } })} />
+                </label>
+                <label>
+                  바뀐 뒤
+                  <input value={editing.metric?.after ?? ''} placeholder="82.3%" onChange={(e) => setEditing({ ...editing, metric: { label: '', before: '', ...editing.metric, after: e.target.value } })} />
+                </label>
+              </div>
               <div className="row">
                 <button className="btn btn--primary" disabled={!editing.title.trim()} onClick={save}>
                   저장하기
@@ -236,8 +255,20 @@ function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: bool
         <dl className="star-list">
           <dt>상황</dt>
           <dd>{c.situation || <span className="muted">비어 있어요</span>}</dd>
+          {c.criteria && (
+            <>
+              <dt>기준</dt>
+              <dd>{c.criteria}</dd>
+            </>
+          )}
           <dt>한 일</dt>
           <dd>{c.action || <span className="muted">비어 있어요</span>}</dd>
+          {c.collab && (
+            <>
+              <dt>협업</dt>
+              <dd>{c.collab}</dd>
+            </>
+          )}
           <dt>결과</dt>
           <dd>{c.result || <span className="muted">결과를 채우면 더 설득력 있어요</span>}</dd>
         </dl>

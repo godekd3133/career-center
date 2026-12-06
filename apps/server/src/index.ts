@@ -65,7 +65,7 @@ app.get('/api/providers', async (_req, res) => {
 
 // ───────── 경로별 속도 제한 (공개 모드에서만, CC_RATE_LIMIT로 바꿀 수 있음) ─────────
 app.use('/api/research', rateLimit('research', LIMITS.research));
-for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/reverse-answer', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/probe-map', '/api/company-fit', '/api/letter-import', '/api/tough-questions', '/api/gap-answer', '/api/pt', '/api/roleplay', '/api/posting-image'])
+for (const path of ['/api/research', '/api/questions', '/api/evaluate', '/api/follow-up', '/api/summary', '/api/discovery', '/api/roadmap', '/api/quest-card', '/api/reverse-questions', '/api/reverse-answer', '/api/answer-version', '/api/doc-followups', '/api/debate', '/api/retro', '/api/doc-review', '/api/form-split', '/api/form-rewrite', '/api/tailor', '/api/probe-map', '/api/company-fit', '/api/portfolio', '/api/letter-import', '/api/tough-questions', '/api/gap-answer', '/api/pt', '/api/roleplay', '/api/posting-image'])
   app.use(path, rateLimit('ai', LIMITS.ai));
 app.use('/api/voice/tts', rateLimit('tts', LIMITS.tts));
 app.use('/api/voice/stt', rateLimit('stt', LIMITS.stt));

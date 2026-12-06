@@ -17,6 +17,7 @@ import { FormRewritePage } from './goal/FormRewrite.tsx';
 import { LetterAskStart, SubmittedLetterPage } from './goal/SubmittedLetter.tsx';
 import { TailorPage } from './goal/Tailor.tsx';
 import { CompanyFitPage } from './goal/CompanyFit.tsx';
+import { GoalPortfolioPage } from './Portfolio.tsx';
 import './goal/companyFit.css';
 import { PostingPage } from './goal/PostingPage.tsx';
 import { ResearchStage } from './goal/ResearchStage.tsx';
@@ -121,6 +122,8 @@ export function GoalPage({ goalId, stage, tab }: { goalId: string; stage?: strin
   if (stage === 'tailor') return <TailorPage key={tab ?? ''} goal={goal} update={updateGoal} resume={tab === 'resume'} />;
   // 이 회사에 맞추기도 따로 된 화면이다 (#/goal/<id>/fit)
   if (stage === 'fit') return <CompanyFitPage goal={goal} update={updateGoal} />;
+  // 공고 맞춤 포트폴리오 (#/goal/<id>/portfolio)
+  if (stage === 'portfolio') return <GoalPortfolioPage goal={goal} update={updateGoal} />;
   // 공고 원문도 목표 안의 따로 된 화면에서 본다 (#/goal/<id>/posting)
   // 면접 전날 30분 연습도 따로 된 화면이다 (#/goal/<id>/rehearsal)
   if (stage === 'rehearsal') return <RehearsalPage goal={goal} />;

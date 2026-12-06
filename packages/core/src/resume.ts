@@ -141,9 +141,9 @@ export function figuresFirst(lines: string[]): string[] {
 /** 경험 카드 한 장을 이력서 항목으로. 숫자 앞으로 보기면 문장마다 나눠 숫자가 있는 문장부터 */
 export function experienceEntry(e: Experience, leadNumbers = false): ResumeEntry {
   const clean = (x: string | undefined) => (x ?? '').trim();
-  const fields = [e.situation, e.action, e.result].map(clean).filter(Boolean);
+  const fields = [e.situation, e.criteria, e.action, e.collab, e.result].map(clean).filter(Boolean);
   const bullets = leadNumbers ? figuresFirst(fields.flatMap(splitSentences)) : fields;
-  const did = [e.situation, e.action].map(clean).filter(Boolean);
+  const did = [e.situation, e.criteria, e.action, e.collab].map(clean).filter(Boolean);
   const result = clean(e.result) ? [clean(e.result)] : [];
   const parts: ResumeEntryParts = leadNumbers
     ? { org: clean(e.org), period: clean(e.period), role: clean(e.role), did: figuresFirst(did.flatMap(splitSentences)), result: figuresFirst(result.flatMap(splitSentences)) }

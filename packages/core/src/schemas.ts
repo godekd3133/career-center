@@ -293,6 +293,8 @@ export type CardDraft = z.infer<typeof CardDraft>;
 /** 대화로 경험 찾기의 카드. 새 카드이거나, 이미 있는 카드를 고친 전체 내용 */
 export const DiscoveryCard = CardDraft.extend({
   role: z.string().describe('그 일에서 내가 맡은 역할. 사용자가 말하지 않았으면 빈 문자열'),
+  criteria: z.string().optional().describe('일하며 내가 세운 기준이나 절차. 사용자가 말한 것만, 없으면 빈 문자열'),
+  collab: z.string().optional().describe('함께 일한 사람(팀원, 다른 부서, 사장님)과 나눈 일. 사용자가 말한 것만, 없으면 빈 문자열'),
   link: z.string().describe('사용자가 대화나 서류에 적은 결과물 링크(포트폴리오, GitHub 등)를 그대로. 없으면 빈 문자열'),
   updates: z.string().describe('[경험 카드 목록]의 카드와 같은 경험이면 그 카드의 id를 그대로. 새 경험이면 빈 문자열'),
 });

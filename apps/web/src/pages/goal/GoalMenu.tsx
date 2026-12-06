@@ -1,4 +1,4 @@
-import { Archive, Compass, FilePenLine, MoreHorizontal, Trash2, WandSparkles } from 'lucide-react';
+import { Archive, Compass, FilePenLine, MoreHorizontal, Trash2, LayoutPanelTop, WandSparkles } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import type { Goal } from '@cc/core';
 import { toast } from '../../lib/celebrate.ts';
@@ -68,6 +68,15 @@ export function GoalMenu({ goal }: { goal: Goal }) {
             }}
           >
             <WandSparkles size={17} /> 공고에 맞춰 고치기
+          </button>
+          <button
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              go(`goal/${goal.id}/portfolio`);
+            }}
+          >
+            <LayoutPanelTop size={17} /> 맞춤 포트폴리오
           </button>
           <button role="menuitem" onClick={archive}>
             <Archive size={17} /> {goal.archivedAt ? '보관 풀기' : '보관하기'}

@@ -89,11 +89,12 @@
 
 /* 인쇄: exportReport가 리포트 복제본을 body 바로 아래 #rs-print-root에 넣고 html에 rs-printing을 붙인다 */
 #rs-print-root { display: none; }
+@page rs { size: A4; margin: 14mm 12mm; }
 @media print {
-  @page { size: A4; margin: 14mm 12mm; }
   html.rs-printing body > *:not(#rs-print-root) { display: none !important; }
   html.rs-printing body { background: #fff !important; }
-  html.rs-printing #rs-print-root { display: block; }
+  /* 쪽 규칙에 이름을 붙여야 이력서(rv), 포트폴리오(pf) 가로 쪽 크기를 덮어쓰지 않는다 */
+  html.rs-printing #rs-print-root { display: block; page: rs; }
   #rs-print-root * { animation: none !important; transition: none !important; }
   #rs-print-root, #rs-print-root * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   #rs-print-root .report-sheet { margin: 0; gap: 10px; }

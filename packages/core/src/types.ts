@@ -33,7 +33,21 @@ export interface Experience {
   evidenceUrl?: string;
   /** 이 일에서 맡은 역할 (경력기술서의 역할 칸) */
   role?: string;
+  /** 내가 세운 기준이나 절차 (포트폴리오의 기준 칸) */
+  criteria?: string;
+  /** 함께 일한 사람과 나눈 일 (포트폴리오의 협업 칸) */
+  collab?: string;
+  /** 맡은 범위 ("가맹점 약 100곳 관리") */
+  scope?: string;
+  /** 포트폴리오 숫자 상자. 바뀌기 전과 뒤 (전이 없으면 뒤만) */
+  metric?: ExperienceMetric;
   createdAt?: string;
+}
+
+export interface ExperienceMetric {
+  label: string;
+  before: string;
+  after: string;
 }
 
 export interface ResumeItem {
@@ -64,6 +78,8 @@ export interface Profile {
   certifications?: { name: string; date: string; questId?: string }[];
   /** 사용자가 "이력서에 넣기"로 고른 항목만 모은 이력서 초안 */
   resumeDraft?: ResumeItem[];
+  /** AI가 경험 전부를 사례로 다듬은 마스터 포트폴리오 (공고 없이). 없으면 화면은 경험 칸 그대로 보여 준다 */
+  masterPortfolio?: import('./portfolio.ts').PortfolioDoc;
   /** 이력서 디자인에서 고른 템플릿과 따로 적은 연락처, 학력, 소개 */
   resumeInfo?: ResumeInfo;
   /** 예전에 다른 회사에 낸 자소서 답 (예전 자소서로 경험 카드 만들기에서 넣음). 공고에 맞춰 고치기에서 다시 찾는다 */
@@ -245,7 +261,7 @@ export function digestProfile(p: Profile | null | undefined): string {
   if (p.motivation) lines.push(`지원 동기/커리어 목표: ${p.motivation}`);
   for (const e of p.experiences) {
     lines.push(
-      `경험 - ${e.title} (${e.org}${e.period ? `, ${e.period}` : ''}): 상황 ${e.situation || '-'} / 행동 ${e.action || '-'} / 결과 ${e.result || '-'}${e.evidenceUrl ? ` / 링크 ${e.evidenceUrl}` : ''}`,
+      `경험 - ${e.title} (${e.org}${e.period ? `, ${e.period}` : ''}): 상황 ${e.situation || '-'}${e.criteria ? ` / 기준 ${e.criteria}` : ''} / 행동 ${e.action || '-'}${e.collab ? ` / 협업 ${e.collab}` : ''} / 결과 ${e.result || '-'}${e.scope ? ` / 맡은 범위 ${e.scope}` : ''}${e.metric?.after ? ` / 숫자 ${e.metric.label} ${e.metric.before ? `${e.metric.before} → ` : ''}${e.metric.after}` : ''}${e.evidenceUrl ? ` / 링크 ${e.evidenceUrl}` : ''}`,
     );
   }
   if (p.resumeText) lines.push(`이력서 원문:\n${p.resumeText.slice(0, 12000)}`);

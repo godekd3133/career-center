@@ -68,6 +68,7 @@ const DiscoverPage = page(() => import('./pages/Discover.tsx'), 'DiscoverPage');
 const MePage = page(() => import('./pages/Me.tsx'), 'MePage');
 const GrowthPage = page(() => import('./pages/Growth.tsx'), 'GrowthPage');
 const CardsPage = page(() => import('./pages/Me.tsx'), 'CardsPage');
+const MasterPortfolioPage = page(() => import('./pages/Portfolio.tsx'), 'MasterPortfolioPage');
 const ResumeDesignPage = page(() => import('./pages/ResumeDesign.tsx'), 'ResumeDesignPage');
 const WeaknessPage = page(() => import('./pages/Me.tsx'), 'WeaknessPage');
 const HabitsPage = page(() => import('./pages/Habits.tsx'), 'HabitsPage');
@@ -126,6 +127,7 @@ const TITLES: Record<string, string> = {
   'practice/tests': '인적성 검사 준비',
   me: '나',
   'me/cards': '경험 카드',
+  'me/portfolio': '마스터 포트폴리오',
   'me/discover': '대화로 경험 찾기',
   'me/import': '예전 자소서로 카드 만들기',
   'me/weakness': '약점 지도',
@@ -257,6 +259,7 @@ export function App() {
     case 'me':
       body =
         params[0] === 'cards' ? <CardsPage /> :
+        params[0] === 'portfolio' ? <MasterPortfolioPage /> :
         params[0] === 'growth' ? <GrowthPage /> :
         params[0] === 'resume' ? <ResumeDesignPage key={params.slice(1).join('/')} goalId={params[1]} versionId={params[2]} /> :
         params[0] === 'import' ? <LetterImportPage goalId={params[1]} /> :

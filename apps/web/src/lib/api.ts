@@ -37,7 +37,7 @@ import type { GapAnswer, ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
-import type { CompanyFitPlan, CompanyFitArgs } from '@cc/core';
+import type { CompanyFitPlan, CompanyFitArgs, PortfolioArgs, PortfolioDraft } from '@cc/core';
 import type { MismatchNote, Probe, ProbeKind } from '@cc/core';
 import type { GroupLine, GroupQuestion, GroupReview, GroupStyle, StoryDraft, StoryGoal, StoryNext, StoryTurn } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
@@ -275,6 +275,8 @@ export const api = {
   ) => post<{ probes: Probe[] }>('/api/probe-map', args, signal, LONG_TIMEOUT_MS),
   /** 이 회사에 맞추기: 회사 세 줄, 가장 맞는 내 이야기 하나, 첫 문단에 꺼낼 이야기 한 줄 */
   companyFit: (args: CompanyFitArgs & { provider: ProviderId }, signal?: AbortSignal) => post<CompanyFitPlan>('/api/company-fit', args, signal, LONG_TIMEOUT_MS),
+  portfolio: (args: PortfolioArgs & { provider: ProviderId }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio', args, signal, LONG_TIMEOUT_MS),
+  masterPortfolio: (args: { provider: ProviderId; role: string; cards: PortfolioArgs['cards'] }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio/master', args, signal, LONG_TIMEOUT_MS),
   /** 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 */
   docReview: (
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; letters: DocReviewLetter[]; noNews: boolean },

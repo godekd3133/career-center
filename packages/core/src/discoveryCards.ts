@@ -9,7 +9,7 @@ import { withJosa } from './jobs.ts';
  * - 여러 개 고른 보기와 직접 쓴 말을 한 답으로 합친다
  */
 
-export const CARD_TEXT_FIELDS = ['title', 'org', 'period', 'situation', 'action', 'result', 'role'] as const;
+export const CARD_TEXT_FIELDS = ['title', 'org', 'period', 'situation', 'action', 'result', 'role', 'criteria', 'collab'] as const;
 export const CARD_LIST_FIELDS = ['skills', 'traits'] as const;
 export type CardTextField = (typeof CARD_TEXT_FIELDS)[number];
 export type CardListField = (typeof CARD_LIST_FIELDS)[number];
@@ -26,6 +26,8 @@ export interface CardContent {
   skills: string[];
   traits?: string[];
   role?: string;
+  criteria?: string;
+  collab?: string;
 }
 
 export interface CardChange {
@@ -42,6 +44,8 @@ const FIELD_NAME: Record<CardField, string> = {
   action: '한 일',
   result: '결과',
   role: '내 역할',
+  criteria: '세운 기준',
+  collab: '함께 한 일',
   skills: '쓴 기술',
   traits: '보여 주는 힘',
 };
@@ -280,6 +284,8 @@ const contentOf = (c: Partial<Experience>): CardContent => ({
   skills: list(c.skills),
   traits: list(c.traits),
   role: text(c.role),
+  criteria: text(c.criteria),
+  collab: text(c.collab),
 });
 
 /** 대화 전부터 있던 카드는 사용자가 쓴 칸을 건드리지 않고 빈 칸만 채운다 */
@@ -326,7 +332,7 @@ export function applyDiscoveryCards<P extends DraftHolder>(
     const id = opts.newId();
     const content = contentOf(d);
     const link = text(d.link);
-    const card: Experience = { id, ...content, role: content.role || undefined, origin: 'discovery', createdAt: now, ...(link ? { evidenceUrl: link } : {}) };
+    const card: Experience = { id, ...content, role: content.role || undefined, criteria: content.criteria || undefined, collab: content.collab || undefined, origin: 'discovery', createdAt: now, ...(link ? { evidenceUrl: link } : {}) };
     profile = { ...profile, experiences: [...profile.experiences, card] };
     if (opts.inResume !== false) profile = setCardInResume(profile, id, true, now);
     nextSession[id] = { snapshot: content, keep: [] };
