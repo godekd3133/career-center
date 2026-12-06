@@ -304,11 +304,15 @@ export type DiscoveryCard = z.infer<typeof DiscoveryCard>;
 export const DISCOVERY_STAGE_IDS = ['pick', 'situation', 'action', 'result', 'deepen'] as const;
 export type DiscoveryStage = (typeof DISCOVERY_STAGE_IDS)[number];
 
+/** 대화로 경험 찾기에서 답하는 방법 */
+export const DISCOVERY_INPUTS = ['text', 'beforeAfter', 'choice', 'order', 'scale', 'share'] as const;
+export type DiscoveryInput = (typeof DISCOVERY_INPUTS)[number];
+
 /** 대화 중 질문 위에 그려 보이는 그림. 지원자가 말한 것만 그린다 */
 export const DiscoveryVisual = z.object({
   kind: z
-    .enum(['none', 'flow', 'compare', 'timeline', 'points', 'people', 'draft'])
-    .describe('none=그림 없음, flow=지원자가 말한 한 일을 순서대로, compare=지원자가 말한 전과 후 숫자, timeline=서류와 카드에 있는 경험을 시기순으로 (경험 고르기 단계에서 고르게), points=지원자가 말한 문제나 계기를 짧은 조각으로, people=함께한 사람과 나눈 일, draft=지금 경험에서 지금까지 모인 상황, 한 일, 결과'),
+    .enum(['none', 'flow', 'compare', 'timeline', 'points', 'people', 'draft', 'share', 'tradeoff'])
+    .describe('none=그림 없음, flow=지원자가 말한 한 일을 순서대로, compare=지원자가 말한 전과 후 숫자, timeline=서류와 카드에 있는 경험을 시기순으로 (경험 고르기 단계에서 고르게), points=지원자가 말한 문제나 계기를 짧은 조각으로, people=함께한 사람과 나눈 일, draft=지금 경험에서 지금까지 모인 상황, 한 일, 결과, share=지원자가 말한 몫이나 비율(내 몫 70% 등), tradeoff=지원자가 고른 방법과 버린 방법'),
   title: z.string().describe('그림 위 짧은 이름 (예: "재고 정리 순서"). none이면 빈 문자열'),
   steps: z.array(z.string()).describe('flow일 때 지원자가 말한 일의 순서 2~6개, 각 15자 안팎. 아니면 빈 배열'),
   compare: z
@@ -324,6 +328,13 @@ export const DiscoveryVisual = z.object({
   draft: z
     .object({ situation: z.string(), action: z.string(), result: z.string() })
     .describe('draft일 때 지금까지 지원자가 말한 것만 한 줄씩. 아직 안 나온 칸은 빈 문자열. 아니면 세 칸 모두 빈 문자열'),
+  parts: z
+    .array(z.object({ label: z.string().describe('누구 몫이나 무엇 (예: "내 몫", "팀원 2명")'), pct: z.string().describe('지원자가 말한 비율 그대로 (예: "70%")') }))
+    .describe('share일 때 2~4개, 비율은 지원자가 말한 것만. 아니면 빈 배열'),
+  picked: z.object({ what: z.string().describe('고른 방법 20자 안팎'), why: z.string().describe('고른 이유, 지원자 말로. 없으면 빈 문자열') }).describe('tradeoff일 때 고른 방법. 아니면 두 칸 모두 빈 문자열'),
+  dropped: z
+    .array(z.object({ what: z.string().describe('버린 방법 20자 안팎'), why: z.string().describe('버린 이유, 지원자 말로. 없으면 빈 문자열') }))
+    .describe('tradeoff일 때 버린 방법 1~3개. 아니면 빈 배열'),
 });
 export type DiscoveryVisual = z.infer<typeof DiscoveryVisual>;
 
@@ -334,8 +345,12 @@ export const DiscoveryTurn = z.object({
     .describe('reply의 질문이 묻는 단계. pick=어떤 경험인지(어디서, 언제, 무슨 일), situation=그때 상황과 계기, action=내가 직접 한 일과 그렇게 한 이유, result=달라진 것과 숫자, deepen=세운 기준, 함께한 사람, 버린 다른 방법'),
   topic: z.string().describe('지금 묻고 있는 경험의 짧은 이름 (예: "카페 재고 정리"). 아직 경험을 고르기 전이면 빈 문자열'),
   visual: DiscoveryVisual.describe('질문과 함께 보여 줄 그림. 그릴 것이 없으면 kind none'),
-  input: z.enum(['text', 'beforeAfter']).describe('답하는 칸. beforeAfter=결과 단계에서 전과 후 숫자를 두 칸에 받기, 그 밖에는 text'),
-  inputLabel: z.string().describe('beforeAfter일 때 무엇의 숫자를 받는지 (예: "하루 폐기량"). text면 빈 문자열'),
+  input: z
+    .enum(DISCOVERY_INPUTS)
+    .describe('답하는 방법. text=글로, beforeAfter=전과 후 숫자 두 칸, choice=options 중 하나를 눌러 고르기(객관식), order=options를 일어난 순서대로 눌러 놓기, scale=low에서 high까지 다섯 칸 중 고르기, share=내 몫을 0~100%로 밀어 고르기'),
+  inputLabel: z.string().describe('text가 아니면 무엇을 묻는지 짧게 (예: "하루 폐기량", "그때 어려웠던 정도", "이 일에서 내 몫"). text면 빈 문자열'),
+  options: z.array(z.string()).describe('choice일 때 보기 2~5개, order일 때 순서를 정할 일 3~6개(지원자가 말한 것만, 섞어서). 아니면 빈 배열'),
+  scale: z.object({ low: z.string().describe('1칸 쪽 말 (예: "쉬웠어요")'), high: z.string().describe('5칸 쪽 말 (예: "아주 어려웠어요")') }).describe('scale일 때만 채우고, 아니면 두 칸 모두 빈 문자열'),
   cards: z.array(DiscoveryCard).describe('상황, 한 일, 결과가 채워진 새 경험이나, 이번 답으로 내용이 더 채워진 기존 카드. 없으면 빈 배열'),
   suggestions: z.array(z.string()).describe('사용자가 눌러서 답할 수 있는 짧은 보기 2~4개'),
   multi: z.boolean().describe('보기를 여러 개 함께 고를 수 있으면 true. 예/아니오나 하나만 골라야 하는 질문이면 false'),

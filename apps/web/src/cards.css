@@ -194,3 +194,84 @@ button.disc-tl-item:hover { border-color: var(--primary); background: var(--prim
 .chat-page .disc-story li.result .disc-story-k { color: var(--mint-dark); }
 .chat-page .disc-card .disc-compare { background: var(--bg); }
 .chat-page .composer { border-top: 1px solid var(--line); box-shadow: 0 -10px 16px -8px var(--bg); }
+
+/* 글 말고 다른 방법으로 답하기: 객관식, 순서 놓기, 다섯 칸 눈금, 내 몫 */
+.disc-how { display: grid; gap: 8px; margin-bottom: 8px; padding: 12px; border-radius: 16px; background: var(--surface); border: 1px solid var(--line); animation: disc-in .3s ease both; }
+.disc-how-label { font-weight: 800; color: var(--ink); }
+.disc-choices { display: grid; gap: 8px; }
+.disc-choice { display: flex; align-items: center; gap: 10px; width: 100%; padding: 12px 14px; border: 1.5px solid var(--line); border-radius: 14px; background: var(--surface); font: inherit; font-weight: 700; color: var(--ink); text-align: left; cursor: pointer; animation: disc-in .3s ease both; transition: border-color .15s ease, background .15s ease, transform .1s ease; }
+.disc-choice:hover { border-color: var(--primary); background: var(--primary-soft); }
+.disc-choice:active { transform: scale(.98); }
+.disc-choice-n { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; background: var(--primary-soft); color: var(--primary); font-size: 13px; font-weight: 900; }
+.disc-order-set { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.disc-order-set li { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 6px 10px; border-radius: 12px; border: 1.5px dashed var(--line); color: var(--muted); }
+.disc-order-set li.on { border-style: solid; border-color: color-mix(in srgb, var(--primary) 40%, var(--line)); background: var(--primary-soft); color: var(--ink); font-weight: 700; animation: disc-pop .3s ease both; }
+.disc-order-left { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.disc-scale { display: grid; gap: 6px; }
+.disc-scale-dots { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.disc-scale-dot { height: 42px; border-radius: 12px; border: 1.5px solid var(--line); background: var(--surface); font: inherit; font-weight: 800; color: var(--muted); cursor: pointer; transition: background .2s ease, color .2s ease, border-color .2s ease; }
+.disc-scale-dot.on { background: color-mix(in srgb, var(--primary) 18%, var(--surface)); border-color: color-mix(in srgb, var(--primary) 35%, var(--line)); color: var(--primary); }
+.disc-scale-dot.at { background: var(--primary); border-color: var(--primary); color: #fff; animation: disc-pop .3s ease both; }
+.disc-scale-ends, .disc-share-ends { display: flex; justify-content: space-between; gap: 12px; }
+.disc-share-ask { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 14px; }
+.disc-share-slider { display: grid; gap: 6px; }
+.disc-share-slider input[type='range'] { width: 100%; accent-color: var(--primary); }
+
+/* 몫 고리 */
+.disc-ring { position: relative; display: flex; align-items: center; gap: 14px; }
+.disc-ring svg { transform: rotate(-90deg); flex: none; }
+.disc-ring circle { fill: none; stroke-width: 12; }
+.disc-ring-bg { stroke: var(--line); }
+.disc-ring-seg { transition: stroke-dasharray .4s ease, stroke-dashoffset .4s ease; }
+.disc-ring .s0 { stroke: var(--primary); }
+.disc-ring .s1 { stroke: var(--mint, #3cb98a); }
+.disc-ring .s2 { stroke: #f2b84b; }
+.disc-ring .s3 { stroke: var(--muted); }
+.disc-ring-n { position: absolute; left: 0; top: 0; width: 88px; height: 88px; display: grid; place-items: center; font-size: 17px; font-weight: 900; }
+.disc-ring.faded svg, .disc-ring.faded .disc-ring-n { opacity: .45; }
+.disc-ring-legend { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
+.disc-ring-legend li { display: flex; align-items: center; gap: 6px; }
+.disc-ring-key { width: 10px; height: 10px; border-radius: 3px; }
+.disc-ring-key.s0 { background: var(--primary); }
+.disc-ring-key.s1 { background: var(--mint, #3cb98a); }
+.disc-ring-key.s2 { background: #f2b84b; }
+.disc-ring-key.s3 { background: var(--muted); }
+.disc-share-ask .disc-ring-legend { display: none; }
+
+/* 고른 방법과 버린 방법 */
+.disc-tradeoff { display: grid; gap: 8px; }
+.disc-tradeoff-picked { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; background: var(--primary-soft); animation: disc-pop .35s ease both; }
+.disc-tradeoff-picked strong { color: var(--primary-ink, var(--primary)); }
+.disc-tradeoff-k { display: inline-flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 800; color: var(--muted); }
+.disc-tradeoff-dropped { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.disc-tradeoff-dropped li { display: grid; gap: 2px; padding: 8px 12px; border-radius: 12px; border: 1px dashed var(--line); animation: disc-in .3s ease both; }
+.disc-tradeoff-dropped s { color: var(--muted); text-decoration-thickness: 1.5px; }
+
+/* 경험 카드 그림 (경험 카드 목록과 대화 속 카드) */
+.card-pic { display: grid; gap: 10px; margin-top: 12px; }
+.card-pic .disc-story { border-radius: 12px; background: var(--bg); padding: 2px 12px; }
+.card-pic .disc-story li { grid-template-columns: 40px 1fr; padding: 8px 0; }
+.card-pic .disc-story li + li { border-top: 1px solid var(--line); }
+.card-pic .disc-story-v { overflow-wrap: anywhere; }
+/* 카드 속 한 일 순서는 세로로, 번호를 선으로 잇는다 */
+.card-pic-steps { margin: 0; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 0; }
+.card-pic-steps li { align-items: flex-start; gap: 8px; padding: 0 0 10px; background: none; border-radius: 0; color: var(--ink); font-weight: 500; line-height: 1.5; }
+.card-pic-steps li:last-child { padding-bottom: 0; }
+.card-pic-steps li:not(:last-child)::after { right: auto; left: 8px; top: 20px; bottom: 0; width: 0; height: auto; border: 0; border-left: 2px solid color-mix(in srgb, var(--primary) 30%, transparent); transform: none; }
+.card-pic-steps .disc-flow-n { flex: none; margin-top: 2px; }
+.card-pic-metric { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: var(--bg); }
+.card-pic-big { display: grid; gap: 2px; }
+.card-pic-big strong { font-size: 1.35rem; font-weight: 900; color: var(--primary); }
+.card-pic-change { justify-self: start; padding: 2px 10px; border-radius: 999px; background: var(--primary-soft); color: var(--primary); font-size: 12px; font-weight: 800; animation: disc-pop .35s ease .4s both; }
+.card-fill { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 10px; }
+.card-fill-cells { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.card-fill-cells li { display: inline-flex; align-items: center; gap: 3px; padding: 3px 9px; border-radius: 999px; border: 1px dashed var(--line); color: var(--muted); font-size: 12px; font-weight: 700; }
+.card-fill-cells li.on { border: 1px solid color-mix(in srgb, var(--mint, #3cb98a) 40%, transparent); background: color-mix(in srgb, var(--mint, #3cb98a) 12%, var(--surface)); color: var(--mint-dark, #1f8a63); }
+.card-fill-go { display: inline-flex; align-items: center; gap: 4px; }
+.card-glance { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 8px; }
+.card-glance-num { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 4px 10px; border-radius: 10px; background: var(--bg); font-size: 13px; }
+.card-glance-num strong { color: var(--primary); font-weight: 900; }
+.card-glance-num em { font-style: normal; font-size: 12px; font-weight: 800; color: var(--mint-dark, #1f8a63); }
+.card-glance-fill { display: inline-flex; gap: 3px; margin-left: auto; }
+.card-glance-fill i { width: 14px; height: 6px; border-radius: 3px; background: var(--line); }
+.card-glance-fill i.on { background: var(--mint, #3cb98a); }

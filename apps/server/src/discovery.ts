@@ -1,4 +1,4 @@
-import { DISCOVERY_STAGE_IDS, type DiscoveryTurn, type DiscoveryVisual } from '@cc/core';
+import { DISCOVERY_INPUTS, DISCOVERY_STAGE_IDS, type DiscoveryTurn, type DiscoveryVisual } from '@cc/core';
 import { unescapeDeep, unsupportedClaims } from './postprocess.ts';
 
 /**
@@ -59,7 +59,7 @@ function keepSupported(field: string, source: string, dropped: string[]): string
     .join(' ');
 }
 
-const NO_VISUAL: DiscoveryVisual = { kind: 'none', title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' } };
+const NO_VISUAL: DiscoveryVisual = { kind: 'none', title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' }, parts: [], picked: { what: '', why: '' }, dropped: [] };
 
 /**
  * 대화 속 그림 다듬기. 지원자가 말하거나 서류에 적지 않은 숫자가 든 칸은 빼고, 남은 게 모자라면 그리지 않는다.
@@ -105,7 +105,45 @@ export function cleanVisual(v: DiscoveryVisual | undefined, source: string): Dis
     const draft = { situation: keep(v.draft?.situation), action: keep(v.draft?.action), result: keep(v.draft?.result) };
     return draft.situation || draft.action || draft.result ? { ...NO_VISUAL, kind: 'draft', title, draft } : NO_VISUAL;
   }
+  if (v.kind === 'share') {
+    // 비율은 지원자가 말한 숫자만. 하나라도 지어낸 값이 있으면 그리지 않는다
+    const parts = (v.parts ?? []).map((x) => ({ label: short(x.label, 20), pct: short(x.pct, 12) })).slice(0, 4);
+    const good = parts.every((x) => x.label && /\d/.test(withDigits(x.pct)) && ok(x.pct) && ok(x.label));
+    return parts.length >= 2 && good ? { ...NO_VISUAL, kind: 'share', title, parts } : NO_VISUAL;
+  }
+  if (v.kind === 'tradeoff') {
+    const why = (x: string | undefined) => {
+      const t = short(x, 60);
+      return t && ok(t) ? t : '';
+    };
+    const picked = { what: short(v.picked?.what, 30), why: why(v.picked?.why) };
+    const dropped = (v.dropped ?? []).map((x) => ({ what: short(x.what, 30), why: why(x.why) })).filter((x) => ok(x.what)).slice(0, 3);
+    return ok(picked.what) && dropped.length ? { ...NO_VISUAL, kind: 'tradeoff', title, picked, dropped } : NO_VISUAL;
+  }
   return NO_VISUAL;
+}
+
+/**
+ * 답하는 방법 다듬기. 보기가 모자라거나 순서를 정할 일에 지원자가 말하지 않은 숫자가 있으면 글로 답하게 돌린다
+ * - choice: 보기 2~5개, order: 3~6개(지원자가 말한 것만), scale: 양 끝 말이 둘 다 있어야
+ */
+export function cleanInput(t: Pick<DiscoveryTurn, 'input' | 'inputLabel' | 'options' | 'scale'>, source: string): Pick<DiscoveryTurn, 'input' | 'inputLabel' | 'options' | 'scale'> {
+  const text = { input: 'text' as const, inputLabel: '', options: [], scale: { low: '', high: '' } };
+  const input = DISCOVERY_INPUTS.includes(t.input) ? t.input : 'text';
+  if (input === 'text') return text;
+  const inputLabel = (t.inputLabel ?? '').trim().slice(0, 30);
+  const seen = new Set<string>();
+  const options = (t.options ?? []).map((x) => x.trim().slice(0, 40)).filter((x) => x && !seen.has(x) && seen.add(x));
+  if (input === 'choice') return options.length >= 2 ? { ...text, input, inputLabel, options: options.slice(0, 5) } : text;
+  if (input === 'order') {
+    const real = options.filter((x) => !unsupportedClaims(x, source).length).slice(0, 6);
+    return real.length >= 3 ? { ...text, input, inputLabel, options: real } : text;
+  }
+  if (input === 'scale') {
+    const scale = { low: (t.scale?.low ?? '').trim().slice(0, 16), high: (t.scale?.high ?? '').trim().slice(0, 16) };
+    return scale.low && scale.high ? { ...text, input, inputLabel, scale } : text;
+  }
+  return { ...text, input, inputLabel };
 }
 
 const URL_RE = /https?:\/\/[^\s)\]"'<>]+/g;
@@ -163,7 +201,6 @@ export function cleanDiscoveryTurn(turn: DiscoveryTurn, a: DiscoveryArgs): Disco
   const stage = DISCOVERY_STAGE_IDS.includes(t.stage) ? t.stage : 'pick';
   const topic = (t.topic ?? '').trim().slice(0, 40);
   const visual = cleanVisual(t.visual, source);
-  const input = t.input === 'beforeAfter' ? 'beforeAfter' : 'text';
-  const inputLabel = input === 'beforeAfter' ? (t.inputLabel ?? '').trim().slice(0, 30) : '';
-  return { reply: t.reply, stage, topic, visual, input, inputLabel, cards: cards.map(({ at: _at, ...c }) => c), suggestions, multi: t.multi ?? true, leads, dropped: [...new Set(dropped)] };
+  const { input, inputLabel, options, scale } = cleanInput(t, source);
+  return { reply: t.reply, stage, topic, visual, input, inputLabel, options, scale, cards: cards.map(({ at: _at, ...c }) => c), suggestions, multi: t.multi ?? true, leads, dropped: [...new Set(dropped)] };
 }

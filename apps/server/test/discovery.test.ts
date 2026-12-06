@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanDiscoveryTurn, cleanVisual, discoverySource, withDigits, type DiscoveryArgs } from '../src/discovery.ts';
+import { cleanDiscoveryTurn, cleanInput, cleanVisual, discoverySource, withDigits, type DiscoveryArgs } from '../src/discovery.ts';
 import { discoveryPrompt } from '../src/prompts.ts';
 
 const args = (over: Partial<DiscoveryArgs> = {}): DiscoveryArgs => ({
@@ -16,8 +16,8 @@ const args = (over: Partial<DiscoveryArgs> = {}): DiscoveryArgs => ({
   ...over,
 });
 
-const NONE = { kind: 'none' as const, title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' } };
-const plain = { visual: NONE, input: 'text' as const, inputLabel: '' };
+const NONE = { kind: 'none' as const, title: '', steps: [], compare: { label: '', before: '', after: '' }, items: [], points: [], people: [], draft: { situation: '', action: '', result: '' }, parts: [], picked: { what: '', why: '' }, dropped: [] };
+const plain = { visual: NONE, input: 'text' as const, inputLabel: '', options: [], scale: { low: '', high: '' } };
 
 const card = (over: Record<string, unknown> = {}) => ({ title: '데이터 정리 자동화', org: '', period: '', situation: '손으로 했어요.', action: '자동화했어요.', result: '', skills: [], traits: [], role: '', link: '', updates: '', ...over });
 
@@ -112,4 +112,31 @@ test('문제 조각, 함께한 사람, 모인 이야기도 말한 것만 남긴�
   const dr = cleanVisual({ ...NONE, kind: 'draft', draft: { situation: '정리가 3시간 걸렸어요', action: '엑셀을 만들었어요', result: '50% 줄었어요' } }, src);
   assert.equal(dr.draft.result, '');
   assert.equal(dr.draft.action, '엑셀을 만들었어요');
+});
+
+test('내 몫 비율과 고른 방법도 말한 것만 그린다', () => {
+  const src = discoverySource(args({ messages: [{ role: 'user', text: '제 몫이 70%쯤이고 나머지는 팀원이 했어요. 수기 정리 대신 엑셀을 골랐어요, 빨라서요' }] }));
+  const sh = cleanVisual({ ...NONE, kind: 'share', parts: [{ label: '내 몫', pct: '70%' }, { label: '팀원', pct: '30%' }] }, src);
+  // 30%는 지원자가 말하지 않아서 그리지 않는다
+  assert.equal(sh.kind, 'none');
+  const sh2 = cleanVisual({ ...NONE, kind: 'share', parts: [{ label: '내 몫', pct: '70%' }, { label: '팀원', pct: '나머지' }] }, src);
+  assert.equal(sh2.kind, 'none');
+  const src2 = discoverySource(args({ messages: [{ role: 'user', text: '제가 70%, 팀원이 30% 했어요' }] }));
+  assert.equal(cleanVisual({ ...NONE, kind: 'share', parts: [{ label: '나', pct: '70%' }, { label: '팀원', pct: '30%' }] }, src2).kind, 'share');
+  const tr = cleanVisual({ ...NONE, kind: 'tradeoff', picked: { what: '엑셀', why: '빨라서요' }, dropped: [{ what: '수기 정리', why: '' }] }, src);
+  assert.equal(tr.kind, 'tradeoff');
+  assert.equal(cleanVisual({ ...NONE, kind: 'tradeoff', picked: { what: '엑셀', why: '' }, dropped: [] }, src).kind, 'none');
+});
+
+test('답하는 방법: 보기가 모자라면 글로, 순서 정하기는 말한 일만', () => {
+  const src = discoverySource(args());
+  const base = { input: 'text' as const, inputLabel: '', options: [] as string[], scale: { low: '', high: '' } };
+  assert.equal(cleanInput({ ...base, input: 'choice', options: ['동아리'] }, src).input, 'text');
+  const ch = cleanInput({ ...base, input: 'choice', inputLabel: '어디서', options: ['동아리', '동아리', '알바', ' 수업 '] }, src);
+  assert.deepEqual(ch.options, ['동아리', '알바', '수업']);
+  assert.equal(cleanInput({ ...base, input: 'order', options: ['정리', '자동화', '90% 줄이기'] }, src).input, 'text');
+  assert.equal(cleanInput({ ...base, input: 'scale', scale: { low: '쉬웠어요', high: '' } }, src).input, 'text');
+  const sc = cleanInput({ ...base, input: 'scale', options: ['x'], scale: { low: '쉬웠어요', high: '아주 어려웠어요' } }, src);
+  assert.deepEqual([sc.input, sc.options.length], ['scale', 0]);
+  assert.equal(cleanInput({ ...base, input: 'share', inputLabel: '내 몫' }, src).input, 'share');
 });

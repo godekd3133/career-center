@@ -6,6 +6,7 @@ import { SeedIcon, Shop } from '../components/Shop.tsx';
 import { useJourney } from '../lib/journey.ts';
 import { assetImg, avatarSrc, bgSrc, Character, Coach, DEFAULT_AVATAR, itemSrc, LOOKS, STAGE_NAMES } from '../components/Character.tsx';
 import { StatBars } from '../components/StatBars.tsx';
+import { CardFill, CardGlance, CardStory } from '../components/CardPicture.tsx';
 import { useStartPractice } from './Practice.tsx';
 import { usePrefetchOpening } from '../lib/discoveryOpening.ts';
 import { CardWizard } from '../components/CardWizard.tsx';
@@ -252,28 +253,15 @@ function ExperienceCard({ c, dev, onEdit, onRemove }: { c: Experience; dev: bool
         <ChevronDown size={20} className="xcard-chev" aria-hidden />
       </button>
       {open ? (
-        <dl className="star-list">
-          <dt>상황</dt>
-          <dd>{c.situation || <span className="muted">비어 있어요</span>}</dd>
-          {c.criteria && (
-            <>
-              <dt>기준</dt>
-              <dd>{c.criteria}</dd>
-            </>
-          )}
-          <dt>한 일</dt>
-          <dd>{c.action || <span className="muted">비어 있어요</span>}</dd>
-          {c.collab && (
-            <>
-              <dt>협업</dt>
-              <dd>{c.collab}</dd>
-            </>
-          )}
-          <dt>결과</dt>
-          <dd>{c.result || <span className="muted">결과를 채우면 더 설득력 있어요</span>}</dd>
-        </dl>
+        <>
+          <CardStory c={c} />
+          <CardFill c={c} />
+        </>
       ) : (
-        <p className="xcard-result small">{c.result ? c.result : <span className="muted">결과를 채우면 더 설득력 있어요</span>}</p>
+        <>
+          <p className="xcard-result small">{c.result ? c.result : <span className="muted">결과를 채우면 더 설득력 있어요</span>}</p>
+          <CardGlance c={c} />
+        </>
       )}
       {open && c.traits && c.traits.length > 0 && (
         <div className="chips">
