@@ -36,6 +36,7 @@ npm run android      # 웹을 빌드해 넣고 Android Studio를 연다
 | 플러그인 | 하는 일 |
 | --- | --- |
 | `@capacitor/local-notifications` | 기기 알림 예약 (`apps/web/src/lib/notify.ts`) |
+| `@capacitor/push-notifications` | iOS 서버 푸시(APNs). 앱이 닫혀 있어도 새 공고 알림을 받는다 (`notify.ts`의 `registerApns`, 서버 `apps/server/src/apns.ts`). 안드로이드는 Firebase 설정이 없어 부르지 않는다 |
 | `@capacitor/filesystem`, `@capacitor/share` | 만든 파일(리포트 PDF, Word, 캘린더 .ics)을 캐시 폴더에 쓰고 공유 창으로 넘긴다 (`apps/web/src/lib/download.ts`의 `saveFile`) |
 | `@capacitor/haptics` | 누를 때 가벼운 떨림 (`apps/web/src/lib/motion.ts`) |
 | 로컬 `CareerWidget` (iOS, Android) | 홈 화면 위젯에 요약을 쓰고, 위젯을 눌러 연 화면을 웹에 알린다 |
@@ -54,6 +55,16 @@ npm run android      # 웹을 빌드해 넣고 Android Studio를 연다
 알림은 `@capacitor/local-notifications`로 기기에 예약해서 앱을 열지 않아도 온다. 얼마나 미리 거는지, 아침 추천 공고 알림, 알림을 눌렀을 때 가는 화면은 [플랫폼](../docs/wiki/플랫폼.md#알림)에 있다.
 
 남은 일: App Store 심사, 인앱 결제, Android 출시 준비(릴리스 서명, `versionCode`는 아직 1, `AndroidManifest.xml`에 마이크 권한 `RECORD_AUDIO`가 아직 없다).
+
+**새 공고 서버 푸시 (APNs)**
+
+예약 알림은 기기에 직접 잡지만, 새 공고는 서버가 한 시간마다 찾아서 APNs로 보낸다. 알림을 켜면 앱이 APNs 토큰을 `/api/push/apns`로 등록하고, 관심 직무를 `/api/push/interest`로 맞춘다. 서버에 키가 없으면 등록이 503으로 끝나고 앱은 열 때 확인하는 알림함만 쓴다.
+
+1. Apple Developer → Certificates, Identifiers & Profiles → Keys에서 Apple Push Notifications service(APNs)를 켠 키를 만들고 `.p8` 파일을 받는다 (한 번만 받을 수 있다). Key ID와 Team ID를 적어 둔다.
+2. 앱 id `app.careercenter.mobile`에 Push Notifications 기능이 켜져 있어야 한다. Xcode 자동 서명이면 `App.entitlements`의 `aps-environment`를 보고 켜 준다.
+3. 서버 환경 변수: `APNS_KEY_PATH`(.p8 경로, 주인만 읽게 `chmod 600`), `APNS_KEY_ID`, `APNS_TEAM_ID`, 필요하면 `APNS_TOPIC`(기본 `app.careercenter.mobile`).
+4. TestFlight 앱은 출시용 APNs, Xcode로 바로 깐 앱은 개발용 APNs 토큰을 받는다. 서버는 출시용으로 먼저 보내고 `BadDeviceToken`이면 개발용으로 다시 보내서 기기마다 기억한다.
+5. 설정 → 알림 → 시험 알림을 누르면 APNs로 보내 본다. 앱을 닫고 받아지면 된 것이다.
 
 ## iOS TestFlight 올리기
 

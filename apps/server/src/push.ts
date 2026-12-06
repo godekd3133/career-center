@@ -7,12 +7,14 @@ import { isNewSince, isQuietAt, newJobsCopy, notifyCopyFor, type JobInterest, ty
 import { recommendJobs } from './yio.ts';
 import { ProviderError } from './providers/types.ts';
 import { writeFileAtomic } from './atomicFile.ts';
+import { APNS_TOKEN_RE, apnsEnabled, sendApns, type ApnsEnv } from './apns.ts';
 
 /**
  * 앱 밖 알림(웹 푸시).
  * 앱을 닫아도 브라우저가 알림을 받을 수 있도록, 예약한 시간에 서버가 푸시를 보낸다.
  * 서버는 구독 정보와 예약 알림(시간, 제목, 문구, 열 주소)만 저장한다. 사용자가 끄면 바로 지운다.
  * 새 공고 알림을 켜면 관심 직무, 기술, 경력 단계와 이미 알린 공고 id도 저장한다.
+ * iOS 앱은 웹 푸시를 못 받아서 APNs 기기 토큰으로 등록한다 (apns.ts). 예약 알림은 앱이 기기에 직접 잡고, 서버는 새 공고만 보낸다.
  */
 
 // VAPID 비밀 키가 들어 있어서 주인만 읽을 수 있게 둔다
@@ -75,7 +77,9 @@ interface Store {
   devices: Record<
     string,
     {
-      subscription: PushSubscription;
+      /** 웹 푸시 구독. iOS 앱이면 없고 apns가 있다 */
+      subscription?: PushSubscription;
+      apns?: { token: string; env: ApnsEnv };
       reminders: (Reminder & { sent?: boolean })[];
       interest?: JobInterest | null;
       prefs?: NotifyPrefs;
@@ -189,8 +193,50 @@ export async function subscribe(deviceId: string, subscription: PushSubscription
   const s = await load();
   const prev = deviceOf(s, deviceId);
   if (!prev && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
-  s.devices[deviceId] = { ...prev, subscription, reminders: prev?.reminders ?? [] };
+  s.devices[deviceId] = { ...prev, subscription, apns: undefined, reminders: prev?.reminders ?? [] };
   await save();
+}
+
+export const ApnsTokenSchema = z.string().regex(APNS_TOKEN_RE);
+
+/** iOS 앱 등록. 서버에 APNs 키가 없으면 받지 않는다 (앱은 열 때 확인하는 알림함으로 넘어간다) */
+export async function subscribeApns(deviceId: string, token: string) {
+  if (!apnsEnabled()) throw new ProviderError('이 서버는 앱 푸시를 아직 보낼 수 없어요.', 503);
+  const s = await load();
+  const prev = deviceOf(s, deviceId);
+  if (!prev && Object.keys(s.devices).length >= MAX_DEVICES) throw new ProviderError('지금은 알림을 더 켤 수 없어요. 잠시 뒤에 다시 해 주세요.', 503);
+  const env = prev?.apns?.token === token ? prev.apns.env : 'production';
+  s.devices[deviceId] = { ...prev, subscription: undefined, apns: { token: token.toLowerCase(), env }, reminders: [] };
+  await save();
+}
+
+/** 이 기기로 보낼 수 있는가 */
+const reachable = (d: Device) => (d.subscription ? isPushEndpoint(d.subscription.endpoint) : !!d.apns && apnsEnabled());
+
+/**
+ * 웹 푸시든 APNs든 한 번 보낸다. 'gone'이면 기기를 지워야 한다.
+ * APNs는 TestFlight·출시 앱이면 출시용 서버, Xcode로 바로 깐 앱이면 개발용 서버라 토큰이 안 맞으면 반대쪽으로 한 번 더 보내고 기억한다
+ */
+async function deliver(d: Device, msg: { id: string; title: string; body: string; url: string; at?: string; latest?: string }, now = Date.now()): Promise<'sent' | 'gone' | 'error'> {
+  const opts = pushOptions(msg, now);
+  if (d.subscription) {
+    try {
+      await webpush.sendNotification(d.subscription, JSON.stringify({ id: msg.id, title: msg.title, body: msg.body, url: msg.url }), opts);
+      return 'sent';
+    } catch (err) {
+      const code = (err as { statusCode?: number }).statusCode;
+      return code === 404 || code === 410 ? 'gone' : 'error';
+    }
+  }
+  if (!d.apns) return 'gone';
+  const m = { title: msg.title, body: msg.body, url: msg.url, collapseId: opts.topic, ttl: opts.TTL };
+  let r = await sendApns(d.apns.token, d.apns.env, m, now);
+  if (r === 'wrong-env') {
+    const other: ApnsEnv = d.apns.env === 'production' ? 'sandbox' : 'production';
+    r = await sendApns(d.apns.token, other, m, now);
+    if (r === 'sent') d.apns.env = other;
+  }
+  return r === 'sent' ? 'sent' : r === 'error' ? 'error' : 'gone';
 }
 
 export async function unsubscribe(deviceId: string) {
@@ -212,11 +258,12 @@ export async function setReminders(deviceId: string, reminders: Reminder[], pref
 }
 
 /** 새 공고 알림에 쓸 관심사. 바꾸면 이미 알린 공고는 그대로 두고 다음 확인부터 새 기준으로 찾는다 */
-export async function setInterest(deviceId: string, interest: JobInterest | null) {
+export async function setInterest(deviceId: string, interest: JobInterest | null, prefs?: NotifyPrefs) {
   const s = await load();
   const d = deviceOf(s, deviceId);
   if (!d) return false;
   d.interest = interest;
+  if (prefs) d.prefs = prefs;
   d.jobsCheckedAt ??= new Date().toISOString();
   await save();
   return true;
@@ -230,7 +277,7 @@ async function checkNewJobs() {
   // 알림이 오지 않는 시간대인 기기는 이번엔 건너뛰고 다음 확인 때 묶어서 알린다
   const now = new Date();
   const due = Object.entries(s.devices)
-    .filter(([, d]) => d.interest && isPushEndpoint(d.subscription.endpoint) && !isQuietAt(now, d.prefs?.quiet, d.prefs?.tzOffset))
+    .filter(([, d]) => d.interest && reachable(d) && !isQuietAt(now, d.prefs?.quiet, d.prefs?.tzOffset))
     .sort(([, a], [, b]) => Date.parse(a.jobsCheckedAt ?? '1970-01-01T00:00:00Z') - Date.parse(b.jobsCheckedAt ?? '1970-01-01T00:00:00Z'))
     .slice(0, JOB_CHECKS_PER_HOUR);
   for (const [id, d] of due) {
@@ -250,12 +297,7 @@ async function checkNewJobs() {
     if (!fresh.length) continue;
     // 같은 말만 오면 금방 무시하게 되니 몇 가지 말 중 하나로
     const { title, body } = notifyCopyFor(newJobsCopy(fresh, `${id}-${d.jobsCheckedAt}`), `new-jobs-${d.jobsCheckedAt}`, d.prefs);
-    try {
-      await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'new-jobs', title, body, url: '/#/inbox' }), pushOptions({ id: 'new-jobs' }));
-    } catch (err) {
-      const code = (err as { statusCode?: number }).statusCode;
-      if (code === 404 || code === 410) delete s.devices[id];
-    }
+    if ((await deliver(d, { id: 'new-jobs', title, body, url: '/#/inbox' })) === 'gone') delete s.devices[id];
   }
   if (changed) await save();
 }
@@ -264,7 +306,7 @@ export async function sendTest(deviceId: string) {
   const s = await load();
   const d = deviceOf(s, deviceId);
   if (!d) return false;
-  if (!isPushEndpoint(d.subscription.endpoint)) return false;
+  if (!reachable(d)) return false;
   const now = Date.now();
   const recent = (d.tests ?? []).filter((t) => now - t < 86400_000);
   if (recent.length >= TEST_PER_DAY || (recent.length && now - Math.max(...recent) < TEST_GAP_MS)) {
@@ -272,8 +314,11 @@ export async function sendTest(deviceId: string) {
   }
   d.tests = [...recent, now];
   await save();
-  await webpush.sendNotification(d.subscription, JSON.stringify({ id: 'test', title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', url: '/#/today' }), pushOptions({ id: 'test' }));
-  return true;
+  const r = await deliver(d, { id: 'test', title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', url: '/#/today' }, now);
+  // 지운 기기와 APNs 서버를 바꾼 기기를 남긴다
+  if (r === 'gone') delete s.devices[deviceId];
+  await save();
+  return r === 'sent';
 }
 
 /** 30초마다 때가 된 알림을 보낸다 */
@@ -284,6 +329,8 @@ export function startScheduler() {
     let changed = false;
     for (const [id, d] of Object.entries(s.devices)) {
       // 예전에 받아 둔 알 수 없는 주소에는 보내지 않고 지운다
+      // iOS 앱은 예약 알림을 기기에 직접 잡는다
+      if (!d.subscription) continue;
       if (!isPushEndpoint(d.subscription.endpoint)) {
         delete s.devices[id];
         changed = true;
@@ -295,12 +342,10 @@ export function startScheduler() {
         changed = true;
         // 너무 오래 지난 알림(하루 이상)이나 쓸모없어진 알림(면접이 이미 시작됨)은 보내지 않는다
         if (now - Date.parse(r.at) > 86400000 || (r.latest && Date.parse(r.latest) <= now)) continue;
-        try {
-          await webpush.sendNotification(d.subscription, JSON.stringify({ id: r.id, title: r.title, body: r.body, url: r.url }), pushOptions(r, now));
-        } catch (err) {
-          const code = (err as { statusCode?: number }).statusCode;
-          // 구독이 만료됐으면 지운다
-          if (code === 404 || code === 410) delete s.devices[id];
+        // 구독이 만료됐으면 지운다
+        if ((await deliver(d, r, now)) === 'gone') {
+          delete s.devices[id];
+          break;
         }
       }
     }

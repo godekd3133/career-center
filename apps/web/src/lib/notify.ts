@@ -14,13 +14,32 @@ interface LocalNotificationsPlugin {
   cancel(o: { notifications: { id: number }[] }): Promise<void>;
   schedule(o: { notifications: { id: number; title: string; body: string; schedule: { at?: Date; on?: { weekday?: number; hour: number; minute: number }; allowWhileIdle?: boolean }; extra?: unknown }[] }): Promise<void>;
 }
-const cap = () => (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; Plugins?: { LocalNotifications?: LocalNotificationsPlugin } } }).Capacitor;
+/** 서버 푸시(APNs). iOS 앱에서만 쓴다. 안드로이드는 Firebase 설정이 없어 부르면 앱이 멈춘다 */
+interface PushPlugin {
+  requestPermissions(): Promise<{ receive: string }>;
+  register(): Promise<void>;
+  unregister(): Promise<void>;
+  addListener(event: 'registration', fn: (t: { value: string }) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'registrationError', fn: (e: unknown) => void): Promise<{ remove(): Promise<void> }>;
+  addListener(event: 'pushNotificationActionPerformed', fn: (a: { notification?: { data?: { url?: unknown } } }) => void): Promise<{ remove(): Promise<void> }>;
+}
+const cap = () => (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; getPlatform?: () => string; Plugins?: { LocalNotifications?: LocalNotificationsPlugin; PushNotifications?: PushPlugin } } }).Capacitor;
 const isNative = () => !!cap()?.isNativePlatform?.();
 const isElectron = () => /Electron/.test(navigator.userAgent);
 const localPlugin = () => cap()?.Plugins?.LocalNotifications;
+const apnsPlugin = () => (cap()?.getPlatform?.() === 'ios' ? cap()?.Plugins?.PushNotifications : undefined);
 
 const DEVICE_KEY = 'cc.device.v1';
 const ENABLED_KEY = 'cc.notify.v1';
+/** iOS 앱이 서버에 APNs 토큰을 등록했는가. 등록했으면 새 공고를 서버가 앱이 닫혀 있어도 알린다 */
+const APNS_KEY = 'cc.apns.v1';
+const apnsOn = () => {
+  try {
+    return localStorage.getItem(APNS_KEY) === 'on';
+  } catch {
+    return false;
+  }
+};
 /** 마지막으로 맞춘 예약 목록. 켜고 끌 때와 예약이 실패했을 때 비워서 다음에 다시 맞추게 한다 */
 let lastSent = '';
 
@@ -83,6 +102,8 @@ export async function enableNotifications(): Promise<void> {
     localStorage.setItem(ENABLED_KEY, 'on');
     lastSent = '';
     lastDigest = '';
+    // 서버 푸시는 덤이다. 서버에 APNs 키가 없거나 등록이 안 돼도 기기 알림은 그대로 쓴다
+    void registerApns();
     return;
   }
   if (isElectron()) {
@@ -122,12 +143,50 @@ async function rememberDeviceForWorker(): Promise<void> {
   }
 }
 
+let apnsWaiting: Promise<void> | null = null;
+/**
+ * iOS 앱: APNs에 등록하고 받은 기기 토큰을 서버에 넘긴다. 토큰은 앱을 다시 깔거나 기기를 옮기면 바뀌어서 앱을 열 때마다 한 번 맞춘다.
+ * 서버가 받으면 관심 직무를 다시 보내게 lastInterest를 비운다
+ */
+function registerApns(): Promise<void> {
+  const p = apnsPlugin();
+  if (!p) return Promise.resolve();
+  apnsWaiting ??= (async () => {
+    try {
+      if ((await p.requestPermissions()).receive !== 'granted') return;
+      const handles: Promise<{ remove(): Promise<void> }>[] = [];
+      const token = await new Promise<string>((resolve, reject) => {
+        handles.push(p.addListener('registration', (t) => resolve(t.value)), p.addListener('registrationError', (e) => reject(e)));
+        window.setTimeout(() => reject(new Error('timeout')), 20_000);
+        void p.register().catch(reject);
+      }).finally(() => handles.forEach((h) => void h.then((x) => x.remove()).catch(() => undefined)));
+      await post('/api/push/apns', { deviceId: deviceId(), token });
+      localStorage.setItem(APNS_KEY, 'on');
+      // 처음 등록했으면 앱을 열 때 건너뛴 관심 직무를 지금 보낸다
+      lastInterest = '';
+      if (wantedInterest) await syncJobInterest(wantedInterest);
+    } catch {
+      // 서버에 APNs 키가 없으면(503) 앱을 열 때 확인하는 알림함만 쓴다
+      localStorage.removeItem(APNS_KEY);
+    }
+  })().finally(() => {
+    apnsWaiting = null;
+  });
+  return apnsWaiting;
+}
+
 let lastCheck = 0;
 /**
  * 앱을 열 때: 알림을 켜 뒀는데 브라우저가 구독을 지웠으면(만료, 사이트 데이터 정리) 다시 구독하고, 서버에도 구독을 다시 알린다.
  * 다시 볼 때마다 부르지 않게 10분에 한 번만 확인한다
  */
 export async function ensurePushSubscription(now = Date.now()): Promise<void> {
+  if (isNative() && notifyEnabled() && apnsPlugin() && now - lastCheck >= 10 * 60_000) {
+    lastCheck = now;
+    // 기기 알림 예약을 기다리게 하지 않는다
+    void registerApns();
+    return;
+  }
   if (isNative() || isElectron() || !notifyEnabled() || !('serviceWorker' in navigator)) return;
   if (now - lastCheck < 10 * 60_000) return;
   lastCheck = now;
@@ -151,6 +210,11 @@ export async function disableNotifications(): Promise<void> {
   if (isNative()) {
     const p = await localPlugin()!.getPending();
     if (p.notifications.length) await localPlugin()!.cancel({ notifications: p.notifications.map((n) => ({ id: n.id })) });
+    if (apnsOn()) {
+      localStorage.removeItem(APNS_KEY);
+      await apnsPlugin()?.unregister().catch(() => undefined);
+      await post('/api/push/unsubscribe', { deviceId: deviceId() }).catch(() => undefined);
+    }
     return;
   }
   if (isElectron()) {
@@ -164,6 +228,11 @@ export async function disableNotifications(): Promise<void> {
 }
 
 export async function testNotification(): Promise<void> {
+  // APNs를 등록한 iOS 앱은 서버에서 보내 본다 (앱을 닫아도 오는지 확인하는 길). 안 되면 기기 알림으로
+  if (isNative() && apnsOn()) {
+    const r = (await post('/api/push/test', { deviceId: deviceId() }).catch(() => null)) as { ok?: boolean } | null;
+    if (r?.ok) return;
+  }
   if (isNative()) {
     await localPlugin()!.schedule({ notifications: [{ id: 1, title: '알림이 잘 와요', body: '햄스터가 중요한 순간에 알려 드릴게요.', schedule: { at: new Date(Date.now() + 3000) } }] });
     return;
@@ -292,14 +361,19 @@ export async function syncJobDigest(jobs: { id: string; company: string; role: s
 }
 
 let lastInterest = '';
-/** 새 공고 알림: 웹 푸시를 켠 기기는 관심 직무와 기술을 서버에 맞춰 둔다. 앱 래퍼는 앱을 열 때 확인한다 */
+/** 마지막으로 맞추려던 관심사. iOS 앱이 APNs 등록을 마치면 이걸로 다시 맞춘다 */
+let wantedInterest: JobInterest | null = null;
+/** 새 공고 알림: 웹 푸시를 켠 기기와 APNs를 등록한 iOS 앱은 관심 직무와 기술을 서버에 맞춰 둔다. 나머지 앱 래퍼는 앱을 열 때 확인한다 */
 export async function syncJobInterest(interest: JobInterest): Promise<void> {
-  if (!notifyEnabled() || isNative() || isElectron()) return;
+  wantedInterest = interest;
+  if (!notifyEnabled() || isElectron() || (isNative() && !apnsOn())) return;
   const body = hasInterest(interest) ? interest : null;
-  const key = JSON.stringify(body);
+  // iOS 앱은 예약 알림을 서버에 넘기지 않아서, 알림이 오지 않는 시간대를 여기서 함께 넘긴다
+  const prefs = notifyPrefs();
+  const key = JSON.stringify([body, prefs]);
   if (key === lastInterest) return;
   lastInterest = key;
-  await post('/api/push/interest', { deviceId: deviceId(), interest: body }).catch(() => {
+  await post('/api/push/interest', { deviceId: deviceId(), interest: body, prefs }).catch(() => {
     lastInterest = '';
   });
 }
@@ -311,10 +385,12 @@ export async function syncJobInterest(interest: JobInterest): Promise<void> {
 export function listenNotificationTaps(): void {
   const c = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean; addListener?: (plugin: string, event: string, fn: (data: unknown) => void) => unknown } }).Capacitor;
   if (!c?.isNativePlatform?.() || !c.addListener) return;
-  c.addListener('LocalNotifications', 'localNotificationActionPerformed', (data) => {
-    const url = (data as { notification?: { extra?: { url?: unknown } } } | null)?.notification?.extra?.url;
+  const open = (url: unknown) => {
     if (typeof url !== 'string') return;
     const hash = url.replace(/^\/?(?=#)/, '');
     if (hash.startsWith('#/')) window.location.hash = hash;
-  });
+  };
+  c.addListener('LocalNotifications', 'localNotificationActionPerformed', (data) => open((data as { notification?: { extra?: { url?: unknown } } } | null)?.notification?.extra?.url));
+  // 서버 푸시(새 공고)를 누르면 알림함으로
+  void apnsPlugin()?.addListener('pushNotificationActionPerformed', (a) => open(a.notification?.data?.url));
 }

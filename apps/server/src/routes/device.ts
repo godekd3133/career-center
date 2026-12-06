@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { JobInterest } from '@cc/core';
 import { getVault, putVault, VaultBody, VaultId } from '../sync.ts';
 import { peerRouter } from '../peerQuestions.ts';
-import { DeviceId, NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, subscribe, unsubscribe } from '../push.ts';
+import { ApnsTokenSchema, DeviceId, NotifyPrefsSchema, publicKey, PushSubscriptionSchema, Reminder, sendTest, setInterest, setReminders, subscribe, subscribeApns, unsubscribe } from '../push.ts';
 import type { Express } from 'express';
 
 /** 다른 지원자와 나누기, 기기 간 동기화, 앱 밖 알림 */
@@ -46,6 +46,16 @@ export function deviceRoutes(app: Express) {
       next(err);
     }
   });
+  // iOS 앱: APNs 기기 토큰으로 등록한다. 서버에 APNs 키가 없으면 503
+  app.post('/api/push/apns', async (req, res, next) => {
+    try {
+      const b = z.object({ deviceId: DeviceId, token: ApnsTokenSchema }).parse(req.body);
+      await subscribeApns(b.deviceId, b.token);
+      res.json({ ok: true });
+    } catch (err) {
+      next(err);
+    }
+  });
   app.post('/api/push/unsubscribe', async (req, res, next) => {
     try {
       await unsubscribe(z.object({ deviceId: DeviceId }).parse(req.body).deviceId);
@@ -65,8 +75,8 @@ export function deviceRoutes(app: Express) {
   // 새 공고 알림: 관심 직무와 기술을 맞춰 두면 서버가 한 시간마다 새 공고를 확인한다. null이면 끈다
   app.post('/api/push/interest', async (req, res, next) => {
     try {
-      const b = z.object({ deviceId: DeviceId, interest: JobInterest.nullable() }).parse(req.body);
-      res.json({ ok: await setInterest(b.deviceId, b.interest) });
+      const b = z.object({ deviceId: DeviceId, interest: JobInterest.nullable(), prefs: NotifyPrefsSchema.optional() }).parse(req.body);
+      res.json({ ok: await setInterest(b.deviceId, b.interest, b.prefs) });
     } catch (err) {
       next(err);
     }

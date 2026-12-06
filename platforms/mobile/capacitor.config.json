@@ -9,6 +9,12 @@
     "LocalNotifications": {
       "smallIcon": "ic_stat_icon",
       "iconColor": "#7C5CFF"
+    },
+    "PushNotifications": {
+      "presentationOptions": [
+        "alert",
+        "sound"
+      ]
     }
   }
 }
