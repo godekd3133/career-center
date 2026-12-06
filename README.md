@@ -17,7 +17,7 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB)
 ![라이선스](https://img.shields.io/badge/라이선스-AGPL--3.0-A42E2B)
 
-[위키](https://github.com/godekd3133/career-center/wiki) | [시작하기](docs/wiki/시작하기.md) | [기능 지도](docs/wiki/기능-지도.md) | [제품 원칙](docs/wiki/제품-원칙.md) | [변경 기록](CHANGELOG.md) | [라이선스](#라이선스)
+[위키](https://github.com/godekd3133/career-center/wiki) | [시작하기](docs/wiki/시작하기.md) | [기능 지도](docs/wiki/기능-지도.md) | [제품 원칙](docs/wiki/제품-원칙.md) | [변경 기록](CHANGELOG.md) | [팀 작업 기록](docs/기록/README.md) | [라이선스](#라이선스)
 
 </div>
 
