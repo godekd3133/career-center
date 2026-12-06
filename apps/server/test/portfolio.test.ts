@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { PortfolioArgs, PortfolioDraft } from '@cc/core';
-import { cleanDesign, cleanMasterPortfolio, cleanPortfolio, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, withPortfolioSentences } from '../src/portfolio.ts';
+import { addPortfolioVersion, currentVersionId, pickPortfolioVersion, portfolioVersions, removePortfolioVersion, type PortfolioArgs, type PortfolioDraft } from '@cc/core';
+import { cleanDeckCss, cleanDeckHtml, deckBlocks, pageClaims } from '../src/portfolioDeck.ts';
+import { asMaster, cleanDesign, cleanMasterPortfolio, revisePortfolioPrompt, rowLabel, cleanPortfolio, fitVisual, fromMaster, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, withPortfolioSentences } from '../src/portfolio.ts';
 
 const args: PortfolioArgs = {
   company: '모두투어',
@@ -18,13 +19,13 @@ const base = (o: Partial<PortfolioDraft> = {}): PortfolioDraft => ({
   claim: '제휴처의 숫자에서 다음 프로모션을 찾습니다',
   keyNumbers: [],
   headlines: { motive: '', tasks: '', plan: '' },
-  motive: { facts: [], text: '' },
+  motive: { facts: [], text: '', why: { company: '', role: '', me: '' } },
   tasks: [],
   profile: [],
   cases: [],
   plan: [],
   closing: '',
-  design: { brand: '', accent: '' },
+  design: { brand: '', accent: '', style: 'paper' },
   ...o,
 });
 
@@ -39,9 +40,12 @@ const kase = (o: Partial<PortfolioDraft['cases'][number]>): PortfolioDraft['case
   context: '',
   note: '3개월 | 80건 이상 성사',
   tools: '',
+  rows: [],
+  table: { head: [], rows: [] },
+  examples: [],
   atCompany: '제휴처 고객이 반응하는 혜택을 먼저 확인하겠습니다.',
   ...o,
-});
+}) as PortfolioDraft['cases'][number];
 
 test('포트폴리오: 없는 경험과 지어낸 숫자가 든 사례는 버리고 번호를 다시 맞춘다', () => {
   const d = cleanPortfolio(
@@ -70,6 +74,7 @@ test('포트폴리오: 회사 숫자는 회사 자료에 있고 출처가 맞을
           { value: '820억 원', label: '3분기 매출', source: '어느 블로그' },
         ],
         text: '매출이 늘고 있습니다.',
+        why: { company: '', role: '', me: '' },
       },
     }),
     args,
@@ -83,12 +88,14 @@ test('포트폴리오: 입사 후 계획은 3, 6, 12개월 순서로 하나씩',
 });
 
 test('포트폴리오: 말투 고칠 문장을 꺼냈다가 같은 자리에 다시 넣는다', () => {
-  const d = base({ cases: [kase({})], motive: { facts: [], text: '동기' }, plan: [{ when: '3개월', title: '익히기', text: '계획' }], headlines: { motive: 'm', tasks: 't', plan: 'p' }, closing: '끝' });
+  const d = base({ cases: [kase({ rows: [{ label: '행동', text: '업종별로 묶었습니다' }] })], motive: { facts: [], text: '동기', why: { company: '회사', role: '직무', me: '나' } }, plan: [{ when: '3개월', title: '익히기', text: '계획' }], headlines: { motive: 'm', tasks: 't', plan: 'p' }, closing: '끝' });
   const texts = portfolioSentences(d).map((t) => `${t}!`);
   const back = withPortfolioSentences(d, texts);
   assert.equal(back.cases[0].title, `${d.cases[0].title}!`);
   assert.equal(back.cases[0].atCompany, `${d.cases[0].atCompany}!`);
   assert.equal(back.motive.text, '동기!');
+  assert.deepEqual(back.motive.why, { company: '회사!', role: '직무!', me: '나!' });
+  assert.equal(back.cases[0].rows[0].text, '업종별로 묶었습니다!');
   assert.equal(back.plan[0].text, '계획!');
   assert.equal(back.claim, `${d.claim}!`);
   assert.deepEqual(back.headlines, { motive: 'm!', tasks: 't!', plan: 'p!' });
@@ -97,8 +104,9 @@ test('포트폴리오: 말투 고칠 문장을 꺼냈다가 같은 자리에 다
 });
 
 test('포트폴리오: 프로필은 경험 목록에 있는 회사만, 한 일은 자료에 있는 말만', () => {
-  const d = cleanPortfolio(base({ profile: [{ org: '페이히어', duties: ['업셀링 제안', '세금계산서 발행'] }, { org: '삼성전자', duties: ['영업'] }] }), args);
-  assert.deepEqual(d.profile, [{ org: '페이히어', duties: ['업셀링 제안'] }]);
+  const d = cleanPortfolio(base({ profile: [{ org: '페이히어', intro: '페이히어에서 가맹점 900곳을 맡았습니다.', duties: ['업셀링 제안', '세금계산서 발행'], work: [] }, { org: '삼성전자', intro: '', duties: ['영업'], work: [] }] }), args);
+  // 자료에 없는 숫자가 든 소개 문장은 비운다
+  assert.deepEqual(d.profile, [{ org: '페이히어', intro: '', duties: ['업셀링 제안'], work: [] }]);
 });
 
 test('포트폴리오: 장 제목과 사례 설명의 숫자가 틀리면 그 칸만 비운다', () => {
@@ -130,11 +138,15 @@ test('포트폴리오: 보충 줄에서 자료에 없는 말만 든 조각은 �
 });
 
 test('포트폴리오 회사 색: AI가 고른 색이 쓸 만하면 그 색, 회색이나 틀린 값이면 로고에서 찾은 색', () => {
-  assert.deepEqual(cleanDesign({ brand: '#FEE500', accent: '#3C1E1E' }, '#fad801'), { brand: '#fee500', accent: '#3c1e1e' });
-  assert.deepEqual(cleanDesign({ brand: '#888888', accent: '' }, '#fda11e'), { brand: '#fda11e', accent: '' });
-  assert.deepEqual(cleanDesign({ brand: 'red', accent: 'red' }), { brand: '', accent: '' });
-  assert.deepEqual(cleanDesign(undefined, '#367ef7'), { brand: '#367ef7', accent: '' });
-  assert.deepEqual(cleanDesign({ brand: '#367ef7', accent: '#367EF7' }), { brand: '#367ef7', accent: '' });
+  const P = { style: 'paper' };
+  assert.deepEqual(cleanDesign({ brand: '#FEE500', accent: '#3C1E1E' }, '#fad801'), { brand: '#fee500', accent: '#3c1e1e', ...P });
+  assert.deepEqual(cleanDesign({ brand: '#888888', accent: '' }, '#fda11e'), { brand: '#fda11e', accent: '', ...P });
+  assert.deepEqual(cleanDesign({ brand: 'red', accent: 'red' }), { brand: '', accent: '', ...P });
+  assert.deepEqual(cleanDesign(undefined, '#367ef7'), { brand: '#367ef7', accent: '', ...P });
+  assert.deepEqual(cleanDesign({ brand: '#367ef7', accent: '#367EF7' }), { brand: '#367ef7', accent: '', ...P });
+  // 장 모양은 세 가지 중 하나, 모르는 값이면 기본 모양
+  assert.equal(cleanDesign({ brand: '#367ef7', accent: '', style: 'solid' }).style, 'solid');
+  assert.equal(cleanDesign({ brand: '', accent: '', style: 'neon' as never }).style, 'paper');
 });
 
 test('포트폴리오 프롬프트: 로고에서 찾은 색을 AI에게 보여 준다', () => {
@@ -149,12 +161,15 @@ test('마스터 포트폴리오: 경험마다 사례를 남기고 7개로 자르
     {
       claim: '데이터로 제안을 바꿔 왔습니다',
       keyNumbers: [{ value: '10건', label: '처리', caseNo: 1 }],
-      cases: many.map((c, i) => ({ cardId: c.id, title: `${i + 10}건을 처리했습니다`, visual: 'numbers' as const, before: { kicker: '', value: '', label: '' }, after: { kicker: '', value: '', label: '' }, steps: [], numbers: [{ value: `${i + 10}건`, label: '처리' }], context: '', note: '', tools: '' })),
+      cases: many.map((c, i) => ({ cardId: c.id, title: `${i + 10}건을 처리했습니다`, visual: 'numbers' as const, before: { kicker: '', value: '', label: '' }, after: { kicker: '', value: '', label: '' }, steps: [], numbers: [{ value: `${i + 10}건`, label: '처리' }], context: '', note: '', tools: '', rows: [], table: { head: [], rows: [] }, examples: [] })),
       profile: [],
+      why: { role: '경험 0에서 결과를 냈습니다.', me: '' },
     },
     a,
   );
   assert.equal(d.cases.length, 9);
+  // 회사와 상관없는 지원동기 칸은 마스터에 남는다
+  assert.equal(d.motive.why?.role, '경험 0에서 결과를 냈습니다.');
   assert.deepEqual([d.motive.text, d.tasks.length, d.plan.length, d.design.brand], ['', 0, 0, '']);
   assert.doesNotMatch(masterPortfolioPrompt(a), /지원하는 회사/);
 });
@@ -162,4 +177,123 @@ test('마스터 포트폴리오: 경험마다 사례를 남기고 7개로 자르
 test('포트폴리오: 사례 칸의 가운뎃점 묶기는 쉼표로 바꾼다', () => {
   const d = cleanPortfolio(base({ cases: [kase({ visual: 'items', steps: ['원장·지사장 자료', '홍보물'] })] }), args);
   assert.deepEqual(d.cases[0].steps, ['원장, 지사장 자료', '홍보물']);
+});
+
+test('포트폴리오 그림: 전후 칸이 글이면 숫자 카드로, 전후 비교 장에는 숫자 줄을 두지 않는다', () => {
+  const text = fitVisual(kase({ before: { kicker: '이전', value: '기준 없음', label: '' }, after: { kicker: '이후', value: '기준 2개', label: '3일 미결제' }, numbers: [{ value: '약 100곳', label: '맡은 가맹점' }] }));
+  assert.equal(text.visual, 'numbers');
+  assert.deepEqual(text.numbers.map((n) => n.value), ['기준 2개', '약 100곳']);
+  const ba = fitVisual(kase({ numbers: [{ value: '약 100건', label: '제안' }] }));
+  assert.equal(ba.visual, 'beforeAfter');
+  assert.deepEqual(ba.numbers, []);
+  const steps = fitVisual(kase({ visual: 'steps', steps: ['a', 'b'], numbers: [{ value: '15곳', label: '에이전시' }] }));
+  assert.deepEqual(steps.numbers, []);
+});
+
+test('포트폴리오: 그림 아래 줄은 자료에 없는 숫자가 든 줄만 뺀다', () => {
+  const d = cleanPortfolio(base({ cases: [kase({ rows: [{ label: '행동', text: '업종별 패키지로 제안했습니다.' }, { label: '결과', text: '성공률을 95%까지 올렸습니다.' }] })] }), args);
+  assert.deepEqual(d.cases[0].rows.map((r) => r.label), ['행동']);
+});
+
+test('맞춤 포트폴리오: 마스터를 바탕으로 AI가 다시 짠 사례를 두고, 비운 칸만 마스터로 채운다', () => {
+  const m = { cardId: 'a', title: '업셀링', visual: 'numbers' as const, before: { kicker: '', value: '', label: '' }, after: { kicker: '', value: '', label: '' }, steps: [], numbers: [{ value: '82.3%', label: '제안 성공률' }], rows: [{ label: '행동', text: '업종별 패키지로 제안했습니다.' }], table: { head: [], rows: [] }, examples: [] };
+  // AI가 공고에 맞춰 제목과 줄을 바꿨으면 그대로
+  const kept = fromMaster([kase({ title: '파트너 맞춤 제안', rows: [{ label: '결과', text: '성공률을 올렸습니다.' }] })], [m]);
+  assert.equal(kept[0].title, '파트너 맞춤 제안');
+  assert.equal(kept[0].rows[0].label, '결과');
+  // 줄을 비웠으면 마스터 줄로
+  const filled = fromMaster([kase({ rows: [] })], [m]);
+  assert.deepEqual(filled[0].rows, m.rows);
+  // 마스터에 없는 경험은 그대로
+  assert.equal(fromMaster([kase({ cardId: 'b', title: '주소 정리' })], [m])[0].title, '주소 정리');
+  assert.match(portfolioPrompt({ ...args, master: [m] }), /마스터를 바탕으로/);
+  assert.doesNotMatch(portfolioPrompt(args), /마스터 포트폴리오 사례/);
+});
+
+test('맞춤 포트폴리오: 왜 직무, 왜 나는 마스터를 바탕으로 AI가 고친 글, 걸러지면 마스터 글', () => {
+  const masterWhy = { role: '가맹점을 맡아 재계약으로 이어 갔습니다.', me: '기준을 정리했습니다.' };
+  const d = cleanPortfolio(base({ motive: { facts: [], text: '', why: { company: '', role: '제휴 채널에 가까운 일을 했습니다.', me: '' } } }), { ...args, masterWhy });
+  assert.equal(d.motive.why?.role, '제휴 채널에 가까운 일을 했습니다.');
+  assert.equal(d.motive.why?.me, masterWhy.me);
+  assert.match(portfolioPrompt({ ...args, masterWhy }), /마스터 지원동기/);
+});
+
+test('사례 줄 꼬리표: 자료 모양대로 짧은 이름이나 빈칸, 문장은 비운다', () => {
+  assert.equal(rowLabel('캠프'), '캠프');
+  assert.equal(rowLabel('[결과]'), '결과');
+  assert.equal(rowLabel(''), '');
+  assert.equal(rowLabel('업종별로 나눈 제안'), '');
+  const d = cleanPortfolio(base({ cases: [kase({ title: '처리량', visual: 'items', before: { kicker: '', value: '', label: '' }, after: { kicker: '', value: '', label: '' }, steps: ['조회', '반려'], rows: [{ label: '', text: '하루 최대 518건을 처리했습니다.' }, { label: '홍보', text: '인스타그램을 운영했습니다.' }] })] }), { ...args, cards: [{ id: 'a', title: '처리량', detail: '하루 최대 518건 처리, 인스타그램 운영' }] });
+  assert.deepEqual(d.cases[0].rows.map((r) => r.label), ['', '홍보']);
+});
+
+test('회사 컨셉 덱: CSS는 .deck 안 규칙만, 바깥 요청은 버린다', () => {
+  const css = cleanDeckCss(`.deck .page { background: #fff; }
+.deck .ticket::after { content: "GIFT"; }
+body { display: none; }
+.deck .a, .app { color: red; }
+.deck .b { background: url(https://evil.example/x.png); }
+@import "x.css";
+.deck .c { position: fixed; }`);
+  assert.match(css, /\.deck \.page/);
+  assert.match(css, /GIFT/);
+  assert.doesNotMatch(css, /body|\.app|url|import|fixed/);
+});
+
+test('회사 컨셉 덱: 장 HTML에서 스크립트, 이벤트, 주소, 다른 그림을 지우고 사진 로고 자리만 남긴다', () => {
+  const h = cleanDeckHtml(`<section class="page"><script>alert(1)</script><div onclick="x()" style="color:red">글</div><a href="https://x.example">링크</a><img src="https://x.example/a.png"><img data-slot="photo" src="x" style="width:100px" onerror="y()"><div style="background:url(https://x.example)">b</div><style>.x{}</style></section>`);
+  assert.doesNotMatch(h, /script|onclick|onerror|https|<style/);
+  assert.match(h, /<img data-slot="photo" alt="" style="width:100px">/);
+  assert.match(h, /글/);
+  assert.match(cleanDeckHtml('<div>맨 글</div>'), /^<section class="page">/);
+});
+
+test('회사 컨셉 덱: 자료에 없는 숫자가 든 장을 찾고, 장 번호는 넘긴다', () => {
+  const src = '업셀링 성공률 82.3% 리드 주소 23,492건';
+  assert.deepEqual(pageClaims('<section class="page"><b>03</b> 성공률 82.3%</section>', src, 8), []);
+  assert.ok(pageClaims('<section class="page">성공률 95%</section>', src, 8).length > 0);
+  const blocks = deckBlocks({
+    company: '모두투어',
+    role: '제휴영업',
+    postingText: '',
+    research: '',
+    brand: '',
+    draft: base({ claim: '가맹점 100곳을 맡아 본', cases: [kase({})] }),
+    facts: { name: '나한이', role: '', contacts: [], education: [], certs: [], timeline: [{ id: 'a', period: '2024.06', org: '페이히어', role: '인턴', title: '' }], hasPhoto: true },
+  });
+  assert.match(blocks.get('cover') ?? '', /data-slot="photo"/);
+  assert.match(blocks.get('case:1') ?? '', /회사: 페이히어/);
+});
+
+test('피드백으로 고치기: 피드백과 지금 판을 보여 주고, 마스터는 회사 칸을 비운다', () => {
+  const cur = base({ cases: [kase({})] });
+  const prompt = revisePortfolioPrompt(args, cur, '색을 더 차분하게, 업셀링을 맨 앞에', false);
+  assert.match(prompt, /색을 더 차분하게/);
+  assert.match(prompt, /\[공고\]/);
+  const mp = revisePortfolioPrompt({ ...args, company: '', postingText: '', research: '' }, cur, '더 짧게', true);
+  assert.match(mp, /마스터 포트폴리오/);
+  assert.doesNotMatch(mp, /\[공고\]/);
+  const m = asMaster(base({ headlines: { motive: '지금 지원합니다', tasks: '', plan: '' }, motive: { facts: [{ value: '1', label: 'a', source: 'b' }], text: '', why: { company: '회사 글', role: '직무 글', me: '' } }, cases: [kase({ atCompany: '하겠습니다.' })] }));
+  assert.equal(m.headlines.motive, '');
+  assert.deepEqual(m.motive.facts, []);
+  assert.equal(m.motive.why?.company, '');
+  assert.equal(m.motive.why?.role, '직무 글');
+  assert.equal(m.cases[0].atCompany, '');
+});
+
+test('포트폴리오 판: 쌓고, 고르고, 지우고, 예전 모양도 첫 판으로 읽는다', () => {
+  const d1 = base({ claim: '하나' });
+  const d2 = base({ claim: '둘' });
+  const old = { draft: d1, updatedAt: '2026-12-01T00:00:00.000Z' };
+  assert.equal(portfolioVersions(old).length, 1);
+  const two = addPortfolioVersion(old, d2, ' 더 짧게 ');
+  assert.equal(two.versions?.length, 2);
+  assert.equal(two.draft.claim, '둘');
+  assert.equal(two.versions?.[1].feedback, '더 짧게');
+  const back = pickPortfolioVersion(two, 'v1');
+  assert.equal(back.draft.claim, '하나');
+  assert.equal(currentVersionId(back), 'v1');
+  const left = removePortfolioVersion(two, two.current!);
+  assert.equal(left.draft.claim, '하나');
+  assert.equal(removePortfolioVersion(left, 'v1'), left);
 });
