@@ -48,7 +48,7 @@ export function GrowthCard({ place }: { place: 'me' | 'today' }) {
     : logDue
       ? '이번 주에 한 일을 1분만 남겨 봐요'
       : week?.status === 'accepted'
-        ? `이번 주 하나: ${week.title}`
+        ? `이번 주 할 일: ${week.title}`
         : moved
           ? `${moved.t.company} ${moved.trend!.from!.label} ${moved.trend!.from!.score}점에서 지금 ${moved.trend!.now}점이 됐어요`
           : watched

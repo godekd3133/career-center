@@ -43,7 +43,7 @@
 @keyframes screen-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (max-width: 699px) {
   .screen-hero { align-items: flex-start; }
-  .screen-hero .coach { width: 72px !important; height: auto !important; }
+  .screen-hero .coach { width: 96px !important; height: auto !important; }
 }
 @media (prefers-reduced-motion: reduce) {
   .screen-step, .screen-shots > li, .screen-questions > li, .screen-hero .coach { animation: none; }

@@ -44,7 +44,7 @@
   .code-go { bottom: calc(92px + env(safe-area-inset-bottom)); }
   html.kb-open .code-go { bottom: 12px; }
   .code-hero { align-items: flex-start; }
-  .code-hero .coach { width: 72px !important; height: auto !important; }
+  .code-hero .coach { width: 96px !important; height: auto !important; }
 }
 @keyframes code-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) {

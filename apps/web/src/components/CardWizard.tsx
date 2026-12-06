@@ -202,7 +202,7 @@ export function CardWizard({ orgs, onSave, onClose }: { orgs: string[]; onSave: 
         return (
           <Pick
             title="그래서 내가 한 일은요?"
-            help="팀이 아니라 내가 직접 한 일로 골라 주세요."
+            help="내가 직접 한 일로 골라 주세요."
             options={ACTIONS.map((a) => a.label)}
             value={d.action}
             onPick={(v) => {

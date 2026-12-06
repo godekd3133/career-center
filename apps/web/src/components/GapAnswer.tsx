@@ -116,7 +116,7 @@ export function GapAnswerCard({
   return (
     <div className="gap-card" ref={box}>
       <div className="gap-head">
-        <strong>공백기 첫 질문, 30초 답 같이 만들기</strong>
+        <strong>공백기 질문 30초 답 만들기</strong>
         <button className="link-btn gap-close" aria-label="닫기" onClick={onClose}>
           <X size={16} />
         </button>
@@ -125,7 +125,7 @@ export function GapAnswerCard({
 
       {editing || !saved.result ? (
         <>
-          <p className="small muted">모범 답안은 외우다 잊어요. 내가 실제로 한 일로만 만들게요. 적은 것만 답에 들어가고, 없는 건 괄호로 비워 둬요.</p>
+          <p className="small muted">내가 실제로 한 일로 답을 만들어요. 적은 것만 답에 들어가고, 없는 건 괄호로 비워 둬요.</p>
           <label className="gap-field">
             <span>쉬는 동안 한 일</span>
             <textarea rows={2} value={s.did} placeholder="예: 아이를 키웠어요. 동네 가게 장부를 가끔 봐 줬어요." onChange={(e) => setSituation({ did: e.target.value })} />
@@ -180,7 +180,7 @@ export function GapAnswerCard({
           )}
           <div className="row">
             <button className="btn btn--primary btn--sm" disabled={!saved.mine.trim()} onClick={practice}>
-              <Mic size={15} /> {saved.result.followUps.length ? `첫 질문과 되물음 ${Math.min(3, saved.result.followUps.length)}개` : '첫 질문'} 소리 내어 연습
+              <Mic size={15} /> {saved.result.followUps.length ? `첫 질문과 되물음 ${Math.min(3, saved.result.followUps.length)}개` : '첫 질문'} 소리 내어 연습하기
             </button>
             <button className="btn btn--ghost btn--sm" onClick={() => setEditing(true)}>
               <PencilLine size={14} /> 내 상황 다시 적기
