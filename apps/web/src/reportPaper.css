@@ -1,0 +1,293 @@
+/*
+ * 모의면접 리포트: 면접관이 채운 평가표 한 장 (pages/Report.tsx, .interview-report)
+ * - 카드 여러 장 대신 흰 종이 한 장. 칸은 가는 줄로 나누고, 표지 아래는 굵은 남색 줄
+ * - 뼈대는 남색(햄스터 외곽선 색). 보라는 버튼과 링크에만
+ * - 눈에 띄는 것은 하나: 면접관 판정 도장(인주색). 고칠 말은 빨간 펜 물결 밑줄, 꼭 볼 문장은 형광펜
+ * 화면, 인쇄, PDF 캡처(.rs-capture)가 같은 규칙을 쓴다
+ */
+.interview-report {
+  --paper: var(--surface);
+  --navy: #1f2a44;
+  --seal: #d4343e;
+  --marker: #ffe27a;
+  --rule: var(--line);
+  --pad: 32px;
+  gap: 0;
+  background: var(--paper);
+  border-radius: 22px;
+  box-shadow: var(--shadow-lg);
+  color: var(--ink);
+}
+html.dark .interview-report { --navy: #e9e6fb; --seal: #ff6f78; --marker: rgba(255, 214, 90, 0.32); }
+
+/* ───── 표지 ───── */
+.interview-report .rs-cover {
+  align-items: flex-end;
+  padding: 36px var(--pad) 26px;
+  border-radius: 22px 22px 0 0;
+  background: none;
+  box-shadow: none;
+  border-bottom: 4px solid var(--navy);
+}
+.interview-report .rs-cover-sun { display: none; }
+.interview-report .rs-kicker { padding: 0; border-radius: 0; background: none; color: var(--navy); font-size: 0.9rem; font-weight: 800; }
+.interview-report .rs-title { margin-top: 2px; font-size: 2.3rem; font-weight: 900; line-height: 1.2; letter-spacing: -0.04em; color: var(--navy); word-break: keep-all; }
+.interview-report .rs-subtitle { font-size: 0.95rem; font-weight: 700; color: var(--muted); }
+.interview-report .rs-date { font-size: 0.95rem; font-weight: 700; color: var(--muted); font-variant-numeric: tabular-nums; }
+.interview-report .rs-cover-extra { margin-top: 18px; gap: 10px; }
+/* 자란 것: 형광펜 줄 */
+.interview-report .moments { gap: 6px; }
+.interview-report .moments li { padding: 0; border-radius: 0; background: none; box-shadow: none; font-size: 1.05rem; font-weight: 800; color: var(--navy); }
+.interview-report .moments li { display: inline; background: linear-gradient(transparent 58%, var(--marker) 58%, var(--marker) 92%, transparent 92%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.interview-report .moments li + li::before { content: ''; display: block; height: 6px; }
+.interview-report .rs-cover-extra > .muted { color: var(--muted); }
+.interview-report .focus-check { font-size: 0.98rem; }
+.interview-report .rs-hamster { margin-right: 36px; }
+.interview-report .rs-actions { margin: 0; padding: 14px var(--pad) 0; justify-content: flex-start; }
+.interview-report .rs-actions .btn { box-shadow: none; border: 1.5px solid var(--rule); background: var(--paper); }
+
+/* 면접관 판정 도장. 표지에서 단 하나 튀는 것 */
+.rs-stamp-slot { position: absolute; z-index: 2; right: calc(var(--pad) + 150px); bottom: 34px; pointer-events: none; }
+.rs-stamp {
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: 1px;
+  width: 104px;
+  height: 104px;
+  border-radius: 50%;
+  border: 3px solid var(--seal);
+  box-shadow: inset 0 0 0 3px var(--paper), inset 0 0 0 5px var(--seal);
+  color: var(--seal);
+  text-align: center;
+  transform: rotate(-14deg);
+  opacity: 0.92;
+  animation: rp-stamp 0.42s cubic-bezier(0.3, 1.4, 0.5, 1) 0.9s both;
+}
+.rs-stamp span { font-size: 0.68rem; font-weight: 800; letter-spacing: 0.02em; }
+.rs-stamp b { font-size: 1.35rem; font-weight: 900; line-height: 1.1; letter-spacing: -0.03em; word-break: keep-all; }
+html:not(.dark) .rs-stamp { mix-blend-mode: multiply; }
+
+/* ───── 성적표: 카드 대신 한 줄 표 ───── */
+.interview-report .rs-stats {
+  grid-template-columns: minmax(150px, 1.5fr) repeat(auto-fit, minmax(90px, 1fr));
+  gap: 0;
+  margin: 0 var(--pad);
+  padding: 22px 0;
+  border-bottom: 1px solid var(--rule);
+  animation: none;
+}
+.interview-report .rs-stat { padding: 2px 18px; border-radius: 0; background: none; box-shadow: none; border-left: 1px solid var(--rule); justify-content: flex-end; }
+.interview-report .rs-stat:first-child { padding-left: 0; border-left: 0; }
+.interview-report .rs-stat span { order: 2; font-size: 0.82rem; font-weight: 700; color: var(--muted); }
+.interview-report .rs-stat strong { order: 1; font-size: 1.6rem; font-weight: 900; color: var(--navy); line-height: 1.2; }
+.interview-report .rs-stat--big { background: none; color: var(--navy); }
+.interview-report .rs-stat--big strong { font-size: 3.6rem; line-height: 1; letter-spacing: -0.04em; color: var(--navy); }
+.interview-report .rs-stat--big span, .interview-report .rs-stat--big small { color: var(--muted); }
+.interview-report .rs-stat small { font-size: 0.8rem; }
+.interview-report .rs-stat--big small { font-size: 1.1rem; margin-left: 4px; }
+
+/* ───── 칸: 종이 위에 가는 줄로만 나눈다 ───── */
+.interview-report .rs-body { gap: 0; }
+.interview-report .rs-section,
+.interview-report .rs-tone-bare {
+  padding: 30px var(--pad);
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border-top: 1px solid var(--rule);
+  animation: none;
+}
+.interview-report .rs-body > .rs-stats + .rs-section,
+.interview-report .rs-body > :first-child { border-top: 0; }
+.interview-report .rs-tone-bare > .rs-section-head { padding: 0; }
+.interview-report .rs-section-head { margin-bottom: 14px; gap: 4px; }
+.interview-report .rs-section-title { font-size: 1.35rem; font-weight: 900; line-height: 1.4; color: var(--navy); letter-spacing: -0.03em; word-break: keep-all; }
+.interview-report .rs-eyebrow { padding: 0; border-radius: 0; background: none; color: var(--muted); font-size: 0.88rem; font-weight: 800; }
+
+/* 이것 하나만 고쳐 봐요: 빨간 펜 칸 */
+.interview-report .rs-tone-sun { background: none; box-shadow: none; }
+.interview-report .rs-tone-sun .rs-eyebrow { background: none; color: var(--seal); }
+.interview-report .rs-tone-sun .rs-section-title { font-size: 1.55rem; }
+.interview-report .rs-tone-sun .rs-section-title > span { background: linear-gradient(transparent 60%, var(--marker) 60%, var(--marker) 94%, transparent 94%); -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.interview-report .fix-quote { margin: 14px 0; padding: 0 0 0 16px; border-left: 3px solid var(--rule); background: none; border-radius: 0; display: flex; flex-direction: column; gap: 4px; }
+.interview-report .fix-quote > svg { display: none; }
+.interview-report .fix-quote > span { font-size: 1.05rem; font-weight: 600; text-decoration: underline wavy var(--seal) 1.5px; text-underline-offset: 5px; text-decoration-skip-ink: none; line-height: 1.9; }
+.interview-report .fix-quote em { font-style: normal; }
+.interview-report .fix-repeats { margin: 8px 0 14px; padding-left: 16px; border-left: 3px solid var(--rule); list-style: none; }
+.interview-report .fix-repeats li { margin: 4px 0; }
+.interview-report .fix-rewrite { margin: 16px 0 6px; padding: 14px 16px; border-radius: 14px; background: var(--surface-2); display: flex; flex-direction: column; gap: 4px; }
+.interview-report .fix-rewrite strong { font-size: 0.88rem; color: var(--navy); }
+.interview-report .fix-rewrite span { font-size: 1.05rem; font-weight: 700; color: var(--navy); }
+
+/* 점수와 평가 */
+.interview-report .rs-section-body h3 { margin: 26px 0 8px; font-size: 1.08rem; font-weight: 900; color: var(--navy); }
+.interview-report .rs-section-body > h3:first-child { margin-top: 0; }
+.interview-report .verdict-reasons { margin: 10px 0; padding-left: 18px; }
+.interview-report .priorities { padding-left: 22px; }
+.interview-report .priorities li { font-weight: 600; }
+.interview-report .priorities li::marker { font-weight: 900; color: var(--navy); }
+
+/* 회사가 찾는 모습: 색 대신 남색 진하기로 */
+.interview-report .traits li { padding: 10px 0; border-top: 1px solid var(--rule); gap: 12px; }
+.interview-report .traits li:first-child { border-top: 0; padding-top: 0; }
+.interview-report .traits .badge { flex: none; min-width: 64px; text-align: center; border-radius: 6px; font-weight: 800; }
+.interview-report .lv-strong { background: var(--navy); color: var(--paper); }
+.interview-report .lv-partial { background: none; color: var(--navy); box-shadow: inset 0 0 0 1.5px var(--navy); }
+.interview-report .lv-missing { background: none; color: var(--muted); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.interview-report .lv-conflict { background: none; color: var(--seal); box-shadow: inset 0 0 0 1.5px var(--seal); }
+.interview-report .chip.static { border-radius: 6px; background: var(--surface-2); }
+.interview-report .chip.static.warn { background: none; color: var(--seal); box-shadow: inset 0 0 0 1.5px var(--seal); }
+
+/* ───── 질문 한 장씩 ───── */
+.interview-report .qreport.card {
+  margin: 0;
+  padding: 30px 0 4px;
+  border-radius: 0;
+  background: none;
+  box-shadow: none;
+  border: 0;
+  border-top: 2px solid var(--navy);
+}
+.interview-report .rs-tone-bare > .rs-section-body > .qreport:first-child { margin-top: 4px; }
+.interview-report .qreport + .qreport { margin-top: 30px; }
+.interview-report .qreport .q-meta { font-size: 1rem; font-weight: 900; color: var(--navy); justify-content: flex-start; }
+.interview-report .qreport .q-text-sm { margin: 6px 0 4px; font-size: 1.3rem; font-weight: 900; line-height: 1.45; color: var(--navy); word-break: keep-all; }
+.interview-report .qreport .basis { color: var(--muted); }
+.interview-report .transcript { margin: 14px 0; padding: 2px 0 2px 16px; border-radius: 0; background: none; border-left: 3px solid var(--rule); line-height: 1.85; }
+.interview-report .feedback { margin-top: 18px; padding-top: 18px; border-top: 1px dashed var(--rule); }
+.interview-report .mini-scores { gap: 0; margin-bottom: 10px; }
+.interview-report .mini-scores span { padding: 0 14px; border-radius: 0; background: none; border-left: 1px solid var(--rule); color: var(--navy); font-size: 0.95rem; font-variant-numeric: tabular-nums; }
+.interview-report .mini-scores span:first-child { padding-left: 0; border-left: 0; }
+.interview-report .fb-top { padding: 0; background: none; }
+.interview-report .fb-top strong { color: var(--seal); margin-right: 4px; }
+.interview-report .star > span:not(.muted) { border-radius: 6px; background: none; box-shadow: inset 0 0 0 1.5px var(--rule); color: var(--muted); }
+.interview-report .star > span.on { background: var(--navy); box-shadow: none; color: var(--paper); }
+.interview-report .fb-more .block,
+.interview-report .fb-more .warn-block { margin: 16px 0; padding: 0; background: none; border-radius: 0; box-shadow: none; }
+.interview-report .fb-more h4 { margin: 0 0 6px; font-size: 0.98rem; font-weight: 900; color: var(--navy); }
+.interview-report .warn-block h4 { color: var(--seal); }
+.interview-report .fb-more .grid2 { gap: 0; margin: 16px 0; border-top: 1px solid var(--rule); border-bottom: 1px solid var(--rule); }
+.interview-report .fb-more .grid2 > div { padding: 14px 16px 10px 0; }
+.interview-report .fb-more .grid2 > div + div { padding-left: 16px; border-left: 1px solid var(--rule); }
+.interview-report .fb-more .grid2 > div + div h4 { color: var(--seal); }
+.interview-report .fb-more .grid2 ul, .interview-report .fb-more .grid2 ol { margin: 0; padding-left: 18px; }
+/* 면접관 메모는 종이 위에 붙인 쪽지 */
+.interview-report .memo { margin: 18px 0; padding: 14px 16px; border-radius: 4px; background: #fff7cf; box-shadow: 0 1px 2px rgba(31, 42, 68, 0.12); transform: rotate(-0.6deg); color: #1f2a44; }
+html.dark .interview-report .memo { background: #3d3418; color: var(--ink); }
+.interview-report .memo-tag.good { background: none; color: var(--navy); box-shadow: inset 0 0 0 1.5px currentColor; }
+.interview-report .memo-tag.ask { background: none; color: var(--seal); box-shadow: inset 0 0 0 1.5px currentColor; }
+html:not(.dark) .interview-report .memo-tag.good { color: #1f2a44; }
+/* 다듬은 답: 내 답(회색 줄)과 나란히 보라 줄 */
+.interview-report .improved { padding: 4px 0 4px 16px; border-radius: 0; background: none; border-left: 3px solid var(--primary); line-height: 1.85; }
+.interview-report .rewrite { padding: 8px 0; border-top: 1px solid var(--rule); }
+.interview-report .rewrite:first-of-type { border-top: 0; }
+.interview-report .dispute-btn { margin-top: 4px; }
+
+/* 종이 안의 다른 상자들은 그림자 없이 줄로 */
+.interview-report .rs-body .card:not(.qreport) { box-shadow: none; border: 1.5px solid var(--rule); }
+.interview-report .next-step.card { border: 0; border-radius: 0; padding: 0; background: none; }
+.interview-report .next-weak li { border-radius: 10px; }
+.interview-report .rs-footer { padding: 20px var(--pad) 26px; border-top: 1px solid var(--rule); }
+.interview-report .xp--report { margin-top: 8px; width: min(320px, 100%); align-items: flex-start; }
+/* 경험치는 표지의 조연: 가는 막대 하나 */
+.interview-report .xp--report .xp-row { padding: 0; background: none; box-shadow: none; gap: 10px; }
+.interview-report .xp--report .xp-tag { padding: 0; background: none; color: var(--muted); font-size: 0.8rem; font-weight: 800; }
+.interview-report .xp--report .xp-bar { height: 8px; background: var(--surface-2); box-shadow: none; }
+.interview-report .xp--report .xp-fill { min-width: 8px; box-shadow: none; }
+.interview-report .xp--report .xp-fill::after { display: none; }
+.interview-report .xp--report .xp-num { display: none; }
+.interview-report .xp--report .xp-next { padding: 0; background: none; box-shadow: none; color: var(--muted); font-size: 0.8rem; }
+.interview-report .focus-check.missed { color: var(--seal); }
+.interview-report .focus-check.kept { color: var(--navy); }
+
+@keyframes rp-stamp {
+  0% { opacity: 0; transform: rotate(-14deg) scale(1.7); }
+  70% { opacity: 0.95; transform: rotate(-14deg) scale(0.94); }
+  100% { opacity: 0.92; transform: rotate(-14deg) scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .rs-stamp { animation: none; } }
+
+/* ───── 모바일 ───── */
+@media (max-width: 640px) {
+  .interview-report { --pad: 18px; border-radius: 18px; }
+  .interview-report .rs-cover { align-items: stretch; text-align: left; padding-top: 22px; }
+  .interview-report .rs-kicker { align-self: flex-start; }
+  .interview-report .rs-title { font-size: 1.8rem; }
+  .interview-report .rs-hamster { margin: 0 auto; }
+  .interview-report .rs-actions { justify-content: stretch; }
+  .rs-stamp-slot { right: 14px; top: 140px; bottom: auto; }
+  .rs-stamp { width: 88px; height: 88px; }
+  .rs-stamp b { font-size: 1.15rem; }
+  .interview-report .rs-stats { grid-template-columns: 1fr 1fr; padding: 18px 0; }
+  .interview-report .rs-stat { padding: 12px 0 0 14px; }
+  .interview-report .rs-stat--big { grid-column: 1 / -1; padding: 0 0 14px; border-left: 0; border-bottom: 1px solid var(--rule); }
+  .interview-report .rs-eyebrow { align-self: flex-start; }
+  .interview-report .rs-stat:nth-child(2n) { padding-left: 0; border-left: 0; }
+  .interview-report .rs-section-title { font-size: 1.22rem; }
+  .interview-report .rs-tone-sun .rs-section-title { font-size: 1.35rem; }
+  .interview-report .qreport .q-text-sm { font-size: 1.15rem; }
+  .interview-report .fb-more .grid2 { grid-template-columns: 1fr; }
+  .interview-report .fb-more .grid2 > div { padding-right: 0; }
+  .interview-report .fb-more .grid2 > div + div { padding-left: 0; border-left: 0; border-top: 1px solid var(--rule); }
+}
+
+/* ───── PDF 캡처와 인쇄: 칸마다 테두리를 두르지 않고 한 장으로 ───── */
+.interview-report.rs-capture { box-shadow: none; border-radius: 0; }
+.interview-report.rs-capture .rs-section, .interview-report.rs-capture .rs-cover { border-left: 0; border-right: 0; border-bottom-width: 0; }
+.interview-report.rs-capture .rs-cover { border-bottom: 4px solid var(--navy); }
+.interview-report.rs-capture .rs-stat { border-top: 0; border-right: 0; border-bottom: 0; }
+.interview-report.rs-capture .rs-stat:first-child { border-left: 0; }
+.interview-report.rs-capture .rs-stamp { mix-blend-mode: normal; animation: none; }
+/* 표지를 한 쪽 통째로 쓸 때(세로로 쌓는 표지): 화면용 아래쪽 맞춤이 세로에서는 오른쪽 맞춤이 돼서 가운데로 되돌린다 */
+.interview-report.rs-capture .rs-cover--page { align-items: center; }
+.interview-report.rs-capture .rs-cover--page .rs-hamster { margin-right: 0; }
+.interview-report.rs-capture .rs-cover--page .rs-cover-text { align-items: center; }
+/* 표지를 한 쪽 통째로 쓸 때는 제목 아래 가운데에 찍는다 (column-reverse라 order -1이 맨 아래) */
+.interview-report.rs-capture .rs-stamp-slot { position: static; order: -1; align-self: center; margin-top: 8px; }
+.interview-report.rs-capture .rs-cover:not(.rs-cover--page) .rs-stamp-slot { position: absolute; right: 40px; top: 40px; }
+@media print {
+  #rs-print-root .interview-report { box-shadow: none; border-radius: 0; }
+  #rs-print-root .interview-report .rs-section, #rs-print-root .interview-report .rs-cover { border-left: 0; border-right: 0; border-bottom-width: 0; }
+  #rs-print-root .interview-report .rs-cover { border-bottom: 4px solid var(--navy); }
+  #rs-print-root .interview-report .rs-cover--page { align-items: center; }
+  #rs-print-root .interview-report .rs-cover--page .rs-hamster { margin-right: 0; }
+  #rs-print-root .interview-report .rs-cover--page .rs-cover-text { align-items: center; }
+  #rs-print-root .interview-report .rs-stat { border-top: 0; border-right: 0; border-bottom: 0; }
+  #rs-print-root .interview-report .rs-stat:first-child { border-left: 0; }
+  #rs-print-root .rs-stamp { animation: none; mix-blend-mode: normal; }
+  #rs-print-root .rs-cover--page .rs-stamp-slot { position: static; order: -1; align-self: center; margin-top: 8px; }
+}
+
+/* 맨 위 다시 답하기 상자: 종이 위라 그림자 대신 가는 테두리 */
+.interview-report .top-retry { box-shadow: none; background: none; border: 1.5px solid var(--rule); border-radius: 14px; }
+.interview-report .top-retry .q-text-sm, .interview-report .top-retry strong { color: var(--navy); }
+
+/* 지난 답과 견주기 (RetryCompare): 리포트 안에서는 민트, 연보라 바탕을 빼고 같은 종이 톤으로.
+   나아진 건 남색, 고친 말은 형광펜, 걸린 말은 빨간 펜 밑줄 */
+.interview-report .rc-bubble,
+.interview-report .rc--up .rc-bubble { background: var(--surface-2); }
+.interview-report .rc-bubble::before,
+.interview-report .rc--up .rc-bubble::before { border-right-color: var(--surface-2); }
+.interview-report .rc-say { color: var(--navy); }
+.interview-report .rc-best-label { color: var(--muted); }
+.interview-report .rc-best-after { color: var(--navy); }
+.interview-report .rc-stat { padding: 10px 0; border-radius: 0; background: none; border-top: 1px solid var(--rule); }
+.interview-report .rc-stat .rc-bar, .interview-report .rc-bar { background: var(--surface-2); }
+.interview-report .rc-bar--up i { background: var(--navy); }
+.interview-report .rc-bar--same i { background: var(--muted); }
+.interview-report .rc-bar--down i { background: var(--seal); opacity: 0.7; }
+.interview-report .rc-stat-chip { background: none; padding: 0; }
+.interview-report .rc-stat--up .rc-stat-chip { background: none; color: var(--navy); }
+.interview-report .rc-stat--down .rc-stat-chip { background: none; color: var(--seal); }
+.interview-report .rc-col { background: none; border: 1.5px solid var(--rule); border-radius: 12px; }
+.interview-report .rc-col--after { background: none; border-color: var(--navy); }
+.interview-report .rc-col--after .rc-col-tag { color: var(--navy); }
+.interview-report .rc-line mark { background: none; color: inherit; padding: 0; text-decoration: underline wavy var(--seal) 1.5px; text-underline-offset: 4px; text-decoration-skip-ink: none; font-weight: 700; }
+.interview-report .rc-line ins { background: linear-gradient(transparent 55%, var(--marker) 55%); color: inherit; padding: 0 1px; border-radius: 0; }
+
+/* 보고서 끝: 주 버튼 하나와 글자 링크 */
+.next-actions { display: flex; flex-direction: column; align-items: stretch; gap: 6px; margin-top: 16px; }
+.next-actions .btn--lg { justify-content: center; }
+.next-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 18px; margin: 4px 0 0; }
+.next-links .link-btn { font-weight: 700; color: var(--muted); }

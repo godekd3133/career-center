@@ -16,13 +16,17 @@
  * hamster?: ReactNode | false  표지 캐릭터. 안 넘기면 내 햄스터(성장 단계, 장비 포함), false면 숨긴다
  * hamsterHappy?: boolean     기본 햄스터를 신나게 움직일지
  * cover?: ReactNode          표지 안, 날짜 아래에 넣을 내용 (한 줄 요약, 지킨 약속 같은 것)
+ * stamp?: ReactNode          표지 햄스터 옆에 찍는 도장 (모의면접의 면접관 판정 같은 것)
  * share?: { fileName: string; text?: string }
  *                            넘기면 표지 아래에 "PDF로 저장" "공유" 버튼이 생긴다.
  *                            fileName은 확장자 없이 (예: "토스-모의면접-10월19일"), text는 PDF를 못 보낼 때 대신 보낼 글
  * coverPage?: boolean        인쇄와 PDF에서 표지를 한 쪽 통째로 쓸지 (기본 true)
  * footer?: ReactNode         맨 아래 꼬리말. 기본은 "커리어센터에서 만든 리포트예요"
+ * paged?: true | { page?: number; onPage?: (i: number) => void }
+ *                            한 장씩 좌우로 넘겨 본다(ReportPager.tsx). children은 <ReportPage label>들이고,
+ *                            표지는 첫 장 맨 위에 들어간다. 인쇄와 PDF에서는 장을 위아래로 이어 붙인다
  * className?: string
- * children                   ReportSection들
+ * children                   ReportSection들 (paged면 ReportPage들)
  *
  * ── ReportSection props ───────────────────────────
  * title?: ReactNode, eyebrow?: string, tone?: 'plain' | 'sun' | 'primary' | 'bare'
@@ -52,11 +56,12 @@
  * </ReportSheet>
  */
 import { FileDown, Share2 } from 'lucide-react';
-import { useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useContext, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { Character, DEFAULT_AVATAR } from '../Character.tsx';
 import { useJourney } from '../../lib/journey.ts';
 import { toast } from '../../lib/celebrate.ts';
 import { saveReportPdf, shareReport } from '../../lib/exportReport.ts';
+import { PageLabel, ReportPager } from './ReportPager.tsx';
 import './report-sheet.css';
 
 export type ReportShare = { fileName: string; text?: string };
@@ -69,9 +74,11 @@ export type ReportSheetProps = {
   hamster?: ReactNode | false;
   hamsterHappy?: boolean;
   cover?: ReactNode;
+  stamp?: ReactNode;
   share?: ReportShare;
   coverPage?: boolean;
   footer?: ReactNode;
+  paged?: true | { page?: number; onPage?: (i: number) => void };
   className?: string;
   children?: ReactNode;
 };
@@ -86,10 +93,10 @@ function MyHamster({ happy }: { happy?: boolean }) {
   return <Character avatar={j.avatar ?? DEFAULT_AVATAR} stage={j.level.stage} size={188} equip={j.equip} happy={happy} />;
 }
 
-export function ReportSheet({ title, subtitle, kicker, date, hamster, hamsterHappy, cover, share, coverPage = true, footer, className, children }: ReportSheetProps) {
+export function ReportSheet({ title, subtitle, kicker, date, hamster, hamsterHappy, cover, stamp, share, coverPage = true, footer, paged, className, children }: ReportSheetProps) {
   const sheet = useRef<HTMLElement>(null);
-  return (
-    <article ref={sheet} className={`report-sheet${className ? ` ${className}` : ''}`} data-rs-sheet>
+  const head = (
+    <>
       <header className={`rs-cover${coverPage ? ' rs-cover--page' : ''}`} data-rs-block data-rs-cover={coverPage ? '' : undefined}>
         <span className="rs-cover-sun" aria-hidden />
         <div className="rs-cover-text">
@@ -100,9 +107,26 @@ export function ReportSheet({ title, subtitle, kicker, date, hamster, hamsterHap
           {cover && <div className="rs-cover-extra">{cover}</div>}
         </div>
         {hamster !== false && <div className="rs-hamster">{hamster ?? <MyHamster happy={hamsterHappy} />}</div>}
+        {stamp && <div className="rs-stamp-slot">{stamp}</div>}
       </header>
       {share && <ReportActions target={sheet} share={share} title={title} />}
-      <div className="rs-body">{children}</div>
+    </>
+  );
+  const pager = paged === true ? {} : paged;
+  return (
+    <article ref={sheet} className={`report-sheet${paged ? ' rs-paged' : ''}${className ? ` ${className}` : ''}`} data-rs-sheet>
+      {pager ? (
+        <div className="rs-body">
+          <ReportPager cover={head} page={pager.page} onPage={pager.onPage}>
+            {children}
+          </ReportPager>
+        </div>
+      ) : (
+        <>
+          {head}
+          <div className="rs-body">{children}</div>
+        </>
+      )}
       <footer className="rs-footer" data-rs-block>
         {footer ?? '커리어센터에서 만든 리포트예요'}
       </footer>
@@ -111,12 +135,20 @@ export function ReportSheet({ title, subtitle, kicker, date, hamster, hamsterHap
 }
 
 export function ReportSection({ title, eyebrow, tone = 'plain', pageBreak, className, children }: { title?: ReactNode; eyebrow?: string; tone?: 'plain' | 'sun' | 'primary' | 'bare'; pageBreak?: boolean; className?: string; children?: ReactNode }) {
+  // 위 막대의 장 이름과 같은 말은 화면에서 감춘다 (PDF와 인쇄에는 막대가 없어서 남긴다)
+  const page = useContext(PageLabel);
+  const same = (t: ReactNode) => (page && typeof t === 'string' && t.trim() === page ? ' rs-same-as-page' : '');
   return (
     <section className={`rs-section rs-tone-${tone}${className ? ` ${className}` : ''}`} data-rs-block data-rs-break={pageBreak ? '' : undefined}>
       {(eyebrow || title) && (
         <div className="rs-section-head">
-          {eyebrow && <div className="rs-eyebrow">{eyebrow}</div>}
-          {title && <h2 className="rs-section-title">{title}</h2>}
+          {eyebrow && <div className={`rs-eyebrow${same(eyebrow)}`}>{eyebrow}</div>}
+          {/* 안쪽 span: 여러 줄 제목에 형광펜 같은 줄 단위 꾸밈을 얹을 수 있게 */}
+          {title && (
+            <h2 className={`rs-section-title${same(title)}`}>
+              <span>{title}</span>
+            </h2>
+          )}
         </div>
       )}
       <div className="rs-section-body">{children}</div>

@@ -1,0 +1,72 @@
+/* 모의면접 리포트를 장으로 나눈 뒤의 장마다 모양 (pages/Report.tsx). 넘기기 틀은 components/report-sheet/report-pager.css */
+.interview-report { --rs-pager-top: calc(60px + env(safe-area-inset-top)); --rp-ease: cubic-bezier(0.22, 1, 0.36, 1); }
+.interview-report .rs-pager-nav { border-radius: 22px 22px 0 0; }
+.interview-report .rs-pager-foot { border-top: 1px solid var(--rule); padding-top: 16px; }
+.rs-cover-notes { padding: 0 var(--pad) 18px; display: flex; flex-direction: column; gap: 8px; }
+.rs-cover-notes > * { margin: 0; }
+
+/* 장이 처음 보일 때 칸이 차례로 떠오른다 */
+.interview-report .rs-page.is-now > * { animation: rp-in 0.5s var(--rp-ease) both; }
+.interview-report .rs-page.is-now > :nth-child(2) { animation-delay: 0.06s; }
+.interview-report .rs-page.is-now > :nth-child(n + 3) { animation-delay: 0.12s; }
+.interview-report .rs-page.is-now > .rs-cover { animation: none; }
+
+/* 면접관 판정 */
+.interview-report .verdict-reasons { display: flex; flex-direction: column; gap: 10px; margin: 14px 0; padding: 0; list-style: none; }
+.interview-report .verdict-reasons li { position: relative; padding-left: 20px; line-height: 1.6; }
+.interview-report .verdict-reasons li::before { content: ''; position: absolute; left: 2px; top: 0.62em; width: 8px; height: 8px; border-radius: 50%; background: var(--navy); }
+.interview-report .verdict-up { margin: 16px 0 10px; padding: 14px 16px; border-radius: 14px; background: var(--surface-2); line-height: 1.6; }
+.interview-report .verdict-up strong { display: block; margin-bottom: 2px; color: var(--navy); }
+.interview-report .rs-page > .rs-peer { margin: 0 var(--pad) 24px; }
+
+/* 더 고칠 것: 큰 번호 줄 */
+.rp-steps { display: flex; flex-direction: column; gap: 12px; margin: 4px 0 0; padding: 0; list-style: none; }
+.rp-steps li { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border-radius: 16px; background: var(--surface-2); line-height: 1.6; font-weight: 600; }
+.rp-steps-n { flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; background: var(--navy); color: var(--paper); font-weight: 900; font-size: 0.95rem; }
+.rp-plan { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.rp-plan li { position: relative; padding: 0 0 0 26px; line-height: 1.6; }
+.rp-plan li::before { content: ''; position: absolute; left: 2px; top: 0.3em; width: 14px; height: 14px; border-radius: 4px; box-shadow: inset 0 0 0 2px var(--rule); }
+
+/* 회사가 찾는 모습: 진하기 띠와 범례 */
+.rp-trait-band { display: flex; gap: 4px; height: 14px; margin: 4px 0 10px; }
+.rp-trait-band span { flex: 1; border-radius: 4px; box-shadow: none; transform-origin: left; animation: rp-grow 0.5s var(--rp-ease) both; animation-delay: calc(0.06s * var(--i, 0) + 0.1s); }
+.interview-report .rp-trait-band .lv-strong { background: var(--navy); box-shadow: none; }
+.interview-report .rp-trait-band .lv-partial { background: color-mix(in srgb, var(--navy) 40%, transparent); box-shadow: none; }
+.interview-report .rp-trait-band .lv-missing { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.interview-report .rp-trait-band .lv-conflict { background: var(--seal); box-shadow: none; }
+.rp-trait-sum { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 18px; color: var(--muted); font-weight: 700; }
+.rp-trait-key { display: inline-flex; align-items: center; gap: 6px; background: none !important; box-shadow: none !important; color: var(--muted) !important; }
+.rp-trait-key i { width: 10px; height: 10px; border-radius: 3px; }
+.rp-trait-key.lv-strong i { background: var(--navy); }
+.rp-trait-key.lv-partial i { background: color-mix(in srgb, var(--navy) 45%, transparent); }
+.rp-trait-key.lv-missing i { background: var(--surface-2); box-shadow: inset 0 0 0 1.5px var(--rule); }
+.rp-trait-key.lv-conflict i { background: var(--seal); }
+.rp-traits .traits p { margin: 2px 0 0; line-height: 1.55; }
+
+/* 군말 막대 */
+.rp-words { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.rp-words li { display: grid; grid-template-columns: minmax(64px, auto) minmax(0, 1fr) 40px; align-items: center; gap: 12px; }
+.rp-word { font-weight: 800; color: var(--navy); }
+.rp-word-bar { height: 10px; border-radius: 99px; background: var(--surface-2); overflow: hidden; }
+.rp-word-bar i { display: block; height: 100%; border-radius: inherit; background: var(--navy); transform-origin: left; animation: rp-grow 0.6s var(--rp-ease) both; animation-delay: calc(0.07s * var(--i, 0) + 0.15s); }
+.rp-words li:first-child .rp-word-bar i { background: var(--seal); }
+.rp-words b { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+
+/* 질문 한 장: 장 머리에 줄이 있으니 카드 윗줄은 뺀다 */
+.interview-report .rs-page > .rs-tone-bare { padding-top: 22px; }
+.interview-report .rs-page .qreport.card { border-top: 0; padding-top: 0; }
+
+/* 다음 할 일 */
+.rp-next { display: flex; flex-direction: column; gap: 16px; padding: 24px var(--pad) 24px; }
+.rp-next > * { margin: 0; }
+.rp-next .next-step h2 { margin-top: 0; font-size: 1.35rem; font-weight: 900; color: var(--navy); letter-spacing: -0.03em; }
+.rp-tools { justify-content: center; gap: 8px; }
+
+@keyframes rp-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes rp-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .interview-report .rs-page.is-now > *, .rp-trait-band span, .rp-word-bar i { animation: none; }
+}
+@media (max-width: 640px) {
+  .interview-report { --rs-pager-top: calc(56px + env(safe-area-inset-top)); }
+}
