@@ -2,6 +2,7 @@
   "name": "posting-reader",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-only",
   "type": "module",
   "description": "채용공고 한 건의 원문을 읽어 주요 업무, 자격요건, 우대사항으로 나눠 주는 서버",
   "engines": { "node": ">=22" },
