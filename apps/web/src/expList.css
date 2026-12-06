@@ -1,0 +1,172 @@
+/* 경험 화면: 회사별 묶음, 묶음마다 테두리 한 장 안에 경험을 줄로 */
+.xgroups {
+  display: flex;
+  flex-direction: column;
+  gap: 28px;
+  margin-top: 8px;
+}
+.xgroup-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0 4px 10px;
+}
+.xgroup-head h2 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 850;
+}
+.xgroup-box {
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  background: var(--surface);
+  overflow: hidden;
+  animation: fadeUp 0.35s backwards;
+}
+
+.xrow + .xrow,
+.xrow-edit + .xrow,
+.xrow + .xrow-edit {
+  border-top: 1px solid var(--line);
+}
+.xrow-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  padding: 18px 20px;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s;
+}
+.xrow-head:hover {
+  background: color-mix(in srgb, var(--bg) 60%, transparent);
+}
+.xrow-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.xrow-title {
+  font-size: 1rem;
+  font-weight: 800;
+  line-height: 1.45;
+}
+.xrow-sub {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+.xrow-out {
+  color: var(--muted);
+  font-weight: 700;
+}
+.xrow-result {
+  margin-top: 4px;
+  font-size: 0.9rem;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.xrow-num {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  text-align: right;
+  max-width: 34%;
+}
+.xrow-num strong {
+  font-size: 1.35rem;
+  font-weight: 900;
+  color: var(--primary);
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+}
+.xrow-num span {
+  font-size: 0.76rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.xrow-chev {
+  flex: none;
+  color: var(--muted);
+  transition: transform 0.25s ease;
+}
+.xrow.open .xrow-chev {
+  transform: rotate(180deg);
+}
+.xrow.open .xrow-head {
+  padding-bottom: 8px;
+}
+
+.xrow-body {
+  padding: 4px 20px 20px;
+  animation: fadeUp 0.25s backwards;
+}
+.xrow-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--line);
+}
+.xrow-remove {
+  margin-left: auto;
+  color: var(--muted);
+}
+.xrow-edit {
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+@media (max-width: 560px) {
+  /* 좁은 화면에서는 숫자를 제목 아래 한 줄로 내려 제목 폭을 지킨다 */
+  .xrow-head {
+    flex-wrap: wrap;
+    align-items: flex-start;
+    padding: 16px;
+    gap: 8px 12px;
+  }
+  .xrow-text {
+    flex-basis: calc(100% - 30px);
+  }
+  .xrow-chev {
+    order: 2;
+    margin-top: 2px;
+  }
+  .xrow-num {
+    order: 3;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 6px;
+    max-width: none;
+    width: 100%;
+  }
+  .xrow-num strong {
+    font-size: 1.15rem;
+  }
+  .xrow-body {
+    padding: 4px 16px 16px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .xgroup-box,
+  .xrow-body {
+    animation: none;
+  }
+}
