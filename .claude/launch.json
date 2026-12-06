@@ -190,6 +190,78 @@
         "--strictPort"
       ],
       "port": 4452
+    },
+    {
+      "name": "api-4495",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "CC_API_PORT=4495",
+        "CC_DATA_HOME=.cache/cc-data",
+        "npm",
+        "run",
+        "start",
+        "-w",
+        "@cc/server"
+      ],
+      "port": 4495
+    },
+    {
+      "name": "persona-4496",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_CC_PERSONA=1",
+        "CC_API_PORT=4495",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4496",
+        "--strictPort"
+      ],
+      "port": 4496
+    },
+    {
+      "name": "persona-nahan",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_CC_PERSONA=nahan",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4454",
+        "--strictPort"
+      ],
+      "port": 4454
+    },
+    {
+      "name": "nahan-4497",
+      "runtimeExecutable": "env",
+      "runtimeArgs": [
+        "VITE_CC_PERSONA=nahan",
+        "CC_API_PORT=4495",
+        "npx",
+        "vite",
+        "apps/web",
+        "--host",
+        "127.0.0.1",
+        "--port",
+        "4497",
+        "--strictPort"
+      ],
+      "port": 4497
+    },
+    {
+      "name": "yio-tunnel",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "scripts/yio-tunnel.sh"
+      ],
+      "port": 4311
     }
   ]
 }
