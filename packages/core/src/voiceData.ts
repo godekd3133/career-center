@@ -1,6 +1,6 @@
 import { speechPhrases, type ProsodyTrack } from './prosody.ts';
 import type { InterviewSession } from './types.ts';
-import { summarizeTremor, tremorRoseLate } from './voiceQuality.ts';
+import { summarizeTremor, tremorRoseLate, tremorSpikes, type TremorSpan } from './voiceQuality.ts';
 
 /**
  * 목소리 데이터. 녹음기가 100ms마다 모은 음량, 높이(Hz), 말하는 중인지(ProsodyTrack)를 답 하나의 숫자 묶음으로 바꾼다.
@@ -85,6 +85,8 @@ export interface VoiceTremor {
   lateShimmerDb: number | null;
   /** 답 끝으로 갈수록 떨림이 커졌는지 (tremorRoseLate) */
   roseLate: boolean;
+  /** 답 안에서 떨림이 튄 곳 (tremorSpikes, 녹음 시작부터 ms). 받아 적은 글에 표시한다. 이 칸이 생기기 전 기록에는 없다 */
+  spikes?: TremorSpan[];
 }
 
 /** 답 전체를 같은 간격으로 나눈 흐름. 그림(높낮이 선, 음량 띠)을 그릴 때 쓴다 */
@@ -299,6 +301,7 @@ export function analyzeVoice(track: ProsodyTrack): VoiceData | undefined {
     earlyShimmerDb: tr.early?.shimmerDb ?? null,
     lateShimmerDb: tr.late?.shimmerDb ?? null,
     roseLate: tremorRoseLate(tr),
+    spikes: tremorSpikes(track.cycles, voiced, intervalMs),
   };
 
   return {
@@ -328,6 +331,16 @@ const QUALITY_COVERAGE = 0.5;
 /** 답 뒤 3분의 1의 평탄도가 앞의 이 배를 넘으면 숨소리가 늘었다고 본다 */
 const BREATHY_RATIO = 1.6;
 
+/** 떨림과 숨소리 값을 믿을 만큼 조용하게 녹음했는지 (QUALITY_SNR_DB, QUALITY_COVERAGE) */
+export function voiceClean(v: VoiceData): boolean {
+  return (v.loudness.snrDb === null || v.loudness.snrDb >= QUALITY_SNR_DB) && v.pitchCoverage >= QUALITY_COVERAGE;
+}
+
+/** 받아 적은 글에 "목소리가 떨린 곳"으로 칠할 구간. 녹음이 시끄러웠으면 없다 */
+export function shakySpans(v: VoiceData | undefined): TremorSpan[] {
+  return v && voiceClean(v) ? v.tremor?.spikes ?? [] : [];
+}
+
 /**
  * 목소리 데이터에서 눈에 띄는 것을 말로 풀어 준다. 점수에는 넣지 않고 결과 화면의 목소리 데이터 아래에만 보여 준다.
  * 단조로움과 말끝 흐림은 말하기 분석(analyzeSpeech)의 안내에 이미 있어서 여기서는 되풀이하지 않는다.
@@ -339,7 +352,7 @@ export function voiceNotes(v: VoiceData): string[] {
   if (v.loudness.driftDb <= DRIFT_DOWN_DB) notes.push(`답 뒤쪽으로 갈수록 목소리가 작아졌어요(${Math.abs(v.loudness.driftDb)}dB). 마지막 문장까지 처음 크기로 말해 보세요.`);
   if (p && p.endsMeasured >= 3 && p.risingEnds / p.endsMeasured > 0.5) notes.push(`말 덩어리 끝을 올려 말한 곳이 ${p.endsMeasured}번 중 ${p.risingEnds}번이에요. 끝을 내려 말하면 묻는 말처럼 들리지 않아요.`);
   // 음색과 떨림은 하나만 말한다. 떨림이 더 또렷한 신호라 먼저 본다
-  const clean = (v.loudness.snrDb === null || v.loudness.snrDb >= QUALITY_SNR_DB) && v.pitchCoverage >= QUALITY_COVERAGE;
+  const clean = voiceClean(v);
   if (clean && v.tremor?.roseLate) notes.push('답 끝으로 갈수록 목소리가 떨렸어요. 마지막 문장 앞에서 숨을 한 번 고르고 천천히 말해 보세요.');
   else if (clean && v.timbre && v.timbre.flatnessRatio >= BREATHY_RATIO) notes.push('답 뒤쪽으로 갈수록 숨소리가 많이 섞였어요. 문장을 짧게 끊고 숨을 채운 뒤 말해 보세요.');
   if (v.loudness.snrDb !== null && v.loudness.snrDb < NOISY_SNR_DB) notes.push('주변 소리가 커서 목소리 값이 덜 정확할 수 있어요. 조용한 곳에서 마이크 가까이 말하면 더 정확해요.');

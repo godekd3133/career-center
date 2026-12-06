@@ -209,3 +209,60 @@ export function tremorRoseLate(t: TremorSummary | undefined): boolean {
   const shimmerUp = late.shimmerDb >= early.shimmerDb * 1.4 && late.shimmerDb - early.shimmerDb >= 0.5;
   return jitterUp || shimmerUp;
 }
+
+/** 떨린 곳을 찾는 창 길이와 간격(ms). 1초 창을 0.5초씩 밀며 본다 */
+const SPIKE_WINDOW_MS = 1000;
+const SPIKE_HOP_MS = 500;
+/** 창 하나에서 떨림을 말할 만큼의 주기 쌍 (150Hz 목소리로 0.5초 남짓) */
+const MIN_SPIKE_PAIRS = 80;
+/** 떨린 곳은 많아야 이만큼만 짚는다 */
+const MAX_SPIKES = 3;
+/** 구간 하나(20ms)의 반. 구간 시각은 가운데라 앞뒤로 이만큼 넓혀 구간 끝을 잡는다 */
+const TREMOR_HALF_HOP_MS = 10;
+
+/** 답 안에서 떨림이 튄 구간 (녹음 시작부터 ms) */
+export interface TremorSpan {
+  startMs: number;
+  endMs: number;
+}
+
+/**
+ * 답 안에서 떨림이 튄 곳. 1초 창을 0.5초씩 밀며 창마다 jitter와 shimmer를 재고, 답 전체보다 tremorRoseLate와 같은 만큼 커진 창을 고른다.
+ * 겹치는 창은 하나로 합치고, 가장 많이 튄 곳부터 MAX_SPIKES개까지 시간 순으로 돌려준다.
+ * 답 전체가 고르게 떨렸으면 튄 곳이 없다 (그건 답 전체 값과 회차 비교가 말한다).
+ */
+export function tremorSpikes(frames: CycleFrame[] | undefined, voiced?: boolean[], intervalMs = 100): TremorSpan[] {
+  if (!frames?.length) return [];
+  const kept = frames
+    .filter((f) => f.periodPairs > 0 || f.ampPairs > 0)
+    .filter((f) => !voiced || voiced[Math.floor(f.atMs / intervalMs)] === true)
+    .sort((a, b) => a.atMs - b.atMs);
+  const all = kept.reduce<CycleStats>(addCycles, emptyCycles());
+  const total = jitterShimmer(all);
+  if (all.periodPairs < MIN_TREMOR_PAIRS || total.jitterPct === null || total.shimmerDb === null) return [];
+  const hits: (TremorSpan & { score: number })[] = [];
+  const first = kept[0].atMs;
+  const last = kept[kept.length - 1].atMs;
+  for (let t = first; t <= Math.max(first, last - SPIKE_WINDOW_MS / 2); t += SPIKE_HOP_MS) {
+    const inWin = kept.filter((f) => f.atMs >= t && f.atMs < t + SPIKE_WINDOW_MS);
+    const s = inWin.reduce<CycleStats>(addCycles, emptyCycles());
+    if (s.periodPairs < MIN_SPIKE_PAIRS) continue;
+    const w = jitterShimmer(s);
+    const jitterUp = w.jitterPct !== null && w.jitterPct >= total.jitterPct * 1.5 && w.jitterPct - total.jitterPct >= 0.5;
+    const shimmerUp = w.shimmerDb !== null && w.shimmerDb >= total.shimmerDb * 1.4 && w.shimmerDb - total.shimmerDb >= 0.5;
+    if (!jitterUp && !shimmerUp) continue;
+    const score = Math.max(total.jitterPct > 0 ? (w.jitterPct ?? 0) / total.jitterPct : 0, total.shimmerDb > 0 ? (w.shimmerDb ?? 0) / total.shimmerDb : 0);
+    const span = { startMs: inWin[0].atMs - TREMOR_HALF_HOP_MS, endMs: inWin[inWin.length - 1].atMs + TREMOR_HALF_HOP_MS, score };
+    const prev = hits[hits.length - 1];
+    if (prev && span.startMs <= prev.endMs) {
+      prev.endMs = Math.max(prev.endMs, span.endMs);
+      prev.score = Math.max(prev.score, span.score);
+    } else hits.push(span);
+  }
+  return hits
+    .sort((a, b) => b.score - a.score)
+    .slice(0, MAX_SPIKES)
+    .sort((a, b) => a.startMs - b.startMs)
+    .map(({ startMs, endMs }) => ({ startMs: Math.max(0, Math.round(startMs)), endMs: Math.round(endMs) }));
+}
+

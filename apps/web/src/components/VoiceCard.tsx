@@ -1,4 +1,4 @@
-import { voiceNotes, type VoiceData } from '@cc/core';
+import { tremorTrend, voiceNotes, type VoiceData } from '@cc/core';
 import '../voiceData.css';
 
 const W = 300;
@@ -82,9 +82,14 @@ function VoiceFlow({ v }: { v: VoiceData }) {
 /**
  * 답 하나의 목소리 데이터: 높이, 크기, 리듬(새 녹음은 음색과 떨림도)을 숫자와 흐름으로 보여 준다 (packages/core/src/voiceData.ts).
  * 점수에는 들어가지 않는다. 숫자는 이 기기에만 남는다 (다시 듣기용 녹음은 answerAudio.ts가 따로 기기에만 둔다).
+ * past: 지난 연습 답들의 목소리 데이터 (pastVoices). 있으면 떨림을 지난 연습과 견준다 (tremorTrend)
  */
-export function VoiceCard({ v }: { v: VoiceData }) {
-  const notes = voiceNotes(v);
+export function VoiceCard({ v, past = [] }: { v: VoiceData; past?: VoiceData[] }) {
+  const trend = tremorTrend(v, past);
+  const notes = [
+    ...(trend?.change === 'down' ? ['지난 연습 때보다 목소리가 덜 떨렸어요.'] : trend?.change === 'up' ? ['지난 연습 때보다 목소리가 더 떨렸어요. 첫 문장을 천천히 시작해 보세요.'] : []),
+    ...voiceNotes(v),
+  ];
   const p = v.pitch;
   const rows: [string, string][] = [
     ...(p
@@ -116,6 +121,8 @@ export function VoiceCard({ v }: { v: VoiceData }) {
           ],
         ] as [string, string][])
       : []),
+    ...(v.tremor?.spikes?.length ? ([['떨린 곳', `${v.tremor.spikes.length}군데`]] as [string, string][]) : []),
+    ...(trend ? ([['지난 연습과 떨림', `${trend.before}% → ${trend.now}% (지난 답 ${trend.count}개)`]] as [string, string][]) : []),
   ];
   return (
     <details className="voice-data">

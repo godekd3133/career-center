@@ -6,15 +6,16 @@ import { attemptOf, evaluateArgs, evaluateWithRetry, forWeakness, sameAnswer, se
 import { saveAnswerAudio } from '../../lib/answerAudio.ts';
 import { answerKeyterms } from '../../lib/keyterms.ts';
 import { AnswerPlayback, AnswerTimeline, hasTimeline, useAnswerAudio } from './AnswerTimeline.tsx';
-import { readWeakness, useProfile, useSettings, writeWeakness } from '../../lib/store.ts';
+import { readWeakness, useProfile, useSessions, useSettings, writeWeakness } from '../../lib/store.ts';
 import { AnswerRecorder, micErrorMessage, unlockAudio, type RecorderUpdate } from '../../lib/recorder.ts';
 import { TypedAnswer, typedRecord } from '../../components/TypedAnswer.tsx';
 import { measureAnswer } from '../../lib/measure.ts';
 import { RetryCompare } from '../../components/RetryCompare.tsx';
 import { RecallChip } from '../../components/RecallChip.tsx';
 import { VoiceCard } from '../../components/VoiceCard.tsx';
+import { NervousLine } from './NervousLine.tsx';
 import { RetryGoal } from '../../components/RetryGoal.tsx';
-import { answerCut, replayLabel } from '@cc/core';
+import { answerBaseline, answerCut, pastVoices, replayLabel } from '@cc/core';
 import { readAnswerPrefs } from '../../lib/answerPrefs.ts';
 import { PendingAnswerNote } from '../../components/PendingAnswer.tsx';
 import { CameraCard } from '../../components/CameraCard.tsx';
@@ -162,6 +163,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
   const [retrying, setRetrying] = useState(false);
   const [profile] = useProfile();
   const [settings] = useSettings();
+  // 긴장 신호와 떨림을 평소(지난 연습) 답과 견줄 때 쓴다
+  const [allSessions] = useSessions();
   // 평가하지 못한 답을 다시 평가하기
   const [reEvaluating, setReEvaluating] = useState(false);
   const [reEvalError, setReEvalError] = useState('');
@@ -239,8 +242,10 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
           ))}
         </ul>
       )}
-      {/* 목소리 높낮이, 크기, 쉼을 숫자로 바꾼 것. 3초 넘게 말로 답한 답에만 있다 */}
-      {!a.typed && a.metrics.voice && <VoiceCard v={a.metrics.voice} />}
+      {/* 평소 답과 견줘 말속도, 군말, 떨림, 목소리 높이 중 둘 넘게 겹치면 긴장한 것 같다고 한 줄 */}
+      {!a.typed && <NervousLine a={a} baseline={answerBaseline(allSessions, session, a)} />}
+      {/* 목소리 높낮이, 크기, 쉼을 숫자로 바꾼 것. 3초 넘게 말로 답한 답에만 있다. 떨림은 지난 연습과 견준다 */}
+      {!a.typed && a.metrics.voice && <VoiceCard v={a.metrics.voice} past={pastVoices(allSessions, session)} />}
       {/* 연결이 끊긴 동안 한 답: 기다리는 중이면 "지금 다시 해 보기" */}
       <PendingAnswerNote a={a} session={session} />
       {/* 카메라를 켜고 답한 답의 시선과 표정 (화상면접 연습) */}

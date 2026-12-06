@@ -1,7 +1,8 @@
 import { Pause, Play } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { markWritingHabits, type AnswerRecord } from '@cc/core';
+import { markWritingHabits, shakySpans, type AnswerRecord } from '@cc/core';
 import { getAnswerAudioUrl } from '../../lib/answerAudio.ts';
+import '../../voiceData.css';
 
 /** 이 길이 넘게 쉰 곳만 받아 적은 글 사이에 표시한다 (말하기 분석의 긴 끊김과 같다) */
 const MARK_PAUSE_MS = 2500;
@@ -89,7 +90,8 @@ export const hasTimeline = (a: AnswerRecord) => !a.typed && a.segments.length > 
 
 /**
  * 받아 적은 답을 말한 순서대로 보여 주고, 긴 끊김(‖ 2.8초)과 "음~" 같은 머뭇거림 소리를 그 자리에 끼운다.
- * 흐린 말끝, 말버릇, 되풀이한 말은 글에 칠한다. 녹음이 있으면 표시를 눌러 그 부분부터 들을 수 있다
+ * 흐린 말끝, 말버릇, 되풀이한 말은 글에 칠한다. 녹음이 있으면 표시를 눌러 그 부분부터 들을 수 있다.
+ * 목소리가 튀게 떨린 곳(voiceData의 tremor.spikes)과 겹친 조각은 물결 밑줄로 짚는다
  */
 export function AnswerTimeline({ a, onSeek }: { a: AnswerRecord; onSeek?: (ms: number) => void }) {
   const segs = a.segments;
@@ -101,6 +103,9 @@ export function AnswerTimeline({ a, onSeek }: { a: AnswerRecord; onSeek?: (ms: n
   // 표시마다 그 시각 바로 뒤에 시작하는 조각 앞에 둔다 (마지막 조각 뒤면 끝에)
   const before = (i: number) => marks.filter((m) => m.at < segs[i].startMs && (i === 0 || m.at >= segs[i - 1].startMs));
   const tail = marks.filter((m) => m.at >= segs[segs.length - 1].startMs);
+  const shaky = shakySpans(a.metrics.voice);
+  const isShaky = (i: number) => shaky.some((x) => x.startMs < segs[i].endMs && x.endMs > segs[i].startMs);
+  const anyShaky = segs.some((_, i) => isShaky(i));
   const chip = (m: Mark, k: string) =>
     onSeek ? (
       <button key={k} type="button" className={`tl-mark tl-mark--${m.kind}`} title={`${m.title}. 눌러서 여기부터 듣기`} onClick={() => onSeek(m.at)}>
@@ -112,14 +117,32 @@ export function AnswerTimeline({ a, onSeek }: { a: AnswerRecord; onSeek?: (ms: n
       </span>
     );
   return (
-    <blockquote className="transcript tl">
-      {segs.map((s, i) => (
-        <span key={i}>
-          {before(i).map((m, k) => chip(m, `${i}-${k}`))}
-          {marked(s.text, repeats, `s${i}`)}{' '}
-        </span>
-      ))}
-      {tail.map((m, k) => chip(m, `t-${k}`))}
-    </blockquote>
+    <>
+      <blockquote className="transcript tl">
+        {segs.map((s, i) => (
+          <span key={i}>
+            {before(i).map((m, k) => chip(m, `${i}-${k}`))}
+            {isShaky(i) ? (
+              <span className="tl-shaky" title="목소리가 떨린 곳">
+                {marked(s.text, repeats, `s${i}`)}
+              </span>
+            ) : (
+              marked(s.text, repeats, `s${i}`)
+            )}{' '}
+          </span>
+        ))}
+        {tail.map((m, k) => chip(m, `t-${k}`))}
+      </blockquote>
+      {anyShaky && (
+        <p className="tl-shaky-legend small muted">
+          <span className="tl-shaky">물결 밑줄</span>을 친 곳에서 목소리가 떨렸어요.
+          {onSeek && (
+            <button type="button" className="link-btn small" onClick={() => onSeek(shaky[0].startMs)}>
+              처음 떨린 곳 듣기
+            </button>
+          )}
+        </p>
+      )}
+    </>
   );
 }

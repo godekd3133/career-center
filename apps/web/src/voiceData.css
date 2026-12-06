@@ -17,3 +17,15 @@
 .voice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px 16px; margin: 0 0 10px; }
 .voice-grid dt { font-size: var(--fs-xs); color: var(--muted); }
 .voice-grid dd { margin: 0; font-weight: 700; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+
+/* 받아 적은 글에서 목소리가 떨린 곳 (pages/report/AnswerTimeline.tsx) */
+.tl-shaky { text-decoration: underline wavy var(--sun-ink, var(--primary)); text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+.tl-shaky-legend { margin: 4px 0 8px; }
+.tl-shaky-legend .link-btn { margin-left: 8px; }
+
+/* 이 질문에서 긴장한 것 같을 때 (pages/report/NervousLine.tsx) */
+.nervous-line { margin: 8px 0 10px; padding: 12px 14px; border-radius: 14px; background: var(--sun-soft, var(--surface)); }
+.nervous-line h4 { margin: 0 0 6px; font-size: var(--fs-sm); }
+.nervous-line .chips { margin: 0 0 6px; }
+.nervous-line p { margin: 0; }
+.nervous-detail { margin: 0 0 6px; padding-left: 18px; }

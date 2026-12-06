@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { analyzeProsody, type ProsodyTrack } from '../src/prosody.ts';
-import { analyzeVoice, voiceNotes, voiceRows, type VoiceData } from '../src/voiceData.ts';
-import { jitterShimmer, measureCycles, summarizeTremor, tremorRoseLate, type CycleFrame } from '../src/voiceQuality.ts';
+import { analyzeVoice, shakySpans, voiceNotes, voiceRows, type VoiceData } from '../src/voiceData.ts';
+import { jitterShimmer, measureCycles, summarizeTremor, tremorRoseLate, tremorSpikes, type CycleFrame } from '../src/voiceQuality.ts';
 
 const SR = 48000;
 
@@ -199,4 +199,25 @@ test('표 내보내기에 음색과 떨림 칸이 들어가고, 예전 답(v 1)�
   assert.equal(rows[0].tremor_pairs, now.tremor!.pairs);
   assert.equal(rows[1].centroid_hz, null);
   assert.equal(rows[1].jitter_pct, null);
+});
+
+test('답 가운데서 떨림이 튄 곳을 그 시각으로 짚고, 고른 목소리에는 짚지 않는다', () => {
+  assert.deepEqual(tremorSpikes(framesOf(voice(7, 150, 0.002, 0.01), 150)), []);
+  const sig = concat(voice(3, 150, 0.002, 0.01), voice(1, 150, 0.04, 0.2, 11), voice(3, 150, 0.002, 0.01, 5));
+  const spikes = tremorSpikes(framesOf(sig, 150));
+  assert.equal(spikes.length, 1);
+  // 떨린 1초(3~4초)와 겹치고, 앞뒤 고른 곳까지 크게 번지지 않는다
+  assert.ok(spikes[0].startMs < 4000 && spikes[0].endMs > 3000);
+  assert.ok(spikes[0].startMs >= 2000 && spikes[0].endMs <= 5000);
+  assert.deepEqual(tremorSpikes(undefined), []);
+});
+
+test('떨린 곳은 목소리 데이터에 담기고, 시끄러운 녹음에서는 글에 칠하지 않는다', () => {
+  const t = richTrack({ lateShaky: true });
+  const v = analyzeVoice(t)!;
+  assert.ok(v.tremor?.spikes && v.tremor.spikes.length > 0);
+  assert.ok(v.tremor.spikes.every((s) => s.endMs > 3500));
+  assert.deepEqual(shakySpans(v), v.tremor.spikes);
+  assert.deepEqual(shakySpans(analyzeVoice(richTrack({ lateShaky: true, quiet: 0.03 }))), []);
+  assert.deepEqual(shakySpans(undefined), []);
 });

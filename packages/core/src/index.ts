@@ -6,6 +6,7 @@ export * from './prosody.ts';
 export * from './starSignals.ts';
 export * from './voiceData.ts';
 export * from './voiceQuality.ts';
+export * from './nervous.ts';
 export * from './cameraData.ts';
 export * from './cameraNotes.ts';
 export * from './cameraCoach.ts';
