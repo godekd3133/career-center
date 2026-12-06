@@ -66,7 +66,7 @@ export class OpenRouterProvider implements AIProvider {
     let prompt = fullPrompt(task);
     if (task.web) {
       const target = (task.input as { target?: { company?: string; role?: string } } | undefined)?.target;
-      const notes = await this.research(target?.company?.trim() ?? '', target?.role?.trim() ?? '', task.signal);
+      const notes = await this.research(target?.company?.trim() ?? '', target?.role?.trim() ?? '', task.signal, task.webQueries);
       if (notes) prompt = `${fullPrompt(task)}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
     const model = task.fast ? FAST_MODEL() : MODEL();
@@ -108,9 +108,9 @@ export class OpenRouterProvider implements AIProvider {
    * 프롬프트 전체를 검색어로 넘기면 엔진이 아무것도 못 찾거나 다른 회사를 찾아서, 검색어를 직접 정한다.
    * 출처가 하나도 없으면 다음 엔진으로 한 번 더 찾는다. 검색이 안 되면 빈 메모로 넘어간다.
    */
-  private async research(company: string, role: string, signal?: AbortSignal): Promise<string> {
+  private async research(company: string, role: string, signal?: AbortSignal, asked?: string[]): Promise<string> {
     if (!company) return '';
-    const queries = [`${company} 공식 채용 홈페이지 인재상 핵심가치`, `${company} ${role} 면접 후기 질문`.replace(/\s+/g, ' ')];
+    const queries = asked?.length ? asked.slice(0, 4) : [`${company} 공식 채용 홈페이지 인재상 핵심가치`, `${company} ${role} 면접 후기 질문`.replace(/\s+/g, ' ')];
     const parts = await Promise.all(queries.map((q) => this.searchNotes(company, q, signal)));
     return parts.filter(Boolean).join('\n\n').slice(0, 20000);
   }

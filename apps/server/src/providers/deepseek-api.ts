@@ -48,7 +48,7 @@ export class DeepSeekProvider implements AIProvider {
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
     let prompt = fullPrompt(task);
     if (task.web) {
-      const notes = await this.research(fullPrompt(task), task.signal);
+      const notes = await this.research(fullPrompt(task), task.signal, task.webQueries);
       if (notes) prompt = `${fullPrompt(task)}\n\n[웹 조사 메모 - 출처 URL 포함]\n${notes}`;
     }
     const model = task.images?.length ? VISION_MODEL() : task.fast ? FAST_MODEL() : MODEL();
@@ -77,9 +77,9 @@ export class DeepSeekProvider implements AIProvider {
   }
 
   /** 검색어를 몇 개 만들어 찾아 보고, 제목, 요약, 출처 URL을 메모로 모은다. 검색이 안 되면 빈 메모로 넘어간다 */
-  private async research(prompt: string, signal?: AbortSignal): Promise<string> {
-    let queries: string[] = [];
-    try {
+  private async research(prompt: string, signal?: AbortSignal, asked?: string[]): Promise<string> {
+    let queries: string[] = asked?.slice(0, 4) ?? [];
+    if (!queries.length) try {
       const text = await this.chat(
         FAST_MODEL(),
         [

@@ -133,7 +133,27 @@ export interface PortfolioDeck {
   pages: string[];
 }
 
-export type PortfolioDraft = z.infer<typeof PortfolioDraft> & { deck?: PortfolioDeck };
+/** 맞춤본을 만들기 전에 AI가 웹에서 찾아 정리한 회사, 주력 상품, 산업 분석. 내용과 덱이 함께 본다 */
+export interface PortfolioConcept {
+  industry: string;
+  trend: string;
+  products: { name: string; what: string; looks: string; site?: string; app?: string }[];
+  customers: string;
+  brandLook: string;
+  roleFocus: string;
+  contentAngle: string[];
+  motif: string;
+  motifPlan: string;
+  /** 장에 크게 그릴 컨셉 물건과 생김새 */
+  objects: { name: string; parts: string }[];
+  /** 회사 디자인 코드에서 고른 색 (#rrggbb) */
+  colors: string[];
+  /** 상품 사이트와 앱 화면을 직접 보고 뽑은 디자인 코드 (productLook.ts) */
+  look?: { shapes: string; screen: string; type: string; signature: string[]; from: string[] };
+  sources: string[];
+}
+
+export type PortfolioDraft = z.infer<typeof PortfolioDraft> & { deck?: PortfolioDeck; concept?: PortfolioConcept };
 
 /** 마스터 포트폴리오 (공고 없이 경험 전부). 맞춤본과 같은 사례 모양에서 공고에 딸린 칸(지원동기, 하는 일, 대응표, 계획, 회사 색)을 뺀다 */
 export const MasterPortfolioDraft = z.object({
