@@ -16,7 +16,6 @@ import { Coach } from '../components/Character.tsx';
 import { InterviewFinale, type FinaleStep } from '../components/InterviewFinale.tsx';
 import { TypedAnswer, typedRecord } from '../components/TypedAnswer.tsx';
 import { askerVoice, prefetchSpeech } from '../lib/voice.ts';
-import { liveSpeech } from '../lib/voiceStream.ts';
 import { measureAnswer } from '../lib/measure.ts';
 import { evalFailedOffline, ownSession, pendingDevice, sttMissedOffline } from '../lib/pendingResume.ts';
 import { isPending, PENDING_EVAL_ERROR, withPending } from '../lib/pendingAnswers.ts';
@@ -311,7 +310,6 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         style: s.target.interviewerStyle ?? 'warm',
         lang: s.target.language ?? 'ko',
         intro,
-        waitMs: 12_000,
         after: speak('질문을 준비하고 있어요. 잠깐만 기다려 주세요.'),
       });
       nativeOn.current = true;
@@ -351,7 +349,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
         followUp: { quote: fu?.quote ?? null, probe: fu?.probe ?? null, docQuote: fu?.docQuote ?? null },
       };
       const voice = askerVoice(s0.questions, at);
-      const audio = await Promise.race([speechAudio(text, s0.target.interviewerStyle ?? 'warm', voice, s0.target.language ?? 'ko'), new Promise<null>((r) => window.setTimeout(() => r(null), 5000))]);
+      const audio = await speechAudio(text, s0.target.interviewerStyle ?? 'warm', voice, s0.target.language ?? 'ko');
       if (!(await nativeDrive.insert(holdId, { ...queueItem(fq, voice, `${s0.id}.${Date.now()}`), ...(audio ? { audio } : {}) }))) return;
       const s = sessionRef.current!;
       const pos = s.questions.findIndex((q) => q.id === record.question.id);
@@ -559,7 +557,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
     const driving = drivingNow();
     if (speakOn || driving) {
       setPhase('asking');
-      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target), liveSpeech(question));
+      await speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
       // 읽는 동안 화면을 떠났거나 운전 연습을 멈췄으면 녹음을 시작하지 않는다
       if (!alive.current || drivePausedNow()) return;
     }
@@ -1096,7 +1094,7 @@ function InterviewRoom({ initial }: { initial: InterviewSession }) {
 
   // 다음 질문으로 넘어가면 면접관이 질문을 읽어준다 (핸즈프리가 아닐 때는 녹음은 사용자가 시작)
   useEffect(() => {
-    if (!auto && !timing.autoFlow && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target), liveSpeech(question));
+    if (!auto && !timing.autoFlow && speakOn && phase === 'ready' && question && index > 0) void speak(question.text, session.target.interviewerStyle, askerVoice(session.questions, index), session.target.language, speechRateOf(session.target));
   }, [index]);
 
   // 핸즈프리: 다음 질문 자동 진행

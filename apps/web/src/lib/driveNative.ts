@@ -34,10 +34,17 @@ function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-/** 서버 목소리 하나를 받아 base64로. 서버 목소리를 쓸 수 없으면 null (앱이 기기 목소리로 읽는다) */
+/**
+ * 서버 목소리 하나를 받아 base64로. 실패하면 한 번 더 받는다. 그래도 못 받으면 null
+ * 2026-12-06 사용자 결정: 기기 목소리로 읽지 않으려고 GPT 목소리를 끝까지 기다린다 (앱의 기기 목소리는 두 번 다 실패했을 때만 남는다)
+ */
 export async function speechAudio(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure', voice: number, lang: 'ko' | 'en'): Promise<string | null> {
   const status = await voiceStatus();
   if (status.tts === 'browser') return null;
+  return (await fetchSpeech(text, style, voice, lang)) ?? (await fetchSpeech(text, style, voice, lang));
+}
+
+async function fetchSpeech(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure', voice: number, lang: 'ko' | 'en'): Promise<string | null> {
   try {
     const res = await fetch('/api/voice/tts', { method: 'POST', headers: await voiceHeaders('application/json'), body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
     if (!res.ok) return null;
@@ -49,22 +56,16 @@ export async function speechAudio(text: string, style: 'warm' | 'deep' | 'poker'
   }
 }
 
-/**
- * 출발 전에 질문과 사이 말 목소리를 미리 받는다. waitMs까지 온 것만 바로 넘기고, 늦게 온 건 받는 대로 앱에 더 넘긴다
- * (그 사이 화면이 꺼지면 늦은 질문은 기기 목소리로 읽는다)
- */
-async function prepareSpeech(items: DriveQueueItem[], style: 'warm' | 'deep' | 'poker' | 'pressure', lang: 'ko' | 'en', waitMs: number): Promise<Record<string, string>> {
+/** 출발 전에 질문과 사이 말 목소리를 모두 받아 둔다. 기기 목소리로 읽지 않도록 다 올 때까지 기다린다 */
+async function prepareSpeech(items: DriveQueueItem[], style: 'warm' | 'deep' | 'poker' | 'pressure', lang: 'ko' | 'en'): Promise<Record<string, string>> {
   const got: Record<string, string> = {};
-  let started = false;
-  const jobs = driveSpeechJobs(items).map(async (j) => {
-    const audio = await speechAudio(j.text, style, j.voice, lang);
-    if (!audio) return;
-    if (started) void call('driveUpdate', { audio: { [j.key]: audio } }).catch(() => undefined);
-    else got[j.key] = audio;
-  });
-  await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, waitMs))]);
-  started = true;
-  return { ...got };
+  await Promise.all(
+    driveSpeechJobs(items).map(async (j) => {
+      const audio = await speechAudio(j.text, style, j.voice, lang);
+      if (audio) got[j.key] = audio;
+    }),
+  );
+  return got;
 }
 
 export interface NativeDriveStart {
@@ -73,15 +74,13 @@ export interface NativeDriveStart {
   lang: 'ko' | 'en';
   /** 이어 할 때는 "이어서 할게요"를 먼저 읽는다 */
   intro?: 'resume';
-  /** 목소리를 미리 받는 최대 시간 */
-  waitMs?: number;
   /** 이게 끝난 뒤에 앱이 읽기 시작한다 (웹이 읽고 있는 "준비하고 있어요"와 겹치지 않게) */
   after?: Promise<unknown>;
 }
 
 /** 앱에 운전 모드 진행을 넘긴다. 기기 받아쓰기로 말 명령을 들을 수 있으면 commands가 true */
 export async function startNativeDrive(o: NativeDriveStart): Promise<{ commands: boolean }> {
-  const audio = await prepareSpeech(o.items, o.style, o.lang, o.waitMs ?? 20_000);
+  const audio = await prepareSpeech(o.items, o.style, o.lang);
   await o.after;
   const r = await call<{ commands?: boolean }>('driveStart', { items: o.items, audio, lines: DRIVE_LINES, timing: DRIVE_NATIVE_TIMING, commands: driveCommandTable(), lang: o.lang, intro: o.intro });
   return { commands: !!r?.commands };

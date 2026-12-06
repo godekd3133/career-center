@@ -183,7 +183,7 @@ function InterviewSettings() {
   useEffect(() => {
     voiceStatus().then(setVoice);
   }, []);
-  const READ_LABEL = (e: VoiceStatus['tts']) => (e === 'browser' ? '기기 기본 목소리' : '사람 같은 목소리');
+  const READ_LINE = (e: VoiceStatus['tts']) => (e === 'browser' ? '질문은 글로만 보여 드리고' : '질문은 사람 같은 목소리로 읽고');
   const HEAR_LABEL = (e: VoiceStatus['stt']) => (e === 'browser' ? '기기 기본 받아쓰기' : e === 'local' ? '이 컴퓨터 안의 꼼꼼한 받아쓰기' : '꼼꼼한 받아쓰기');
   return (
     <>
@@ -231,13 +231,8 @@ function InterviewSettings() {
         <h2>목소리와 받아쓰기</h2>
         <div className="card">
           <div className="voice-box">
-            <p className="small">{voice ? `질문은 ${READ_LABEL(voice.tts)}로 읽고, 답변은 ${HEAR_LABEL(voice.stt)}로 받아 적어요.` : '목소리를 확인하고 있어요.'}</p>
+            <p className="small">{voice ? `${READ_LINE(voice.tts)}, 답변은 ${HEAR_LABEL(voice.stt)}로 받아 적어요.` : '목소리를 확인하고 있어요.'}</p>
             {voice?.stt === 'browser' && !speechRecognitionSupported() && <p className="muted small">이 브라우저는 받아쓰기가 안 돼요. Chrome, Edge, Safari에서 열어 주세요.</p>}
-            {(!voice || voice.tts === 'browser') && (
-              <button className="btn btn--sm" onClick={() => speak(SAMPLE_LINE)}>
-                목소리 들어 보기
-              </button>
-            )}
           </div>
           {voice && voice.tts !== 'browser' && <InterviewerVoices />}
           {voice && !voice.morph && !!voice.morphDownload && <DeviceMorphSetting bytes={voice.morphDownload} />}

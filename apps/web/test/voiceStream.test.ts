@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canStreamAudio, isAppleWebKit, liveSpeech, LIVE_SPEECH_WAIT_MS, within } from '../src/lib/voiceStream.ts';
+import { canStreamAudio, isAppleWebKit } from '../src/lib/voiceStream.ts';
 
 const UA = {
   iphone: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1',
@@ -31,16 +31,3 @@ test('받는 대로 틀기: mp3이고 MediaSource가 mp3를 받을 때만, 애�
   assert.equal(canStreamAudio(null, { mse: yes, apple: false }), false);
 });
 
-test('시간 한도: 한도 안에 오면 그 값, 넘으면 late. 한도가 없으면 끝까지 기다린다', async () => {
-  const later = (ms: number, v: string) => new Promise<string>((r) => setTimeout(() => r(v), ms));
-  assert.equal(await within(later(5, 'server'), 100), 'server');
-  assert.equal(await within(later(80, 'server'), 10), 'late');
-  assert.equal(await within(later(20, 'server')), 'server');
-  await assert.rejects(within(Promise.reject(new Error('x')), 50));
-});
-
-test('꼬리질문만 시간 한도를 둔다', () => {
-  assert.deepEqual(liveSpeech({ followUp: { quote: '87번' } }), { waitMs: LIVE_SPEECH_WAIT_MS });
-  assert.equal(liveSpeech({}), undefined);
-  assert.equal(LIVE_SPEECH_WAIT_MS, 2500);
-});

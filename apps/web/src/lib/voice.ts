@@ -3,12 +3,12 @@ import { ensurePass, PLAN_EVENT } from './plan.ts';
 import { encodeKeyterms, wordTimesMs } from './speechTiming.ts';
 import { isNativeApp } from './download.ts';
 import { analyzeOnDevice, canAutoDownload, deviceEnv, downloadModel, modelReady, pickMorphs, readMorphPref } from './morph.ts';
-import { canStreamAudio, streamToAudio, within } from './voiceStream.ts';
+import { canStreamAudio, streamToAudio } from './voiceStream.ts';
 import { sttTimeoutFor } from './sttTimeout.ts';
 
 /**
  * 질문 읽어주기와 답변 받아쓰기.
- * 서버에 음성 API 키가 있으면 최신 모델(ElevenLabs, OpenAI, OpenRouter)을 쓰고, 없으면 브라우저 음성으로 돌아간다.
+ * 서버에 음성 API 키가 있으면 최신 모델(ElevenLabs, OpenAI, OpenRouter)을 쓴다. 기기 목소리로는 읽지 않는다 (2026-12-06).
  * 서버에 한국어 받아쓰기 모델이 있으면(local) 녹음을 16kHz WAV로 바꿔 보낸다. 데스크톱 앱은 서버가 기기 안에 있어 녹음이 밖으로 나가지 않는다.
  */
 
@@ -68,7 +68,7 @@ function getPlayer(): HTMLAudioElement | null {
 }
 
 /**
- * 버튼을 누른 처리 함수 안에서 (await 전에) 부른다. 읽기용 <audio>를 풀고 브라우저 음성도 깨워 둔다.
+ * 버튼을 누른 처리 함수 안에서 (await 전에) 부른다. 읽기용 <audio>를 풀어 둔다.
  * 여러 번 불러도 된다. 이미 풀렸으면 아무것도 하지 않는다
  */
 export function unlockAudio(): void {
@@ -92,55 +92,10 @@ export function unlockAudio(): void {
       reset();
     }
   }
-  // iOS는 브라우저 음성도 첫 사용이 사용자 동작 안이어야 한다
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window && !window.speechSynthesis.speaking) {
-    try {
-      const u = new SpeechSynthesisUtterance('');
-      u.volume = 0;
-      window.speechSynthesis.speak(u);
-    } catch {
-      /* noop */
-    }
-  }
 }
 
 /** 지금 질문을 읽는 중인지 (말을 끊고 들어오기에 쓴다) */
-export const isSpeaking = () => !!current || (typeof window !== 'undefined' && 'speechSynthesis' in window && window.speechSynthesis.speaking);
-
-/** 브라우저 음성 중 가장 자연스러운 한국어 목소리 고르기 */
-function bestKoreanVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('ko'));
-  const score = (v: SpeechSynthesisVoice) =>
-    (/premium|enhanced|neural|natural|online/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (/yuna|sora|minsu|heami|injoon|sunhi/i.test(v.name) ? 1 : 0) + (v.localService ? 0 : 1);
-  return voices.sort((a, b) => score(b) - score(a))[0];
-}
-
-/** 브라우저 음성 중 가장 자연스러운 영어 목소리 (영어로 답하기 연습) */
-function bestEnglishVoice(): SpeechSynthesisVoice | undefined {
-  const voices = window.speechSynthesis.getVoices().filter((v) => v.lang.toLowerCase().startsWith('en'));
-  const score = (v: SpeechSynthesisVoice) => (/premium|enhanced|neural|natural|online/i.test(v.name) ? 4 : 0) + (/google/i.test(v.name) ? 2 : 0) + (/^en-us/i.test(v.lang) ? 2 : 0) + (/samantha|alex|ava|allison|aria|jenny/i.test(v.name) ? 1 : 0);
-  return voices.sort((a, b) => score(b) - score(a))[0];
-}
-
-function speakBrowser(text: string, voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
-  return new Promise((resolve) => {
-    if (!('speechSynthesis' in window)) return resolve();
-    window.speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(text);
-    const en = lang === 'en';
-    u.lang = en ? 'en-US' : 'ko-KR';
-    // 기기 목소리가 하나뿐이어도 사람마다 조금씩 다르게 들리도록 높낮이를 바꾼다
-    u.rate = [1, 1.06, 0.96, 1.02][voice % 4] * rate;
-    u.pitch = [1, 1.25, 0.8, 1.1][voice % 4];
-    const voices = window.speechSynthesis.getVoices().filter((x) => x.lang.toLowerCase().startsWith(en ? 'en' : 'ko'));
-    const v = voice > 0 && voices.length > 1 ? voices[voice % voices.length] : en ? bestEnglishVoice() : bestKoreanVoice();
-    if (v) u.voice = v;
-    u.onend = () => resolve();
-    u.onerror = () => resolve();
-    window.speechSynthesis.speak(u);
-    window.setTimeout(resolve, Math.max(4000, (text.length * 220) / Math.min(1, rate)));
-  });
-}
+export const isSpeaking = () => !!current;
 
 /**
  * 다음에 읽을 문장을 미리 만들어 둔다 (서버가 캐시해서 실제로 읽을 때 기다리지 않는다).
@@ -190,52 +145,50 @@ export function askerVoice(questions: { askedBy: string | null }[], index: numbe
   return 0;
 }
 
-export interface SpeakOptions {
-  /**
-   * 서버 목소리를 기다리는 시간(ms). 이 안에 소리가 오지 않으면 기기 목소리로 읽는다 (꼬리질문처럼 그때 만든 문장).
-   * 주지 않으면 끝까지 기다린다. 늦게 온 서버 목소리는 버리지 않고 두어 다시 듣기에 쓴다
-   */
-  waitMs?: number;
-}
-
 /**
  * lang='en'이면 영어 면접관 목소리로 읽는다 (영어로 답하기 연습).
  * rate는 읽는 빠르기(1이 보통, 0.8이 천천히). 외국인 지원자 질문 연습에서만 1이 아닌 값을 넘긴다.
  * 서버가 소리를 조각으로 흘려 보내면 MediaSource가 되는 브라우저는 첫 조각부터 틀고, 아니면 다 받고 튼다 (voiceStream.ts)
+ * 2026-12-06 사용자 결정: 기기 목소리(안드로이드는 구글 목소리)로는 읽지 않는다. 늘 서버의 GPT 목소리를 끝까지 기다린다.
+ * 받다가 실패하면 한 번 더 받아 본다(이번엔 다 받고 튼다). 그래도 안 되거나 서버 목소리를 쓸 수 없으면 읽지 않고 넘어간다 (질문 글은 화면에 있다)
  */
-export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1, opts: SpeakOptions = {}): Promise<void> {
+export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pressure' = 'warm', voice = 0, lang: 'ko' | 'en' = 'ko', rate = 1): Promise<void> {
   stopSpeaking();
   const mine = generation;
   const stale = () => mine !== generation;
   const status = await voiceStatus();
-  if (stale()) return;
-  if (status.tts === 'browser') return speakBrowser(text, voice, lang, rate);
+  if (stale() || status.tts === 'browser') return;
   const key = speechKey(text, style, voice, lang);
+  const ok = await playServer(key, text, style, voice, lang, rate, stale, true);
+  if (!ok && !stale()) await playServer(key, text, style, voice, lang, rate, stale, false);
+}
+
+/** 서버 목소리를 받아 튼다. 틀지 못했으면 false. stream이 false면 조각으로 틀지 않고 다 받아서 튼다 */
+async function playServer(key: string, text: string, style: string, voice: number, lang: 'ko' | 'en', rate: number, stale: () => boolean, stream: boolean): Promise<boolean> {
   type Got = { blob: Blob } | { res: Response };
-  const load: Promise<Got> = (async () => {
+  let got: Got;
+  try {
     // 미리 받아 둔(받는 중인) 소리가 있으면 그것을
     const saved = await (savedAudio.get(key) ?? Promise.resolve(null));
-    if (saved) return { blob: saved };
-    const res = await fetch('/api/voice/tts', { method: 'POST', headers: await voiceHeaders('application/json'), body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
-    if (!res.ok) throw new Error(String(res.status));
-    usedVoice();
-    return canStreamAudio(res.headers.get('content-type')) ? { res } : { blob: await res.blob() };
-  })();
-  let got: Got | 'late' | null;
-  try {
-    got = await within(load, opts.waitMs);
+    if (saved) got = { blob: saved };
+    else {
+      const res = await fetch('/api/voice/tts', { method: 'POST', headers: await voiceHeaders('application/json'), body: JSON.stringify({ text, style, voice, ...(lang === 'en' ? { lang } : {}) }) });
+      if (!res.ok) {
+        // 이용권이 없거나(403) 한도를 다 썼으면(402) 다시 받아도 같다
+        if (res.status === 402 || res.status === 403) return true;
+        return false;
+      }
+      usedVoice();
+      got = stream && canStreamAudio(res.headers.get('content-type')) ? { res } : { blob: await res.blob() };
+    }
   } catch {
-    got = null;
+    savedAudio.delete(key);
+    return stale();
   }
-  if (got === 'late' || (got && stale())) {
-    // 늦게 온 소리는 끝까지 받아 두었다가 다시 듣기에 쓴다 (서버도 다 받아야 캐시에 넣는다)
-    keepAudio(key, load.then((g) => ('blob' in g ? g.blob : g.res.blob())).catch(() => null));
-  }
-  if (stale()) return;
-  if (got === 'late' || !got) {
-    // 서버 음성이 실패하거나 늦으면 브라우저 음성으로라도 읽는다
-    await speakBrowser(text, voice, lang, rate);
-    return;
+  if (stale()) {
+    if ('res' in got) void got.res.body?.cancel().catch(() => undefined);
+    else keepAudio(key, Promise.resolve(got.blob));
+    return true;
   }
   let url: string;
   let pumping: Promise<{ failed: boolean }> | null = null;
@@ -266,7 +219,7 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pr
       rejected = true;
       finish();
     };
-    // 조각을 하나도 붙이지 못하고 끝났으면 기기 목소리로
+    // 조각을 하나도 붙이지 못하고 끝났으면 다시 받는다
     pumping?.then((r) => {
       if (!r.failed) return;
       rejected = true;
@@ -278,12 +231,12 @@ export async function speak(text: string, style: 'warm' | 'deep' | 'poker' | 'pr
     const p = audio.play();
     if (p && typeof p.catch === 'function')
       p.catch(() => {
-        // iOS에서 사용자 동작 밖이라 막혔거나 파일을 못 열었다. 조용히 넘어가지 않고 브라우저 음성으로 읽는다
         rejected = true;
         finish();
       });
   });
-  if (rejected && !stale()) await speakBrowser(text, voice, lang, rate);
+  if (rejected) savedAudio.delete(key);
+  return !rejected || stale();
 }
 
 /**
@@ -300,7 +253,6 @@ export function stopSpeaking() {
   }
   // 이미 끝난 읽기의 onended가 늦게 와도 다음 읽기를 건드리지 않게 비운다
   if (player && !player.paused) player.pause();
-  if ('speechSynthesis' in window) window.speechSynthesis.cancel();
 }
 
 export interface ServerTranscript {

@@ -4,11 +4,8 @@
  * - MediaSource가 mp3를 받는 브라우저(데스크톱 크롬, 엣지, 파이어폭스, 안드로이드 크롬)는 첫 조각부터 튼다
  * - iOS(아이폰, 아이패드의 사파리와 앱 안 웹뷰)는 MediaSource가 없거나 제약이 많아(ManagedMediaSource만, 화면 밖 재생 제한) 다 받고 튼다.
  *   맥 사파리도 같은 엔진이라 안전하게 다 받고 튼다
- * - 꼬리질문처럼 그때 만든 문장은 정한 시간(waitMs) 안에 서버 목소리가 오지 않으면 기기 목소리로 읽는다 (voice.ts speak)
  */
 
-/** 꼬리질문처럼 그때 만든 문장을 서버 목소리로 기다리는 시간 */
-export const LIVE_SPEECH_WAIT_MS = 2500;
 
 /** 아이폰, 아이패드, 맥 사파리 (MediaSource를 쓰지 않는다) */
 export function isAppleWebKit(ua = typeof navigator === 'undefined' ? '' : navigator.userAgent, touch = typeof navigator === 'undefined' ? 0 : navigator.maxTouchPoints ?? 0): boolean {
@@ -32,28 +29,11 @@ export function canStreamAudio(type: string | null, env: { mse?: { isTypeSupport
   }
 }
 
-/** p가 ms 안에 끝나면 그 값, 아니면 'late'. ms가 없으면 그냥 기다린다 */
-export function within<T>(p: Promise<T>, ms?: number): Promise<T | 'late'> {
-  if (!ms || ms <= 0) return p;
-  return new Promise((resolve, reject) => {
-    const t = setTimeout(() => resolve('late'), ms);
-    p.then(
-      (v) => {
-        clearTimeout(t);
-        resolve(v);
-      },
-      (e) => {
-        clearTimeout(t);
-        reject(e);
-      },
-    );
-  });
-}
 
 /**
  * 응답 몸통을 MediaSource에 이어 붙여 <audio>로 튼다. 돌려준 url을 audio.src에 넣고, 다 쓰면 revoke한다.
  * stale()이 참이 되면(다른 문장을 읽기 시작했거나 멈췄으면) 받기를 그만둔다.
- * failed는 아무 소리도 붙이지 못하고 실패했을 때 참이 된다 (그때만 기기 목소리로 다시 읽는다)
+ * failed는 아무 소리도 붙이지 못하고 실패했을 때 참이 된다 (그때만 다시 받는다)
  */
 export function streamToAudio(res: Response, stale: () => boolean): { url: string; done: Promise<{ failed: boolean }> } {
   const ms = new MediaSource();
@@ -105,5 +85,3 @@ export function streamToAudio(res: Response, stale: () => boolean): { url: strin
   return { url, done };
 }
 
-/** 면접 질문을 읽을 때 넘기는 speak 옵션. 꼬리질문(그때 만든 문장)만 시간 한도를 둔다 */
-export const liveSpeech = (q: { followUp?: unknown }) => (q.followUp ? { waitMs: LIVE_SPEECH_WAIT_MS } : undefined);
