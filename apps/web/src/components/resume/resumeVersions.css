@@ -5,18 +5,39 @@
 .rd-version-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .rd-copy { display: inline-flex; flex-direction: column; gap: 6px; }
 .rd-copy-list { gap: 6px; }
-.goal-resume { display: flex; flex-direction: column; gap: 8px; margin: 12px 0; }
-.goal-resume-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }
+.goal-resume { display: flex; flex-direction: column; gap: 12px; margin: 12px 0; }
+.goal-resume-head { display: flex; align-items: center; gap: 8px; color: var(--primary); flex-wrap: wrap; }
 .goal-resume-head strong { color: var(--ink); }
 .goal-resume p { margin: 0; }
 .goal-resume .row { gap: 6px; flex-wrap: wrap; align-items: flex-start; }
-.goal-docs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.goal-docs li { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface-2); }
-.goal-docs-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
-.goal-docs .row { gap: 6px; flex-wrap: nowrap; flex-shrink: 0; }
+.gr-plan { margin-left: auto; padding: 3px 10px; border-radius: var(--radius-pill); background: var(--primary-soft); color: var(--primary-ink); font-size: 0.8rem; font-weight: 800; text-decoration: none; transition: filter 0.2s ease; }
+.gr-plan:hover { filter: brightness(0.96); }
+/* 서류 셋: 한 줄 타일. 다 만든 건 체크, 아직이면 할 일 글자 */
+.gr-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.gr-tiles--two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.gr-tile { display: flex; flex-direction: column; gap: 6px; padding: 12px 14px; border-radius: var(--radius-md); background: var(--surface); border: 1.5px dashed var(--line); color: var(--ink); text-decoration: none; min-width: 0; transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1), border-color 0.2s ease, background 0.2s ease; }
+.gr-tile:hover { transform: translateY(-2px); border-color: color-mix(in srgb, var(--primary) 45%, var(--line)); }
+.gr-tile.is-done { border-style: solid; border-color: transparent; background: var(--surface-2); }
+.gr-tile-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.gr-tile-top b { font-size: 0.95rem; font-weight: 800; }
+.gr-state { flex: none; display: inline-grid; place-items: center; font-size: 0.78rem; font-weight: 800; color: var(--primary-ink); }
+.gr-tile.is-done .gr-state { width: 22px; height: 22px; border-radius: 50%; background: var(--primary-fill, var(--primary)); color: var(--on-primary, #fff); }
+.gr-tile-line { font-size: 0.8rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 다음 할 일 한 칸 */
+.gr-next { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border-radius: var(--radius-md); background: var(--primary-soft); }
+.gr-next-label { font-size: 0.75rem; font-weight: 800; color: var(--primary-ink); }
+.gr-next strong { font-size: 1rem; }
+.gr-next-line { line-height: 1.5; }
+.gr-next-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 16px; margin-top: 8px; }
+.gr-link { display: inline-flex; align-items: center; gap: 4px; font-size: 0.86rem; font-weight: 700; color: var(--primary-ink); text-decoration: none; }
+.gr-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+.gr-foot { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; }
 .goal-resume > .btn, .goal-resume-practice { align-self: flex-start; }
-/* 칸 바탕이 보조 버튼 바탕과 같은 색이라 칸 안의 보조 버튼은 흰 바탕으로 띄운다 */
-.goal-docs li .btn:not(.btn--ghost):not(.btn--primary), .rd-versions li .btn:not(.btn--ghost):not(.btn--primary) { background: var(--surface); box-shadow: var(--shadow); }
+@media (max-width: 520px) {
+  .gr-tiles { grid-template-columns: 1fr; }
+}
+@media (prefers-reduced-motion: reduce) { .gr-tile { transition: none; } .gr-tile:hover { transform: none; } }
+.rd-versions li .btn:not(.btn--ghost):not(.btn--primary) { background: var(--surface); box-shadow: var(--shadow); }
 /* 나 탭의 표준 이력서 카드 */
 .std-resume { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 8px; }
 .std-resume-head { display: flex; align-items: center; gap: 8px; color: var(--primary); }

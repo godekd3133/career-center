@@ -1,4 +1,4 @@
-import { Copy, FileText, FolderOpen, Mic } from 'lucide-react';
+import { Check, Copy, FileText, FolderOpen, Mic } from 'lucide-react';
 import { useState } from 'react';
 import { copyVersionTo, daysUntil, goalDraft, letterQuote, nextLetterQuestion, withJosa, RESUME_TEMPLATES, versionExperienceTitles, versionsOf, versionTitle, type Goal, type ResumeVersion } from '@cc/core';
 import { useJourney } from '../../lib/journey.ts';
@@ -95,106 +95,110 @@ export function GoalResumeCard({ goal, practice = true, main = false }: { goal: 
   const dday = goal.interviewDate ? daysUntil(goal.interviewDate) : null;
   const questsLeft = j.quests.filter((q) => q.goalId === goal.id && q.status === 'accepted').length;
   const plan = [dday !== null && dday >= 0 ? (dday === 0 ? '오늘 면접' : `면접까지 ${dday}일`) : '', questsLeft ? `남은 과제 ${questsLeft}개` : ''].filter(Boolean).join(', ');
+  const resumeDone = !!last;
+  const resumeLine = last ? versionLine(last) : draft ? '이 회사용으로 고치는 중' : '아직 없어요';
+  const letterLine = sent ? '낸 글을 붙였어요' : written ? `${written}문항 썼어요` : '아직 없어요';
+  const showPortfolio = !!portfolio || j.cards.length > 0;
+  const canPractice = practice && hasDoc && !!goal.research;
+  // 다음 할 일 한 칸: 자소서가 있으면 면접관이 먼저 물을 문장, 없으면 자소서 쓰기
+  const nextTitle = !letter ? '자기소개서부터 써 볼까요' : next ? '면접관이 먼저 물어볼 문장' : canPractice ? '이 서류로 면접 연습' : asks ? '자소서 질문에 모두 답했어요' : '내 자소서에서 나올 질문 찾기';
+  const nextLine = !letter ? '고른 경험으로 한 편 써 드려요. 양식이 있으면 문항마다 맞춰요' : next ? `"${letterQuote(next.item.sentence)}"` : asks ? `자소서 질문 ${asks}개에 답했어요. 이제 실제 면접처럼 이어서 해 봐요` : canPractice ? '면접관이 내 서류에서 물을 질문으로 연습해요' : '쓴 문장 중 면접관이 파고들 곳을 골라요';
   return (
     <section className="card goal-resume">
       <div className="goal-resume-head">
         <FileText size={18} />
         <strong>{withJosa(goal.company, '을', '를')} 위해 준비한 것</strong>
+        {plan && (
+          <a className="gr-plan" href={`#/goal/${goal.id}/prepare`}>
+            {plan}
+          </a>
+        )}
       </div>
-      <ul className="goal-docs">
-        <li>
-          <span className="goal-docs-text">
-            <strong>{last ? versionTitle(last) : draft ? versionTitle(draft) : '이력서'}</strong>
-            <span className="small muted">{last ? versionLine(last) : draft ? '이 회사용으로 고치고 있어요' : '내 경험 중 공고에 가까운 것을 위로 올려 만들어요'}</span>
+      <div className={`gr-tiles ${showPortfolio ? '' : 'gr-tiles--two'}`}>
+        <a className={`gr-tile ${resumeDone ? 'is-done' : ''}`} href={`#/me/resume/${goal.id}`}>
+          <span className="gr-tile-top">
+            <b>이력서</b>
+            <span className="gr-state">{resumeDone ? <Check size={14} /> : last || draft ? '고치기' : '만들기'}</span>
           </span>
-          <span className="row">
-            {last && (
-              <a className="btn btn--sm btn--ghost" href={`#/me/resume/${goal.id}/${last.id}`}>
-                <FolderOpen size={14} /> 다시 열기
+          <span className="gr-tile-line">{resumeLine}</span>
+        </a>
+        <a className={`gr-tile ${letter ? 'is-done' : ''}`} href={`#/goal/${goal.id}/form`}>
+          <span className="gr-tile-top">
+            <b>자기소개서</b>
+            <span className="gr-state">{letter ? <Check size={14} /> : '쓰기'}</span>
+          </span>
+          <span className="gr-tile-line">{letterLine}</span>
+        </a>
+        {showPortfolio && (
+          <a className={`gr-tile ${portfolio ? 'is-done' : ''}`} href={`#/goal/${goal.id}/portfolio`}>
+            <span className="gr-tile-top">
+              <b>포트폴리오</b>
+              <span className="gr-state">{portfolio ? <Check size={14} /> : '만들기'}</span>
+            </span>
+            <span className="gr-tile-line">{portfolio ? `사례 ${portfolio.cases.length}장` : '아직 없어요'}</span>
+          </a>
+        )}
+      </div>
+      <div className="gr-next">
+        <span className="gr-next-label">다음 할 일</span>
+        <strong>{nextTitle}</strong>
+        <span className="small muted gr-next-line">{nextLine}</span>
+        <span className="gr-next-actions">
+          {!letter ? (
+            <>
+              <a className="btn btn--sm btn--primary" href={`#/goal/${goal.id}/form`}>
+                자소서 쓰기
               </a>
-            )}
-            <a className="btn btn--sm" href={`#/me/resume/${goal.id}`}>
-              {last || draft ? '고치기' : '만들기'}
-            </a>
-          </span>
-        </li>
-        <li>
-          <span className="goal-docs-text">
-            <strong>자기소개서</strong>
-            <span className="small muted">{sent ? `${goal.company}에 낸 글을 붙였어요` : written ? `${written}문항 썼어요` : '고른 경험으로 한 편, 양식이 있으면 문항마다 써 드려요'}</span>
-            {!letter && (
-              <a className="small" href={`#/goal/${goal.id}/letter`}>
+              <a className="gr-link" href={`#/goal/${goal.id}/letter`}>
                 이미 냈다면 낸 글 붙여 넣기
               </a>
-            )}
-          </span>
-          <span className="row">
-            {written > 0 && (
-              <a className="btn btn--sm btn--ghost" href={`#/goal/${goal.id}/probe`}>
-                찌를 곳 보기
-              </a>
-            )}
-            <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
-              {letter ? '보기' : '쓰기'}
-            </a>
-          </span>
-        </li>
-        {(portfolio || j.cards.length > 0) && (
-          <li>
-            <span className="goal-docs-text">
-              <strong>포트폴리오</strong>
-              <span className="small muted">{portfolio ? `사례 ${portfolio.cases.length}장을 ${goal.company} 색으로 만들었어요` : '내 경험에서 이 공고에 맞는 사례를 골라 회사 색으로 만들어요'}</span>
-            </span>
-            <span className="row">
-              <a className="btn btn--sm" href={`#/goal/${goal.id}/portfolio`}>
-                {portfolio ? '보기' : '만들기'}
-              </a>
-            </span>
-          </li>
-        )}
-        {letter && (
-          <li>
-            <span className="goal-docs-text">
-              <strong>면접 준비</strong>
-              <span className="small muted">
-                {next ? `"${letterQuote(next.item.sentence)}", 면접관이 먼저 물어봐요` : asks ? `내 자소서 질문 ${asks}개에 모두 말로 답했어요` : '내 자소서에서 나올 질문을 찾아 드려요'}
-              </span>
-            </span>
-            <span className="row">
+            </>
+          ) : (
+            <>
               {next ? (
-                <button className="btn btn--sm" onClick={() => startLetterPractice(goal, [next], settings.provider)}>
+                <button className="btn btn--sm btn--primary" onClick={() => startLetterPractice(goal, [next], settings.provider)}>
                   <Mic size={14} /> 말로 답하기
                 </button>
+              ) : canPractice ? (
+                <a className="btn btn--sm btn--primary" href={`#/goal/${goal.id}/practice/doc`}>
+                  <Mic size={14} /> 이 서류로 면접 연습하기
+                </a>
               ) : (
-                <a className="btn btn--sm" href={`#/goal/${goal.id}/form`}>
-                  {asks ? '다시 보기' : '찾기'}
+                <a className="btn btn--sm btn--primary" href={`#/goal/${goal.id}/form`}>
+                  {asks ? '다시 보기' : '질문 찾기'}
                 </a>
               )}
-            </span>
-          </li>
-        )}
-        {plan && (
-          <li>
-            <span className="goal-docs-text">
-              <strong>일정과 과제</strong>
-              <span className="small muted">{plan}</span>
-            </span>
-            <span className="row">
-              <a className="btn btn--sm btn--ghost" href={`#/goal/${goal.id}/prepare`}>
-                보기
-              </a>
-            </span>
-          </li>
-        )}
-      </ul>
-      {/* 목표 화면이 주 버튼으로 고를 때만 주 버튼, 아니면 보조. 끝난 목표에는 두지 않는다 (pages/Goal.tsx 표) */}
-      {practice && hasDoc && goal.research && (
-        <a className={`btn btn--sm goal-resume-practice ${main ? 'btn--primary' : ''}`} href={`#/goal/${goal.id}/practice${letter ? '/doc' : ''}`}>
+              {next && canPractice && (
+                <a className="gr-link" href={`#/goal/${goal.id}/practice/doc`}>
+                  면접처럼 이어서 연습
+                </a>
+              )}
+              {written > 0 && (
+                <a className="gr-link" href={`#/goal/${goal.id}/probe`}>
+                  찌를 곳 보기
+                </a>
+              )}
+            </>
+          )}
+        </span>
+      </div>
+      {/* 자소서 없이 이력서만 있을 때도 이력서로 연습할 길은 남긴다. 목표 화면이 주 버튼으로 고를 때만 주 버튼 (pages/Goal.tsx 표) */}
+      {!letter && canPractice && (
+        <a className={`btn btn--sm goal-resume-practice ${main ? 'btn--primary' : 'btn--ghost'}`} href={`#/goal/${goal.id}/practice`}>
           <Mic size={14} /> 이 서류로 면접 연습하기
         </a>
       )}
-      {last && <CopyToGoal version={last} />}
-      {versions.length > 1 && <p className="small muted">이 회사에 남긴 이력서가 {versions.length}개 있어요.</p>}
+      {(last || versions.length > 1) && (
+        <div className="gr-foot">
+          {last && (
+            <a className="gr-link" href={`#/me/resume/${goal.id}/${last.id}`}>
+              <FolderOpen size={14} /> 낸 이력서 다시 열기
+            </a>
+          )}
+          {versions.length > 1 && <span className="small muted">이 회사에 남긴 이력서 {versions.length}개</span>}
+          {last && <CopyToGoal version={last} />}
+        </div>
+      )}
     </section>
   );
 }

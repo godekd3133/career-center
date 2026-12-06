@@ -4,7 +4,8 @@ import { PROBE_KINDS, ProbeMapAi, localDay, FormQuestions, FormRewriteDraft, Tai
 import { cleanFormQuestions, cleanFormRewrite } from '../postprocess.ts';
 import { cleanTailor, tailorPrompt } from '../tailor.ts';
 import { fixDocTone, ToneRewrite } from '../writingTone.ts';
-import { cleanMasterPortfolio, cleanPortfolio, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, withPortfolioSentences } from '../portfolio.ts';
+import { DeckFacts, buildDeck } from '../portfolioDeck.ts';
+import { MasterCaseSchema, asMaster, cleanMasterPortfolio, cleanPortfolio, masterPortfolioPrompt, portfolioPrompt, portfolioSentences, revisePortfolioPrompt, withPortfolioSentences } from '../portfolio.ts';
 import { cleanDocReview, docReviewPrompt, SYSTEM_DOC_REVIEW } from '../docReview.ts';
 import { cleanProbeMap, probeMapPrompt } from '../probeMap.ts';
 import { cleanLetterImport, letterImportPrompt, MAX_IMPORT_CHARS } from '../letterImport.ts';
@@ -152,6 +153,10 @@ export function documentsRoutes(app: Express) {
         postingText: z.string().max(40000).default(''),
         research: z.string().max(8000).default(''),
         cards: z.array(z.object({ id: z.string().min(1).max(80), title: z.string().min(1).max(200), detail: z.string().max(2500) })).min(1, '경험을 하나 이상 넣어 주세요.').max(40),
+        // 다듬어 둔 마스터 사례. 있으면 사례 칸은 여기서 골라 그대로 옮긴다 (portfolio.ts fromMaster)
+        master: z.array(MasterCaseSchema).max(60).optional(),
+        // 마스터에 써 둔 왜 직무, 왜 나 (맞춤본이 그대로 옮긴다)
+        masterWhy: z.object({ role: z.string().max(1500), me: z.string().max(1500) }).optional(),
       }),
       async (b, p) => {
         // 회사 로고와 홈페이지에서 찾은 색을 AI에게 보여 주고, AI가 회사 브랜드 색을 고른다 (못 찾아도 만들기는 그대로)
@@ -180,6 +185,61 @@ export function documentsRoutes(app: Express) {
         const source = b.cards.map((c) => `${c.title} ${c.detail}`).join('\n');
         const rewrite = (prompt: string) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
         return withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+      },
+    ),
+  );
+
+  // 피드백으로 고치기: 맞춤본이나 마스터의 지금 판과 지원자의 말로 고친 판을 다시 만든다. 앱은 새 판으로 쌓는다
+  app.post(
+    '/api/portfolio/revise',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        master: z.boolean().default(false),
+        feedback: z.string().trim().min(2, '어떻게 고칠지 적어 주세요.').max(2000),
+        draft: z.record(z.string(), z.unknown()),
+        company: z.string().max(200).default(''),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        research: z.string().max(8000).default(''),
+        cards: z.array(z.object({ id: z.string().min(1).max(80), title: z.string().min(1).max(200), detail: z.string().max(2500) })).min(1, '경험을 하나 이상 넣어 주세요.').max(40),
+      }),
+      async (b, p) => {
+        const a = { company: b.master ? '' : b.company, role: b.role, postingText: b.master ? '' : b.postingText, research: b.master ? '' : b.research, cards: b.cards };
+        // 덱(HTML)은 빼고 내용만 보여 준다. 덱은 앱이 /api/portfolio/deck으로 다시 그린다
+        const { deck: _deck, ...content } = b.draft;
+        const raw = await p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt: revisePortfolioPrompt(a, content, b.feedback, b.master), schema: PortfolioDraft, input: b });
+        const cleaned = cleanPortfolio(raw, a, '', b.master ? 60 : 12);
+        const draft = b.master ? asMaster(cleaned) : cleaned;
+        const source = [a.postingText, a.research, ...b.cards.map((c) => `${c.title} ${c.detail}`)].join('\n');
+        const rewrite = (prompt: string) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema: ToneRewrite, input: b });
+        return withPortfolioSentences(draft, await fixDocTone(portfolioSentences(draft), source, rewrite));
+      },
+    ),
+  );
+
+  // 회사 컨셉 덱: 다시 짠 맞춤본 내용을 회사 컨셉에 맞춰 장 구성, 배치, 디자인까지 새로 그린다 (portfolioDeck.ts)
+  app.post(
+    '/api/portfolio/deck',
+    route(
+      z.object({
+        provider: ProviderIdSchema,
+        company: z.string().min(1).max(200),
+        role: z.string().max(200).default(''),
+        postingText: z.string().max(40000).default(''),
+        research: z.string().max(8000).default(''),
+        // 서버가 만들고 다듬은 맞춤본 내용 (예전 판은 칸이 덜 있을 수 있어 모양만 본다)
+        draft: z.record(z.string(), z.unknown()).refine((d) => Array.isArray(d.cases) && Array.isArray(d.profile), '포트폴리오를 먼저 만들어 주세요.'),
+        facts: DeckFacts,
+        feedback: z.string().max(2000).optional(),
+        previous: z.object({ motif: z.string().max(200), css: z.string().max(30000) }).optional(),
+      }),
+      async (b, p) => {
+        const found = (await Promise.race([findBrand(b.company), new Promise<null>((r) => setTimeout(() => r(null), 8_000))]))?.color ?? '';
+        const run = <T>(prompt: string, schema: z.ZodType<T>) => p.run({ kind: 'portfolio', system: SYSTEM_COACH, prompt, schema, input: b }) as Promise<T>;
+        const deck = await buildDeck({ ...b, draft: b.draft as unknown as PortfolioDraft, brand: found }, run);
+        if (!deck) throw new Error('회사 디자인으로 그리지 못했어요. 잠시 뒤 다시 해 주세요.');
+        return deck;
       },
     ),
   );

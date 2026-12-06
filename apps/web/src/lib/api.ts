@@ -37,7 +37,7 @@ import type { GapAnswer, ToughQuestions } from '@cc/core';
 import type { CodeQuestions, PickedCode } from '@cc/core';
 import type { DebriefReview, ScreenQuestions } from '@cc/core';
 import type { PauseSpan, TimedSegment } from '@cc/core';
-import type { CompanyFitPlan, CompanyFitArgs, PortfolioArgs, PortfolioDraft } from '@cc/core';
+import type { CompanyFitPlan, CompanyFitArgs, PortfolioArgs, PortfolioDeck, PortfolioDraft } from '@cc/core';
 import type { MismatchNote, Probe, ProbeKind } from '@cc/core';
 import type { GroupLine, GroupQuestion, GroupReview, GroupStyle, StoryDraft, StoryGoal, StoryNext, StoryTurn } from '@cc/core';
 import type { NumberDrillNext, NumberDrillWrap, NumberTurn } from '@cc/core';
@@ -98,6 +98,8 @@ async function send(path: string, init?: RequestInit): Promise<Response> {
 const DEFAULT_TIMEOUT_MS = 4 * 60_000;
 /** 오래 걸리는 호출(회사 알아보기, 로드맵, 면접 정리) */
 const LONG_TIMEOUT_MS = 5 * 60_000;
+/** 회사 컨셉 덱: 컨셉을 잡고 장을 동시에 그려서 오래 걸린다 */
+const DECK_TIMEOUT_MS = 8 * 60_000;
 
 function timeoutMessage(ms: number): string {
   return `${Math.round(ms / 60_000)}분이 지나도 답이 오지 않아 멈췄어요. 잠시 후 다시 해 주세요.`;
@@ -277,6 +279,24 @@ export const api = {
   companyFit: (args: CompanyFitArgs & { provider: ProviderId }, signal?: AbortSignal) => post<CompanyFitPlan>('/api/company-fit', args, signal, LONG_TIMEOUT_MS),
   portfolio: (args: PortfolioArgs & { provider: ProviderId }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio', args, signal, LONG_TIMEOUT_MS),
   masterPortfolio: (args: { provider: ProviderId; role: string; cards: PortfolioArgs['cards'] }, signal?: AbortSignal) => post<PortfolioDraft>('/api/portfolio/master', args, signal, LONG_TIMEOUT_MS),
+  /** 만든 포트폴리오(맞춤본이나 마스터)를 지원자 피드백대로 고친 새 판 */
+  revisePortfolio: (args: Omit<PortfolioArgs, 'master' | 'masterWhy'> & { provider: ProviderId; master: boolean; feedback: string; draft: PortfolioDraft }, signal?: AbortSignal) =>
+    post<PortfolioDraft>('/api/portfolio/revise', args, signal, LONG_TIMEOUT_MS),
+  /** 맞춤본 내용을 회사 컨셉으로 장 구성, 배치, 디자인까지 새로 그린 덱 */
+  portfolioDeck: (
+    args: {
+      provider: ProviderId;
+      company: string;
+      role: string;
+      postingText: string;
+      research: string;
+      draft: PortfolioDraft;
+      facts: { name: string; role: string; contacts: string[]; education: string[]; certs: string[]; timeline: { id: string; period: string; org: string; role: string; title: string }[]; hasPhoto: boolean };
+      feedback?: string;
+      previous?: { motif: string; css: string };
+    },
+    signal?: AbortSignal,
+  ) => post<PortfolioDeck>('/api/portfolio/deck', args, signal, DECK_TIMEOUT_MS),
   /** 떨어진 서류 돌아보기: 낸 자소서와 공고를 비교해 덜 보인 것과 다음에 바꿀 것 하나 */
   docReview: (
     args: { provider: ProviderId; company: string; role: string; postingText: string; traits: string; letters: DocReviewLetter[]; noNews: boolean },
