@@ -298,8 +298,8 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
               </ul>
             </div>
           )}
-          <details className="fb-more">
-          <summary>이 답변 평가 더 보기</summary>
+          {/* 리포트는 문서처럼 끝까지 펼쳐 보여 준다 (접지 않는다) */}
+          <div className="fb-more">
           <div className="star">
             {isSituationAnswer(a) && fb.contentRubric ? (
               <>
@@ -395,12 +395,12 @@ export function QuestionReport({ n, attempts, session, onUpdate, earlier = null,
               )}
             </div>
           )}
-          <details>
-            <summary>내 말투 그대로 다듬어 보기</summary>
+          <div className="block">
+            <h4>내 말투 그대로 다듬은 답</h4>
             <p className="muted small">내가 쓴 말은 살리고 순서만 바꿨어요. 외우지 말고 흐름만 기억해 주세요.</p>
             <p className="improved">{fb.improvedAnswer}</p>
-          </details>
-          </details>
+          </div>
+          </div>
           <button className="link-btn small dispute-btn" onClick={() => dispute(true)}>
             이 평가 틀렸어요
           </button>

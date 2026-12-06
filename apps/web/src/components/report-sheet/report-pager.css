@@ -1,0 +1,69 @@
+/* 리포트 한 장씩 넘기기 (ReportPager.tsx). 화면에서만 넘기고, 인쇄와 PDF에서는 장을 위아래로 이어 붙인다 */
+.rs-pager { --pg-ease: cubic-bezier(0.22, 1, 0.36, 1); position: relative; }
+
+/* 위에 붙어 다니는 진행 막대 */
+.rs-pager-nav { position: sticky; top: var(--rs-pager-top, 64px); z-index: 6; display: flex; flex-direction: column; gap: 10px; padding: 12px var(--pad, 20px) 12px; background: color-mix(in srgb, var(--paper, var(--surface)) 92%, transparent); backdrop-filter: saturate(1.4) blur(10px); -webkit-backdrop-filter: saturate(1.4) blur(10px); border-bottom: 1px solid var(--rule, var(--line)); }
+.rs-pager-row { display: flex; align-items: center; gap: 10px; }
+.rs-pager-now { flex: 1; min-width: 0; display: flex; align-items: baseline; justify-content: center; gap: 10px; }
+.rs-pager-now strong { font-size: 1rem; font-weight: 900; letter-spacing: -0.02em; color: var(--navy, var(--ink)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; animation: pg-label 0.35s var(--pg-ease) both; }
+.rs-pager-now span { flex: none; font-size: 0.85rem; font-weight: 800; color: var(--muted); font-variant-numeric: tabular-nums; }
+.rs-pager-now i { font-style: normal; margin: 0 2px; opacity: 0.5; }
+.rs-pager-arrow { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border: 0; border-radius: 50%; background: var(--surface-2); color: var(--ink); cursor: pointer; transition: background 0.2s ease, transform 0.2s var(--pg-ease), opacity 0.2s ease; }
+.rs-pager-arrow:hover:not(:disabled) { background: var(--primary-soft); color: var(--primary-ink); }
+.rs-pager-arrow:active:not(:disabled) { transform: scale(0.92); }
+.rs-pager-arrow:disabled { opacity: 0.3; cursor: default; }
+
+.rs-pager-steps { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.rs-pager-steps li { flex: 1; min-width: 0; }
+.rs-pager-steps button { display: block; width: 100%; padding: 6px 0; border: 0; background: none; cursor: pointer; }
+.rs-pager-steps button span { display: block; height: 4px; border-radius: 99px; background: var(--rule, var(--line)); transition: background 0.35s ease, transform 0.35s var(--pg-ease); }
+.rs-pager-steps button.is-seen span { background: color-mix(in srgb, var(--primary) 40%, var(--rule, var(--line))); }
+.rs-pager-steps button.is-now span { background: var(--primary); transform: scaleY(1.5); }
+.rs-pager-steps button:hover span { background: color-mix(in srgb, var(--primary) 60%, transparent); }
+
+/* 장들이 옆으로 늘어선 띠. 틀 높이는 지금 장 높이(인라인)로 맞춘다 */
+.rs-pager-track { display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none; transition: height 0.4s var(--pg-ease); }
+.rs-pager-track::-webkit-scrollbar { display: none; }
+.rs-page { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; opacity: 0.35; transition: opacity 0.4s ease; }
+.rs-page.is-now { opacity: 1; }
+/* 장 안의 첫 칸은 위쪽 줄 없이 */
+.interview-report .rs-page > .rs-section:first-child, .interview-report .rs-page > .rs-stats:first-child { border-top: 0; }
+
+/* 장 끝 "다음" 버튼 */
+.rs-pager-foot { padding: 8px var(--pad, 20px) 24px; }
+.rs-pager-next { display: flex; align-items: center; gap: 12px; width: 100%; padding: 14px 18px; border: 0; border-radius: 16px; background: var(--primary-soft); color: var(--primary-ink); font: inherit; text-align: left; cursor: pointer; transition: transform 0.2s var(--pg-ease), filter 0.2s ease; }
+.rs-pager-next span { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.rs-pager-next small { font-size: 0.78rem; font-weight: 800; opacity: 0.75; }
+.rs-pager-next strong { font-size: 1.05rem; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rs-pager-next svg { flex: none; transition: transform 0.25s var(--pg-ease); }
+.rs-pager-next:hover svg { transform: translateX(3px); }
+.rs-pager-next:active { transform: scale(0.99); }
+
+@keyframes pg-label { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+
+@media (min-width: 720px) {
+  .rs-pager-nav { padding-top: 14px; }
+  .rs-pager-foot { display: flex; justify-content: flex-end; }
+  .rs-pager-next { width: auto; min-width: 280px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rs-pager-track, .rs-page, .rs-pager-steps button span { transition: none; }
+  .rs-pager-now strong { animation: none; }
+}
+
+/* 인쇄와 PDF: 넘기기를 풀고 장을 이어 붙인다 */
+.rs-capture .rs-pager-track { display: block; height: auto !important; overflow: visible; }
+.rs-capture .rs-page { opacity: 1; }
+.rs-capture .rs-page + .rs-page { border-top: 1px solid var(--rule, var(--line)); }
+@media print {
+  #rs-print-root .rs-pager-track { display: block; height: auto !important; overflow: visible; }
+  #rs-print-root .rs-page { opacity: 1; }
+}
+
+/* 위 막대에 적힌 장 이름과 같은 소제목은 화면에서만 감춘다. PDF(.rs-capture)와 인쇄에는 막대가 없어서 보인다 */
+.rs-pager-track .rs-same-as-page { display: none; }
+.rs-capture .rs-pager-track .rs-same-as-page { display: block; }
+@media print {
+  #rs-print-root .rs-pager-track .rs-same-as-page { display: block; }
+}

@@ -30,16 +30,20 @@ export function CareerLoopBar({ here, withAction = false, sessionId }: { here?: 
           </li>
         ))}
       </ol>
-      <div className="cloop-foot">
-        <span className="cloop-round small">
-          <RotateCcw size={12} aria-hidden /> {rounds ? `${rounds}바퀴 돌았어요. 돌아보며 채운 경험이 다음 서류와 면접에 쓰여요` : '돌아보며 채운 경험이 다음 서류와 면접에 쓰여요'}
-        </span>
-        {withAction && current !== here && (
-          <a className="btn btn--primary btn--sm cloop-next" href={next.href}>
-            {next.action} <ArrowRight size={15} />
-          </a>
-        )}
-      </div>
+      {(rounds > 0 || (withAction && current !== here)) && (
+        <div className="cloop-foot">
+          {rounds > 0 && (
+            <span className="cloop-round small">
+              <RotateCcw size={12} aria-hidden /> {rounds}바퀴 돌았어요
+            </span>
+          )}
+          {withAction && current !== here && (
+            <a className="btn btn--primary btn--sm cloop-next" href={next.href}>
+              {next.action} <ArrowRight size={15} />
+            </a>
+          )}
+        </div>
+      )}
     </nav>
   );
 }

@@ -1,17 +1,68 @@
-/* 결과 화면에서 경험 대화로 돌아가는 입구 (pages/report/ExperienceLoop.tsx) */
-.exp-loop { display: flex; align-items: center; gap: 12px; margin: 8px 0 14px; padding: 14px 16px; border-radius: 18px; background: var(--primary-soft); color: var(--ink); text-decoration: none; transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1); }
-.exp-loop:hover { transform: translateY(-1px); }
-.exp-loop:active { transform: scale(0.99); }
-.exp-loop-icon { flex: none; display: grid; place-items: center; width: 36px; height: 36px; border-radius: 12px; background: var(--surface); color: var(--primary-ink); }
-.exp-loop-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.exp-loop-go { flex: none; display: inline-flex; align-items: center; gap: 2px; font-weight: 700; font-size: 0.9rem; color: var(--primary-ink); }
-button.exp-loop-go { border: 0; background: var(--surface); padding: 8px 12px; border-radius: 12px; cursor: pointer; font: inherit; font-weight: 700; font-size: 0.9rem; gap: 6px; }
-.exp-loop--filled .exp-loop-icon { color: var(--primary-ink); }
-.exp-loop-wrap { margin: 8px 0 14px; }
-.exp-loop-wrap .exp-loop { margin: 0; }
-.exp-loop-skip { display: block; margin: 6px 0 0 auto; border: 0; background: none; padding: 4px 6px; color: var(--muted); font: inherit; font-size: 0.82rem; cursor: pointer; }
-.exp-loop-skip:hover { color: var(--ink); }
-@media (max-width: 520px) {
-  .exp-loop { flex-wrap: wrap; }
-  .exp-loop-go { margin-left: 48px; }
+/* 결과 화면에서 경험 대화로 돌아가는 입구 (pages/report/ExperienceLoop.tsx)
+   약했던 답의 경험 카드를 네 칸 그림으로 그리고, 비었던 칸 하나만 primary로 짚는다 */
+.xl { --xl-ease: cubic-bezier(0.22, 1, 0.36, 1); margin: 8px 0 16px; padding: 16px; border-radius: 20px; background: var(--primary-soft); color: var(--ink); animation: xl-in 0.5s var(--xl-ease) both; }
+.xl-top { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; }
+.xl-badge { display: inline-block; padding: 3px 10px; border-radius: 999px; background: var(--surface); color: var(--primary-ink); font-size: 0.78rem; font-weight: 800; }
+.xl-line { font-size: 1.05rem; line-height: 1.4; letter-spacing: -0.01em; word-break: keep-all; }
+
+/* 경험 카드 미니 그림 */
+.xl-sketch { position: relative; margin-top: 14px; padding: 14px 12px 12px; border-radius: 16px; background: var(--surface); box-shadow: 0 1px 0 var(--line), 0 6px 18px -12px rgba(40, 20, 120, 0.25); }
+.xl-sketch-title { display: block; margin: 0 2px 12px; font-size: 0.86rem; font-weight: 700; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.xl-slots { position: relative; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; margin: 0; padding: 0; list-style: none; }
+/* 칸 사이를 잇는 흐름 선. 흐름이 끊긴 답(story)이면 점선 primary */
+.xl-slots::before { content: ''; position: absolute; left: 12%; right: 12%; top: 50%; height: 2px; background: var(--line); z-index: 0; }
+.xl-sketch--broken .xl-slots::before { height: 0; border-top: 2px dashed var(--primary); background: none; animation: xl-breathe 2.4s ease-in-out infinite; }
+
+.xl-slot { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 12px 4px 10px; border-radius: 12px; background: var(--surface); border: 1.5px solid var(--line); text-align: center; animation: xl-in 0.45s var(--xl-ease) both; animation-delay: calc(0.08s * var(--i, 0) + 0.1s); }
+.xl-slot-label { font-size: 0.78rem; font-weight: 700; color: var(--muted); white-space: nowrap; }
+.xl-meter { display: flex; gap: 3px; }
+.xl-meter i { width: 10px; height: 6px; border-radius: 3px; background: var(--line); transform-origin: left; transition: background 0.4s var(--xl-ease); }
+.xl-meter i.on { background: var(--muted); opacity: 0.55; }
+
+.xl-slot.is-gap { border: 1.5px dashed var(--primary); background: var(--primary-soft); animation: xl-in 0.45s var(--xl-ease) both, xl-breathe 2.4s ease-in-out 0.8s infinite; animation-delay: calc(0.08s * var(--i, 0) + 0.1s), 0.8s; }
+.xl-slot.is-gap .xl-slot-label { color: var(--primary-ink); }
+.xl-slot.is-filled { border-color: var(--primary); background: var(--primary-soft); }
+.xl-slot.is-filled .xl-slot-label { color: var(--primary-ink); }
+.xl-slot.is-filled .xl-meter i.on { background: var(--primary-fill); opacity: 1; animation: xl-grow 0.5s var(--xl-ease) both; }
+.xl-slot.is-filled .xl-meter i:nth-child(2) { animation-delay: 0.08s; }
+.xl-slot.is-filled .xl-meter i:nth-child(3) { animation-delay: 0.16s; }
+.xl-slot-tag { position: absolute; top: -9px; left: 50%; transform: translateX(-50%); display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 7px; border-radius: 999px; background: var(--primary-fill); color: #fff; font-size: 0.68rem; font-weight: 800; white-space: nowrap; }
+
+/* 펼쳐 보기 */
+.xl-toggle { display: inline-flex; align-items: center; gap: 4px; margin: 12px 0 0; padding: 6px 2px; border: 0; background: none; color: var(--ink); font: inherit; font-size: 0.88rem; font-weight: 700; cursor: pointer; }
+.xl-toggle svg { color: var(--muted); transition: transform 0.3s var(--xl-ease); }
+.xl-toggle[aria-expanded='true'] svg { transform: rotate(180deg); }
+.xl-peek { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 0.35s var(--xl-ease), opacity 0.3s ease; }
+.xl-peek.is-open { grid-template-rows: 1fr; opacity: 1; }
+.xl-peek-inner { overflow: hidden; min-height: 0; }
+.xl-peek-q { display: flex; gap: 8px; margin: 8px 0 8px; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+.xl-peek-n { flex: none; color: var(--primary-ink); font-weight: 800; }
+.xl-peek-a { margin: 0; padding: 10px 12px; border-left: 3px solid var(--line); border-radius: 0 10px 10px 0; background: var(--surface); color: var(--muted); font-size: 0.88rem; line-height: 1.55; }
+.xl-score { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 10px; margin: 10px 0 2px; }
+.xl-score-bar { height: 8px; border-radius: 999px; background: var(--surface); overflow: hidden; }
+.xl-score-bar span { display: block; height: 100%; border-radius: inherit; background: var(--primary-fill); transition: width 0.7s var(--xl-ease) 0.15s; }
+.xl-score strong { font-size: 0.95rem; }
+
+/* 버튼 */
+.xl-actions { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+.xl-go { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-height: 46px; padding: 0 16px; border: 0; border-radius: 14px; background: var(--primary-fill); color: #fff; font: inherit; font-size: 0.95rem; font-weight: 700; text-decoration: none; cursor: pointer; transition: transform 0.2s var(--xl-ease), filter 0.2s ease; }
+.xl-go:hover { filter: brightness(1.06); }
+.xl-go:active { transform: scale(0.98); }
+.xl-skip { flex: none; min-height: 46px; padding: 0 14px; border: 0; border-radius: 14px; background: var(--surface); color: var(--muted); font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer; }
+.xl-skip:hover { color: var(--ink); }
+.xl-note { margin: 10px 0 0; text-align: center; }
+
+@media (min-width: 720px) {
+  .xl { padding: 20px; }
+  .xl-go { flex: 0 1 auto; min-width: 180px; }
+  .xl-note { text-align: left; }
+}
+
+@keyframes xl-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes xl-breathe { 0%, 100% { box-shadow: 0 0 0 0 transparent; opacity: 1; } 50% { box-shadow: 0 0 0 4px var(--primary-soft); opacity: 0.85; } }
+@keyframes xl-grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .xl, .xl-slot, .xl-slot.is-gap, .xl-sketch--broken .xl-slots::before, .xl-slot.is-filled .xl-meter i.on { animation: none; }
+  .xl-peek, .xl-score-bar span, .xl-toggle svg { transition: none; }
 }
