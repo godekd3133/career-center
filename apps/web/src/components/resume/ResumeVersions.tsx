@@ -86,6 +86,7 @@ export function GoalResumeCard({ goal, practice = true, main = false }: { goal: 
   const last = versions[0];
   const written = (goal.formRewrite?.items ?? []).filter((it) => it.text.trim()).length;
   const sent = goal.submittedLetter?.text.trim() ?? '';
+  const portfolio = goal.portfolio?.draft;
   if (!last && !draft && !written && !sent && !j.cards.length && !j.profile.resumeText) return null;
   const hasDoc = !!(last || draft || written || sent);
   const letter = !!(written || sent);
@@ -138,6 +139,19 @@ export function GoalResumeCard({ goal, practice = true, main = false }: { goal: 
             </a>
           </span>
         </li>
+        {(portfolio || j.cards.length > 0) && (
+          <li>
+            <span className="goal-docs-text">
+              <strong>포트폴리오</strong>
+              <span className="small muted">{portfolio ? `사례 ${portfolio.cases.length}장을 ${goal.company} 색으로 만들었어요` : '내 경험에서 이 공고에 맞는 사례를 골라 회사 색으로 만들어요'}</span>
+            </span>
+            <span className="row">
+              <a className="btn btn--sm" href={`#/goal/${goal.id}/portfolio`}>
+                {portfolio ? '보기' : '만들기'}
+              </a>
+            </span>
+          </li>
+        )}
         {letter && (
           <li>
             <span className="goal-docs-text">

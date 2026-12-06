@@ -17,11 +17,13 @@ const args: PortfolioArgs = {
 const base = (o: Partial<PortfolioDraft> = {}): PortfolioDraft => ({
   claim: '제휴처의 숫자에서 다음 프로모션을 찾습니다',
   keyNumbers: [],
+  headlines: { motive: '', tasks: '', plan: '' },
   motive: { facts: [], text: '' },
   tasks: [],
-  requirements: [],
+  profile: [],
   cases: [],
   plan: [],
+  closing: '',
   design: { brand: '', accent: '' },
   ...o,
 });
@@ -30,11 +32,13 @@ const kase = (o: Partial<PortfolioDraft['cases'][number]>): PortfolioDraft['case
   cardId: 'a',
   title: '제안 방식을 바꾸자, 12%가 82.3%가 됐습니다',
   visual: 'beforeAfter',
-  before: { value: '12%', label: '같은 기능 설명' },
-  after: { value: '82.3%', label: '업종별 패키지' },
+  before: { kicker: '이전', value: '12%', label: '같은 기능 설명' },
+  after: { kicker: '이후', value: '82.3%', label: '업종별 패키지' },
   steps: [],
   numbers: [],
+  context: '',
   note: '3개월 | 80건 이상 성사',
+  tools: '',
   atCompany: '제휴처 고객이 반응하는 혜택을 먼저 확인하겠습니다.',
   ...o,
 });
@@ -42,20 +46,18 @@ const kase = (o: Partial<PortfolioDraft['cases'][number]>): PortfolioDraft['case
 test('포트폴리오: 없는 경험과 지어낸 숫자가 든 사례는 버리고 번호를 다시 맞춘다', () => {
   const d = cleanPortfolio(
     base({
-      cases: [kase({ cardId: 'zzz' }), kase({ title: '매출을 40% 올렸습니다' }), kase({}), kase({ cardId: 'b', title: '리드 23,492건을 정리했습니다', visual: 'numbers', before: { value: '', label: '' }, after: { value: '', label: '' }, numbers: [{ value: '23,492건', label: '정제한 리드' }], note: '' })],
+      cases: [kase({ cardId: 'zzz' }), kase({ title: '매출을 40% 올렸습니다' }), kase({}), kase({ cardId: 'b', title: '리드 23,492건을 정리했습니다', visual: 'numbers', before: { kicker: '', value: '', label: '' }, after: { kicker: '', value: '', label: '' }, numbers: [{ value: '23,492건', label: '정제한 리드' }], note: '' })],
       keyNumbers: [
         { value: '82.3%', label: '파트너 맞춤 제안 성공률', caseNo: 3 },
         { value: '99%', label: '지어낸 숫자', caseNo: 3 },
         { value: '23,492건', label: '협력사 리드 데이터 정제', caseNo: 4 },
         { value: '82.3%', label: '빠진 사례', caseNo: 2 },
       ],
-      requirements: [{ kind: '주요업무', need: '파트너사 관리', mine: '업셀링 성공률 82.3%', caseNo: 3 }, { kind: '핵심역량', need: '영어', mine: '토익 990점', caseNo: 1 }],
     }),
     args,
   );
   assert.equal(d.cases.length, 2);
   assert.deepEqual(d.keyNumbers.map((n) => [n.value, n.caseNo]), [['82.3%', 1], ['23,492건', 2]]);
-  assert.deepEqual(d.requirements.map((r) => [r.mine, r.caseNo]), [['업셀링 성공률 82.3%', 1], ['', 0]]);
 });
 
 test('포트폴리오: 회사 숫자는 회사 자료에 있고 출처가 맞을 때만 남긴다', () => {
@@ -76,12 +78,12 @@ test('포트폴리오: 회사 숫자는 회사 자료에 있고 출처가 맞을
 });
 
 test('포트폴리오: 입사 후 계획은 3, 6, 12개월 순서로 하나씩', () => {
-  const d = cleanPortfolio(base({ plan: [{ when: '12개월', text: 'c' }, { when: '3개월', text: 'a' }, { when: '3개월', text: 'x' }, { when: '6개월', text: 'b' }] }), args);
+  const d = cleanPortfolio(base({ plan: [{ when: '12개월', title: '', text: 'c' }, { when: '3개월', title: '', text: 'a' }, { when: '3개월', title: '', text: 'x' }, { when: '6개월', title: '', text: 'b' }] }), args);
   assert.deepEqual(d.plan.map((p) => p.text), ['a', 'b', 'c']);
 });
 
 test('포트폴리오: 말투 고칠 문장을 꺼냈다가 같은 자리에 다시 넣는다', () => {
-  const d = base({ cases: [kase({})], motive: { facts: [], text: '동기' }, plan: [{ when: '3개월', text: '계획' }] });
+  const d = base({ cases: [kase({})], motive: { facts: [], text: '동기' }, plan: [{ when: '3개월', title: '익히기', text: '계획' }], headlines: { motive: 'm', tasks: 't', plan: 'p' }, closing: '끝' });
   const texts = portfolioSentences(d).map((t) => `${t}!`);
   const back = withPortfolioSentences(d, texts);
   assert.equal(back.cases[0].title, `${d.cases[0].title}!`);
@@ -89,6 +91,21 @@ test('포트폴리오: 말투 고칠 문장을 꺼냈다가 같은 자리에 다
   assert.equal(back.motive.text, '동기!');
   assert.equal(back.plan[0].text, '계획!');
   assert.equal(back.claim, `${d.claim}!`);
+  assert.deepEqual(back.headlines, { motive: 'm!', tasks: 't!', plan: 'p!' });
+  assert.equal(back.closing, '끝!');
+  assert.equal(back.cases[0].context, '!');
+});
+
+test('포트폴리오: 프로필은 경험 목록에 있는 회사만, 한 일은 자료에 있는 말만', () => {
+  const d = cleanPortfolio(base({ profile: [{ org: '페이히어', duties: ['업셀링 제안', '세금계산서 발행'] }, { org: '삼성전자', duties: ['영업'] }] }), args);
+  assert.deepEqual(d.profile, [{ org: '페이히어', duties: ['업셀링 제안'] }]);
+});
+
+test('포트폴리오: 장 제목과 사례 설명의 숫자가 틀리면 그 칸만 비운다', () => {
+  const d = cleanPortfolio(base({ headlines: { motive: '매출 40% 성장하는 회사', tasks: '해 봤습니다', plan: '' }, cases: [kase({ context: '하루 500건을 처리했습니다.' })] }), args);
+  assert.equal(d.headlines.motive, '');
+  assert.equal(d.headlines.tasks, '해 봤습니다');
+  assert.equal(d.cases[0].context, '');
 });
 
 test('포트폴리오 프롬프트: 경험 id와 지어내지 말라는 규칙, 서류 말투 규칙을 넘긴다', () => {
@@ -96,6 +113,8 @@ test('포트폴리오 프롬프트: 경험 id와 지어내지 말라는 규칙, 
   assert.match(p, /id=a \| 업셀링 제안 방식 바꾸기/);
   assert.match(p, /만들지 마세요/);
   assert.match(p, /서류 글 말투 규칙/);
+  assert.match(p, /포트폴리오 글 규칙/);
+  assert.doesNotMatch(p, /requirements/);
 });
 
 test('포트폴리오: 보충 줄의 숫자만 틀리면 사례는 남기고 그 줄만 비운다', () => {
@@ -130,11 +149,17 @@ test('마스터 포트폴리오: 경험마다 사례를 남기고 7개로 자르
     {
       claim: '데이터로 제안을 바꿔 왔습니다',
       keyNumbers: [{ value: '10건', label: '처리', caseNo: 1 }],
-      cases: many.map((c, i) => ({ cardId: c.id, title: `${i + 10}건을 처리했습니다`, visual: 'numbers' as const, before: { value: '', label: '' }, after: { value: '', label: '' }, steps: [], numbers: [{ value: `${i + 10}건`, label: '처리' }], note: '' })),
+      cases: many.map((c, i) => ({ cardId: c.id, title: `${i + 10}건을 처리했습니다`, visual: 'numbers' as const, before: { kicker: '', value: '', label: '' }, after: { kicker: '', value: '', label: '' }, steps: [], numbers: [{ value: `${i + 10}건`, label: '처리' }], context: '', note: '', tools: '' })),
+      profile: [],
     },
     a,
   );
   assert.equal(d.cases.length, 9);
   assert.deepEqual([d.motive.text, d.tasks.length, d.plan.length, d.design.brand], ['', 0, 0, '']);
   assert.doesNotMatch(masterPortfolioPrompt(a), /지원하는 회사/);
+});
+
+test('포트폴리오: 사례 칸의 가운뎃점 묶기는 쉼표로 바꾼다', () => {
+  const d = cleanPortfolio(base({ cases: [kase({ visual: 'items', steps: ['원장·지사장 자료', '홍보물'] })] }), args);
+  assert.deepEqual(d.cases[0].steps, ['원장, 지사장 자료', '홍보물']);
 });

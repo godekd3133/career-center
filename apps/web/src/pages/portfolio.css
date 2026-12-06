@@ -1,122 +1,188 @@
-/* 마스터, 맞춤 포트폴리오. 한 장(pf-sheet)이 가로 A4 한 쪽. 화면에서는 카드처럼 쌓고, 인쇄하면 한 장씩 넘긴다 */
+/*
+ * 마스터, 맞춤 포트폴리오 덱. 한 장(pf-sheet)이 16:9 슬라이드 한 쪽이고, 인쇄하면 한 장씩 넘긴다.
+ * 모양은 사용자의 최신 손 포트폴리오(모두투어 슬라이드)를 따른다: 옅은 회사 색 바탕, 진한 회사 색 글자,
+ * 장 이름과 한 문장 제목, 왼쪽 굵은 줄이 있는 큰 숫자, 오른쪽 위 로고, 아래 이름과 쪽 번호.
+ * 크기는 1920px 폭 기준 값에 --u(슬라이드 폭 / 1920)를 곱해, 화면 폭과 인쇄 폭에 맞춰 함께 줄고 는다.
+ * 문서라서 다크 모드에서도 밝게 둔다.
+ */
 .pf-deck {
-  /* 맞춤 포트폴리오는 회사 색으로 바꿔 칠한다 (Portfolio.tsx brandStyle). 마스터는 앱 색 그대로 */
-  --pf-brand: var(--primary);
-  --pf-brand-text: var(--primary);
-  --pf-brand-soft: var(--primary-soft);
+  /* 맞춤 포트폴리오는 회사 색으로 바꿔 칠한다 (Portfolio.tsx brandStyle). 마스터는 앱 색 */
+  --pf-brand: #6c4ef6;
+  --pf-brand-text: #5a3de0;
   --pf-on-brand: #fff;
   --pf-accent: var(--pf-brand);
-  --pf-surface: var(--surface-2);
-  display: flex; flex-direction: column; gap: 18px; margin: 16px 0 24px;
+  --pf-ink: color-mix(in srgb, var(--pf-brand) 20%, #11141a);
+  --pf-bg: color-mix(in srgb, var(--pf-brand) 3%, #fff);
+  --pf-card: color-mix(in srgb, var(--pf-brand) 1%, #fff);
+  --pf-line: color-mix(in srgb, var(--pf-brand) 15%, #fff);
+  --pf-soft: color-mix(in srgb, var(--pf-brand) 8%, #fff);
+  --pf-muted: color-mix(in srgb, var(--pf-ink) 62%, #fff);
+  --pf-body: color-mix(in srgb, var(--pf-ink) 82%, #fff);
+  --pf-arrow: color-mix(in srgb, var(--pf-brand) 32%, #fff);
+  --pf-surface: color-mix(in srgb, var(--pf-brand) 5%, #f6f6f7);
+  display: flex; flex-direction: column; gap: 20px; margin: 16px 0 24px;
 }
+
+/* 한 장 */
 .pf-sheet {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 20px;
-  padding: 32px 36px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-  color: var(--ink);
+  container-type: inline-size;
+  aspect-ratio: 16 / 9;
+  background: var(--pf-bg);
+  color: var(--pf-ink);
+  border: 1px solid var(--pf-line);
+  border-radius: 16px;
+  overflow: hidden;
+  box-shadow: 0 6px 24px rgba(20, 20, 40, 0.06);
   print-color-adjust: exact;
   -webkit-print-color-adjust: exact;
 }
-@media (max-width: 760px) {
-  .pf-sheet { padding: 22px 20px; }
+.pf-s {
+  --u: calc(100cqw / 1920);
+  position: relative;
+  height: 100%;
+  box-sizing: border-box;
+  padding: calc(var(--u) * 120) calc(var(--u) * 140) calc(var(--u) * 160);
+  display: flex; flex-direction: column; gap: calc(var(--u) * 56);
+  font-size: calc(var(--u) * 26);
+  line-height: 1.6;
+  letter-spacing: -0.01em;
+  word-break: keep-all;
 }
+.pf-s p, .pf-s h1, .pf-s h2, .pf-s h3 { margin: 0; }
+.pf-head { display: flex; flex-direction: column; gap: calc(var(--u) * 22); max-width: calc(var(--u) * 1380); }
+.pf-kick { font-size: calc(var(--u) * 24); font-weight: 700; color: var(--pf-brand-text); letter-spacing: 0.08em; }
+.pf-kick-meta { color: var(--pf-muted); margin-left: calc(var(--u) * 24); letter-spacing: 0.02em; }
+.pf-title { font-size: calc(var(--u) * 56); font-weight: 700; line-height: 1.4; letter-spacing: -0.02em; color: var(--pf-ink); }
+.pf-muted { color: var(--pf-muted); }
+.pf-cover-logo .co-mark { width: calc(var(--u) * 64) !important; height: calc(var(--u) * 64) !important; border-radius: 0; background: transparent !important; font-size: calc(var(--u) * 30) !important; }
+.pf-footer {
+  position: absolute; left: calc(var(--u) * 140); right: calc(var(--u) * 140); bottom: calc(var(--u) * 64);
+  display: flex; justify-content: space-between; align-items: center;
+  font-size: calc(var(--u) * 24); color: var(--pf-muted); letter-spacing: 0.02em;
+}
+.pf-footer strong { color: var(--pf-ink); font-variant-numeric: tabular-nums; }
+
+/* 큰 숫자: 왼쪽 굵은 줄 */
+.pf-bn { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: calc(var(--u) * 48); }
+.pf-bn.is-stack { grid-template-columns: 1fr; gap: calc(var(--u) * 44); }
+.pf-bn-item { display: flex; flex-direction: column; gap: calc(var(--u) * 10); border-left: calc(var(--u) * 5) solid var(--pf-brand); padding-left: calc(var(--u) * 30); min-width: 0; }
+.pf-bn-item strong { font-size: calc(var(--u) * 56); font-weight: 800; color: var(--pf-brand-text); line-height: 1.15; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.pf-bn-item span { font-size: calc(var(--u) * 24); color: var(--pf-muted); line-height: 1.5; }
+/* 사례 그림이 숫자뿐일 때: 숫자를 카드에 크게 */
+.pf-bn.is-main { gap: calc(var(--u) * 28); margin: calc(var(--u) * 12) 0; }
+.pf-bn.is-main .pf-bn-item { background: var(--pf-card); border: 1px solid var(--pf-line); border-left: calc(var(--u) * 8) solid var(--pf-brand); border-radius: calc(var(--u) * 16); padding: calc(var(--u) * 48) calc(var(--u) * 44); gap: calc(var(--u) * 16); }
+.pf-bn.is-main .pf-bn-item strong { font-size: calc(var(--u) * 84); }
+.pf-bn.is-main .pf-bn-item span { font-size: calc(var(--u) * 26); }
+
+/* 표지와 마무리 */
+.pf-cover .pf-s, .pf-closing .pf-s { justify-content: space-between; padding-bottom: calc(var(--u) * 120); }
+.pf-cover-logo { display: flex; align-items: center; gap: calc(var(--u) * 20); font-size: calc(var(--u) * 30); font-weight: 800; color: var(--pf-ink); }
+.pf-cover-grid { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--u) * 480); gap: calc(var(--u) * 110); align-items: end; }
+.pf-cover-grid.is-solo { grid-template-columns: 1fr; }
+.pf-cover-main { display: flex; flex-direction: column; gap: calc(var(--u) * 40); }
+.pf-cover .pf-kick { font-size: calc(var(--u) * 28); }
+.pf-claim { font-size: calc(var(--u) * 80); font-weight: 800; line-height: 1.38; letter-spacing: -0.03em; color: var(--pf-ink); max-width: 16ch; }
+.pf-cover .pf-bn-item strong { font-size: calc(var(--u) * 60); }
+.pf-cover-name { font-size: calc(var(--u) * 24); color: var(--pf-muted); letter-spacing: 0.04em; }
+/* 회사 색이 있으면 표지 왼쪽에 회사 색 띠 */
+.pf-deck.is-brand .pf-cover .pf-s { border-left: calc(var(--u) * 24) solid var(--pf-brand); }
+.pf-closing { background: var(--pf-ink); }
+.pf-closing .pf-s { justify-content: center; }
+.pf-closing-main { display: flex; flex-direction: column; gap: calc(var(--u) * 48); }
+.pf-closing .pf-claim { color: #fff; max-width: 18ch; }
+.pf-closing-bar { width: calc(var(--u) * 160); height: calc(var(--u) * 8); border-radius: 99px; background: var(--pf-brand); }
+.pf-closing-thanks { font-size: calc(var(--u) * 32); font-weight: 700; color: color-mix(in srgb, var(--pf-brand) 40%, #fff); }
+.pf-closing .pf-cover-name { position: absolute; left: calc(var(--u) * 140); bottom: calc(var(--u) * 64); color: rgba(255, 255, 255, 0.6); }
+
+/* 지원동기 */
+.pf-why { display: grid; grid-template-columns: minmax(0, 1fr) calc(var(--u) * 460); gap: calc(var(--u) * 120); align-items: start; }
+.pf-why.is-solo { grid-template-columns: 1fr; }
+.pf-why-text { display: flex; flex-direction: column; gap: calc(var(--u) * 36); font-size: calc(var(--u) * 30); line-height: 1.85; color: var(--pf-body); }
+.pf-why-text b { color: var(--pf-ink); font-weight: 700; }
+.pf-source { position: absolute; left: calc(var(--u) * 140); bottom: calc(var(--u) * 110); font-size: calc(var(--u) * 20); color: var(--pf-muted); }
+
+/* 직무 이해 */
+.pf-tasks { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: calc(var(--u) * 36); flex: 1; max-height: calc(var(--u) * 520); }
+.pf-task { display: flex; flex-direction: column; gap: calc(var(--u) * 20); background: var(--pf-card); border: 1px solid var(--pf-line); border-radius: calc(var(--u) * 18); padding: calc(var(--u) * 44); }
+.pf-task-no { font-size: calc(var(--u) * 24); font-weight: 700; color: var(--pf-brand-text); }
+.pf-task h3 { font-size: calc(var(--u) * 34); font-weight: 700; line-height: 1.4; }
+.pf-task p { font-size: calc(var(--u) * 26); color: var(--pf-body); line-height: 1.7; }
+.pf-task strong { margin-top: auto; font-size: calc(var(--u) * 46); font-weight: 800; color: var(--pf-brand-text); line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+/* 프로필 */
+.pf-profile { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: calc(var(--u) * 100); }
+.pf-career { display: flex; flex-direction: column; gap: calc(var(--u) * 30); border-left: calc(var(--u) * 3) solid var(--pf-line); padding-left: calc(var(--u) * 40); }
+.pf-career-row { display: flex; flex-direction: column; gap: calc(var(--u) * 6); position: relative; }
+.pf-career-row::before { content: ''; position: absolute; left: calc(var(--u) * -51); top: calc(var(--u) * 10); width: calc(var(--u) * 18); height: calc(var(--u) * 18); border-radius: 50%; background: var(--pf-brand); }
+.pf-career-when { font-size: calc(var(--u) * 22); color: var(--pf-muted); font-variant-numeric: tabular-nums; }
+.pf-career-row strong { font-size: calc(var(--u) * 32); font-weight: 700; }
+.pf-career-do { font-size: calc(var(--u) * 24); color: var(--pf-body); }
+.pf-side { display: flex; flex-direction: column; gap: calc(var(--u) * 30); }
+.pf-side h3 { font-size: calc(var(--u) * 24); font-weight: 700; color: var(--pf-brand-text); letter-spacing: 0.06em; margin-bottom: calc(var(--u) * 12); }
+.pf-side p { font-size: calc(var(--u) * 25); line-height: 1.6; }
+
+/* 사례 한 장 */
+.pf-case .pf-s { gap: calc(var(--u) * 40); }
+.pf-lead { font-size: calc(var(--u) * 28); line-height: 1.8; color: var(--pf-body); max-width: calc(var(--u) * 1500); margin-top: calc(var(--u) * -16) !important; }
+.pf-ba { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: calc(var(--u) * 36); align-items: stretch; }
+.pf-ba-side { display: flex; flex-direction: column; gap: calc(var(--u) * 12); background: var(--pf-card); border: 1px solid var(--pf-line); border-radius: calc(var(--u) * 18); padding: calc(var(--u) * 40) calc(var(--u) * 48); }
+.pf-ba-side.on { background: var(--pf-brand); border-color: var(--pf-brand); color: var(--pf-on-brand); }
+.pf-ba-k { font-size: calc(var(--u) * 24); font-weight: 700; color: var(--pf-muted); }
+.pf-ba-side.on .pf-ba-k { color: inherit; opacity: 0.8; }
+.pf-ba-num { font-size: calc(var(--u) * 72); font-weight: 800; line-height: 1.1; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--pf-muted); }
+.pf-ba-side.on .pf-ba-num { color: inherit; }
+.pf-ba-l { font-size: calc(var(--u) * 26); line-height: 1.55; }
+.pf-arrow { align-self: center; flex: none; width: calc(var(--u) * 36); height: calc(var(--u) * 22); background: var(--pf-arrow); clip-path: polygon(0 35%, 60% 35%, 60% 0, 100% 50%, 60% 100%, 60% 65%, 0 65%); }
+.pf-arrow--big { width: calc(var(--u) * 52); height: calc(var(--u) * 32); }
+.pf-flow { list-style: none; padding: 0; margin: 0; display: flex; align-items: stretch; gap: calc(var(--u) * 22); }
+.pf-flow li { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--u) * 12); background: var(--pf-card); border: 1px solid var(--pf-line); border-radius: calc(var(--u) * 16); padding: calc(var(--u) * 28) calc(var(--u) * 30); }
+.pf-flow li span, .pf-items li span { font-size: calc(var(--u) * 24); font-weight: 700; color: var(--pf-brand-text); }
+.pf-flow li strong, .pf-items li strong { font-size: calc(var(--u) * 28); font-weight: 700; line-height: 1.45; }
+.pf-flow li.on { background: var(--pf-brand); border-color: var(--pf-brand); color: var(--pf-on-brand); }
+.pf-flow li.on span { color: inherit; opacity: 0.8; }
+.pf-items { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(var(--n, 4), minmax(0, 1fr)); gap: calc(var(--u) * 20); }
+.pf-items li { display: flex; flex-direction: column; gap: calc(var(--u) * 14); background: var(--pf-card); border: 1px solid var(--pf-line); border-top: calc(var(--u) * 5) solid var(--pf-brand); border-radius: calc(var(--u) * 12); padding: calc(var(--u) * 32) calc(var(--u) * 28); }
+.pf-at { margin-top: auto !important; border-top: 1px solid var(--pf-line); padding-top: calc(var(--u) * 26); font-size: calc(var(--u) * 26); color: var(--pf-body); display: flex; gap: calc(var(--u) * 24); }
+.pf-at b { color: var(--pf-brand-text); white-space: nowrap; }
+
+/* 입사 후 계획 */
+.pf-plan { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: calc(var(--u) * 36); }
+.pf-plan > div { display: flex; flex-direction: column; gap: calc(var(--u) * 20); background: var(--pf-card); border: 1px solid var(--pf-line); border-radius: calc(var(--u) * 18); padding: calc(var(--u) * 44) calc(var(--u) * 44) calc(var(--u) * 48); }
+.pf-plan-when { font-size: calc(var(--u) * 24); font-weight: 700; color: var(--pf-brand-text); letter-spacing: 0.04em; }
+.pf-plan h3 { font-size: calc(var(--u) * 34); font-weight: 700; line-height: 1.4; }
+.pf-plan p { font-size: calc(var(--u) * 26); line-height: 1.75; color: var(--pf-body); }
+
+/* 마스터 포트폴리오를 사례로 다듬기 전: 경력마다 한 장 (세로로 늘어나는 카드) */
+.pf-sheet:has(> .pf-band), .pf-sheet.pf-raw { aspect-ratio: auto; padding: 32px 36px; display: flex; flex-direction: column; gap: 18px; background: #fff; }
 .pf-h { margin: 0; font-size: 1.5rem; font-weight: 850; letter-spacing: -0.03em; }
-
-/* 표지 */
-.pf-cover { justify-content: center; gap: 14px; min-height: 300px; }
-.pf-cover-co { margin: 0; font-weight: 800; color: var(--pf-brand-text); font-size: 1.05rem; }
-.pf-cover-role { margin: 0; color: var(--muted); font-weight: 700; }
-.pf-claim { margin: 0; font-size: clamp(1.7rem, 3.6vw, 2.6rem); line-height: 1.25; font-weight: 900; letter-spacing: -0.035em; max-width: 22ch; }
-.pf-cover-line { margin: 0; color: var(--muted); font-size: 1.05rem; }
-.pf-foot { margin: auto 0 0; color: var(--muted); font-size: 0.85rem; }
-
-/* 회사 색: 표지는 회사 색 바탕, 나머지 장은 위에 회사 색 띠 */
-.pf-deck.is-brand { --pf-surface: #f4f4f5; }
-.pf-deck.is-brand .pf-sheet { border-top: 8px solid var(--pf-brand); }
-.pf-deck.is-brand .pf-cover { background: var(--pf-brand); color: var(--pf-on-brand); border-color: var(--pf-brand); position: relative; overflow: hidden; }
-.pf-deck.is-brand .pf-cover::after { content: ''; position: absolute; right: -60px; bottom: -60px; width: 220px; height: 220px; border-radius: 50%; background: var(--pf-accent); opacity: 0.9; }
-.pf-deck.is-brand .pf-cover > * { position: relative; z-index: 1; }
-.pf-deck.is-brand .pf-cover .pf-cover-co,
-.pf-deck.is-brand .pf-cover .pf-cover-role,
-.pf-deck.is-brand .pf-cover .pf-foot { color: inherit; opacity: 0.85; }
-.pf-deck.is-brand .pf-cover .pf-num { background: #fff; }
-.pf-cover-head { display: flex; align-items: center; gap: 10px; }
-.pf-cover-head .co-mark { flex: none; border-radius: 12px; }
-
-/* 숫자 카드 */
-.pf-nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; }
-.pf-num { background: var(--pf-surface); border-radius: 16px; padding: 16px 18px; display: flex; flex-direction: column; gap: 4px; }
-.pf-num strong { font-size: 2rem; font-weight: 900; color: var(--pf-brand-text); letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.pf-num span { color: var(--muted); font-size: 0.88rem; font-weight: 600; }
-
-/* 마스터: 경력 한 장 */
-.pf-band { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--ink); }
+.pf-cover-role { margin: 0; color: var(--pf-muted); font-weight: 700; }
+.pf-cover-line { margin: 0; color: var(--pf-muted); font-size: 1.05rem; }
+.pf-raw .pf-claim { font-size: clamp(1.7rem, 3.6vw, 2.6rem); }
+.pf-band { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; padding-bottom: 12px; border-bottom: 2px solid var(--pf-ink); }
 .pf-no { font-weight: 900; color: var(--pf-brand-text); font-variant-numeric: tabular-nums; }
-.pf-meta { margin-left: auto; color: var(--muted); font-size: 0.88rem; }
+.pf-meta { margin-left: auto; color: var(--pf-muted); font-size: 0.88rem; }
 .pf-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 18px; align-items: start; }
 .pf-item { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .pf-item h3 { margin: 0; font-size: 1.08rem; }
-.pf-scope { margin: 0; color: var(--muted); font-size: 0.88rem; }
+.pf-scope { margin: 0; color: var(--pf-muted); font-size: 0.88rem; }
 .pf-metric { background: var(--pf-surface); border-radius: 14px; padding: 12px 14px; display: flex; flex-direction: column; gap: 2px; }
-.pf-metric-label { font-size: 0.82rem; color: var(--muted); font-weight: 700; }
+.pf-metric-label { font-size: 0.82rem; color: var(--pf-muted); font-weight: 700; }
 .pf-metric-num { display: flex; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
 .pf-metric-num strong { font-size: 1.7rem; font-weight: 900; color: var(--pf-brand-text); letter-spacing: -0.03em; }
-.pf-before { font-size: 1.1rem; color: var(--muted); font-weight: 700; }
+.pf-before { font-size: 1.1rem; color: var(--pf-muted); font-weight: 700; }
 .pf-field { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 8px; align-items: start; }
 .pf-field p { margin: 0; font-size: 0.92rem; line-height: 1.6; }
-.pf-badge { font-size: 0.74rem; font-weight: 800; padding: 2px 0; border-radius: 999px; text-align: center; background: var(--pf-surface); color: var(--muted); }
-.pf-badge--result { background: var(--pf-brand-soft); color: var(--pf-brand-text); }
+.pf-badge { font-size: 0.8rem; font-weight: 800; line-height: 1.75; color: var(--pf-muted); }
+.pf-badge--result { color: var(--pf-brand-text); }
 .pf-kv { display: grid; gap: 8px; margin: 0; }
 .pf-kv > div { display: grid; grid-template-columns: 140px minmax(0, 1fr); gap: 12px; }
-.pf-kv dt { color: var(--muted); font-variant-numeric: tabular-nums; }
+.pf-kv dt { color: var(--pf-muted); font-variant-numeric: tabular-nums; }
 .pf-kv dd { margin: 0; font-weight: 600; }
 
-/* 맞춤: 지원동기, 하는 일, 적합도 */
-.pf-body { margin: 0; font-size: 1.02rem; line-height: 1.75; max-width: 64ch; }
-.pf-source { margin: auto 0 0; color: var(--muted); font-size: 0.8rem; }
-.pf-tasks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-.pf-task { border: 1px solid var(--line); border-radius: 16px; padding: 18px; display: flex; flex-direction: column; gap: 8px; }
-.pf-task strong { font-size: 1.05rem; }
-.pf-task p { margin: 0; color: var(--muted); font-size: 0.92rem; }
-.pf-task-num { margin-top: auto; font-size: 1.5rem; font-weight: 900; color: var(--pf-brand-text); font-variant-numeric: tabular-nums; }
-.pf-table { width: 100%; border-collapse: collapse; font-size: 0.9rem; }
-.pf-table th { text-align: left; font-size: 0.8rem; color: var(--muted); font-weight: 700; padding: 8px 10px; border-bottom: 2px solid var(--ink); }
-.pf-table td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
-.pf-table .nowrap { white-space: nowrap; font-weight: 700; }
-
-/* 맞춤: 사례 한 장 */
-.pf-case-k { margin: 0; font-weight: 900; color: var(--pf-brand-text); letter-spacing: 0.02em; }
-.pf-case-title { margin: 0; font-size: clamp(1.4rem, 2.8vw, 2rem); line-height: 1.3; font-weight: 900; letter-spacing: -0.03em; }
-.pf-ba { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; }
-.pf-ba-side { border-radius: 18px; padding: 18px 20px; background: var(--pf-surface); display: flex; flex-direction: column; gap: 6px; }
-.pf-ba-side.on { background: var(--pf-brand-soft); }
-.pf-ba-k { font-size: 0.8rem; font-weight: 800; color: var(--muted); }
-.pf-ba-num { font-size: 2.4rem; font-weight: 900; letter-spacing: -0.03em; line-height: 1.1; font-variant-numeric: tabular-nums; }
-.pf-ba-side.on .pf-ba-num { color: var(--pf-brand-text); }
-.pf-ba-arrow { color: var(--muted); }
-.pf-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; counter-reset: s; }
-.pf-steps li { counter-increment: s; border-radius: 14px; padding: 16px; background: var(--pf-surface); font-weight: 700; display: flex; flex-direction: column; gap: 6px; }
-.pf-steps li::before { content: counter(s); font-size: 0.8rem; color: var(--pf-brand-text); font-weight: 900; }
-.pf-note { margin: 0; color: var(--muted); font-size: 0.9rem; }
-.pf-at { margin: auto 0 0; padding-top: 14px; border-top: 1px solid var(--line); font-size: 0.98rem; }
-.pf-at strong { color: var(--pf-brand-text); margin-right: 6px; }
-.pf-plan { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
-.pf-plan li { border-top: 3px solid var(--pf-brand-text); padding-top: 12px; }
-.pf-plan strong { font-size: 1.1rem; }
-.pf-plan p { margin: 6px 0 0; font-size: 0.95rem; line-height: 1.6; }
-@media (max-width: 760px) {
-  .pf-plan, .pf-ba { grid-template-columns: 1fr; }
-  .pf-ba-arrow { transform: rotate(90deg); justify-self: center; }
-}
-
-/* 인쇄: 한 장이 가로 A4 한 쪽 (resumeExport.printResume가 덱만 남긴다) */
-@page pf { size: A4 landscape; margin: 0; }
+/* 인쇄: 한 장이 16:9 한 쪽 (13.33 x 7.5인치, 발표 슬라이드 크기). resumeExport.printResume가 덱만 남긴다 */
+@page pf { size: 338.67mm 190.5mm; margin: 0; }
 @media print {
   /* 쪽 이름(page: pf)은 flex 칸에서는 먹지 않아서 인쇄 때는 블록으로 쌓는다 */
   html.rv-printing #rv-print-root .pf-deck { display: block; margin: 0; }
-  html.rv-printing #rv-print-root .pf-sheet { page: pf; border: 0; border-radius: 0; width: 297mm; height: 210mm; overflow: hidden; break-after: page; padding: 16mm 18mm; }
+  html.rv-printing #rv-print-root .pf-sheet { page: pf; border: 0; border-radius: 0; box-shadow: none; width: 338.67mm; height: 190.5mm; aspect-ratio: auto; break-after: page; }
 }
