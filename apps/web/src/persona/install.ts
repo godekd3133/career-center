@@ -3,6 +3,8 @@ import { clearLocalData } from '../lib/store.ts';
 import * as dev from './dev/people.ts';
 import { buildDevPersona } from './dev/seed.ts';
 import * as jiwon from './people.ts';
+import * as nahan from './nahan/people.ts';
+import { buildNahanPersona } from './nahan/seed.ts';
 import { buildPersona as buildJiwon } from './seed.ts';
 import './persona.css';
 
@@ -12,10 +14,10 @@ import './persona.css';
  */
 
 const MARK = 'cc.persona.v1';
-// VITE_CC_PERSONA=dev면 신입 백엔드 이도윤, 1이면 마케팅 김지원
-const DEV = import.meta.env.VITE_CC_PERSONA === 'dev';
-const { PERSONA_NAME, HAMSTER_NAME } = DEV ? dev : jiwon;
-const buildPersona = DEV ? buildDevPersona : buildJiwon;
+// VITE_CC_PERSONA=dev면 신입 백엔드 이도윤, nahan이면 영업관리 나한이, 1이면 마케팅 김지원
+const KIND = import.meta.env.VITE_CC_PERSONA;
+const { PERSONA_NAME, HAMSTER_NAME } = KIND === 'dev' ? dev : KIND === 'nahan' ? nahan : jiwon;
+const buildPersona = KIND === 'dev' ? buildDevPersona : KIND === 'nahan' ? buildNahanPersona : buildJiwon;
 
 async function seed() {
   const { kv: values } = buildPersona(new Date());

@@ -44,8 +44,8 @@ const startedAt = performance.now();
 bootStep('기록을 불러오고 있어요', 0.1);
 // 기록 저장소(IndexedDB)를 연 뒤에 기록을 읽는 일을 시작한다. 처음이면 localStorage의 기록을 옮긴다
 const ready = openRecords()
-  // 페르소나 시연 환경(로컬 전용): VITE_CC_PERSONA=1(김지원) 또는 dev(신입 백엔드 이도윤)일 때만 불러서 일반 빌드에는 들어가지 않는다 (persona/install.ts)
-  .then(async (r) => (['1', 'dev'].includes(import.meta.env.VITE_CC_PERSONA) ? (await import('./persona/install.ts')).startPersona().then(() => r) : r))
+  // 페르소나 시연 환경(로컬 전용): VITE_CC_PERSONA=1(김지원), dev(신입 백엔드 이도윤), nahan(영업관리 나한이)일 때만 불러서 일반 빌드에는 들어가지 않는다 (persona/install.ts)
+  .then(async (r) => (['1', 'dev', 'nahan'].includes(import.meta.env.VITE_CC_PERSONA) ? (await import('./persona/install.ts')).startPersona().then(() => r) : r))
   .then(({ unavailable }) => {
   // 예전에 저장한 목표를 다듬는다 (직무 앞 [신입] 꼬리표 등)
   tidyGoals();
