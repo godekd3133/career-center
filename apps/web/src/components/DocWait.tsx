@@ -42,7 +42,7 @@ function DocWaitBody({ goal, onAsk }: { goal: Goal; onAsk: () => void }) {
         <Coach pose="wave" size={52} />
         <div className="docwait-main">
           <strong>{done ? '서류 돌아보기를 정리해 뒀어요' : goal.application?.noNews ? '연락 없이 끝났어요' : '이번 서류는 아쉽게 됐어요'}</strong>
-          <p className="small muted">{done ? '다음 공고에서 바꿀 것 하나를 담아 뒀어요.' : '공고와 낸 서류를 나란히 놓고 다음에 바꿀 것 하나를 찾아봐요.'}</p>
+          <p className="small muted">{done ? '다음 공고에서 바꿀 점을 담아 뒀어요.' : '공고와 낸 서류를 나란히 놓고 다음에 바꿀 점을 찾아봐요.'}</p>
         </div>
         <a className="btn btn--primary btn--sm" href={`#/goal/${goal.id}/doc-review`}>
           {done ? '다시 보기' : '돌아보기'}
@@ -122,8 +122,8 @@ function TodayDocBody({ goals, onAsk }: { goals: Goal[]; onAsk: (g: Goal) => voi
       <section className="docwait-today docwait-today--review" aria-label="떨어진 서류 돌아보기">
         <Coach pose="wave" size={52} />
         <div className="docwait-main">
-          <strong>{review.company} 서류, 같이 돌아볼까요?</strong>
-          <p className="small muted">떨어진 이유는 회사만 알아요. 공고와 비교해서 다음에 바꿀 것 하나만 찾아봐요.</p>
+          <strong>{review.company} 서류를 같이 돌아볼까요?</strong>
+          <p className="small muted">떨어진 이유는 회사만 알아요. 공고와 비교해서 다음에 바꿀 점을 찾아봐요.</p>
           <div className="row">
             <a className="btn btn--primary btn--sm" href={`#/goal/${review.id}/doc-review`}>
               돌아보기 <ChevronRight size={16} />

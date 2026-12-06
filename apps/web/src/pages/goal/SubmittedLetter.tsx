@@ -39,7 +39,7 @@ export function SubmittedLetterPage({ goal, update }: { goal: Goal; update: (pat
         <ArrowLeft size={16} /> {goal.company}
       </a>
       <h1>내가 낸 자소서 붙여 넣기</h1>
-      <p className="muted">{goal.company}에 낸 글을 그대로 붙여 넣어 주세요. 면접관은 이 글을 읽고 물어봐요. 문장마다 나올 질문을 찾아 말로 답하게 도와 드릴게요.</p>
+      <p className="muted">{goal.company}에 낸 글을 그대로 붙여 넣어 주세요. 면접관이 문장마다 물을 질문을 찾아 드려요.</p>
       <textarea className="fr-answer fr-paste" rows={14} value={text} placeholder="문항과 답을 그대로 붙여 넣어 주세요." onChange={(e) => setText(e.target.value)} aria-label={`${goal.company}에 낸 자소서`} />
       <p className="small muted">공백 포함 {n}자{n > 0 && n < MIN_CHARS ? `. 질문을 찾으려면 ${MIN_CHARS}자 넘게 넣어 주세요.` : ''}</p>
       <div className="row">
