@@ -17,7 +17,7 @@
 ![React](https://img.shields.io/badge/React-18-61DAFB)
 ![라이선스](https://img.shields.io/badge/라이선스-AGPL--3.0-A42E2B)
 
-[위키](https://github.com/godekd3133/career-center/wiki) | [시작하기](docs/wiki/시작하기.md) | [기능 지도](docs/wiki/기능-지도.md) | [제품 원칙](docs/wiki/제품-원칙.md) | [변경 기록](CHANGELOG.md) | [팀 작업 기록](docs/기록/README.md) | [라이선스](#라이선스)
+[위키](docs/wiki/README.md) | [시작하기](docs/wiki/시작하기.md) | [기능 지도](docs/wiki/기능-지도.md) | [제품 원칙](docs/wiki/제품-원칙.md) | [변경 기록](CHANGELOG.md) | [라이선스](#라이선스)
 
 </div>
 
@@ -69,7 +69,7 @@ VITE_CC_PERSONA=1 npx vite apps/web --host 127.0.0.1 --port 4450 --strictPort
 
 | 문서 | 내용 |
 |---|---|
-| [위키](https://github.com/godekd3133/career-center/wiki) | 시작하기, 구조, AI 연결, 채용공고 흐름, 플랫폼, 배포 (원본은 [docs/wiki](docs/wiki/README.md)) |
+| [위키](docs/wiki/README.md) | 시작하기, 구조, AI 연결, 채용공고 흐름, 플랫폼, 배포 (원본은 [docs/wiki](docs/wiki/README.md)) |
 | [오픈소스 고지](docs/wiki/오픈소스.md) | 쓰는 라이브러리와 모델, 라이선스, 쓰는 곳 |
 | [설계](docs/ARCHITECTURE.md) | 앱, 서버, 공용 코드가 나뉘는 방식 |
 | [로드맵](docs/ROADMAP.md) | 단계별 계획과 고객 인터뷰에서 나온 일 |

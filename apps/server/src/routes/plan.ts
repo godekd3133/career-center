@@ -28,7 +28,7 @@ export function planRoutes(app: Express) {
       next(err);
     }
   });
-  // 결제 확인. 인앱결제를 붙이기 전이라 가상 결제(store: 'test')만 받는다 (공개 서버에서는 CC_TEST_PURCHASE=1일 때만).
+  // 결제 확인. 인앱결제를 붙이기 전이라 가상 결제(store: 'test')만 받는다 (공개 서버에서는 받지 않는다).
   // 결제 수단은 종류 이름만 받는다. 카드 번호 같은 값은 받는 칸이 없다 (strict라 다른 값이 오면 거절한다)
   app.post('/api/plan/buy', async (req, res, next) => {
     try {

@@ -74,6 +74,7 @@ npm run android      # 웹을 빌드해 넣고 Android Studio를 연다
 
 ```bash
 cd platforms/mobile
+VITE_API_BASE=<API 서버 주소> npm run build:web            # 서버 주소를 넣어 웹을 빌드
 npx cap sync ios                                          # 웹과 플러그인을 iOS 프로젝트에 넣기
 cd ios/App
 xcodebuild -project App.xcodeproj -scheme App -configuration Release \

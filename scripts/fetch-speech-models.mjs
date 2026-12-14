@@ -1,6 +1,6 @@
 // 서버 안에서 돌리는 음성 모델을 받는다 (apps/server/src/local-speech.ts).
 // - 한국어 받아쓰기: Whisper large-v3-turbo (sherpa-onnx 변환본 int8, 약 1GB, MIT). 있으면 서버가 이것을 먼저 쓴다.
-//   메모리를 약 1.8GB 써서 1GB 운영 서버에는 올리지 않는다 (scripts/deploy-oracle.sh는 zipformer만 올린다)
+//   메모리를 약 1.8GB 쓴다
 // - 한국어 받아쓰기: sherpa-onnx zipformer-korean (int8만 남겨 약 76MB). Whisper가 없을 때 쓰는 작은 모델
 // - 말소리 구간 찾기: Silero VAD (긴 답변을 말이 끊긴 곳에서 나눠 받아쓴다. 없으면 통째로 받아쓴다)
 // - 형태소 분석: Kiwi base 모델 (약 100MB)

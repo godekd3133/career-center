@@ -254,14 +254,6 @@
         "--strictPort"
       ],
       "port": 4497
-    },
-    {
-      "name": "yio-tunnel",
-      "runtimeExecutable": "bash",
-      "runtimeArgs": [
-        "scripts/yio-tunnel.sh"
-      ],
-      "port": 4311
     }
   ]
 }

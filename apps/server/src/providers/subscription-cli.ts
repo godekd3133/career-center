@@ -1,6 +1,6 @@
 import { execFile, spawn } from 'node:child_process';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { chmodSync, existsSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { z } from 'zod';
@@ -19,12 +19,6 @@ const TIMEOUT_MS = 6 * 60_000;
 
 // 서버가 루프백 밖으로 열려 있으면 구독 CLI는 쓰지 않는다. 남이 운영자 구독을 쓰거나, 공고 원문에 심은 지시로 서버 파일을 읽게 할 수 있어서다
 const PUBLIC_DETAIL = '이 서버에서는 쓸 수 없어요. 내 컴퓨터에서 앱을 열면 쓸 수 있어요';
-
-/**
- * 테스트용: 공개 서버에서도 ChatGPT 구독(운영자가 서버에 로그인해 둔 Codex)을 쓴다.
- * 커리어센터 구독 이용권이 있는 기기만 쓸 수 있다(index.ts). 인앱결제를 붙이기 전에 끈다.
- */
-export const publicChatGPT = () => process.env.CC_PUBLIC_CHATGPT === '1';
 
 function assertLocal() {
   if (isPublic()) throw new ProviderError('이 서버에서는 구독 AI를 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 403);
@@ -183,20 +177,6 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
   readonly id = 'chatgpt-subscription' as const;
   private bin = findBinary('codex', 'CODEX_CLI_PATH', []);
 
-  constructor() {
-    // Azure에 zip으로 올리면 실행 권한이 빠질 수 있어 다시 붙인다
-    if (publicChatGPT() && this.bin) {
-      const vendor = join(this.bin, '..', '..');
-      for (const f of [this.bin, join(vendor, 'codex-resources', 'bwrap'), join(vendor, 'codex-path', 'rg')]) {
-        try {
-          if (existsSync(f)) chmodSync(f, 0o755);
-        } catch {
-          /* noop */
-        }
-      }
-    }
-  }
-
   /** 공개 서버에서는 서버 비밀값이 든 환경변수를 넘기지 않는다 (공고 글에 심은 지시로 읽어 가지 못하게) */
   private env(): NodeJS.ProcessEnv | undefined {
     if (!isPublic()) return undefined;
@@ -206,7 +186,7 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
 
   async status(): Promise<ProviderStatus> {
     const base = { id: this.id, label: '내 ChatGPT 구독', webResearch: true };
-    if (isPublic() && !publicChatGPT()) return { ...base, available: false, detail: PUBLIC_DETAIL };
+    if (isPublic()) return { ...base, available: false, detail: PUBLIC_DETAIL };
     if (!this.bin) return { ...base, available: false, detail: '이 컴퓨터에서 ChatGPT에 로그인하면 쓸 수 있어요' };
     const out = await execText(this.bin, ['login', 'status'], this.env());
     if (/logged in/i.test(out)) return { ...base, available: true, detail: '로그인돼 있어요' };
@@ -214,7 +194,7 @@ export class ChatGPTSubscriptionProvider implements AIProvider {
   }
 
   async run<S extends z.ZodType>(task: StructuredTask<S>): Promise<z.infer<S>> {
-    if (!publicChatGPT()) assertLocal();
+    assertLocal();
     if (!this.bin) throw new ProviderError('이 컴퓨터에서는 ChatGPT 구독을 쓸 수 없어요. 설정에서 다른 AI를 골라 주세요.', 400);
     return withTempDir(async (cwd) => {
       const schemaPath = join(cwd, 'schema.json');

@@ -16,7 +16,7 @@ import { join } from 'node:path';
  * - 구독하지 않아도 조금은 무료로 쓴다. 이용권을 받은 첫 주는 한 번 제대로 써 볼 만큼, 그 뒤로는 매주 조금씩.
  *   이용권은 누구나 새로 받을 수 있으므로, 구독하지 않은 기기 전체가 한 주에 쓰는 양에도 상한을 둔다.
  * - 기기는 서버가 서명한 이용권(pass)으로 구분한다.
- * - 인앱결제를 붙이기 전이라 가상 결제(store: 'test')만 받는다. 로컬(또는 CC_TEST_PURCHASE=1)에서만 열린다.
+ * - 인앱결제를 붙이기 전이라 가상 결제(store: 'test')만 받는다. 로컬에서만 열린다.
  *   결제 수단은 종류(카드, 간편결제 등)만 받고, 가장 최근 결제는 7일 안에 결제 취소(가상 환불)로 되돌린다.
  * 서버에는 이용권 id, 구독 만료일과 해지 여부, 이번 주 사용량, 남은 리셋권, 결제 내역(상품, 값, 결제 수단 종류, 시각)만 저장한다.
  */
@@ -688,10 +688,8 @@ export async function useTicket(id: string, now = Date.now()): Promise<PlanState
   return out;
 }
 
-/** 결제 연동 전이라, 로컬에서 띄웠거나 CC_TEST_PURCHASE=1일 때만 시험 구매를 받는다 */
+/** 결제 연동 전이라 로컬에서 띄웠을 때만 시험 구매를 받는다. 공개 서버에서는 열 수 없다 (누구나 운영자 키로 AI를 쓰게 되므로). CC_TEST_PURCHASE=0이면 로컬에서도 닫는다 */
 export function testPurchaseOpen(isPublic: boolean): boolean {
-  const flag = (process.env.CC_TEST_PURCHASE || '').toLowerCase();
-  if (['1', 'true', 'on', 'yes'].includes(flag)) return true;
-  if (['0', 'false', 'off', 'no'].includes(flag)) return false;
-  return !isPublic;
+  if (isPublic) return false;
+  return !['0', 'false', 'off', 'no'].includes((process.env.CC_TEST_PURCHASE || '').toLowerCase());
 }

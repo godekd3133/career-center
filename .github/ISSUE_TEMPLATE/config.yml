@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: 위키 둘러보기
-    url: https://github.com/godekd3133/career-center/wiki
+    url: https://github.com/godekd3133/career-center/blob/main/docs/wiki/README.md
     about: 설치와 실행, 구조, 기능 지도를 먼저 찾아볼 수 있어요.

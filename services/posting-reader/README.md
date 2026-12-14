@@ -102,13 +102,11 @@ npm test         # 루트의 npm test에도 들어 있어요
 `READER_TOKEN` 없이 켜면 토큰을 묻지 않아요. 로컬 개발에서만 이렇게 써요.
 로컬 커리어센터 서버에 붙이려면 `.env`에 `READER_ORIGIN=http://localhost:4420`을 넣어요.
 
-## 배포
-
-
-같은 VM의 커리어센터 서버는 이렇게 불러요.
+## 커리어센터 서버에서 부르기
 
 ```
-READER_ORIGIN=http://127.0.0.1:8081
+READER_ORIGIN=<이 서버 주소>
+READER_TOKEN=<이 서버와 같은 값>
 ```
 
-Azure 학생 구독이 꺼져서 지금은 쓰지 않지만, 다시 쓸 때를 위해 스크립트는 남겨 둬요. 무료 요금제는 잠들어서 커리어센터 서버가 켜질 때와 10분마다 `/health`를 불러 깨워 둬요.
+운영(`NODE_ENV=production`)에서는 `READER_TOKEN`이 없으면 켜지지 않아요.

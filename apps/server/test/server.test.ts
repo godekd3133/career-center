@@ -12,6 +12,7 @@ process.env.CC_DATA_HOME = await mkdtemp(join(tmpdir(), 'cc-server-test-'));
 for (const k of ['ANTHROPIC_API_KEY', 'ELEVENLABS_API_KEY', 'OPENAI_API_KEY', 'READER_ORIGIN', 'YIO_API_ORIGIN', 'CC_ALLOWED_HOSTS', 'CC_PUBLIC', 'CC_RATE_LIMIT']) process.env[k] = '';
 process.env.CC_API_HOST = '127.0.0.1';
 const { app } = await import('../src/index.ts');
+const { testPurchaseOpen } = await import('../src/plan.ts');
 const { resetRateLimits } = await import('../src/security.ts');
 const { ClaudeSubscriptionProvider, ChatGPTSubscriptionProvider } = await import('../src/providers/subscription-cli.ts');
 
@@ -111,17 +112,19 @@ test('공개 모드: 서버 키 AI와 구독 AI 모두 받지 않는다', async 
   }
 });
 
-test('공개 모드 + CC_PUBLIC_CHATGPT: ChatGPT 구독은 커리어센터 구독 이용권이 있어야 쓴다', async () => {
+test('공개 모드: 환경 변수로도 운영자 구독 공유와 시험 결제를 열 수 없다', async () => {
   goPublic();
   process.env.CC_PUBLIC_CHATGPT = '1';
+  process.env.CC_TEST_PURCHASE = '1';
   try {
     const r = await call('POST', '/api/reverse-questions', { host: 'cc.example.com', json: { provider: 'chatgpt-subscription', company: 'A', role: 'B', insight } });
     assert.equal(r.status, 403);
-    assert.equal(r.body.code, 'need-plan');
-    const claude = await call('POST', '/api/reverse-questions', { host: 'cc.example.com', json: { provider: 'claude-subscription', company: 'A', role: 'B', insight } });
-    assert.equal(claude.status, 403, 'Claude 구독은 그대로 막힌다');
+    assert.equal((await new ChatGPTSubscriptionProvider().status()).available, false);
+    await assert.rejects(new ChatGPTSubscriptionProvider().run({} as never), /구독 AI를 쓸 수 없어요/);
+    assert.equal(testPurchaseOpen(true), false);
   } finally {
     process.env.CC_PUBLIC_CHATGPT = '';
+    process.env.CC_TEST_PURCHASE = '';
   }
 });
 

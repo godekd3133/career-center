@@ -6,7 +6,7 @@ import { companyChecked, companyKey, companySizeOf, learnCompany } from './logos
 /**
  * YIO 공고 읽기 (읽기 전용).
  * YIO가 여러 채용 사이트에서 모은 공고를 목표 설정, 추천, 새 공고 알림에 쓴다.
- * - 운영: YIO_API_ORIGIN에 Azure API 주소, YIO_API_AUTH에 Authorization 헤더 값을 넣는다.
+ * - 운영: YIO_API_ORIGIN에 API 주소, YIO_API_AUTH에 Authorization 헤더 값을 넣는다.
  * - 로컬: YIO를 켜 두면 기본 주소(http://127.0.0.1:4311)로 인증 없이 읽는다.
  * YIO 쪽 데이터는 바꾸지 않는다.
  */

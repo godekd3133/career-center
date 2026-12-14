@@ -63,6 +63,7 @@ career-center/
 │   ├─ lib/kv.ts, store.ts            기록 저장소 (IndexedDB)
 │   ├─ lib/recorder.ts, vad.ts, measure.ts  녹음, 목소리 감지, 답변 재기
 │   └─ lib/notify.ts 알림 예약 (웹 푸시, 휴대폰 기기 알림, 데스크톱 알림)
+├─ services/posting-reader  공고 원문 읽기 서버 (독립 서버)
 ├─ platforms/desktop Electron 래퍼 (워크스페이스 밖)
 └─ platforms/mobile  Capacitor iOS, Android 앱과 홈 화면 위젯 (워크스페이스 밖)
 ```
@@ -103,7 +104,7 @@ postprocess.ts 등으로 다듬기 ──▶ 화면이 받아 기기 저장소(I
 - 짧고 빨리 끝나야 하는 일(꼬리질문 등)은 `task.fast`로 받아 제공자가 더 빠른 모델이나 설정으로 돌린다.
 - 앱은 비밀번호·토큰을 받지 않는다. 구독 로그인은 각 CLI의 공식 로그인 화면에서 사용자가 직접 한다.
 - CLI는 빈 임시 폴더에서 실행해 사용자 프로젝트 설정을 읽지 않는다.
-- 공개 모드(`apps/server/src/security.ts`의 `isPublic`: `CC_API_HOST`가 루프백이 아니거나 `CC_PUBLIC=1`)에서는 구독 CLI를 끄고 경로별 속도 제한을 건다. 운영자 구독을 남에게 쓰게 하는 것이라 출시 배포에는 쓰지 않는다(OpenAI 규정 위반).
+- 공개 모드(`apps/server/src/security.ts`의 `isPublic`: `CC_API_HOST`가 루프백이 아니거나 `CC_PUBLIC=1`)에서는 구독 CLI를 끄고 경로별 속도 제한을 건다. 이를 여는 설정은 없다.
 - **약관 주의**: 개인 구독을 제3자 앱에서 쓰는 방식은 개인 용도로 한정될 수 있다. 정식 배포에서는 커리어센터 AI(서버 키와 커리어센터 구독)를 기본으로, "내 구독"은 데스크톱 고급 옵션으로 둔다.
 
 ### 커리어센터 구독 (`apps/server/src/plan.ts`)
@@ -139,8 +140,8 @@ postprocess.ts 등으로 다듬기 ──▶ 화면이 받아 기기 저장소(I
 
 ### 배포
 
-- 공고 원문 읽기 서버: 운영에서는 `READER_TOKEN` 없이 시작하지 않고, API 서버가 같은 VM 안의 `READER_ORIGIN=http://127.0.0.1:8081`과 `READER_TOKEN`으로 부른다. API 서버는 지금도 켜질 때와 10분마다 `/health`를 불러 깨운다(예전 Azure 무료 요금제가 잠들던 때의 동작).
-- API 서버와 웹 화면: 스크립트가 웹을 빌드해 서버 번들과 함께 올린다. 서버 안 받아쓰기와 형태소 분석(`sherpa-onnx-node`, `kiwi-nlp`)은 메모리가 커서 빼고 올린다.
+- 공고 원문 읽기 서버: 운영에서는 `READER_TOKEN` 없이 시작하지 않고, API 서버가 `READER_ORIGIN`과 `READER_TOKEN`으로 부른다.
+- API 서버가 빌드된 웹 화면도 함께 내준다.
 - 휴대폰 앱은 화면 주소와 서버 주소가 달라서, 서버가 `CC_CORS_ORIGINS`에 적은 주소(`capacitor://localhost` 등)만 받는다.
 
 

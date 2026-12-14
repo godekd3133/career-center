@@ -13,7 +13,7 @@
 
 - 앱은 비밀번호나 토큰을 받지 않아요. 구독 로그인은 각 CLI의 공식 로그인 화면에서 직접 해요.
 - CLI는 빈 임시 폴더에서 실행해 사용자 프로젝트 설정을 읽지 않아요.
-- 구독 CLI는 로컬 서버에서 써요.
+- 구독 CLI는 로컬 서버에서만 써요. 공개 서버(`CC_API_HOST`가 루프백 밖이거나 `CC_PUBLIC=1`)에서는 늘 막아요.
 - 꼬리질문, 롤플레이 고객 대사처럼 짧고 빨리 끝나야 하는 일은 `task.fast`로 보내요. Claude 구독은 이때 `--json-schema`와 Claude Code 기본 지시, MCP 서버, 사용자 설정을 싣지 않고 `haiku`로 생각하기를 끈 채 돌려요(`MAX_THINKING_TOKENS=0`). ChatGPT 구독은 `model_reasoning_effort="low"`로 돌려요.
 - AI를 아직 고르지 않았으면 앱을 열 때 쓸 수 있는 것을 대신 골라요(`apps/web/src/lib/ai.ts`의 `autoPickProvider`). 커리어센터 AI, 내 Claude 구독 순서이고, ChatGPT 구독은 개발 빌드에서만 후보에 넣어요. 시작 흐름에서는 AI를 묻지 않아요. 나 › AI와 구독(`#/me/plan`)에서 직접 고른 뒤(`providerChosen`)에는 건드리지 않아요.
 - **약관 주의**: 개인 구독을 제3자 앱에서 쓰는 건 개인 용도로 한정될 수 있어요. 정식 배포는 커리어센터 AI(서버 키 + 앱 내 결제)를 기본으로, 내 구독은 데스크톱 고급 옵션으로 둘 계획이에요.
@@ -57,17 +57,14 @@
 - 이용권은 누구나 새로 받을 수 있어서, 구독하지 않은 기기 전체가 한 주에 쓰는 양도 $20까지로 막아요. 이 중 95%를 쓰면 새로 시작하는 일은 받지 않고 이어 하는 대화만 받아요.
 - 구독은 30일이에요. 같은 플랜을 다시 사면 한 달이 늘고, 다른 플랜으로 바꾸면 바로 바뀌어 그날부터 30일이에요. 해지(`POST /api/plan/cancel`)해도 만료일까지 쓰고, 만료 전이면 결제 없이 다시 켜요(`POST /api/plan/resume`).
 - 주간 한도 리셋권은 990원이고 구독 중에만 사고(`POST /api/plan/buy`) 써요(`POST /api/plan/reset`). 쓰면 이번 주 쓴 양이 0으로 돌아가요.
-- 결제는 아직 테스트 결제(`store: 'test'`)만 받아요(`POST /api/plan/buy`). 로컬 서버에서는 열려 있고 공개 서버에서는 `CC_TEST_PURCHASE=1`일 때만 열려요. 인앱결제(StoreKit, Google Play)는 `apps/web/src/lib/payments.ts` 자리에 붙일 거예요.
+- 결제는 아직 테스트 결제(`store: 'test'`)만 받아요(`POST /api/plan/buy`). 로컬 서버에서는 열려 있고 공개 서버에서는 열 수 없어요. 인앱결제(StoreKit, Google Play)는 `apps/web/src/lib/payments.ts` 자리에 붙일 거예요.
 - 서버는 `CC_DATA_HOME/plan/passes.json`(`CC_DATA_HOME`이 없으면 서버를 띄운 폴더의 `.cache`)에 이용권 id, 플랜과 만료일, 해지 여부, 이번 주 쓴 양, 남은 리셋권, 처리한 영수증, 구독하지 않은 기기 전체의 이번 주 사용량을 저장해요.
 - 화면에서는 위쪽 바 햄스터 힘 칩(`EnergyChip`, 구독 중일 때만), AI와 구독 화면의 게이지(`EnergyGauge`), 시작 흐름 끝의 무료 몫 안내(`FreeTrialNote`)가 남은 몫을 보여 줘요. 면접이 오늘이나 내일인데 남은 몫이 모의면접 2번보다 적으면 오늘 화면에서 미리 알려요(`EveNotice`). 모두 `apps/web/src/components/Energy.tsx`에 있어요.
 
-## ChatGPT 구독은 개발과 테스트에서만
+## ChatGPT 구독은 내 컴퓨터에서만
 
-운영자가 로그인해 둔 ChatGPT 구독을 남에게 쓰게 하면 OpenAI 규정 위반이에요. 그래서 서버의 ChatGPT 구독은 테스트용으로만 켜고, 출시 배포에는 넣지 않아요.
+운영자가 로그인해 둔 ChatGPT 구독을 남에게 쓰게 하면 OpenAI 규정 위반이에요. 그래서 공개 서버에서는 구독 CLI가 늘 꺼져 있고, 이를 켜는 설정도 없어요.
 
-- 켜져 있어도 이용권이 있는 기기만 써요. 이용권이 없거나 그 이용권의 주간 한도가 0이면 403 `need-plan`이에요. ChatGPT 구독으로 쓴 양은 세지 않아요.
-- 공개 서버에서는 Codex에 `PATH`, `HOME`, `CODEX_HOME`, `LANG`, `TMPDIR`, `SSL_CERT_FILE`, `SSL_CERT_DIR`만 넘겨요. 공고 글에 심은 지시로 서버 비밀값을 읽어 가지 못하게 하려는 거예요.
-- ChatGPT 구독을 개발 빌드로 한정하는 건 앱이 대신 고를 때(`autoPickProvider`)뿐이에요. AI와 구독 화면은 서버가 알려 주는 목록에서 고르게 해서, 이 설정을 켠 서버에 붙으면 개발 빌드가 아니어도 ChatGPT 구독을 고를 수 있어요.
 - 이번 지원 돌아보기(`/api/retro/questions`, `/api/retro/report`)와 떨어진 서류 돌아보기(`/api/doc-review`)는 ChatGPT 구독으로 만들지 않아요.
 
 ## AI 없이 쓰기
@@ -97,7 +94,7 @@ AI에 쓰는 것만 모았어요. 나머지는 [시작하기](시작하기.md)�
 | `CLAUDE_SUBSCRIPTION_MODEL`, `CLAUDE_SUBSCRIPTION_FAST_MODEL` | CLI 기본값, `haiku` | Claude 구독 모델 |
 | `CODEX_MODEL` | CLI 기본값 | ChatGPT 구독 모델 |
 | `CC_FREE_FIRST_WEEK_USD`, `CC_FREE_WEEKLY_USD`, `CC_FREE_POOL_WEEKLY_USD` | `0.8`, `0.2`, `20` | 무료 몫 (달러). 0이면 무료 없음 |
-| `CC_TEST_PURCHASE` | 로컬에서만 열림 | `1`이면 공개 서버에서도 테스트 결제를 받고, `0`이면 로컬에서도 닫아요 |
+| `CC_TEST_PURCHASE` | 로컬에서만 열림 | `0`이면 로컬에서도 테스트 결제를 닫아요. 공개 서버에서는 열 수 없어요 |
 | `CC_PASS_SECRET` | `CC_DATA_HOME/plan/secret`에 한 번 만들어 씀 | 이용권 서명 비밀값. 서버를 여러 대 띄우면 같은 값을 줘요 |
 | `CC_MAX_PASSES` | `50000` | 저장할 이용권 수. 다 차면 구독도 리셋권도 없는 이용권을 버려요 |
 
